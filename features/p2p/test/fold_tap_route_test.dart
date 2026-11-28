@@ -1455,14 +1455,18 @@ void main() {
   });
 
   group('« Continue » before a take (security review of #291, B1; #319)', () {
-    for (final (height, scale) in const [(800.0, 1.0)]) {
+    // 320 × 640 at ×3 is where a second tap just after the robot's read reached « Continue » of the page before #319 (second security pass of #291, #318).
+    for (final (width, height, scale) in const [
+      (390.0, 800.0, 1.0),
+      (320.0, 640.0, 3.0),
+    ]) {
       testWidgets(
-        '390 × $height, the text ×$scale: the dialog before the take shown, « Continue » tapped as it appears: ignored; tapped once the delay of its guard is over: it goes on (`armsWhenShown`)',
+        '$width × $height, the text ×$scale: the dialog before the take shown, « Continue » tapped as it appears: ignored; tapped once the delay of its guard is over: it goes on (`armsWhenShown`)',
         (tester) async {
           await _taker(
             tester,
             atContinue: (l10n, advance) async {
-              await _size(tester, height: height, scale: scale);
+              await _size(tester, width: width, height: height, scale: scale);
               final go = find.byKey(TakeReadDialog.continueButton);
               // From the frame « Continue » is shown, the dialog with it.
               var frames = 0;
@@ -1472,8 +1476,9 @@ void main() {
                 frames++;
                 if (frames > 4000) fail('no read');
               }
-              // A tap just as the dialog shows: ignored, the dialog stays.
+              // A tap just as the dialog shows: ignored, the dialog stays. The dialog scrolls at the larger text: « Continue » brought into view first, which is no move.
               await tester.pump(const Duration(milliseconds: 16));
+              await tester.ensureVisible(go);
               await tester.tapAt(tester.getCenter(go));
               await tester.pump(const Duration(milliseconds: 100));
               final keptAtOnce = go.evaluate().isNotEmpty;
@@ -1485,7 +1490,7 @@ void main() {
               await tester.pump(const Duration(milliseconds: 16));
               await tester.pump(const Duration(milliseconds: 400));
               debugPrint(
-                'GESTURE continue 390 × $height ×$scale: kept at once $keptAtOnce, gone after the delay ${go.evaluate().isEmpty}',
+                'GESTURE continue $width × $height ×$scale: kept at once $keptAtOnce, gone after the delay ${go.evaluate().isEmpty}',
               );
               expect(keptAtOnce, isTrue);
               expect(go, findsNothing);
