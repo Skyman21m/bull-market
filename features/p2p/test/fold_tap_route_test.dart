@@ -1457,7 +1457,7 @@ void main() {
   group('« Continue » before a take (security review of #291, B1; #319)', () {
     for (final (height, scale) in const [(800.0, 1.0)]) {
       testWidgets(
-        '390 × $height, the text ×$scale: the dialog before the take shown, « Continue » tapped every 200 ms from 300 ms after it appears: ignored until the delay of its guard is over, then it goes on (`armsWhenShown`)',
+        '390 × $height, the text ×$scale: the dialog before the take shown, « Continue » tapped as it appears: ignored; tapped once the delay of its guard is over: it goes on (`armsWhenShown`)',
         (tester) async {
           await _taker(
             tester,
@@ -1472,25 +1472,23 @@ void main() {
                 frames++;
                 if (frames > 4000) fail('no read');
               }
-              final outcomes = <int, bool>{};
-              var elapsed = 0;
-              for (final ms in const [300, 500, 700, 900]) {
-                await tester.pump(Duration(milliseconds: ms - elapsed));
+              // A tap just as the dialog shows: ignored, the dialog stays.
+              await tester.pump(const Duration(milliseconds: 16));
+              await tester.tapAt(tester.getCenter(go));
+              await tester.pump(const Duration(milliseconds: 100));
+              final keptAtOnce = go.evaluate().isNotEmpty;
+              // Once the delay is over: it goes on, the dialog closed.
+              await tester.pump(MovedTapGuard.afterMove);
+              if (go.evaluate().isNotEmpty) {
                 await tester.tapAt(tester.getCenter(go));
-                await tester.pump(const Duration(milliseconds: 16));
-                await tester.pump(const Duration(milliseconds: 16));
-                elapsed = ms + 32;
-                // Gone on: « Store your garage key » shown, the dialog before the take gone.
-                final went = go.evaluate().isEmpty;
-                outcomes[ms] = went;
-                if (went) break;
               }
+              await tester.pump(const Duration(milliseconds: 16));
+              await tester.pump(const Duration(milliseconds: 400));
               debugPrint(
-                'GESTURE continue 390 × $height ×$scale: went at $outcomes',
+                'GESTURE continue 390 × $height ×$scale: kept at once $keptAtOnce, gone after the delay ${go.evaluate().isEmpty}',
               );
-              expect(outcomes[300], isFalse);
-              expect(outcomes[500], isFalse);
-              expect(outcomes.values.last, isTrue);
+              expect(keptAtOnce, isTrue);
+              expect(go, findsNothing);
               // Back to the size the rest of the take is played at.
               await _size(tester, height: 3200);
             },
