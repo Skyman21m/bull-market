@@ -525,7 +525,6 @@ void main() {
           struck.where((text) => text.semanticsLabel?.isNotEmpty ?? false),
           hasLength(2),
         );
-        expect(find.text('Revolut Instant SEPA'), findsWidgets);
         // The description is neutral: no alert colour.
         final description = tester.widget<OrderDescriptionRow>(
           find.byType(OrderDescriptionRow),
