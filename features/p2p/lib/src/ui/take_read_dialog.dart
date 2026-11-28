@@ -1,0 +1,504 @@
+import 'dart:async';
+import 'dart:ui' show FontFeature;
+
+import 'package:bull_ui/bull_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:robosats/robosats.dart';
+
+import '../../generated/l10n/p2p_localizations.dart';
+import '../domain/taker_estimate.dart';
+import '../domain/trade/make_price_check.dart';
+import '../domain/trade/take_changes.dart';
+import '../domain/trade/taken_price_check.dart';
+import '../domain/trade/trade_take.dart';
+import '../domain/trade/trade_tolerances.dart';
+import '../presentation/coordinator_text.dart';
+import '../presentation/p2p_formats.dart';
+import '../presentation/take_order_cubit.dart';
+import 'widgets/detail_toggle.dart';
+import 'widgets/moved_tap_guard.dart';
+import 'widgets/offer_row.dart';
+import 'widgets/order_detail_row.dart';
+import 'widgets/price_check_lines.dart';
+import 'widgets/trade_button.dart';
+import 'widgets/word_fit_text.dart';
+
+/// What the user reads before a take, when there is something to read (#319, decided on 2026-11-28, on mock-ups: form « C »): a dialog over the order page, in the shape of the reference's « Order description » (`components/Dialogs/OrderDescription.tsx` at commit ff1998c, opened by `OrderDetails/TakeButton.tsx:138-144` only when the order has a description), which shows only what is new, then « Go back » and « Continue ».
+///
+/// In this order: the comparison with the Bull wallet's price (#249: the red alert in two lines with its figures, « Price not checked » with « Retry », or the grey « not quoted » line; the explanation of an alert folded behind « Show details »), then « The order changed. » with each term changed, its old value struck through and its new one in the warning colour ([TakeChange]), then the maker's description, neutral. Its title is the reference's « Order description » when the description is alone, « Before taking the order » otherwise; the description alone is the reference's dialog, its words only.
+///
+/// « Continue » pops `true`; « Go back », a tap outside or a system back pops `false` (the page then abandons the read). « Continue » waits while « Retry » reads the Bull wallet's price, and a tap on it is ignored for a moment just after the dialog appears or a line moved it ([MovedTapGuard]): a line can still come after it opens, the answer of « Retry ». The dialog follows the take's state while it is open, and closes as gone back should the read it was opened on no longer be the one ready.
+class TakeReadDialog extends StatelessWidget {
+  /// The read the dialog was opened on.
+  final PreparedTake prepared;
+
+  /// The order as the page showed it, and the taker fee the page counted its sats with (0 while it is not known, as the reference counts it): the old values of a change found at the first read.
+  final PublicOrder order;
+  final double takerFee;
+  final DateTime Function() now;
+
+  const TakeReadDialog({
+    super.key,
+    required this.prepared,
+    required this.order,
+    required this.takerFee,
+    required this.now,
+  });
+
+  /// « Continue ».
+  static const continueButton = ValueKey('take-read-continue');
+
+  /// The comparison's lines, when there are any.
+  static const priceAlert = ValueKey('take-price-alert');
+
+  /// « Show details » / « Hide details » of the alert's explanation, just under its lines (#270).
+  static const priceDetailToggle = ValueKey('take-price-detail-toggle');
+
+  /// « The order changed. » and its rows.
+  static const changeBlock = ValueKey('take-read-changes');
+
+  /// Shows the dialog for [prepared] over [context], whose [TakeOrderCubit] it follows; whether the user pressed « Continue ».
+  static Future<bool> show(
+    BuildContext context, {
+    required PreparedTake prepared,
+    required PublicOrder order,
+    required double takerFee,
+    required DateTime Function() now,
+  }) async {
+    final cubit = context.read<TakeOrderCubit>();
+    return await BullDialog.show<bool>(
+          context: context,
+          builder: (_) => BlocProvider.value(
+            value: cubit,
+            child: TakeReadDialog(
+              prepared: prepared,
+              order: order,
+              takerFee: takerFee,
+              now: now,
+            ),
+          ),
+        ) ??
+        false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = P2pLocalizations.of(context);
+    final colors = context.bull;
+    final styles = Theme.of(context).textTheme;
+    final state = context.watch<TakeOrderCubit>().state;
+    if (state is! TakeReady || !identical(state.prepared, prepared)) {
+      // The read is no longer the one ready: closed as gone back, nothing sent from here.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted && ModalRoute.of(context)?.isCurrent == true) {
+          Navigator.of(context).pop(false);
+        }
+      });
+      return const SizedBox.shrink();
+    }
+    final shown = state.priceShown;
+    final description = state.description;
+    final alone = shown == TakenPriceShown.nothing && !state.changed;
+    final reading = state.price is TakePriceReading;
+    final parts = <Widget>[
+      if (shown != TakenPriceShown.nothing)
+        _TakePriceLines(
+          key: priceAlert,
+          shown: shown,
+          check: state.price.shownCheck,
+          currency: prepared.terms.currency.code,
+          retrying: reading,
+        ),
+      if (state.changed)
+        _Changes(
+          key: changeBlock,
+          prepared: prepared,
+          changes: state.changes,
+          order: order,
+          takerFee: takerFee,
+          now: now(),
+        ),
+      if (description != null)
+        alone
+            ? Text(
+                CoordinatorText.of(
+                  description,
+                  maxCodePoints: CoordinatorText.paragraph,
+                ),
+                style: styles.bodyLarge?.copyWith(color: colors.text),
+              )
+            : OrderDescriptionRow(description),
+    ];
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            container: true,
+            header: true,
+            child: WordFitText(
+              alone ? l10n.p2pOrderDescription : l10n.p2pTakeBeforeTitle,
+              style: styles.headlineLarge?.copyWith(color: colors.text),
+            ),
+          ),
+          for (final part in parts) ...[const Gap(BullSpacing.md), part],
+          const Gap(BullSpacing.lg),
+          TradeButton(
+            label: l10n.p2pCommonGoBack,
+            outlined: true,
+            onPressed: () => Navigator.of(context).pop(false),
+          ),
+          const Gap(BullSpacing.sm),
+          MovedTapGuard(
+            key: continueButton,
+            builder: (context, guard) => TradeButton(
+              label: l10n.p2pCommonContinue,
+              busy: reading,
+              onPressed: guard(() => Navigator.of(context).pop(true)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// « The order changed. », in bold, then a row for each term changed: its label, its old value struck through, an arrow, its new value in the warning colour and bold, as the order page marked a changed row (#119).
+class _Changes extends StatelessWidget {
+  final PreparedTake prepared;
+  final List<TakeChange> changes;
+  final PublicOrder order;
+  final double takerFee;
+  final DateTime now;
+
+  const _Changes({
+    super.key,
+    required this.prepared,
+    required this.changes,
+    required this.order,
+    required this.takerFee,
+    required this.now,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = P2pLocalizations.of(context);
+    final colors = context.bull;
+    final styles = Theme.of(context).textTheme;
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          WordFitText(
+            l10n.p2pTakeOrderChangedRead,
+            style: styles.bodyMedium?.copyWith(
+              color: colors.text,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          for (final change in changes) _rowOf(context, change),
+        ],
+      ),
+    );
+  }
+
+  Widget _rowOf(BuildContext context, TakeChange change) {
+    final l10n = P2pLocalizations.of(context);
+    final formats = P2pFormats.of(context);
+    final read = prepared.order;
+    final bitcoin = order.currency.isBitcoin;
+    String amountOf(OrderAmount amount) => bitcoin
+        ? l10n.p2pAmountSats(formats.btcAmountInSats(amount))
+        : '${formats.orderAmount(amount)} ${order.currency.code}';
+    String countdownTo(DateTime at) {
+      final left = at.difference(now);
+      return left.isNegative ? l10n.p2pOrderExpired : formats.countdown(left);
+    }
+
+    String? estimateOfRead(PreparedTake of) =>
+        switch (of.order.type == OrderType.buy
+            ? TakerEstimate.ofTradeAsSeller(of.order, takerFee: of.terms.takerFee)
+            : TakerEstimate.ofTrade(of.order, takerFee: of.terms.takerFee)) {
+          final estimate? => formats.estimate(estimate),
+          null => null,
+        };
+    // The sats sentence of the order page, its value the read's.
+    final satsSentence = OrderSentence.split(
+      order.type == OrderType.sell
+          ? l10n.p2pOrderYouReceiveSats(OrderSentence.mark)
+          : l10n.p2pOrderYouSendLightning(OrderSentence.mark),
+      estimateOfRead(prepared) ?? '-',
+    );
+    final (String label, String before, String after) = switch (change) {
+      TakeChange(term: TakeTerm.premium) => (
+        l10n.p2pBookColumnPremium,
+        formats.premium(switch (change) {
+          TakeChangedFromShown(:final shown) => shown.premium,
+          TakeChangedFromRead(:final previous) => previous.terms.premium,
+        }),
+        formats.premium(prepared.terms.premium),
+      ),
+      TakeChange(term: TakeTerm.sats) => (
+        satsSentence.label,
+        switch (change) {
+              TakeChangedFromShown(:final shown) => switch (TakerEstimate.of(
+                shown,
+                takerFee: takerFee,
+              )) {
+                final estimate? => formats.estimate(estimate),
+                null => null,
+              },
+              TakeChangedFromRead(:final previous) => estimateOfRead(previous),
+            } ??
+            '-',
+        satsSentence.value,
+      ),
+      TakeChange(term: TakeTerm.paymentMethods) => (
+        bitcoin ? l10n.p2pOrderSwapDestination : l10n.p2pOrderAcceptedMethods,
+        OfferRow.paymentMethodsLine(switch (change) {
+          TakeChangedFromShown(:final shown) => shown.paymentMethods,
+          TakeChangedFromRead(:final previous) => previous.order.paymentMethods,
+        }, l10n),
+        OfferRow.paymentMethodsLine(read.paymentMethods, l10n),
+      ),
+      TakeChange(term: TakeTerm.amount) => (
+        read.amount is RangeOrderAmount
+            ? l10n.p2pOrderAmountRange
+            : l10n.p2pBookColumnAmount,
+        amountOf(switch (change) {
+          TakeChangedFromShown(:final shown) => shown.amount,
+          TakeChangedFromRead(:final previous) => previous.order.amount,
+        }),
+        amountOf(read.amount),
+      ),
+      TakeChange(term: TakeTerm.explicitSatoshis) => (
+        l10n.p2pOrderAmountOfSatoshis,
+        switch (switch (change) {
+          TakeChangedFromShown(:final shown) => shown.explicitSatoshis,
+          TakeChangedFromRead(:final previous) =>
+            previous.terms.explicitSatoshis,
+        }) {
+          final sats? => formats.sats(sats.value.toInt()),
+          null => '-',
+        },
+        switch (prepared.terms.explicitSatoshis) {
+          final sats? => formats.sats(sats.value.toInt()),
+          null => '-',
+        },
+      ),
+      TakeChange(term: TakeTerm.expiry) => (
+        l10n.p2pOrderExpiresIn,
+        countdownTo(switch (change) {
+          TakeChangedFromShown(:final shown) => shown.expiresAt,
+          TakeChangedFromRead(:final previous) => previous.order.expiresAt,
+        }),
+        countdownTo(read.expiresAt),
+      ),
+      TakeChange(term: TakeTerm.takerFee) => (
+        l10n.p2pOrderFeeTakerTooltip,
+        formats.fee(switch (change) {
+          TakeChangedFromShown() => takerFee,
+          TakeChangedFromRead(:final previous) => previous.terms.takerFee,
+        }),
+        formats.fee(prepared.terms.takerFee),
+      ),
+    };
+    return _ChangeRow(label: label, before: before, after: after);
+  }
+}
+
+/// One term changed: its label, its old value struck through, an arrow, its new value marked; the values wrap under the label at a large text size.
+class _ChangeRow extends StatelessWidget {
+  final String label;
+  final String before;
+  final String after;
+
+  const _ChangeRow({
+    required this.label,
+    required this.before,
+    required this.after,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.bull;
+    final styles = Theme.of(context).textTheme;
+    final l10n = P2pLocalizations.of(context);
+    const figures = [FontFeature.tabularFigures()];
+    return MergeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: BullSpacing.xxs),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: styles.bodyMedium?.copyWith(color: colors.textMuted),
+              ),
+            ),
+            const Gap(BullSpacing.xs),
+            Flexible(
+              flex: 2,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: BullSpacing.xxs,
+                children: [
+                  Text(
+                    before,
+                    style: styles.bodyMedium?.copyWith(
+                      color: colors.textMuted,
+                      decoration: TextDecoration.lineThrough,
+                      decorationColor: colors.textMuted,
+                      fontFeatures: figures,
+                    ),
+                  ),
+                  ExcludeSemantics(
+                    child: Icon(
+                      Icons.arrow_forward,
+                      size: 16,
+                      color: colors.textMuted,
+                    ),
+                  ),
+                  Text(
+                    after,
+                    semanticsLabel: l10n.p2pOrderNewValue(after),
+                    style: styles.bodyMedium?.copyWith(
+                      color: colors.warning,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: figures,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The comparison of the read's price with the Bull wallet's, when it says something ([TakenPriceShown] other than nothing), in the lines of #250 ([PriceCheckLines]) with the order page's own bold lines; never a reassuring line.
+///
+/// The alert's lines are drawn without a tap: the bold line and the two prices of the red alert, the bold line with « Retry » and its second line of « Price not checked ». Its explanation is behind « Show details » just under them, opening under the link (the owner's decision of 2026-11-25, #270); the grey « not quoted » line has none, and no link. A new alert arrives folded, and the detail never opens by itself.
+class _TakePriceLines extends StatefulWidget {
+  final TakenPriceShown shown;
+  final MakePriceCheck? check;
+  final String currency;
+
+  /// Whether « Retry » is shown but not offered: the price read again.
+  final bool retrying;
+
+  const _TakePriceLines({
+    super.key,
+    required this.shown,
+    required this.check,
+    required this.currency,
+    required this.retrying,
+  });
+
+  @override
+  State<_TakePriceLines> createState() => _TakePriceLinesState();
+}
+
+class _TakePriceLinesState extends State<_TakePriceLines> {
+  /// Whether the alert's explanation is shown; folded at first.
+  var _open = false;
+
+  @override
+  void didUpdateWidget(covariant _TakePriceLines old) {
+    super.didUpdateWidget(old);
+    // A new alert arrives folded: another line, or a new comparison (« Retry » answered). The same comparison, still drawn while « Retry » reads again, keeps its detail as the user left it.
+    if (old.shown != widget.shown || !identical(old.check, widget.check)) {
+      _open = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = P2pLocalizations.of(context);
+    final formats = P2pFormats.of(context);
+    final colors = context.bull;
+    final check = widget.check;
+    final shown = widget.shown;
+    final (Widget lines, String? explanation, Color tone) = switch (shown) {
+      TakenPriceShown.against ||
+      TakenPriceShown.farBelow when check is MakePriceCompared => (
+        PriceCheckLines.against(
+          formats.gap(check.gapHundredths),
+          label: shown == TakenPriceShown.farBelow
+              ? l10n.p2pTakePriceFarBelow
+              : l10n.p2pTakePriceAgainst,
+          figures: l10n.p2pTakePriceFigures(
+            formats.orderRate(check.walletPrice),
+            widget.currency,
+            formats.orderRate(check.coordinatorPrice),
+          ),
+        ),
+        l10n.p2pTakePriceDetail(
+          formats.threshold(TradeTolerances.walletRateGap),
+        ),
+        colors.error,
+      ),
+      TakenPriceShown.unverified => (
+        PriceCheckLines.unverified(
+          label: l10n.p2pTakePriceUnverified,
+          retrying: widget.retrying,
+          onRetry: () => unawaited(context.read<TakeOrderCubit>().retryPrice()),
+        ),
+        l10n.p2pTakePriceUnverifiedDetail,
+        colors.warning,
+      ),
+      TakenPriceShown.notPriced => (
+        const PriceCheckLines.notPriced(),
+        null,
+        colors.textMuted,
+      ),
+      TakenPriceShown.against ||
+      TakenPriceShown.farBelow ||
+      TakenPriceShown.nothing => (
+        const SizedBox.shrink(),
+        null,
+        colors.textMuted,
+      ),
+    };
+    if (explanation == null) return lines;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        lines,
+        // One node for a screen reader, the button with its state: « Show details » folded, « Hide details » open.
+        MergeSemantics(
+          child: Semantics(
+            expanded: _open,
+            child: DetailToggle(
+              key: TakeReadDialog.priceDetailToggle,
+              open: _open,
+              onPressed: () => setState(() => _open = !_open),
+            ),
+          ),
+        ),
+        if (_open)
+          Semantics(
+            container: true,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: BullSpacing.xxs / 2),
+              child: WordFitText(
+                explanation,
+                key: PriceCheckLines.explanationLine,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(color: tone),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}

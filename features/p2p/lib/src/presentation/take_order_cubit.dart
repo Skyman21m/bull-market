@@ -9,6 +9,7 @@ import '../../public/p2p_wallet_port.dart';
 import '../domain/p2p_failure.dart';
 import '../domain/robot_binding.dart';
 import '../domain/trade/make_price_check.dart';
+import '../domain/trade/take_changes.dart';
 import '../domain/trade/taken_price_check.dart';
 import '../domain/trade/trade_take.dart';
 import '../domain/trade_record.dart';
@@ -64,7 +65,7 @@ typedef CheckTakePrice =
       double coordinatorPrice,
     );
 
-/// Where the comparison of the read shown with the Bull wallet's price stands (#249, slice 4; [TakenPriceCheck]).
+/// Where the comparison of the read with the Bull wallet's price stands (#249, slice 4; [TakenPriceCheck]).
 @immutable
 sealed class TakePrice {
   const TakePrice();
@@ -73,7 +74,7 @@ sealed class TakePrice {
   MakePriceCheck? get shownCheck;
 }
 
-/// Nothing compared: no read shown yet, or no wallet's port lent.
+/// Nothing compared: no wallet's port lent.
 final class TakePriceNone extends TakePrice {
   const TakePriceNone();
 
@@ -81,7 +82,7 @@ final class TakePriceNone extends TakePrice {
   MakePriceCheck? get shownCheck => null;
 }
 
-/// The Bull wallet's price is being read; [shown] is the check still drawn meanwhile, « Price not checked » while « Retry » reads again, `null` at a first read, which draws nothing.
+/// The Bull wallet's price is being read again by « Retry »; [shown] is the check still drawn meanwhile, « Price not checked ».
 final class TakePriceReading extends TakePrice {
   final MakePriceCheck? shown;
 
@@ -91,7 +92,7 @@ final class TakePriceReading extends TakePrice {
   MakePriceCheck? get shownCheck => shown;
 }
 
-/// The comparison of the read shown.
+/// The comparison of the read.
 final class TakePriceChecked extends TakePrice {
   final MakePriceCheck check;
 
@@ -125,13 +126,10 @@ final class TakeCalls {
   });
 }
 
-/// Where the take of one order of the book stands, on its order details (#88, #119).
+/// Where the take of one order of the book stands, on its order details (#88, #119, #319).
 @immutable
 sealed class TakeOrderState {
   const TakeOrderState();
-
-  /// The comparison of the read shown with the Bull wallet's price (#249), [TakePriceNone] while no read is shown.
-  TakePrice get price;
 }
 
 /// Nothing runs: « Take Order » can be pressed, unless the order is gone ([orderGone]); [problem] says why the last take did not happen, when one was tried.
@@ -139,9 +137,6 @@ final class TakeIdle extends TakeOrderState {
   final TakeProblem? problem;
 
   const TakeIdle({this.problem});
-
-  @override
-  TakePrice get price => const TakePriceNone();
 
   /// Whether the last try found the order no longer available: the page offers no take of it any more (review of #133).
   bool get orderGone => switch (problem) {
@@ -154,78 +149,75 @@ final class TakeIdle extends TakeOrderState {
   };
 }
 
-/// The order is read by the robot that will take it (the order read again, a robot put on the coordinator, its read of the order): it can take a minute over Tor; [step] is what it does now, `null` until the first one starts, and [slow] says it has run for a while.
+/// The order is read by the robot that will take it (the order read again, a robot put on the coordinator, its read of the order), then its price compared with the Bull wallet's (#249): it can take a minute over Tor; [step] is what it does now, `null` until the first one starts, and [slow] says it has run for a while.
 ///
-/// [previous] is the read the user saw, when the confirmation found the order changed or its preparation gone and the order is read again: it stays shown meanwhile, with [price], its comparison; [changed] says the order changed, which the screen says at once.
+/// [changed] says that the confirmation found the order changed and reads it again, which the screen says at once.
 final class TakePreparing extends TakeOrderState {
   final TakeStep? step;
   final bool slow;
-  final PreparedTake? previous;
   final bool changed;
-  @override
-  final TakePrice price;
 
-  const TakePreparing({
-    this.step,
-    this.slow = false,
-    this.previous,
-    this.changed = false,
-    this.price = const TakePriceNone(),
-  });
+  const TakePreparing({this.step, this.slow = false, this.changed = false});
 }
 
-/// The robot read the order: the order details show [prepared], and the user goes on (« Continue », then « Store your garage key » and its « Done ») or goes back.
+/// The robot read the order and the Bull wallet's price was compared with it (#319): what the user is shown before the take, if anything ([somethingToRead]), and what « Continue » then sends.
 ///
-/// [previous] is the read the user saw before, when the order changed at the confirmation, or when a read made again after its preparation was gone shows it otherwise: the rows that differ from it are marked.
-/// [price] is the comparison of [prepared] with the Bull wallet's price (#249), read once this state is shown.
+/// [changes] are the terms the read gives otherwise than what the user saw ([TakeChanges]); [orderChanged] says this is the read made again after the confirmation found the order changed. [price] is the comparison of [prepared] with the Bull wallet's price, its verdict always known when this state comes: [TakePriceReading] only while « Retry » reads it again.
 final class TakeReady extends TakeOrderState {
   final PreparedTake prepared;
-  final PreparedTake? previous;
-  @override
+  final List<TakeChange> changes;
+  final bool orderChanged;
   final TakePrice price;
 
   const TakeReady(
     this.prepared, {
-    this.previous,
+    this.changes = const [],
+    this.orderChanged = false,
     this.price = const TakePriceNone(),
   });
 
-  /// Whether the order changed since the read the user had seen.
-  bool get changed => previous != null;
+  /// Whether the order changed since what the user saw: « The order changed. ».
+  bool get changed => orderChanged || changes.isNotEmpty;
+
+  /// What the comparison with the Bull wallet's price says to the taker ([TakenPriceShown]): nothing within the threshold or on the taker's side.
+  TakenPriceShown get priceShown =>
+      TakenPriceCheck.shownOf(price.shownCheck, prepared.terms.role);
+
+  /// The maker's description, `null` when the read has none or only spaces.
+  String? get description => switch (prepared.description) {
+    final text? when text.trim().isNotEmpty => text,
+    _ => null,
+  };
+
+  /// Whether the user is shown something before the take (#319, decided on 2026-11-28, on mock-ups): a line of the comparison (the red alert, « Price not checked », « not quoted »), a change, or the maker's description. Nothing else: a price within the threshold or in the taker's favour, the bond, the figures read within the tolerances, the time of the read, the maker, a range's amount, a fresh robot.
+  bool get somethingToRead =>
+      priceShown != TakenPriceShown.nothing || changed || description != null;
+
+  TakeReady _withPrice(TakePrice price) => TakeReady(
+    prepared,
+    changes: changes,
+    orderChanged: orderChanged,
+    price: price,
+  );
 }
 
 /// The take of [prepared] is confirmed and runs (the order read again by the same robot, then the take sent); [step] is what it does now, and [slow] says it has run for a while.
-///
-/// [price] is the comparison the user saw at « Continue », still drawn.
 final class TakeConfirming extends TakeOrderState {
   final PreparedTake prepared;
   final TakeStep? step;
   final bool slow;
-  @override
-  final TakePrice price;
 
-  const TakeConfirming(
-    this.prepared, {
-    this.step,
-    this.slow = false,
-    this.price = const TakePriceNone(),
-  });
+  const TakeConfirming(this.prepared, {this.step, this.slow = false});
 }
 
 /// The take was sent and started a trade, resumed one, or its outcome is unknown, or the order already had an open trade here: the trade of [record] is the screen to show (the watch of the trade resolves an unknown outcome).
 ///
-/// [prepared] is the read the take was sent on, which stays shown until the trade's screen opens, with [price], its comparison.
+/// [prepared] is the read the take was sent on, `null` for an open trade found here: its [PreparedTake.freshRobot] is said on the bond's page (#319).
 final class TakeSent extends TakeOrderState {
   final TradeRecord record;
   final PreparedTake? prepared;
-  @override
-  final TakePrice price;
 
-  const TakeSent(
-    this.record, {
-    this.prepared,
-    this.price = const TakePriceNone(),
-  });
+  const TakeSent(this.record, {this.prepared});
 }
 
 /// Why a take did not happen, as a type: the screen words it, never with a coordinator's text.
@@ -250,12 +242,12 @@ final class TakeWasNotMade extends TakeProblem {
 
 /// Takes one order of the book for a fresh robot of this device, in two steps (#88, #119): the only caller of [TakeOrderUsecase], which the locator gives it as [TakeCalls].
 ///
-/// [take] prepares (« Take Order »): the order read by the robot that will take it, which the order details then show ([TakeReady]); [confirm] sends the take of what the user saw (« Done » of « Store your garage key », after « Continue »); [back] abandons it (« Go back », of either).
+/// [take] prepares (« Take Order »): the order read by the robot that will take it, then its price compared with the Bull wallet's, before [TakeReady] says whether there is something to read (#319); [confirm] sends the take of that read (at once when there is nothing to read, after the reminder of the external Garage Key when the trade uses it, else « Continue » of the dialog); [back] abandons it (« Go back »).
 /// One step runs at a time: a second [take] or [confirm] while one runs, or after the take was sent, does nothing, so a double tap sends one request; an order found gone is not prepared again.
-/// Nothing is confirmed by itself: when the confirmation finds the order changed ([TakeOrderChanged]) or its preparation gone ([TakePreparationGone]), the order is prepared again, once, and its new figures wait for the user, the read the user saw shown meanwhile when the order changed.
-/// Closing the cubit (the page left, a system back) abandons what is prepared, or the order when the last preparation failed, so that no robot stays kept for it; a confirmation that runs then is left to finish, the user having confirmed it.
+/// Nothing changed is confirmed by itself: when the confirmation finds the order changed ([TakeOrderChanged]) the order is prepared again and its new read waits for the user, said changed; when it finds its preparation gone ([TakePreparationGone]) it is prepared again, said changed when the new read shows the order otherwise ([TakeChanges.afterRead]), once per « Take Order »: gone a second time, the take stops, said not made.
+/// Closing the cubit (the page left, a system back) abandons what is prepared, or the order when the last preparation failed or one runs, so that no robot stays kept for it; a confirmation that runs then is left to finish, the user having confirmed it.
 ///
-/// The owner's payment rule before the take (#249, slice 4; design note `docs/design/phase-3-taken-order-price-check.md` § 8, point 4): once a read is shown ([TakeReady]), the coordinator's price without the premium from its terms ([TakenPriceCheck.coordinatorPrice]) is compared with the Bull wallet's through `CheckMakePriceUsecase` as it is, the Bull wallet's price read at most once per [staleAfter] per currency by this cubit, and again at each « Retry » ([retryPrice]); never when the page opens, never while the book is browsed, never for an order whose read is not shown. « Continue » pressed while it is read waits for it ([priceSettled]). The verdict is not checked again at the read that [confirm] makes: the take is sent on the very terms compared.
+/// The owner's payment rule before the take (#249, slice 4; design note `docs/design/phase-3-taken-order-price-check.md` § 8, point 4): once the order is read, before [TakeReady] comes, the coordinator's price without the premium from its terms ([TakenPriceCheck.coordinatorPrice]) is compared with the Bull wallet's through `CheckMakePriceUsecase` as it is, the Bull wallet's price read at most once per [staleAfter] per currency by this cubit, and again at each « Retry » ([retryPrice]); never when the page opens, never while the book is browsed. « Take Order » stays busy until its verdict, bounded by the read itself (`ReadWalletRateUsecase.readBound`, a price that cannot be read being « Price not checked »). The verdict is not checked again at the read that [confirm] makes: the take is sent on the very terms compared.
 class TakeOrderCubit extends Cubit<TakeOrderState> {
   /// After how long a step that runs is said to be still waiting, as the robot panel of the Garage does (`RobotCoordinatorCubit.stillWaitingAfter`).
   static const stillWaitingAfter = Duration(seconds: 30);
@@ -288,6 +280,9 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
   /// The amount of the range the take is for, kept for a preparation made again.
   TakeAmount? _amount;
 
+  /// How many times a confirmation found its preparation gone since « Take Order »: the order is read again once, never in a loop with no gesture of the user.
+  int _foundGone = 0;
+
   /// The Bull wallet's price compared with the read's (#249), where the wallet's port was lent; `null` compares nothing.
   final CheckTakePrice? _checkPrice;
   final DateTime Function() _now;
@@ -295,11 +290,8 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
   /// The last read of the Bull wallet's price of each currency (by its RoboSats id): when it came, and the check it gave; a read [staleAfter] old or more is forgotten at the next read.
   final Map<int, ({DateTime at, MakePriceCheck check})> _lastPrices = {};
 
-  /// Bumped at each comparison started and at each read no longer shown, so that an answer for a read no longer shown is dropped.
+  /// Bumped at each « Retry » and when the read shown is left, so that an answer for a read no longer shown is dropped.
   int _priceRead = 0;
-
-  /// The read of the Bull wallet's price that runs, if one does ([priceSettled]).
-  Future<MakePriceCheck>? _priceReading;
 
   TakeOrderCubit(
     this.order,
@@ -343,39 +335,33 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
     Err() => true,
   };
 
-  /// Prepares the take of the order (« Take Order »), for [amount] when it has a range: the robot that will take it reads the order, which the order details then show.
+  /// Prepares the take of the order (« Take Order »), for [amount] when it has a range: the robot that will take it reads the order, the Bull wallet's price is compared with it, then [TakeReady] says what there is to read.
   Future<void> take({TakeAmount? amount}) async {
     final current = state;
     if (isClosed || current is! TakeIdle || current.orderGone) return;
     _amount = amount;
-    final next = await _prepared(previous: null, changed: false);
-    if (!isClosed) emit(next);
-    await _readPrice();
+    _foundGone = 0;
+    await _read(previous: null, changed: false);
   }
 
-  /// Sends the take of the order as it was read and shown ([TakeReady]): « Done » of « Store your garage key ».
+  /// Sends the take of the order as it was read ([TakeReady]): at once when there is nothing to read, else « Continue » of the dialog, after « Done » of « Store your garage key » for the external Garage Key; never while « Retry » reads the Bull wallet's price again.
   ///
   /// [password], for a protected order (#245), is the password the user typed, held as its hash only and passed on, never kept here; without it nothing is sent for such an order, the screen having said why. For an order without a password it is never sent.
   Future<void> confirm({OrderPassword? password}) async {
     final current = state;
     if (isClosed || current is! TakeReady) return;
+    if (current.price is TakePriceReading) return;
     final prepared = current.prepared;
     if (prepared.order.hasPassword && password == null) return;
-    // A comparison still read is no longer awaited: its answer would be of a read the confirmation moves on from.
     _priceRead++;
-    final price = switch (current.price) {
-      TakePriceReading(:final shown?) => TakePriceChecked(shown),
-      TakePriceReading() => const TakePriceNone(),
-      final other => other,
-    };
-    emit(TakeConfirming(prepared, price: price));
+    emit(TakeConfirming(prepared));
     _startWaiting();
     final result = await _calls.confirm(
       prepared,
       password: prepared.order.hasPassword ? password : null,
       onStep: (step) {
         if (!isClosed && state is TakeConfirming) {
-          emit(TakeConfirming(prepared, step: step, slow: _slow, price: price));
+          emit(TakeConfirming(prepared, step: step, slow: _slow));
         }
       },
     );
@@ -386,39 +372,28 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
       return;
     }
     switch (result) {
-      // Read again by the robot, the order is no longer the one shown: prepared again, once, the read the user saw kept on screen meanwhile; never confirmed by itself.
-      // The new read is compared anew once shown, from the Bull wallet's price already read when it is less than [staleAfter] old.
+      // Read again by the robot, the order is no longer the one shown: prepared again, said changed, and its new read waits for the user; never confirmed by itself.
+      // The new read is compared anew, from the Bull wallet's price already read when it is less than [staleAfter] old.
       case Err(failure: TakeOrderChanged()):
-        final next = await _prepared(
-          previous: prepared,
-          changed: true,
-          price: price,
-        );
-        if (!isClosed) emit(next);
-        await _readPrice();
-      // The preparation is gone (its key changed, or another one replaced it): prepared again, once, said changed when the new read shows the order otherwise.
-      case Err(failure: TakePreparationGone()):
-        final next = await _prepared(
-          previous: prepared,
-          changed: false,
-          price: price,
-        );
-        if (!isClosed) emit(next);
-        await _readPrice();
+        await _read(previous: prepared, changed: true);
+      // The preparation is gone (its key changed, or another one replaced it): prepared again, once per « Take Order », said changed when the new read shows the order otherwise.
+      case Err(failure: TakePreparationGone()) when _foundGone == 0:
+        _foundGone++;
+        await _read(previous: prepared, changed: false);
       case Err(failure: final refusal):
         emit(_refused(refusal));
       case Ok(value: TakeNotMade(:final refusal)):
         emit(TakeIdle(problem: TakeWasNotMade(refusal)));
       case Ok(value: final TakeStarted sent):
-        emit(TakeSent(sent.record, prepared: prepared, price: price));
+        emit(TakeSent(sent.record, prepared: prepared));
       case Ok(value: final TakeResumed sent):
-        emit(TakeSent(sent.record, prepared: prepared, price: price));
+        emit(TakeSent(sent.record, prepared: prepared));
       case Ok(value: final TakeOutcomeUnknown sent):
-        emit(TakeSent(sent.record, prepared: prepared, price: price));
+        emit(TakeSent(sent.record, prepared: prepared));
     }
   }
 
-  /// Goes back from the order as it was read (« Go back », or « Go back » of « Store your garage key »): its preparation is abandoned, nothing is sent.
+  /// Goes back from the order as it was read (« Go back » of the dialog, a tap outside it, a system back, or « Go back » of « Store your garage key »): its preparation is abandoned, nothing is sent.
   void back() {
     final current = state;
     if (isClosed || current is! TakeReady) return;
@@ -427,7 +402,7 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
     emit(const TakeIdle());
   }
 
-  /// « Retry » of « Price not checked »: the Bull wallet's price read once more, « Price not checked » still drawn meanwhile with « Retry » not offered; never while a read runs, never once « Continue » moved on.
+  /// « Retry » of « Price not checked »: the Bull wallet's price read once more, « Price not checked » still drawn meanwhile with « Retry » not offered and « Continue » waiting; never while a read runs, never once « Continue » moved on.
   Future<void> retryPrice() async {
     final current = state;
     if (isClosed ||
@@ -436,111 +411,55 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
         current.price.shownCheck is! MakePriceUnverified) {
       return;
     }
-    await _readPrice(again: true);
-  }
-
-  /// When the Bull wallet's price is being read for the read shown: the end of that read, for « Continue » pressed meanwhile; at once otherwise. Bounded by the read itself, which the shell stops after 15 s (`ReadWalletRateUsecase.readBound`).
-  Future<void> priceSettled() async {
-    while (!isClosed && state.price is TakePriceReading) {
-      final reading = _priceReading;
-      if (reading == null) return;
-      // The read's own continuation, registered first, shows its answer before this one runs.
-      await reading;
+    final read = ++_priceRead;
+    emit(current._withPrice(TakePriceReading(shown: current.price.shownCheck)));
+    final price = await _priceOf(current.prepared, again: true);
+    final shown = state;
+    if (isClosed ||
+        read != _priceRead ||
+        shown is! TakeReady ||
+        !identical(shown.prepared, current.prepared)) {
+      return;
     }
+    emit(shown._withPrice(price));
   }
 
-  /// What the order page shows of the comparison now ([TakenPriceShown]), for the taker of the read shown; nothing while no read is shown.
-  TakenPriceShown get priceShown {
-    final read = switch (state) {
-      TakeReady(:final prepared) || TakeConfirming(:final prepared) => prepared,
-      TakePreparing(:final previous) => previous,
-      TakeSent(:final prepared) => prepared,
-      TakeIdle() => null,
-    };
-    if (read == null) return TakenPriceShown.nothing;
-    return TakenPriceCheck.shownOf(state.price.shownCheck, read.terms.role);
-  }
-
-  /// The read shown compared with the Bull wallet's price, once [TakeReady] shows it and where the wallet's port was lent: from the last read for its currency when it is less than [staleAfter] old (nothing is sent then), else read; [again] (« Retry ») always reads. A coordinator's price that gives no figure (a premium of −100 %) is « Price not checked », nothing read.
-  Future<void> _readPrice({bool again = false}) async {
+  /// The comparison of [prepared] with the Bull wallet's price, where the wallet's port was lent ([TakePriceNone] otherwise): from the last read for its currency when it is less than [staleAfter] old (nothing is sent then), else read; [again] (« Retry ») always reads. A coordinator's price that gives no figure (a premium of −100 %) is « Price not checked », nothing read.
+  Future<TakePrice> _priceOf(PreparedTake prepared, {bool again = false}) async {
     final check = _checkPrice;
-    final current = state;
-    if (check == null || isClosed || current is! TakeReady) return;
-    final prepared = current.prepared;
+    if (check == null) return const TakePriceNone();
     final terms = prepared.terms;
     final currency = terms.currency;
     final coordinatorPrice = TakenPriceCheck.coordinatorPrice(terms);
     if (coordinatorPrice == null) {
-      _priceRead++;
-      emit(
-        TakeReady(
-          prepared,
-          previous: current.previous,
-          price: TakePriceChecked(
-            MakePriceCheck.of(
-              currency: currency,
-              coordinatorPrice: 0,
-              wallet: const P2pWalletRateUnavailable(),
-            ),
-          ),
+      return TakePriceChecked(
+        MakePriceCheck.of(
+          currency: currency,
+          coordinatorPrice: 0,
+          wallet: const P2pWalletRateUnavailable(),
         ),
       );
-      return;
     }
     final now = _now();
     _lastPrices.removeWhere((_, last) => now.difference(last.at) >= staleAfter);
     final last = _lastPrices[currency.id];
     if (!again && last != null) {
-      _priceRead++;
       final kept = MakePriceSeen.of(
         currency: currency,
         coordinatorPrice: coordinatorPrice,
         check: last.check,
       ).checkAt(coordinatorPrice);
-      if (kept != null) {
-        emit(
-          TakeReady(
-            prepared,
-            previous: current.previous,
-            price: TakePriceChecked(kept),
-          ),
-        );
-        return;
-      }
+      if (kept != null) return TakePriceChecked(kept);
     }
-    final read = ++_priceRead;
-    emit(
-      TakeReady(
-        prepared,
-        previous: current.previous,
-        price: TakePriceReading(shown: current.price.shownCheck),
-      ),
-    );
-    final reading = _checked(check, currency, coordinatorPrice);
-    _priceReading = reading;
-    final result = await reading;
-    if (identical(_priceReading, reading)) _priceReading = null;
-    if (isClosed) return;
+    final result = await _checked(check, currency, coordinatorPrice);
     // Kept for the next comparison of the currency even when the read it was for is no longer shown: a read made is never made again within [staleAfter].
-    _lastPrices[currency.id] = (at: _now(), check: result);
-    final shown = state;
-    if (read != _priceRead ||
-        shown is! TakeReady ||
-        !identical(shown.prepared, prepared)) {
-      return;
-    }
-    emit(
-      TakeReady(
-        prepared,
-        previous: shown.previous,
-        price: TakePriceChecked(result),
-      ),
-    );
+    if (!isClosed) _lastPrices[currency.id] = (at: _now(), check: result);
+    return TakePriceChecked(result);
   }
 
-  /// [check] of [coordinatorPrice] for [currency], a read that throws (an `Error`, a bug of the price's service, or anything else it never answers with) taken as a price that could not be read: « Price not checked », with « Retry », and « Continue » never waiting on it again (#270).
+  /// [check] of [coordinatorPrice] for [currency], a read that throws (an `Error`, a bug of the price's service, or anything else it never answers with) taken as a price that could not be read: « Price not checked », with « Retry », and « Take Order » never waiting on it again (#270).
   ///
-  /// A declared exception to the rule that an `Error` is never caught (`AGENTS.md`, rule 11): « Continue » must never stay waiting on a read that failed. What was thrown is caught here only and reported to the zone with its stack, as is, nothing added to it, as the trade's use cases report what a callback throws, so that the bug still surfaces.
+  /// A declared exception to the rule that an `Error` is never caught (`AGENTS.md`, rule 11): « Take Order » must never stay waiting on a read that failed. What was thrown is caught here only and reported to the zone with its stack, as is, nothing added to it, as the trade's use cases report what a callback throws, so that the bug still surfaces.
   Future<MakePriceCheck> _checked(
     CheckTakePrice check,
     RobosatsCurrency currency,
@@ -558,29 +477,18 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
     }
   }
 
-  /// The state after a preparation: [TakePreparing] meanwhile, with [previous], the read the user saw, when the order is read again, and [changed] when it is because it changed.
+  /// Reads the order with the robot that will take it, then its price compared with the Bull wallet's, [TakePreparing] meanwhile, said [changed] when the confirmation found the order changed; then [TakeReady], or why it stopped.
   ///
-  /// The new read is said changed when [changed], or when it shows the order otherwise than [previous] ([PreparedTake.showsTheSameAs]).
-  ///
-  /// [price] is the comparison of [previous], drawn with it meanwhile.
-  Future<TakeOrderState> _prepared({
+  /// [previous] is the read the user was shown, when the order is read again: the new read's changes are counted from it ([TakeChanges.afterRead]); from the order page otherwise ([PreparedTake.changes]).
+  Future<void> _read({
     required PreparedTake? previous,
     required bool changed,
-    TakePrice price = const TakePriceNone(),
   }) async {
-    emit(TakePreparing(previous: previous, changed: changed, price: price));
+    emit(TakePreparing(changed: changed));
     _startWaiting();
     void onStep(TakeStep step) {
       if (!isClosed && state is TakePreparing) {
-        emit(
-          TakePreparing(
-            step: step,
-            slow: _slow,
-            previous: previous,
-            changed: changed,
-            price: price,
-          ),
-        );
+        emit(TakePreparing(step: step, slow: _slow, changed: changed));
       }
     }
 
@@ -592,7 +500,7 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
       // The page was left during that read: nothing is prepared, no robot reserved.
       if (isClosed) {
         _stillWaiting?.cancel();
-        return state;
+        return;
       }
     }
     final prepareUnlisted = _calls.prepareUnlisted;
@@ -610,24 +518,44 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
             onStep: onStep,
             garageRobot: garageRobot,
           );
-    _stillWaiting?.cancel();
     if (isClosed) {
+      _stillWaiting?.cancel();
       // The page was left while the order was read: what was prepared is abandoned at once.
       if (result case Ok(value: final prepared)) _calls.abandon(prepared);
-      return state;
+      return;
     }
-    return switch (result) {
-      Ok(value: final prepared) => TakeReady(
-        prepared,
-        previous:
-            previous != null && (changed || !prepared.showsTheSameAs(previous))
-            ? previous
-            : null,
-      ),
+    final PreparedTake prepared;
+    switch (result) {
+      case Ok(:final value):
+        prepared = value;
       // Abandoned while it ran, or another order prepared meanwhile: nothing to say.
-      Err(failure: TakePreparationGone()) => const TakeIdle(),
-      Err(failure: final refusal) => _refused(refusal),
-    };
+      case Err(failure: TakePreparationGone()):
+        _stillWaiting?.cancel();
+        emit(const TakeIdle());
+        return;
+      case Err(failure: final refusal):
+        _stillWaiting?.cancel();
+        emit(_refused(refusal));
+        return;
+    }
+    // The verdict of the Bull wallet's price before anything is shown or sent, « Take Order » busy meanwhile (#319).
+    final price = await _priceOf(prepared);
+    _stillWaiting?.cancel();
+    if (isClosed) {
+      // The page was left while the price was read: what was prepared is abandoned at once.
+      _calls.abandon(prepared);
+      return;
+    }
+    emit(
+      TakeReady(
+        prepared,
+        changes: previous == null
+            ? prepared.changes
+            : TakeChanges.afterRead(previous, prepared),
+        orderChanged: changed,
+        price: price,
+      ),
+    );
   }
 
   /// The state after a [refusal] of either step.
@@ -649,23 +577,10 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
       _slow = true;
       if (isClosed) return;
       switch (state) {
-        case TakePreparing(
-          :final step,
-          :final previous,
-          :final changed,
-          :final price,
-        ):
-          emit(
-            TakePreparing(
-              step: step,
-              slow: true,
-              previous: previous,
-              changed: changed,
-              price: price,
-            ),
-          );
-        case TakeConfirming(:final prepared, :final step, :final price):
-          emit(TakeConfirming(prepared, step: step, slow: true, price: price));
+        case TakePreparing(:final step, :final changed):
+          emit(TakePreparing(step: step, slow: true, changed: changed));
+        case TakeConfirming(:final prepared, :final step):
+          emit(TakeConfirming(prepared, step: step, slow: true));
         case _:
           break;
       }

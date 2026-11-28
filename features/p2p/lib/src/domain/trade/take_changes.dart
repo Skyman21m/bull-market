@@ -7,7 +7,7 @@ import 'trade_tolerances.dart';
 
 /// A term of an order that the read a take is sent on may give otherwise than what the user saw, and that the user may accept, once shown, with « Continue » (#319, decided on 2026-11-28, on mock-ups).
 ///
-/// Only these: a difference in anything else the take checks (the coordinator, the order's number, its type, its currency, its maker, its bond size, its escrow duration, whether it is priced in sats) is not the same order, and the take is refused ([TakeChanges.sameOrder]).
+/// Only these: a difference in anything else the take checks (the coordinator, the order's number, its type, its currency, its maker, its bond size, its escrow duration, whether it has a range, whether it is priced in sats) is not the same order, and the take is refused ([TakeChanges.sameOrder]).
 enum TakeTerm {
   /// The premium: the maker's for an order priced against the market, exactly; for an order priced in sats, the coordinator's at its price now, beyond [TradeTolerances.price] ([TakenPriceCheck.premiumMovedFrom]).
   premium,
@@ -79,7 +79,7 @@ final class TakeChangedFromRead extends TakeChange {
 
 /// The one place that says what of an order may change before a take and what may not (#319): `TakeOrderUsecase` refuses a read that is not [sameOrder], and lists the rest with [ofFirstRead]; `TakeOrderCubit` compares a read made again with [afterRead]. A term the take may go out on otherwise than the user saw is always listed, so that the user is shown it before « Continue ».
 abstract final class TakeChanges {
-  /// Whether [fresh] is still the order of [shown]: the same coordinator, number, type, currency, maker, bond size and escrow duration, and priced in sats exactly when [shown] is. Anything else would change the nature of the trade, or is something the book could not show honestly: the take is refused (`TakeOrderChanged`).
+  /// Whether [fresh] is still the order of [shown]: the same coordinator, number, type, currency, maker, bond size and escrow duration, with a range exactly when [shown] has one, and priced in sats exactly when [shown] is. Anything else would change the nature of the trade, or is something the book could not show honestly: the take is refused (`TakeOrderChanged`).
   static bool sameOrder(OrderFacts shown, OrderFacts fresh) =>
       fresh.coordinator == shown.coordinator &&
       fresh.id == shown.id &&
@@ -88,6 +88,7 @@ abstract final class TakeChanges {
       fresh.maker == shown.maker &&
       fresh.bondSize == shown.bondSize &&
       fresh.escrowDuration == shown.escrowDuration &&
+      fresh.isRange == shown.isRange &&
       (fresh.explicitSatoshis == null) == (shown.explicitSatoshis == null);
 
   /// The terms of [read], whose terms are [terms], that differ from [shown], the order the page showed before « Take Order », in the order the dialog says them: the premium, the sats, the payment methods, the amount, the sats of an order priced in sats. [read] is [sameOrder] as [shown]; the expiry and the taker fee, never compared with the page before #319, are not compared here either.
@@ -157,6 +158,7 @@ abstract final class TakeChanges {
     maker: order.maker,
     bondSize: order.bondSize,
     escrowDuration: order.escrowDuration,
+    isRange: order.amount is RangeOrderAmount,
     explicitSatoshis: order.explicitSatoshis,
   );
 
@@ -169,6 +171,7 @@ abstract final class TakeChanges {
     maker: order.maker,
     bondSize: order.bondSize,
     escrowDuration: order.escrowDuration,
+    isRange: order.amount is RangeOrderAmount,
     explicitSatoshis: order.explicitSatoshis,
   );
 
@@ -191,5 +194,6 @@ typedef OrderFacts = ({
   RobotHashId maker,
   BondSize bondSize,
   Duration escrowDuration,
+  bool isRange,
   Sats? explicitSatoshis,
 });

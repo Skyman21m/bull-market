@@ -89,7 +89,10 @@ final class P2pTradeRouteArgs {
   /// Every order the book of the tab received when the page was opened, for the figures of a maker's public order (`TradeScreen.book`, #182); `null` when none was received.
   final List<PublicOrder>? book;
 
-  const P2pTradeRouteArgs(this.record, {this.book});
+  /// The nickname of the fresh robot of a take just made, when it is not the robot the Garage showed (`TradeScreen.freshRobot`, #319); `null` otherwise.
+  final String? freshRobot;
+
+  const P2pTradeRouteArgs(this.record, {this.book, this.freshRobot});
 }
 
 /// What the create page needs (#181): the network of the tab, and the book's choices it starts from, as the reference's form starts from the book's (`fav`): « Buy » chosen when the book shows the orders a buyer takes, the currency the book shows first, USD when it shows any (`MakerForm.tsx:98-100`); and the coordinators the book could not reach.
@@ -391,9 +394,9 @@ final class P2pRouter {
             onOpenGarage: locator.isRegistered<GarageCubit>()
                 ? () => context.pop(P2pOrderExit.garage)
                 : null,
-            onTaken: (record) => context.pushReplacementNamed(
+            onTaken: (record, {freshRobot}) => context.pushReplacementNamed(
               tradeName,
-              extra: P2pTradeRouteArgs(record),
+              extra: P2pTradeRouteArgs(record, freshRobot: freshRobot),
             ),
             book: args.book,
             checksPayoutRate: checksPayoutRate,
@@ -409,6 +412,7 @@ final class P2pRouter {
                     extra: P2pTradeRouteArgs(record, book: args.book),
                   )
                 : null,
+            freshRobot: args.freshRobot,
           ),
         ),
       ),
@@ -603,9 +607,9 @@ final class P2pRouter {
         onOpenGarage: locator.isRegistered<GarageCubit>()
             ? () => context.pop(P2pOrderExit.garage)
             : null,
-        onTaken: (record) => context.pushReplacementNamed(
+        onTaken: (record, {freshRobot}) => context.pushReplacementNamed(
           tradeName,
-          extra: P2pTradeRouteArgs(record),
+          extra: P2pTradeRouteArgs(record, freshRobot: freshRobot),
         ),
       ),
     );

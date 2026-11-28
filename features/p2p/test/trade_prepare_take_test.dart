@@ -1,4 +1,5 @@
 import 'package:p2p/src/domain/p2p_failure.dart';
+import 'package:p2p/src/domain/trade/take_changes.dart';
 import 'package:p2p/src/domain/trade/trade_status.dart';
 import 'package:p2p/src/domain/trade/trade_take.dart';
 import 'package:p2p/src/domain/trade_record.dart';
@@ -8,7 +9,12 @@ import 'package:p2p/testing.dart'
     show ScriptedCoordinator, ScriptedFault, ScriptedRequest;
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart'
-    show CoordinatorHttpMethod, OrderType, RobotHashId, RobotIdentity;
+    show
+        CoordinatorHttpMethod,
+        OrderType,
+        PublicOrder,
+        RobotHashId,
+        RobotIdentity;
 import 'package:test/test.dart';
 
 import 'support/key_output.dart';
@@ -98,13 +104,11 @@ void main() {
     );
 
     test(
-      'a coordinator that answers the robot otherwise than the book is refused; nothing is taken, and a new preparation of the order reuses the robot',
+      'a coordinator that answers the robot with another bond size or escrow duration is refused; nothing is taken, and a new preparation of the order reuses the robot',
       () async {
         for (final (label, change) in [
-          ('premium', {'premium': '5.00'}),
           ('bond', {'bond_size': '4.00'}),
           ('escrow', {'escrow_duration': 7200}),
-          ('sats', {'satoshis_now': 110107}),
         ]) {
           final app = await TradeHarness.start();
           app.coordinator.robotView.addAll(change);
@@ -129,17 +133,48 @@ void main() {
     );
 
     test(
-      'the robot\'s sats within the tolerance of the book\'s but beyond it of the page\'s are refused',
+      'a robot\'s read with another premium, or sats beyond the tolerance, is prepared with that change from the page, for the user to see; nothing is taken (#319)',
+      () async {
+        for (final (label, change, term) in [
+          ('premium', {'premium': '5.00'}, TakeTerm.premium),
+          ('sats', {'satoshis_now': 110107}, TakeTerm.sats),
+        ]) {
+          final app = await TradeHarness.start();
+          app.coordinator.robotView.addAll(change);
+          final shown = await app.shownOrder();
+          final prepared = switch (await app.take.prepare(
+            shown,
+            network: app.network,
+          )) {
+            Ok(:final value) => value,
+            Err(:final failure) => fail('$label: not prepared: $failure'),
+          };
+          expect(prepared.changes, [
+            TakeChangedFromShown(term, shown),
+          ], reason: label);
+          expect(count(app, take), 0, reason: label);
+          expect(await app.allTrades(), isEmpty, reason: label);
+        }
+      },
+    );
+
+    test(
+      'the robot\'s sats beyond the tolerance of the page\'s are prepared as a change of the sats from the page (#319)',
       () async {
         final app = await TradeHarness.start();
         final shown = await app.shownOrder();
         // The book 1.9 % above the page, the robot's read 1.8 % above the book: 3.7 % above what the user saw.
         app.coordinator.satoshisNow = 108900;
         app.coordinator.robotView['satoshis_now'] = 110900;
-        expect(
-          await app.take.prepare(shown, network: app.network),
-          refused<TakeOrderChanged>(),
-        );
+        final prepared = switch (await app.take.prepare(
+          shown,
+          network: app.network,
+        )) {
+          Ok(:final value) => value,
+          Err(:final failure) => fail('not prepared: $failure'),
+        };
+        expect(prepared.changes, [TakeChangedFromShown(TakeTerm.sats, shown)]);
+        expect(prepared.order.satoshisNow?.value.toInt(), 110900);
         expect(count(app, take), 0);
       },
     );
@@ -355,24 +390,33 @@ void main() {
           ),
         ]) {
       test(
-        'the $label of the book read again other than the page\'s: the order changed, before any robot, in both ways of taking',
+        'the $label of the book read again other than the page\'s: a take in one step is refused before any robot; a take in two steps refuses another maker, and shows other payment methods before it is sent (#319)',
         () async {
           final app = await TradeHarness.start();
           final shown = await app.shownOrder();
           app.coordinator.bookView.addAll(book);
           app.coordinator.robotView.addAll(robot);
           expect(
-            await app.take.prepare(shown, network: app.network),
-            refused<TakeOrderChanged>(),
-          );
-          expect(
             await app.take.execute(shown, network: app.network),
             refused<TakeOrderChanged>(),
           );
           expect(count(app, ScriptedRequest.robot), 0);
+          final prepared = await app.take.prepare(shown, network: app.network);
+          if (label == 'maker') {
+            expect(prepared, refused<TakeOrderChanged>());
+            expect(count(app, ScriptedRequest.robot), 0);
+          } else {
+            expect(
+              prepared,
+              isA<Ok<PreparedTake, TakeRefusal>>().having(
+                (ok) => ok.value.changes,
+                'changes',
+                [TakeChangedFromShown(TakeTerm.paymentMethods, shown)],
+              ),
+            );
+          }
           expect(count(app, take), 0);
         },
-      );
     }
   });
 
@@ -509,13 +553,18 @@ void main() {
     });
 
     test(
-      'the robot\'s sats of the order otherwise than the book\'s are refused, at the preparation and at the confirmation',
+      'the robot\'s sats of the order otherwise than the book\'s: shown as a change at the preparation (#319), refused at the confirmation',
       () async {
         final app = await explicitOrder();
         app.coordinator.robotView['satoshis'] = 107000;
+        final shown = await app.shownOrder();
         expect(
-          await app.take.prepare(await app.shownOrder(), network: app.network),
-          refused<TakeOrderChanged>(),
+          await app.take.prepare(shown, network: app.network),
+          isA<Ok<PreparedTake, TakeRefusal>>().having(
+            (ok) => ok.value.changes.map((change) => change.term),
+            'changes',
+            contains(TakeTerm.explicitSatoshis),
+          ),
         );
         app.coordinator.robotView.clear();
         final prepared = switch (await app.take.prepare(
@@ -757,10 +806,10 @@ void main() {
       Ok(:final value) => value,
       Err(:final failure) => throw StateError('$failure'),
     };
-    for (final (label, change) in <(String, Map<String, Object?>)>[
-      ('type', {'type': 0}),
-      ('currency', {'currency': 1}),
-      ('amount', {'amount': '101.00000000'}),
+    for (final (label, change, term) in <(String, Map<String, Object?>, TakeTerm?)>[
+      ('type', {'type': 0}, null),
+      ('currency', {'currency': 1}, null),
+      ('amount', {'amount': '101.00000000'}, TakeTerm.amount),
       (
         'range',
         {
@@ -769,32 +818,56 @@ void main() {
           'min_amount': '50.00000000',
           'max_amount': '200.00000000',
         },
+        null,
       ),
-      ('payment methods', {'payment_method': 'Wise'}),
-      ('maker', {'maker_hash_id': maker.hex, 'maker_nick': maker.nickname}),
+      ('payment methods', {'payment_method': 'Wise'}, TakeTerm.paymentMethods),
+      (
+        'maker',
+        {'maker_hash_id': maker.hex, 'maker_nick': maker.nickname},
+        null,
+      ),
     ]) {
-      test('a $label otherwise than the book\'s is refused', () async {
-        final app = await TradeHarness.start();
-        app.coordinator.robotView.addAll(change);
-        expect(
-          await app.take.prepare(await app.shownOrder(), network: app.network),
-          refused<TakeOrderChanged>(),
-        );
-        expect(count(app, take), 0);
-      });
+      test(
+        term == null
+            ? 'a $label otherwise than the book\'s is refused'
+            : 'a $label otherwise than the page\'s is prepared as a change, for the user to see (#319)',
+        () async {
+          final app = await TradeHarness.start();
+          app.coordinator.robotView.addAll(change);
+          final shown = await app.shownOrder();
+          final prepared = await app.take.prepare(shown, network: app.network);
+          if (term == null) {
+            expect(prepared, refused<TakeOrderChanged>());
+          } else {
+            expect(
+              prepared,
+              isA<Ok<PreparedTake, TakeRefusal>>().having(
+                (ok) => ok.value.changes,
+                'changes',
+                [TakeChangedFromShown(term, shown)],
+              ),
+            );
+          }
+          expect(count(app, take), 0);
+        },
+      );
     }
 
     test(
-      'the robot\'s sats beyond the tolerance of the book\'s, though each is within it of the page\'s, are refused',
+      'the robot\'s sats beyond the tolerance of the book\'s, each within it of the page\'s: prepared with nothing changed, the take going out on the robot\'s read (#319)',
       () async {
         final app = await TradeHarness.start();
         final shown = await app.shownOrder();
-        // The book 1.9 % above the page, the robot's read 1.8 % below it: 3.6 % apart.
+        // The book 1.9 % above the page, the robot's read 1.8 % below it: 3.6 % apart, each within the tolerance of what the user saw.
         app.coordinator.satoshisNow = 108900;
         app.coordinator.robotView['satoshis_now'] = 104950;
         expect(
           await app.take.prepare(shown, network: app.network),
-          refused<TakeOrderChanged>(),
+          isA<Ok<PreparedTake, TakeRefusal>>().having(
+            (ok) => ok.value.changes,
+            'changes',
+            isEmpty,
+          ),
         );
         expect(count(app, take), 0);
       },
@@ -1120,32 +1193,39 @@ void main() {
     },
   );
 
-  group('PreparedTake.showsTheSameAs (second security review of #133)', () {
-    test('the same read shows the same', () async {
+  group('TakeChanges.afterRead: a read made again, compared with the read shown (#319)', () {
+    test('the same read: nothing changed', () async {
       expect(
-        (await preparedTake()).showsTheSameAs(await preparedTake()),
-        isTrue,
+        TakeChanges.afterRead(await preparedTake(), await preparedTake()),
+        isEmpty,
       );
     });
 
-    test(
-      'another taker fee alone does not: the sats shown depend on it',
-      () async {
-        expect(
-          (await preparedTake()).showsTheSameAs(await preparedTake(fee: 0.002)),
-          isFalse,
-        );
-      },
-    );
-
-    test('another price and sats alone do not', () async {
-      final figures = await preparedTake(
-        changes: {'price_now': 95000.0, 'satoshis_now': 105263},
+    test('another taker fee alone: the taker fee', () async {
+      final before = await preparedTake();
+      expect(
+        TakeChanges.afterRead(before, await preparedTake(fee: 0.002)),
+        [TakeChangedFromRead(TakeTerm.takerFee, before)],
       );
-      expect((await preparedTake()).showsTheSameAs(figures), isFalse);
     });
 
-    test('another expiry alone does not', () async {
+    test('sats moved beyond the tolerance: the sats; within it: nothing', () async {
+      final before = await preparedTake();
+      final sats = before.order.satoshisNow?.value.toInt() ?? 0;
+      final far = await preparedTake(
+        changes: {'satoshis_now': (sats * 1.03).round()},
+      );
+      final near = await preparedTake(
+        changes: {'satoshis_now': (sats * 1.01).round()},
+      );
+      expect(
+        TakeChanges.afterRead(before, far).map((c) => c.term),
+        [TakeTerm.sats],
+      );
+      expect(TakeChanges.afterRead(before, near), isEmpty);
+    });
+
+    test('another expiry alone: the expiry', () async {
       final read = await preparedTake();
       final later = await preparedTake(
         changes: {
@@ -1154,7 +1234,25 @@ void main() {
               .toIso8601String(),
         },
       );
-      expect(read.showsTheSameAs(later), isFalse);
+      expect(TakeChanges.afterRead(read, later).map((c) => c.term), [
+        TakeTerm.expiry,
+      ]);
     });
+
+    test(
+      'a change found from the page by the new read and not by the one shown is said from the page, even when the two reads are within the tolerance',
+      () async {
+        final page =
+            PublicOrder.ofRead((await preparedTake()).order) ??
+            (throw StateError('not a public order'));
+        final before = await preparedTake();
+        final change = TakeChangedFromShown(TakeTerm.sats, page);
+        final after = await preparedTake(takeChanges: [change]);
+        expect(TakeChanges.afterRead(before, after), [change]);
+        // Said by the read shown already: accepted then, not said again.
+        final seen = await preparedTake(takeChanges: [change]);
+        expect(TakeChanges.afterRead(seen, after), isEmpty);
+      },
+    );
   });
 }
