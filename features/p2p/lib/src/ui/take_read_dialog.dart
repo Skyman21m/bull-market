@@ -57,8 +57,8 @@ class TakeReadDialog extends StatelessWidget {
   /// « The order changed. » and its rows.
   static const changeBlock = ValueKey('take-read-changes');
 
-  /// How far below the top of the screen the dialog starts, as a share of the screen's height.
-  static const double _top = 0.12;
+  /// How far below the top of the screen the dialog starts, the same whatever the screen's height, so that a change of the view (a rotation, the keyboard) does not move it under the finger.
+  static const double _top = BullSpacing.xxxl + BullSpacing.xl;
 
   /// Shows the dialog for [prepared] over [context], whose [TakeOrderCubit] it follows; whether the user pressed « Continue ».
   ///
@@ -75,11 +75,11 @@ class TakeReadDialog extends StatelessWidget {
     return await showDialog<bool>(
           context: context,
           barrierColor: colors.surface.withAlpha(100),
-          builder: (dialogContext) => Dialog(
+          builder: (_) => Dialog(
             alignment: Alignment.topCenter,
-            insetPadding: EdgeInsets.fromLTRB(
+            insetPadding: const EdgeInsets.fromLTRB(
               BullSpacing.md,
-              MediaQuery.sizeOf(dialogContext).height * _top,
+              _top,
               BullSpacing.md,
               BullSpacing.lg,
             ),
@@ -183,11 +183,11 @@ class TakeReadDialog extends StatelessWidget {
             key: ObjectKey(state.price),
             child: MovedTapGuard(
               key: continueButton,
-            builder: (context, guard) => TradeButton(
-              label: l10n.p2pCommonContinue,
-              busy: reading,
-              onPressed: guard(() => Navigator.of(context).pop(true)),
-            ),
+              builder: (context, guard) => TradeButton(
+                label: l10n.p2pCommonContinue,
+                busy: reading,
+                onPressed: guard(() => Navigator.of(context).pop(true)),
+              ),
             ),
           ),
         ],
