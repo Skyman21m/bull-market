@@ -936,7 +936,7 @@ void main() {
       );
 
       testWidgets(
-        'the red alert that « Retry » brings after the dialog opened moves « Continue »: a tap at once is ignored, the next one after the delay goes on',
+        'the red alert that « Retry » brings after the dialog opened: a tap on « Continue » at once is ignored, moved or not, the next one after the delay goes on',
         (tester) async {
           final journey = await _Journey.start(
             tester,
@@ -951,13 +951,11 @@ void main() {
           final held = journey.wallet.rateHeld = Completer();
           await journey.tap(find.byKey(PriceCheckLines.retryButton));
           await tester.pump(MovedTapGuard.afterMove);
-          final before = tester.getTopLeft(journey.continueButton);
           held.complete();
           await tester.pump();
           await tester.pump();
           expect(find.text(journey.l10n.p2pTakePriceAgainst), findsOneWidget);
-          expect(tester.getTopLeft(journey.continueButton), isNot(before));
-          // Aimed at what stood there a moment before: nothing opens.
+          // A new comparison arms the guard, whether its lines moved « Continue » or not (in French the two alerts take the same room): a tap at once was aimed at what stood there before, nothing opens.
           await tester.tap(journey.continueButton);
           await tester.pump();
           expect(find.byType(StoreTokenDialog), findsNothing);

@@ -27,7 +27,7 @@ import 'widgets/word_fit_text.dart';
 ///
 /// In this order: the comparison with the Bull wallet's price (#249: the red alert in two lines with its figures, « Price not checked » with « Retry », or the grey « not quoted » line; the explanation of an alert folded behind « Show details »), then « The order changed. » with each term changed, its old value struck through and its new one in the warning colour ([TakeChange]), then the maker's description, neutral. Its title is the reference's « Order description » when the description is alone, « Before taking the order » otherwise; the description alone is the reference's dialog, its words only.
 ///
-/// « Continue » pops `true`; « Go back », a tap outside or a system back pops `false` (the page then abandons the read). « Continue » waits while « Retry » reads the Bull wallet's price, and a tap on it is ignored for a moment just after the dialog appears or a line moved it ([MovedTapGuard]): a line can still come after it opens, the answer of « Retry ». The dialog follows the take's state while it is open, and closes as gone back should the read it was opened on no longer be the one ready.
+/// « Continue » pops `true`; « Go back », a tap outside or a system back pops `false` (the page then abandons the read). « Continue » waits while « Retry » reads the Bull wallet's price, and a tap on it is ignored for a moment just after the dialog appears, a line moved it, or a new comparison came ([MovedTapGuard]): a line can still come after it opens, the answer of « Retry ». The dialog follows the take's state while it is open, and closes as gone back should the read it was opened on no longer be the one ready.
 class TakeReadDialog extends StatelessWidget {
   /// The read the dialog was opened on.
   final PreparedTake prepared;
@@ -57,7 +57,12 @@ class TakeReadDialog extends StatelessWidget {
   /// « The order changed. » and its rows.
   static const changeBlock = ValueKey('take-read-changes');
 
+  /// How far below the top of the screen the dialog starts, as a share of the screen's height.
+  static const double _top = 0.12;
+
   /// Shows the dialog for [prepared] over [context], whose [TakeOrderCubit] it follows; whether the user pressed « Continue ».
+  ///
+  /// The look of `BullDialog`, a little wider (the mock-ups' « C »), and held at the top of the screen rather than centred, so that what opens in it (« Show details ») grows downwards: the link and the alert above it stay under the finger, and only « Go back » and « Continue » move, « Continue » ignoring a tap for a moment then ([MovedTapGuard]).
   static Future<bool> show(
     BuildContext context, {
     required PreparedTake prepared,
@@ -66,15 +71,34 @@ class TakeReadDialog extends StatelessWidget {
     required DateTime Function() now,
   }) async {
     final cubit = context.read<TakeOrderCubit>();
-    return await BullDialog.show<bool>(
+    final colors = context.bull;
+    return await showDialog<bool>(
           context: context,
-          builder: (_) => BlocProvider.value(
-            value: cubit,
-            child: TakeReadDialog(
-              prepared: prepared,
-              order: order,
-              takerFee: takerFee,
-              now: now,
+          barrierColor: colors.surface.withAlpha(100),
+          builder: (dialogContext) => Dialog(
+            alignment: Alignment.topCenter,
+            insetPadding: EdgeInsets.fromLTRB(
+              BullSpacing.md,
+              MediaQuery.sizeOf(dialogContext).height * _top,
+              BullSpacing.md,
+              BullSpacing.lg,
+            ),
+            backgroundColor: colors.background,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+              side: BorderSide(color: colors.secondaryFixedDim),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(BullSpacing.md),
+              child: BlocProvider.value(
+                value: cubit,
+                child: TakeReadDialog(
+                  prepared: prepared,
+                  order: order,
+                  takerFee: takerFee,
+                  now: now,
+                ),
+              ),
             ),
           ),
         ) ??
@@ -154,12 +178,16 @@ class TakeReadDialog extends StatelessWidget {
             onPressed: () => Navigator.of(context).pop(false),
           ),
           const Gap(BullSpacing.sm),
-          MovedTapGuard(
-            key: continueButton,
+          // A new guard for each comparison shown: an alert that « Retry » brings starts the delay even where it moves nothing.
+          KeyedSubtree(
+            key: ObjectKey(state.price),
+            child: MovedTapGuard(
+              key: continueButton,
             builder: (context, guard) => TradeButton(
               label: l10n.p2pCommonContinue,
               busy: reading,
               onPressed: guard(() => Navigator.of(context).pop(true)),
+            ),
             ),
           ),
         ],
