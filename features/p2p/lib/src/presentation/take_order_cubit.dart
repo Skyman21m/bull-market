@@ -425,7 +425,10 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
   }
 
   /// The comparison of [prepared] with the Bull wallet's price, where the wallet's port was lent ([TakePriceNone] otherwise): from the last read for its currency when it is less than [staleAfter] old (nothing is sent then), else read; [again] (« Retry ») always reads. A coordinator's price that gives no figure (a premium of −100 %) is « Price not checked », nothing read.
-  Future<TakePrice> _priceOf(PreparedTake prepared, {bool again = false}) async {
+  Future<TakePrice> _priceOf(
+    PreparedTake prepared, {
+    bool again = false,
+  }) async {
     final check = _checkPrice;
     if (check == null) return const TakePriceNone();
     final terms = prepared.terms;

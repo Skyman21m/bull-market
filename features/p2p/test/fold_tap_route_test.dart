@@ -18,6 +18,7 @@ import 'package:p2p/src/domain/usecases/trade/make_order_usecase.dart';
 import 'package:p2p/src/p2p_router.dart';
 import 'package:p2p/src/ui/coordinator_details_dialog.dart'
     show CoordinatorBadge;
+import 'package:p2p/src/ui/take_read_dialog.dart';
 import 'package:p2p/src/ui/trade/pay_confirmation_card.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
@@ -535,7 +536,7 @@ final class _TakerCoordinators implements CoordinatorTransport {
   }
 }
 
-/// A buy order of the book, 100 USD at +3.5 %, taken by the user's gestures (the order tapped, « Take Order », « Continue », « Done »): its trade screen at the taker's bond; the view at 390 × 490, the confirmation not yet opened.
+/// A buy order of the book, 100 USD at +3.5 %, taken by the user's gestures (the order tapped, « Take Order », « Done » of « Store your garage key », with « Continue » of the dialog before the take between them for [atContinue], #319): its trade screen at the taker's bond; the view at 390 × 490, the confirmation not yet opened.
 Future<_Confirmation> _taker(
   WidgetTester tester, {
   Locale locale = const Locale('en'),
@@ -560,7 +561,9 @@ Future<_Confirmation> _taker(
         ..currency = 1
         ..premium = 3.5
         ..satoshisNow = 134834
-        ..price = double.parse((1e10 / 134834).toStringAsPrecision(5));
+        ..price = double.parse((1e10 / 134834).toStringAsPrecision(5))
+        // With [atContinue], something to read before the take, its dialog shown (#319); without, nothing: « Store your garage key » at once.
+        ..description = atContinue == null ? null : 'Revolut only.';
   final wallet = FakeP2pWalletPort(Ok(Sats.fromInt(5000000)))
     ..rate = P2pWalletRateRead(71657);
   final locator = GetIt.asNewInstance();
@@ -610,10 +613,8 @@ Future<_Confirmation> _taker(
   await tap(find.text(l10n.p2pTakeOrder));
   if (atContinue != null) {
     await atContinue(l10n, (by) => clock = clock.add(by));
-  } else {
-    await waitFor(find.text(l10n.p2pTakerBond));
-    await tap(find.text(l10n.p2pCommonContinue));
   }
+  await waitFor(find.text(l10n.p2pCommonDone));
   await settle(tester);
   await tap(find.text(l10n.p2pCommonDone));
   await settle(tester);
@@ -1453,22 +1454,17 @@ void main() {
     }
   });
 
-  group('« Continue » before a take (security review of #291, B1)', () {
-    // At ×2 « Continue » is below the screen once the read's card is brought into view: the user scrolls to it first.
+  group('« Continue » before a take (security review of #291, B1; #319)', () {
     for (final (height, scale) in const [(800.0, 1.0)]) {
       testWidgets(
-        '390 × $height, the text ×$scale: the robot\'s read shown (the card brought into view, 300 ms), then « Continue » tapped 300 ms after the read goes on: « Continue » starts no delay when it appears (`armsWhenShown: false`)',
+        '390 × $height, the text ×$scale: the dialog before the take shown, « Continue » tapped every 200 ms from 300 ms after it appears: ignored until the delay of its guard is over, then it goes on (`armsWhenShown`)',
         (tester) async {
           await _taker(
             tester,
             atContinue: (l10n, advance) async {
               await _size(tester, height: height, scale: scale);
-              final go = find.byWidgetPredicate(
-                (widget) =>
-                    widget is TradeButton &&
-                    widget.label == l10n.p2pCommonContinue,
-              );
-              // From the frame « Continue » is shown, the read with it.
+              final go = find.byKey(TakeReadDialog.continueButton);
+              // From the frame « Continue » is shown, the dialog with it.
               var frames = 0;
               while (go.evaluate().isEmpty) {
                 advance(const Duration(milliseconds: 16));
@@ -1476,32 +1472,25 @@ void main() {
                 frames++;
                 if (frames > 4000) fail('no read');
               }
-              final busyAtFirst = tester.widget<TradeButton>(go).busy;
               final outcomes = <int, bool>{};
               var elapsed = 0;
               for (final ms in const [300, 500, 700, 900]) {
                 await tester.pump(Duration(milliseconds: ms - elapsed));
-                if (ms == 300) {
-                  await tester.ensureVisible(go);
-                  await tester.pump();
-                }
                 await tester.tapAt(tester.getCenter(go));
                 await tester.pump(const Duration(milliseconds: 16));
                 await tester.pump(const Duration(milliseconds: 16));
                 elapsed = ms + 32;
-                // Gone on: « Store your garage key » shown over the page, or « Continue » gone.
-                final went =
-                    go.evaluate().isEmpty ||
-                    find.text(l10n.p2pCommonDone).evaluate().isNotEmpty ||
-                    find.byType(BottomSheet).evaluate().isNotEmpty ||
-                    find.byType(Dialog).evaluate().isNotEmpty;
+                // Gone on: « Store your garage key » shown, the dialog before the take gone.
+                final went = go.evaluate().isEmpty;
                 outcomes[ms] = went;
                 if (went) break;
               }
               debugPrint(
-                'GESTURE continue 390 × $height ×$scale: busy when shown: $busyAtFirst, went at $outcomes',
+                'GESTURE continue 390 × $height ×$scale: went at $outcomes',
               );
-              expect(outcomes[300], isTrue);
+              expect(outcomes[300], isFalse);
+              expect(outcomes[500], isFalse);
+              expect(outcomes.values.last, isTrue);
               // Back to the size the rest of the take is played at.
               await _size(tester, height: 3200);
             },

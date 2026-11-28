@@ -417,6 +417,7 @@ void main() {
           }
           expect(count(app, take), 0);
         },
+      );
     }
   });
 

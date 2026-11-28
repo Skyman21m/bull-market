@@ -194,7 +194,9 @@ Future<TradeCubit> _show(
               payout: payout,
               moneyActionRunning: (_) => moneyActionRunning,
               takeCubitFor: takeCubitFor,
-              onTaken: taken?.add,
+              onTaken: taken == null
+                  ? null
+                  : (record, {freshRobot}) => taken.add(record),
             ),
           ),
         ),

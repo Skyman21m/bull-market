@@ -1819,10 +1819,10 @@ void main() {
         await settle();
         await tester.ensureVisible(find.text(l10n.p2pTakeOrder));
         await settle();
-        // The take in two steps (#119): « Take Order » has the robot read the order, then « Continue » and « Done ».
+        // The take (#119, #319): « Take Order » has the robot read the order and the Bull wallet's price compared, then the dialog before the take, its « Continue » and « Done ».
         await tester.tap(find.text(l10n.p2pTakeOrder));
-        await waitFor(find.text(l10n.p2pTakerBond));
-        // The wallet of this test gives no Bitcoin price, so the read order shows « Price not verified » (#249), which puts « Continue » below the screen: scrolled into view as a user would, on the page that holds the read.
+        await waitFor(find.text(l10n.p2pTakeBeforeTitle));
+        // The wallet of this test gives no Bitcoin price, so the dialog says « Price not verified » (#249).
         await capture('lecture-prix-non-verifie');
         // Its explanation folded behind « Show details » (#270): opened, captured, folded again.
         await tester.ensureVisible(find.text(l10n.p2pDetailShow));
@@ -1832,16 +1832,9 @@ void main() {
         await capture('lecture-prix-non-verifie-detail');
         await tester.tap(find.text(l10n.p2pDetailHide));
         await settle();
-        await tester.scrollUntilVisible(
-          find.text(l10n.p2pCommonContinue),
-          200,
-          scrollable: find
-              .ancestor(
-                of: find.text(l10n.p2pTakerBond),
-                matching: find.byType(Scrollable),
-              )
-              .first,
-        );
+        await tester.ensureVisible(find.text(l10n.p2pCommonContinue));
+        // « Continue » ignores a tap for a moment after the dialog opened or a line moved it.
+        await tester.pump(const Duration(milliseconds: 700));
         await settle();
         await capture('lecture-continuer');
         await tester.tap(find.text(l10n.p2pCommonContinue));
@@ -2045,7 +2038,7 @@ void main() {
           }
         }
 
-        // The take: « Take Order », the order read by the robot, « Continue » brought into view, « Done ».
+        // The take: « Take Order », the order read by the robot, « Continue » of the dialog before the take (« Price not verified », #319), « Done ».
         await tester.tap(find.text(l10n.p2pNavOffers));
         await settle();
         final row = find.text('100 EUR', findRichText: true);
@@ -2055,17 +2048,9 @@ void main() {
         await tester.ensureVisible(find.text(l10n.p2pTakeOrder));
         await settle();
         await tester.tap(find.text(l10n.p2pTakeOrder));
-        await waitFor(find.text(l10n.p2pTakerBond));
-        await tester.scrollUntilVisible(
-          find.text(l10n.p2pCommonContinue),
-          200,
-          scrollable: find
-              .ancestor(
-                of: find.text(l10n.p2pTakerBond),
-                matching: find.byType(Scrollable),
-              )
-              .first,
-        );
+        await waitFor(find.text(l10n.p2pTakeBeforeTitle));
+        await tester.ensureVisible(find.text(l10n.p2pCommonContinue));
+        await tester.pump(const Duration(milliseconds: 700));
         await settle();
         await tester.tap(find.text(l10n.p2pCommonContinue));
         await settle();
@@ -2284,20 +2269,36 @@ void main() {
           await settle();
         }
 
-        /// « Take Order »: the robot reads the order (#119), whose read the order details then show, brought into view.
+        /// « Take Order »: the robot reads the order (#119), then the dialog before the take when there is something to read, else « Store your garage key » at once (#319).
         Future<void> prepare() async {
           await openTempleOrder();
           await tester.ensureVisible(find.text(l10n.p2pTakeOrder));
           await settle();
           await tester.tap(find.text(l10n.p2pTakeOrder));
-          await waitFor(find.text(l10n.p2pTakerBond));
+          await waitFor(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is Text &&
+                  (widget.data == l10n.p2pCommonContinue ||
+                      widget.data == l10n.p2pCommonDone),
+            ),
+          );
         }
 
-        /// « Continue », then « Done » of « Store your garage key »: the take sent.
-        Future<void> send() async {
-          await reveal(find.text(l10n.p2pCommonContinue));
+        /// « Continue » of the dialog before the take, once its guard is over (#319).
+        Future<void> goOn() async {
+          await tester.ensureVisible(find.text(l10n.p2pCommonContinue));
+          await tester.pump(const Duration(milliseconds: 700));
+          await settle();
           await tester.tap(find.text(l10n.p2pCommonContinue));
           await settle();
+        }
+
+        /// « Continue » of the dialog when there is one, then « Done » of « Store your garage key »: the take sent.
+        Future<void> send() async {
+          if (find.text(l10n.p2pCommonContinue).evaluate().isNotEmpty) {
+            await goOn();
+          }
           await tester.tap(find.text(l10n.p2pCommonDone));
         }
 
@@ -2346,7 +2347,7 @@ void main() {
         await capture('echange-montant-estimation');
         await backToTab();
 
-        // Take 1: the order details, the wait of each step, the order read by the robot with the maker's description (#119), « Store your garage key », the order changed at « Done » and read again, then 3, 6, 7 and the end at 5.
+        // Take 1: the order details, the wait of each step, the maker's description in the dialog before the take (#119, #319), « Store your garage key », the order changed at « Done » and read again, then 3, 6, 7 and the end at 5.
         coordinator.description = locale.languageCode == 'fr'
             ? 'Revolut uniquement, sans note dans le virement.'
             : 'Revolut only, no notes in the transfer.';
@@ -2375,14 +2376,13 @@ void main() {
         await capture('prise-attente-robot');
         coordinator.hold = null;
         gate.complete();
-        await waitFor(find.text(l10n.p2pTakerBond));
-        await capture('prise-lecture-description');
-        await reveal(find.text(l10n.p2pCommonContinue));
-        await capture('prise-lecture-bas');
-        await tester.tap(find.text(l10n.p2pCommonContinue));
+        // The maker's description alone: the reference's « Order description » dialog (#319).
+        await waitFor(find.text(l10n.p2pCommonContinue));
         await settle();
+        await capture('prise-lecture-description');
+        await goOn();
         await capture('echange-sauvegarder-cle');
-        // The maker changes the description before « Done »: the order is read again, the read seen kept meanwhile, then the new read with its changed rows marked, never taken by itself.
+        // The maker changes the description before « Done »: the order is read again, said changed under « Take Order », then the new read in the dialog, never taken by itself.
         coordinator.description = locale.languageCode == 'fr'
             ? 'Revolut uniquement. Paiement sous 30 minutes.'
             : 'Revolut only. Pay within 30 minutes.';
@@ -2403,14 +2403,12 @@ void main() {
           ..onRequest = null
           ..hold = null;
         gate.complete();
+        // The new read in the dialog before the take: « The order changed. », then the new description (#319).
         await waitFor(find.text(changed));
-        await capture('prise-chiffres-changes');
-        await reveal(find.text(l10n.p2pTakeOrderChangedRead));
-        await capture('prise-chiffres-changes-bas');
-        // « Continue », « Store your garage key » in the reference's order, then « Done »: the wait after « Done » says its steps, then the trade screen says what it waits for before its first read; each request waits for its gate.
-        await reveal(find.text(l10n.p2pCommonContinue));
-        await tester.tap(find.text(l10n.p2pCommonContinue));
         await settle();
+        await capture('prise-chiffres-changes');
+        // « Continue », « Store your garage key » in the reference's order, then « Done »: the wait after « Done » says its steps, then the trade screen says what it waits for before its first read; each request waits for its gate.
+        await goOn();
         await capture('prise-sauvegarder-cle');
         gate = Completer<void>();
         coordinator.hold = gate.future;
@@ -2547,7 +2545,7 @@ void main() {
         await capture('echange-expire');
         await backToTab();
 
-        // Take 2: an order without a description, then cancelled at 3, the order public again.
+        // Take 2: an order without a description, nothing to read before the take (#319), then cancelled at 3, the order public again.
         coordinator
           ..backToPublic()
           ..description = null;

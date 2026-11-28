@@ -262,15 +262,15 @@ void main() {
 
         await cubit.confirm();
 
-        // While the order is read again, the read the user saw stays shown.
+        // While the order is read again, it is said changed.
         final rereads = states.whereType<TakePreparing>().toList();
         expect(rereads, isNotEmpty);
-        expect(rereads.map((s) => s.previous), everyElement(same(first)));
+        expect(rereads.map((s) => s.changed), everyElement(isTrue));
         expect(
           cubit.state,
           isA<TakeReady>()
               .having((s) => s.changed, 'changed', isTrue)
-              .having((s) => s.previous, 'previous', same(first)),
+              .having((s) => s.orderChanged, 'found changed', isTrue),
         );
         await listening.cancel();
         final again = _readOf(cubit);

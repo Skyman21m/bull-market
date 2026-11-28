@@ -19,10 +19,11 @@ import 'package:secrets/secrets.dart' show Secrets;
 import 'package:secrets/testing.dart';
 
 import 'support/harness.dart';
+import 'support/take_steps.dart';
 import 'support/signed_bodies.dart';
 import 'support/trade_harness.dart' show HarnessKeys, TradeHarness, tradeKey;
 
-/// A password-protected order taken on the app's real composition (`P2pFeature().route` over `setUpP2pForTesting`) by the user's gestures (#245), in English and in French: « Search order » with its URL, the page its robot reads, « Password », « Take Order », « Continue », « Done »; a wrong password, then the right one.
+/// A password-protected order taken on the app's real composition (`P2pFeature().route` over `setUpP2pForTesting`) by the user's gestures (#245), in English and in French: « Search order » with its URL, the page its robot reads, « Password », « Take Order », « Done »; a wrong password, then the right one.
 ///
 /// The order's coordinator is played by [ScriptedCoordinator] (never a real one), which leaves the protected order out of its book, hides its description and place from a robot that takes no part, and refuses a wrong password with error 1045, as the reference does; the other coordinators' books are empty. The password is a test text, never anyone's. Nothing is paid.
 const _net = RobosatsNetwork.testnet;
@@ -221,12 +222,10 @@ final class _Journey {
     await settle(tester);
   }
 
-  /// « Take Order », the robot's read shown, « Continue » and « Done ».
+  /// « Take Order »: nothing to read (a protected order's description is hidden from a robot that takes no part in it), so « Store your garage key » at once, and « Done » (#319).
   Future<void> take() async {
     await tap(find.text(l10n.p2pTakeOrder));
-    await waitFor(find.text(l10n.p2pTakerBond));
-    await tap(find.text(l10n.p2pCommonContinue));
-    await settle(tester);
+    await passReadStep(tester, find.text(l10n.p2pCommonDone), advance: advance);
     await tap(find.text(l10n.p2pCommonDone));
     await settle(tester);
   }

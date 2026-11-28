@@ -1,8 +1,10 @@
 import 'package:meta/meta.dart';
+import 'package:primitives/primitives.dart' show Sats;
 import 'package:robosats/robosats.dart';
 
 import 'taken_price_check.dart';
 import 'trade_take.dart';
+import 'trade_terms.dart';
 import 'trade_tolerances.dart';
 
 /// A term of an order that the read a take is sent on may give otherwise than what the user saw, and that the user may accept, once shown, with « Continue » (#319, decided on 2026-11-28, on mock-ups).
@@ -143,7 +145,7 @@ abstract final class TakeChanges {
         if (differs(term))
           TakeChangedFromRead(term, previous)
         else if (prepared.changes.where((c) => c.term == term).firstOrNull
-                case final fromShown?
+            case final fromShown?
             when !previous.changes.any((c) => c.term == term))
           fromShown,
     ];

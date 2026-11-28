@@ -231,8 +231,7 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
           state is TakePreparing ||
           state is TakeConfirming ||
           state is TakeSent,
-      onPressed:
-          ready && state is TakeIdle && !state.orderGone && !_asking
+      onPressed: ready && state is TakeIdle && !state.orderGone && !_asking
           ? () => unawaited(_press())
           : null,
     );

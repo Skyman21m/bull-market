@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show FontFeature;
 
 import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
@@ -221,8 +220,8 @@ class _Changes extends StatelessWidget {
 
     String? estimateOfRead(PreparedTake of) =>
         switch (of.order.type == OrderType.buy
-            ? TakerEstimate.ofTradeAsSeller(of.order, takerFee: of.terms.takerFee)
-            : TakerEstimate.ofTrade(of.order, takerFee: of.terms.takerFee)) {
+        ? TakerEstimate.ofTradeAsSeller(of.order, takerFee: of.terms.takerFee)
+        : TakerEstimate.ofTrade(of.order, takerFee: of.terms.takerFee)) {
           final estimate? => formats.estimate(estimate),
           null => null,
         };

@@ -4,15 +4,11 @@ import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 import 'package:primitives/primitives.dart' show Sats;
 import 'package:robosats/robosats.dart';
 
 import '../../generated/l10n/p2p_localizations.dart';
 import '../domain/taker_estimate.dart';
-import '../domain/trade/taken_price_check.dart';
-import '../domain/trade/trade_take.dart';
-import '../domain/trade_record.dart';
 import '../presentation/coordinator_details_cubit.dart';
 import '../presentation/order_details_cubit.dart';
 import '../presentation/p2p_formats.dart';
