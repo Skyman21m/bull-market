@@ -352,12 +352,15 @@ void main() {
     );
 
     group('what there is to read before the take (#319)', () {
-      test('nothing: no description, no change, the price within the threshold', () async {
-        take = _Take([Ok(await preparedTake())]);
-        cubit = build();
-        await cubit.take();
-        expect((cubit.state as TakeReady).somethingToRead, isFalse);
-      });
+      test(
+        'nothing: no description, no change, the price within the threshold',
+        () async {
+          take = _Take([Ok(await preparedTake())]);
+          cubit = build();
+          await cubit.take();
+          expect((cubit.state as TakeReady).somethingToRead, isFalse);
+        },
+      );
 
       test('the maker\'s description alone', () async {
         take = _Take([Ok(await preparedTake(description: 'Revolut only.'))]);

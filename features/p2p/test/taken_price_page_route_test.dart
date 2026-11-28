@@ -595,9 +595,7 @@ void main() {
             findsOneWidget,
           );
           expect(
-            tester
-                .getTopLeft(find.text(l10n.p2pTakeOrderChangedRead))
-                .dy,
+            tester.getTopLeft(find.text(l10n.p2pTakeOrderChangedRead)).dy,
             lessThan(tester.getTopLeft(journey.continueButton).dy),
           );
           journey.expectNothing();

@@ -807,27 +807,32 @@ void main() {
       Ok(:final value) => value,
       Err(:final failure) => throw StateError('$failure'),
     };
-    for (final (label, change, term) in <(String, Map<String, Object?>, TakeTerm?)>[
-      ('type', {'type': 0}, null),
-      ('currency', {'currency': 1}, null),
-      ('amount', {'amount': '101.00000000'}, TakeTerm.amount),
-      (
-        'range',
-        {
-          'has_range': true,
-          'amount': null,
-          'min_amount': '50.00000000',
-          'max_amount': '200.00000000',
-        },
-        null,
-      ),
-      ('payment methods', {'payment_method': 'Wise'}, TakeTerm.paymentMethods),
-      (
-        'maker',
-        {'maker_hash_id': maker.hex, 'maker_nick': maker.nickname},
-        null,
-      ),
-    ]) {
+    for (final (label, change, term)
+        in <(String, Map<String, Object?>, TakeTerm?)>[
+          ('type', {'type': 0}, null),
+          ('currency', {'currency': 1}, null),
+          ('amount', {'amount': '101.00000000'}, TakeTerm.amount),
+          (
+            'range',
+            {
+              'has_range': true,
+              'amount': null,
+              'min_amount': '50.00000000',
+              'max_amount': '200.00000000',
+            },
+            null,
+          ),
+          (
+            'payment methods',
+            {'payment_method': 'Wise'},
+            TakeTerm.paymentMethods,
+          ),
+          (
+            'maker',
+            {'maker_hash_id': maker.hex, 'maker_nick': maker.nickname},
+            null,
+          ),
+        ]) {
       test(
         term == null
             ? 'a $label otherwise than the book\'s is refused'
@@ -1194,66 +1199,70 @@ void main() {
     },
   );
 
-  group('TakeChanges.afterRead: a read made again, compared with the read shown (#319)', () {
-    test('the same read: nothing changed', () async {
-      expect(
-        TakeChanges.afterRead(await preparedTake(), await preparedTake()),
-        isEmpty,
-      );
-    });
+  group(
+    'TakeChanges.afterRead: a read made again, compared with the read shown (#319)',
+    () {
+      test('the same read: nothing changed', () async {
+        expect(
+          TakeChanges.afterRead(await preparedTake(), await preparedTake()),
+          isEmpty,
+        );
+      });
 
-    test('another taker fee alone: the taker fee', () async {
-      final before = await preparedTake();
-      expect(
-        TakeChanges.afterRead(before, await preparedTake(fee: 0.002)),
-        [TakeChangedFromRead(TakeTerm.takerFee, before)],
-      );
-    });
+      test('another taker fee alone: the taker fee', () async {
+        final before = await preparedTake();
+        expect(TakeChanges.afterRead(before, await preparedTake(fee: 0.002)), [
+          TakeChangedFromRead(TakeTerm.takerFee, before),
+        ]);
+      });
 
-    test('sats moved beyond the tolerance: the sats; within it: nothing', () async {
-      final before = await preparedTake();
-      final sats = before.order.satoshisNow?.value.toInt() ?? 0;
-      final far = await preparedTake(
-        changes: {'satoshis_now': (sats * 1.03).round()},
-      );
-      final near = await preparedTake(
-        changes: {'satoshis_now': (sats * 1.01).round()},
-      );
-      expect(
-        TakeChanges.afterRead(before, far).map((c) => c.term),
-        [TakeTerm.sats],
-      );
-      expect(TakeChanges.afterRead(before, near), isEmpty);
-    });
-
-    test('another expiry alone: the expiry', () async {
-      final read = await preparedTake();
-      final later = await preparedTake(
-        changes: {
-          'expires_at': read.order.expiresAt
-              .add(const Duration(hours: 1))
-              .toIso8601String(),
+      test(
+        'sats moved beyond the tolerance: the sats; within it: nothing',
+        () async {
+          final before = await preparedTake();
+          final sats = before.order.satoshisNow?.value.toInt() ?? 0;
+          final far = await preparedTake(
+            changes: {'satoshis_now': (sats * 1.03).round()},
+          );
+          final near = await preparedTake(
+            changes: {'satoshis_now': (sats * 1.01).round()},
+          );
+          expect(TakeChanges.afterRead(before, far).map((c) => c.term), [
+            TakeTerm.sats,
+          ]);
+          expect(TakeChanges.afterRead(before, near), isEmpty);
         },
       );
-      expect(TakeChanges.afterRead(read, later).map((c) => c.term), [
-        TakeTerm.expiry,
-      ]);
-    });
 
-    test(
-      'a change found from the page by the new read and not by the one shown is said from the page, even when the two reads are within the tolerance',
-      () async {
-        final page =
-            PublicOrder.ofRead((await preparedTake()).order) ??
-            (throw StateError('not a public order'));
-        final before = await preparedTake();
-        final change = TakeChangedFromShown(TakeTerm.sats, page);
-        final after = await preparedTake(takeChanges: [change]);
-        expect(TakeChanges.afterRead(before, after), [change]);
-        // Said by the read shown already: accepted then, not said again.
-        final seen = await preparedTake(takeChanges: [change]);
-        expect(TakeChanges.afterRead(seen, after), isEmpty);
-      },
-    );
-  });
+      test('another expiry alone: the expiry', () async {
+        final read = await preparedTake();
+        final later = await preparedTake(
+          changes: {
+            'expires_at': read.order.expiresAt
+                .add(const Duration(hours: 1))
+                .toIso8601String(),
+          },
+        );
+        expect(TakeChanges.afterRead(read, later).map((c) => c.term), [
+          TakeTerm.expiry,
+        ]);
+      });
+
+      test(
+        'a change found from the page by the new read and not by the one shown is said from the page, even when the two reads are within the tolerance',
+        () async {
+          final page =
+              PublicOrder.ofRead((await preparedTake()).order) ??
+              (throw StateError('not a public order'));
+          final before = await preparedTake();
+          final change = TakeChangedFromShown(TakeTerm.sats, page);
+          final after = await preparedTake(takeChanges: [change]);
+          expect(TakeChanges.afterRead(before, after), [change]);
+          // Said by the read shown already: accepted then, not said again.
+          final seen = await preparedTake(takeChanges: [change]);
+          expect(TakeChanges.afterRead(seen, after), isEmpty);
+        },
+      );
+    },
+  );
 }

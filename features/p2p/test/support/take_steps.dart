@@ -1,4 +1,3 @@
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:p2p/src/ui/take_read_dialog.dart';
 import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';

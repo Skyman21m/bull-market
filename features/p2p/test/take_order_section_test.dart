@@ -181,8 +181,7 @@ Future<(_Taken, TakeOrderCubit)> _show(
             now: () => DateTime.utc(2026, 11, 13, 8),
             coordinatorDetails: (_) => throw StateError('not opened'),
             canTake: canTake,
-            onTaken: (record, {freshRobot}) =>
-                taken.add((record, freshRobot)),
+            onTaken: (record, {freshRobot}) => taken.add((record, freshRobot)),
           ),
         ),
       ),
@@ -289,11 +288,7 @@ void main() {
       'a robot of a key of the wallet\'s words: « Take Order » is the only confirmation, the take sent once, no dialog, and the trade opens',
       (tester) async {
         final take = _Take(prepared: [Ok(_readInternal)]);
-        final (taken, cubit) = await _show(
-          tester,
-          await _order(),
-          take: take,
-        );
+        final (taken, cubit) = await _show(tester, await _order(), take: take);
         await _press(tester);
         expect(_dialog, findsNothing);
         expect(find.byType(StoreTokenDialog), findsNothing);
@@ -318,7 +313,11 @@ void main() {
       },
     );
 
-    for (final exit in const ['its « Go back »', 'a tap beside it', 'a system back']) {
+    for (final exit in const [
+      'its « Go back »',
+      'a tap beside it',
+      'a system back',
+    ]) {
       testWidgets(
         '« Store your garage key » closed by $exit: the read abandoned, nothing sent, « Take Order » again',
         (tester) async {
@@ -356,24 +355,23 @@ void main() {
       );
     }
 
-    testWidgets(
-      '« Take Order » tapped twice: one read, one take',
-      (tester) async {
-        final take = _Take(prepared: [Ok(_readInternal)]);
-        final (taken, _) = await _show(tester, await _order(), take: take);
-        await _reveal(tester, _takeButton);
-        final at = tester.getCenter(_takeButton);
-        await tester.tapAt(at);
-        await tester.pump(const Duration(milliseconds: 16));
-        await tester.tapAt(at);
-        await settle(tester);
-        await tester.tapAt(at);
-        await settle(tester);
-        expect(take.amounts, [null]);
-        expect(take.confirmed, [_readInternal]);
-        expect(taken, hasLength(1));
-      },
-    );
+    testWidgets('« Take Order » tapped twice: one read, one take', (
+      tester,
+    ) async {
+      final take = _Take(prepared: [Ok(_readInternal)]);
+      final (taken, _) = await _show(tester, await _order(), take: take);
+      await _reveal(tester, _takeButton);
+      final at = tester.getCenter(_takeButton);
+      await tester.tapAt(at);
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.tapAt(at);
+      await settle(tester);
+      await tester.tapAt(at);
+      await settle(tester);
+      expect(take.amounts, [null]);
+      expect(take.confirmed, [_readInternal]);
+      expect(taken, hasLength(1));
+    });
 
     testWidgets(
       'the take sent: « Take Order » busy, never pressable, while the trade\'s screen opens',
@@ -581,38 +579,31 @@ void main() {
       },
     );
 
-    testWidgets(
-      '« Continue » tapped twice: one take',
-      (tester) async {
-        final take = _Take(prepared: [Ok(_withChanges(_readInternal, []))]);
-        final described = await preparedTake(
-          description: _description,
-          externalKey: false,
-        );
-        take.prepared = [Ok(described)];
-        final (taken, _) = await _show(tester, await _order(), take: take);
-        await _press(tester);
-        await tester.pump(MovedTapGuard.afterMove);
-        final go = tester.getCenter(_continueButton);
-        await tester.tapAt(go);
-        await tester.pump(const Duration(milliseconds: 16));
-        await tester.tapAt(go);
-        await settle(tester);
-        expect(take.confirmed, [described]);
-        expect(taken, hasLength(1));
-      },
-    );
+    testWidgets('« Continue » tapped twice: one take', (tester) async {
+      final take = _Take(prepared: [Ok(_withChanges(_readInternal, []))]);
+      final described = await preparedTake(
+        description: _description,
+        externalKey: false,
+      );
+      take.prepared = [Ok(described)];
+      final (taken, _) = await _show(tester, await _order(), take: take);
+      await _press(tester);
+      await tester.pump(MovedTapGuard.afterMove);
+      final go = tester.getCenter(_continueButton);
+      await tester.tapAt(go);
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.tapAt(go);
+      await settle(tester);
+      expect(take.confirmed, [described]);
+      expect(taken, hasLength(1));
+    });
 
     testWidgets(
       'the order changed at the confirmation: « The order changed. » under « Take Order » from the start of the new read, then the dialog over the new read; taken only by « Continue » again',
       (tester) async {
         final again = Completer<Result<PreparedTake, TakeRefusal>>();
         final take = _Take()..answers = [const Err(TakeOrderChanged())];
-        final (taken, cubit) = await _show(
-          tester,
-          await _order(),
-          take: take,
-        );
+        final (taken, cubit) = await _show(tester, await _order(), take: take);
         await _press(tester);
         take.preparing = again;
         await _continue(tester);
@@ -673,7 +664,9 @@ void main() {
     'the page left after a preparation that failed: the order abandoned, so that no robot stays kept',
     (tester) async {
       final take = _Take(
-        prepared: [const Err(TakeCoordinatorUnreadable(CoordinatorUnreachable()))],
+        prepared: [
+          const Err(TakeCoordinatorUnreadable(CoordinatorUnreachable())),
+        ],
       );
       final (_, cubit) = await _show(tester, await _order(), take: take);
       await _press(tester);
@@ -776,13 +769,14 @@ void main() {
     },
   );
 
-  testWidgets('without robots in the feature: « You do not have a Garage Key »', (
-    tester,
-  ) async {
-    await _show(tester, await _order(), canTake: false);
-    await _press(tester);
-    expect(find.byType(NoRobotDialog), findsOneWidget);
-  });
+  testWidgets(
+    'without robots in the feature: « You do not have a Garage Key »',
+    (tester) async {
+      await _show(tester, await _order(), canTake: false);
+      await _press(tester);
+      expect(find.byType(NoRobotDialog), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'while the order is read, « Take Order » busy, never pressed again',
@@ -825,7 +819,10 @@ void main() {
       await _reveal(tester, _takeButton);
       await tester.tap(_takeButton);
       await tester.pump();
-      await _reveal(tester, find.text('Checking the order with Temple of Sats'));
+      await _reveal(
+        tester,
+        find.text('Checking the order with Temple of Sats'),
+      );
       expect(find.text('Building your robot!'), findsNothing);
       expect(find.text('Your robot is reading the order'), findsNothing);
       final confirming = Completer<Result<TakeOutcome, TakeRefusal>>();
@@ -848,7 +845,11 @@ void main() {
       'Checking the order with Temple of Sats',
       'Vérification de l’ordre auprès de Temple of Sats',
     ),
-    (TakeStep.creatingRobot, 'Building your robot!', 'Construction de votre robot !'),
+    (
+      TakeStep.creatingRobot,
+      'Building your robot!',
+      'Construction de votre robot !',
+    ),
     (
       TakeStep.readingOrder,
       'Your robot is reading the order',
@@ -1202,7 +1203,10 @@ void main() {
             take: _Take(prepared: [Ok(fresh)]),
           );
           await _tap(tester, find.text(l10n.p2pTakeOrder));
-          expect(find.text(l10n.p2pTakeFreshRobot('SilentOtter218')), findsNothing);
+          expect(
+            find.text(l10n.p2pTakeFreshRobot('SilentOtter218')),
+            findsNothing,
+          );
         },
       );
     }

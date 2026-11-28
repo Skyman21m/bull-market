@@ -73,9 +73,6 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
   /// Whether « Take Order » is being pressed (the vault read): a second press meanwhile opens nothing more.
   bool _asking = false;
 
-  /// The read last handled: each read is shown, or sent, once.
-  PreparedTake? _handled;
-
   @override
   void dispose() {
     _amount.dispose();
@@ -139,11 +136,9 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
     }
   }
 
-  /// [ready], the read and the verdict of its price, once (#319): with something to read, [TakeReadDialog], whose « Go back » abandons it; then, or at once with nothing to read, [_send].
+  /// [ready], the read and the verdict of its price, as it comes (#319): with something to read, [TakeReadDialog], whose « Go back » abandons it; then, or at once with nothing to read, [_send].
   Future<void> _onRead(TakeReady ready) async {
     final prepared = ready.prepared;
-    if (identical(_handled, prepared)) return;
-    _handled = prepared;
     final cubit = context.read<TakeOrderCubit>();
     if (ready.somethingToRead) {
       final go = await TakeReadDialog.show(
@@ -298,7 +293,10 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
         : _Column(above: above, button: button, under: under);
     if (!widget.canTake) return content;
     return BlocListener<TakeOrderCubit, TakeOrderState>(
-      listenWhen: (_, current) => current is TakeSent || current is TakeReady,
+      // A read as it comes, from a preparation: never again for the same read, whose « Retry » gives another state of it.
+      listenWhen: (previous, current) =>
+          current is TakeSent ||
+          (current is TakeReady && previous is! TakeReady),
       listener: (_, state) {
         switch (state) {
           case TakeSent(:final record, :final prepared):

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bull_ui/bull_ui.dart' show BullTheme;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -143,6 +144,7 @@ Future<TradeCubit> _show(
   List<TradeRecord>? taken,
   DateTime Function()? now,
   TradeLastStored? lastStored,
+  String? freshRobot,
 }) async {
   tester.view
     ..physicalSize = size * 3
@@ -197,6 +199,7 @@ Future<TradeCubit> _show(
               onTaken: taken == null
                   ? null
                   : (record, {freshRobot}) => taken.add(record),
+              freshRobot: freshRobot,
             ),
           ),
         ),
@@ -328,6 +331,41 @@ void main() {
   );
 
   group('status 3, the bond', () {
+    testWidgets(
+      'a take just made by a fresh robot: one discreet line at the taker bond\'s step, no alert (#251, #319)',
+      (tester) async {
+        // A fictional nickname, as on the owner's mock-up: never a real robot.
+        await _show(
+          tester,
+          watch: _Watch(),
+          state: _watched('bond'),
+          freshRobot: 'SilentOtter218',
+        );
+        final line = find.text('A fresh robot for this order: SilentOtter218.');
+        expect(line, findsOneWidget);
+        expect(
+          tester.getTopLeft(line).dy,
+          greaterThan(
+            tester
+                .getTopLeft(find.text('Lock 3,207 Sats to TAKE order (1/4)'))
+                .dy,
+          ),
+        );
+        expect(
+          tester.widget<Text>(line).style?.color,
+          Theme.of(tester.element(line)).extension<BullTheme>()?.textMuted,
+        );
+      },
+    );
+
+    testWidgets(
+      'without a fresh robot, or past the bond\'s step: no such line',
+      (tester) async {
+        await _show(tester, watch: _Watch(), state: _watched('bond'));
+        expect(find.textContaining('A fresh robot'), findsNothing);
+      },
+    );
+
     testWidgets('an order in bitcoin: « SWAPPING INTO Lightning »', (
       tester,
     ) async {
