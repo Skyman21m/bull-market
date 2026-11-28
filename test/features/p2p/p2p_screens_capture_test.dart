@@ -3266,6 +3266,177 @@ void main() {
       },
     );
   }
+
+  // The dialog before the take (#319, decided on 2026-11-28, on mock-ups: form « C »), as the owner's mock-ups show it: dark, 360 × 640, in French, its five cases (the description alone, the price alert, both, the order changed since the page, the price not checked), and the take with nothing to read, « Take Order » busy; over the real composition, the coordinator scripted, the Bull wallet's price set by the capture.
+  testWidgets(
+    'captures of the dialog before the take in fr (#319)',
+    skip: directory == null,
+    timeout: const Timeout(Duration(minutes: 15)),
+    (tester) async {
+      const locale = Locale('fr');
+      final out = Directory(directory ?? '.')..createSync(recursive: true);
+      tester.view
+        ..physicalSize = const Size(720, 1280)
+        ..devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+
+      Future<void> capture(String name) async {
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.runAsync(() async {
+          final boundary =
+              tester.renderObject(find.byKey(_frame)) as RenderRepaintBoundary;
+          final image = await boundary.toImage(pixelRatio: 2);
+          final png = await image.toByteData(format: ui.ImageByteFormat.png);
+          if (png == null) throw StateError('no PNG for $name');
+          File(
+            '${out.path}/take-read-$name.png',
+          ).writeAsBytesSync(png.buffer.asUint8List());
+        });
+      }
+
+      Future<void> settle() async {
+        for (var i = 0; i < 10; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        await tester.pump(const Duration(seconds: 1));
+      }
+
+      Future<void> waitFor(Finder finder) async {
+        for (var i = 0; i < 1200 && finder.evaluate().isEmpty; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          );
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+        if (finder.evaluate().isEmpty) throw StateError('not shown: $finder');
+        await settle();
+      }
+
+      final l10n = lookupP2pLocalizations(locale);
+      final now = DateTime.utc(2026, 11, 14, 9);
+      final transport = _TradeTransport(now);
+      final wallet = _CaptureWallet(now);
+      FakeSecureStoragePlatform().install();
+      final locator = GetIt.asNewInstance();
+      final tor = StreamController<P2pTorState>.broadcast();
+      addTearDown(tor.close);
+      addTearDown(locator.reset);
+      addTearDown(wallet.close);
+      setUpP2pForTesting(
+        locator,
+        transport: transport,
+        torStates: () => tor.stream,
+        clock: () => now,
+        garageKeys: Secrets(scratchDirectory: () async => '.').garageKeys(),
+        bolt11Decoder: transport,
+        wallet: wallet,
+      );
+      await tester.pumpWidget(
+        _App(
+          locale: locale,
+          locator: locator,
+          network: RobosatsNetwork.mainnet,
+        ),
+      );
+      await settle();
+      // Key 0 of the public test phrase « abandon ×11 about » on mainnet, as the captures of the bond: never captured.
+      final key = switch (GarageKey.parse(_abandonMainnetKey0)) {
+        Ok(:final value) => value,
+        Err() => throw StateError('not a key'),
+      };
+      await tester.runAsync(
+        () => Secrets(scratchDirectory: () async => '.').garageKeys().import(
+          slot: GarageKeySlot.mainnet,
+          bytes: key.revealBytes(),
+        ),
+      );
+      await tester.tap(find.text(l10n.p2pNavGarage));
+      await settle();
+      final identities = [
+        for (var i = 0; i < 12; i++)
+          if (key.deriveIdentity(i) case Ok(:final value)) value,
+      ];
+      final coordinator = ScriptedCoordinator(
+        network: RobosatsNetwork.mainnet,
+        robots: identities,
+        clock: () => now,
+      )..paymentMethod = 'Revolut';
+      transport.temple = coordinator;
+      tor.add(P2pTorState.ready);
+      await settle();
+      await tester.tap(find.text(l10n.p2pNavOffers));
+      await settle();
+
+      // The coordinator's price without its premium: 100 EUR for 106,900 sats at +2 %.
+      const coordinatorPrice = 1e10 / 106900 / 1.02;
+      const description =
+          'Paiement Revolut uniquement, pas de compte pro. Réponse sous 15 min.';
+
+      /// The order of the book opened, « Take Order », then [shown] once the take's read and its price are known.
+      Future<void> take(String name, Finder shown) async {
+        final row = find.text('100 EUR', findRichText: true);
+        await waitFor(row);
+        await tester.tap(row);
+        await settle();
+        await tester.tap(find.text(l10n.p2pTakeOrder));
+        await waitFor(shown);
+        await capture(name);
+        // « Retour »: nothing taken; back to the book.
+        await tester.tap(find.text(l10n.p2pCommonGoBack));
+        await settle();
+        GoRouter.of(tester.element(find.text(l10n.p2pNavOrder).first)).pop();
+        await settle();
+        coordinator.robotView.clear();
+      }
+
+      // 1: the description alone, the price within the threshold.
+      coordinator.description = description;
+      wallet.rate = P2pWalletRateRead(coordinatorPrice);
+      await take('1-description', find.text(description));
+      // 2: the price alert alone, the coordinator 12 % above the Bull wallet.
+      coordinator.description = null;
+      wallet.rate = P2pWalletRateRead(coordinatorPrice / 1.12);
+      await take('2-alerte-prix', find.text(l10n.p2pTakePriceAgainst));
+      // 3: both.
+      coordinator.description = description;
+      await take('3-description-et-alerte', find.text(l10n.p2pTakePriceAgainst));
+      // 4: the order changed since the page: its premium from 2 % to 4 %, its sats 4 % fewer.
+      wallet.rate = P2pWalletRateRead(coordinatorPrice);
+      coordinator.robotView.addAll({'premium': '4.00', 'satoshis_now': 102624});
+      await take('4-offre-changee', find.text(l10n.p2pTakeOrderChangedRead));
+      // 5: the price not checked.
+      coordinator.description = null;
+      wallet.rate = const P2pWalletRateUnavailable();
+      await take('5-taux-non-verifie', find.text(l10n.p2pTakePriceUnverified));
+      // 0: nothing to read: « Take Order » busy while the price is read, then the bond.
+      wallet
+        ..rate = P2pWalletRateRead(coordinatorPrice)
+        ..rateHeld = Completer<void>();
+      final row = find.text('100 EUR', findRichText: true);
+      await waitFor(row);
+      await tester.tap(row);
+      await settle();
+      await tester.tap(find.text(l10n.p2pTakeOrder));
+      for (var i = 0; i < 40 && wallet.ratesAsked == 0; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      await tester.pump(const Duration(milliseconds: 200));
+      await capture('0-rien-a-lire-occupe');
+      wallet.rateHeld?.complete();
+      wallet.rateHeld = null;
+      await waitFor(find.text(l10n.p2pPayWithThisWallet));
+      await capture('0-rien-a-lire-caution');
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(minutes: 1));
+    },
+  );
 }
 
 const _frame = ValueKey('p2p-capture-frame');
@@ -3590,11 +3761,20 @@ final class _CaptureWallet implements P2pWalletPort {
     RobosatsNetwork network,
   ) async => const Err(P2pWalletUnavailable());
 
+  /// The Bull wallet's price of bitcoin, unavailable unless a capture sets it (#319); [rateHeld], while set, holds its read; [ratesAsked] counts them.
+  P2pWalletBitcoinRate rate = const P2pWalletRateUnavailable();
+  Completer<void>? rateHeld;
+  int ratesAsked = 0;
+
   @override
   Future<P2pWalletBitcoinRate> bitcoinRate(
     RobosatsNetwork network,
     RobosatsCurrency currency,
-  ) async => const P2pWalletRateUnavailable();
+  ) async {
+    ratesAsked++;
+    if (rateHeld case final held?) await held.future;
+    return rate;
+  }
 }
 
 /// The public test phrase « abandon ×11 about », the default wallet's words of the Garage captures (#81): never a real wallet's.
