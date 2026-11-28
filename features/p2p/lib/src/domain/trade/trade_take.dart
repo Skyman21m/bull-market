@@ -4,6 +4,7 @@ import 'package:robosats/robosats.dart';
 
 import '../p2p_failure.dart';
 import '../trade_record.dart';
+import 'take_changes.dart';
 import 'trade_status.dart';
 import 'trade_terms.dart';
 import 'trade_warning.dart';
@@ -341,6 +342,9 @@ final class PreparedTake {
   /// Whether the robot that read [order] and will take it is of the external Garage Key, the key the vault keeps, as its reservation said (`ReservedRobot.externalKey`): « Store your garage key » is shown before the take only then, a key of the wallet's words coming back with the words (#318, decided on 2026-11-28). Public, never the key.
   final bool externalKey;
 
+  /// The terms of [order] that differ from the order page the user pressed « Take Order » on ([TakeChanges.ofFirstRead]), which the user is shown before the take is sent (#319); empty when the read says what the page said, within the tolerances.
+  final List<TakeChange> changes;
+
   const PreparedTake({
     required this.order,
     required this.terms,
@@ -348,6 +352,7 @@ final class PreparedTake {
     required this.readAt,
     required this.externalKey,
     this.freshRobot,
+    this.changes = const [],
   });
 
   /// The maker's description, as the robot's read gave it: at most 240 code points, cleaned by the package (`displayText`), or `null` when there is none. The maker's own words: shown as plain text, never acted on.
