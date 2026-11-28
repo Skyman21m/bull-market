@@ -407,9 +407,11 @@ void main() {
       test(
         'a price in the taker\'s favour, beyond the threshold, alone: nothing',
         () async {
-          // The Bull wallet's price 20 % below the coordinator's: a buyer receives more sats.
+          // A taker seller (a buy order), the coordinator's price 25 % above the Bull wallet's: fewer sats to lock.
           prices.rate = P2pWalletRateRead(91711.15 / 1.25);
-          take = _Take([Ok(await preparedTake())]);
+          take = _Take([
+            Ok(await preparedTake(changes: {'type': 0})),
+          ]);
           cubit = build();
           await cubit.take();
           expect(shown(), TakenPriceShown.nothing);

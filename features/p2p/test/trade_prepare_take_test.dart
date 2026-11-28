@@ -600,18 +600,6 @@ void main() {
             null,
           ),
           (
-            'no sats at the current price',
-            TradeHarness.start,
-            (app) => app.coordinator.bookView['satoshis_now'] = null,
-            null,
-          ),
-          (
-            'figures changed since the page',
-            TradeHarness.start,
-            (app) => app.coordinator.bookView['premium'] = '5.00',
-            null,
-          ),
-          (
             'an order gone from the book',
             TradeHarness.start,
             (app) => app.coordinator.takenByAnother(),
@@ -673,6 +661,60 @@ void main() {
         }
       });
     }
+  });
+
+  group('the book read again otherwise than the page, before any robot (#319)', () {
+    test(
+      'figures changed since the page: a take in one step refused before any robot; a take in two steps compares the page with the robot\'s read, which the take is sent on',
+      () async {
+        final one = await TradeHarness.start();
+        final shownOne = await one.shownOrder();
+        one.coordinator.bookView['premium'] = '5.00';
+        expect(
+          await one.take.execute(shownOne, network: one.network),
+          refused<TakeOrderChanged>(),
+        );
+        expect(count(one, ScriptedRequest.robot), 0);
+        final two = await TradeHarness.start();
+        final shownTwo = await two.shownOrder();
+        two.coordinator.bookView['premium'] = '5.00';
+        expect(
+          await two.take.prepare(shownTwo, network: two.network),
+          isA<Ok<PreparedTake, TakeRefusal>>().having(
+            (ok) => ok.value.changes,
+            'changes',
+            isEmpty,
+          ),
+        );
+        expect(count(two, take), 0);
+      },
+    );
+
+    test(
+      'no sats at the current price in the book: both ways refused before any robot',
+      () async {
+        for (final twoSteps in [false, true]) {
+          final app = await TradeHarness.start();
+          final shown = await app.shownOrder();
+          app.coordinator.bookView['satoshis_now'] = null;
+          final refused = twoSteps
+              ? switch (await app.take.prepare(shown, network: app.network)) {
+                  Err(:final failure) => failure,
+                  Ok() => fail('prepared'),
+                }
+              : switch (await app.take.execute(shown, network: app.network)) {
+                  Err(:final failure) => failure,
+                  Ok() => fail('taken'),
+                };
+          expect(
+            refused,
+            twoSteps ? isA<TakeTermsRefused>() : isA<TakeOrderChanged>(),
+          );
+          expect(await bindings(app), 0);
+          expect(count(app, ScriptedRequest.robot), 0);
+        }
+      },
+    );
   });
 
   group('the Garage Key changed since the preparation (review of #126, I3)', () {

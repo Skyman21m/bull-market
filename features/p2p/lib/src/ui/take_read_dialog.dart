@@ -98,7 +98,11 @@ class TakeReadDialog extends StatelessWidget {
     }
     final shown = state.priceShown;
     final description = state.description;
-    final alone = shown == TakenPriceShown.nothing && !state.changed;
+    // The description alone: the reference's dialog, its title and its words only.
+    final alone =
+        description != null &&
+        shown == TakenPriceShown.nothing &&
+        !state.changed;
     final reading = state.price is TakePriceReading;
     final parts = <Widget>[
       if (shown != TakenPriceShown.nothing)

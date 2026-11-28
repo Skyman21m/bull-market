@@ -522,7 +522,7 @@ void main() {
           hasLength(2),
         );
         expect(
-          struck.where((text) => text.style?.fontWeight == FontWeight.w700),
+          struck.where((text) => text.semanticsLabel?.isNotEmpty ?? false),
           hasLength(2),
         );
         expect(find.text('Revolut Instant SEPA'), findsWidgets);
@@ -873,7 +873,8 @@ void main() {
         await _reveal(tester, line);
         expect(line, findsOneWidget);
         expect(tester.getSemantics(line), isSemantics(isLiveRegion: true));
-        take.preparing?.complete(Ok(_read));
+        // Nothing to read: no dialog left over the next page.
+        take.preparing?.complete(Ok(_readInternal));
         await settle(tester);
         semantics.dispose();
       }

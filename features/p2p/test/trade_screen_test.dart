@@ -1081,12 +1081,9 @@ void main() {
         await tester.tap(find.text('Take Order'));
         await settle(tester);
         expect(takes.single.id, tradeOrderId);
-        // The order details show the robot's read, then « Continue » and « Done » of « Store your garage key » take it (#119).
-        expect(find.text('Read by your robot at 08:00:30'), findsOneWidget);
+        // Nothing to read (#319): « Store your garage key », whose « Done » takes it.
+        expect(find.text('Read by your robot at 08:00:30'), findsNothing);
         expect(taken, isEmpty);
-        await _reveal(tester, find.text('Continue'));
-        await tester.tap(find.text('Continue'));
-        await settle(tester);
         await tester.tap(find.text('Done'));
         await settle(tester);
         expect(taken, [_record]);
