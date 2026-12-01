@@ -41,6 +41,7 @@ TakeCalls _calls(TradeHarness harness) => TakeCalls(
   prepare: harness.take.prepare,
   confirm: harness.take.confirm,
   abandon: harness.take.abandon,
+  goBack: harness.take.goBack,
   abandonOrder: harness.take.abandonOrder,
 );
 
@@ -140,6 +141,7 @@ void main() {
                 onStep,
                 garageRobot,
                 shownTakerFee,
+                previous,
               }) {
                 prepares++;
                 return take.prepare(
@@ -147,6 +149,7 @@ void main() {
                   network: network,
                   amount: amount,
                   onStep: onStep,
+                  previous: previous,
                 );
               },
           confirm: (prepared, {password, onStep}) {
@@ -154,6 +157,7 @@ void main() {
             return take.confirm(prepared, onStep: onStep);
           },
           abandon: take.abandon,
+          goBack: take.goBack,
           abandonOrder: take.abandonOrder,
         ),
       );
@@ -313,13 +317,13 @@ void main() {
     );
 
     test(
-      'the order changed again at that new preparation: said, with its sats from the read shown, nothing taken, never confirmed by itself (#319)',
+      'the order changed again at that new preparation: said against the sats the user saw, the page\'s, nothing taken, never confirmed by itself (#319, #323)',
       () async {
         final harness = await TradeHarness.start();
-        final cubit = _takeCubit(harness, await harness.shownOrder());
+        final shown = await harness.shownOrder();
+        final cubit = _takeCubit(harness, shown);
         await cubit.take();
-        final first = _readOf(cubit);
-        // 3 % more since the page: the read at confirmation refuses, and the new preparation lists the sats changed.
+        // 3 % more since the page: the read at confirmation refuses, and the new preparation lists the sats changed, against the page whose sats the user saw.
         harness.coordinator.satoshisNow = 110107;
 
         await cubit.confirm();
@@ -329,7 +333,7 @@ void main() {
           isA<TakeReady>()
               .having((s) => s.orderChanged, 'found changed', isTrue)
               .having((s) => s.changes, 'changes', [
-                TakeChangedFromRead(TakeTerm.sats, first),
+                TakeChangedFromShown(TakeTerm.sats, shown),
               ]),
         );
         expect(_requestsOf(harness, ScriptedRequest.take), 0);
@@ -396,12 +400,14 @@ void main() {
     );
 
     test(
-      '« Go back » abandons: nothing sent, the robot never used again',
+      '« Go back »: nothing sent, its robot kept for the next « Take Order » of the order while the page is open, forgotten once it is left (#324)',
       () async {
         final harness = await TradeHarness.start();
         final cubit = _takeCubit(harness, await harness.shownOrder());
         await cubit.take();
+        final first = _readOf(cubit);
         final requests = harness.coordinator.requests.length;
+        final robots = _requestsOf(harness, ScriptedRequest.robot);
 
         cubit.back();
 
@@ -411,8 +417,28 @@ void main() {
         );
         expect(harness.coordinator.requests, hasLength(requests));
         await cubit.take();
-        expect(await _bindings(harness), 2);
+        final again = _readOf(cubit);
+        expect(again, isNot(same(first)));
+        expect(await _bindings(harness), 1);
+        expect(_requestsOf(harness, ScriptedRequest.robot), robots);
+        expect(_requestsOf(harness, ScriptedRequest.take), 0);
+        // The read given up can no longer be sent; the new one can.
+        expect(
+          await harness.take.confirm(first),
+          isA<Err<TakeOutcome, TakeRefusal>>().having(
+            (err) => err.failure,
+            'refusal',
+            isA<TakePreparationGone>(),
+          ),
+        );
+        cubit.back();
         await cubit.close();
+        // The page left: the robot is forgotten, a new page reserves another.
+        final next = _takeCubit(harness, await harness.shownOrder());
+        await next.take();
+        expect(await _bindings(harness), 2);
+        expect(_requestsOf(harness, ScriptedRequest.robot), robots * 2);
+        await next.close();
       },
     );
 
@@ -484,6 +510,114 @@ void main() {
         await again.take();
         expect(await _bindings(harness), 2);
         await again.close();
+      },
+    );
+
+    test(
+      'closed while the order is read, whose read then fails: the order\'s robot is not kept, a new page reserves another (security review of PR 329, R2)',
+      () async {
+        final harness = await TradeHarness.start();
+        final shown = await harness.shownOrder();
+        final hold = Completer<void>();
+        final cubit = _takeCubit(harness, shown);
+        harness.coordinator.hold = hold.future;
+        // The robot's read of the order fails, the coordinator out of reach: not a refusal for good.
+        harness.coordinator.failNext(
+          ScriptedRequest.order,
+          ScriptedFault.unreachable,
+        );
+
+        final taking = cubit.take();
+        await harness.settle();
+        // Left before the preparation reserves its robot: the page's own abandon of the order finds none.
+        await cubit.close();
+        harness.coordinator.hold = null;
+        hold.complete();
+        await taking;
+        await harness.settle();
+
+        expect(await _bindings(harness), 1);
+        final robots = _requestsOf(harness, ScriptedRequest.robot);
+        // Kept, the robot would serve this new page (one binding, no robot made): forgotten, a fresh one is reserved.
+        final again = _takeCubit(harness, shown);
+        await again.take();
+        expect(again.state, isA<TakeReady>());
+        expect(await _bindings(harness), 2);
+        expect(_requestsOf(harness, ScriptedRequest.robot), robots * 2);
+        await again.close();
+      },
+    );
+
+    group(
+      '« The order changed. » never alone when the sats moved (functional review of PR 329, R1)',
+      () {
+        const page = ScriptedCoordinator.bookSats;
+        // Read at +1.9 % of the page (nothing listed), the confirmation's read at +3.8 % (refused), the read made again at [back] of the page.
+        Future<(TradeHarness, PublicOrder, TakeOrderCubit, PreparedTake)> run(
+          int back,
+        ) async {
+          final harness = await TradeHarness.start();
+          final shown = await harness.shownOrder();
+          final cubit = _takeCubit(harness, shown);
+          harness.coordinator.robotView['satoshis_now'] = (page * 1.019)
+              .round();
+          await cubit.take();
+          final first = _readOf(cubit);
+          expect(first.changes, isEmpty);
+          harness.coordinator.robotView['satoshis_now'] = (page * 1.038)
+              .round();
+          var reads = 0;
+          harness.coordinator.onRequest = (request) {
+            if (request.method == CoordinatorHttpMethod.get &&
+                request.url.path == '/api/order/' &&
+                ++reads == 2) {
+              harness.coordinator.robotView['satoshis_now'] = back;
+            }
+          };
+          await cubit.confirm();
+          expect(_requestsOf(harness, ScriptedRequest.take), 0);
+          return (harness, shown, cubit, first);
+        }
+
+        test(
+          'a read made again back within the tolerance of the page: the sats said against the page, the confirmation still held to it, nothing sent before « Continue »',
+          () async {
+            final (harness, shown, cubit, _) = await run(
+              (page * 1.005).round(),
+            );
+            final ready = cubit.state;
+            expect(
+              ready,
+              isA<TakeReady>()
+                  .having((s) => s.orderChanged, 'found changed', isTrue)
+                  .having((s) => s.somethingToRead, 'to read', isTrue)
+                  .having((s) => s.changes, 'changes', [
+                    TakeChangedFromShown(TakeTerm.sats, shown),
+                  ]),
+            );
+            // Information only: the sats seen are still the page's.
+            expect(_readOf(cubit).satsSeen, SatsSeenOnPage(shown));
+            expect(_requestsOf(harness, ScriptedRequest.take), 0);
+            await cubit.confirm();
+            expect(cubit.state, isA<TakeSent>());
+            expect(_requestsOf(harness, ScriptedRequest.take), 1);
+            await cubit.close();
+          },
+        );
+
+        test(
+          'a read made again with the very sats of the page: nothing to list, « The order changed. » as before',
+          () async {
+            final (_, _, cubit, _) = await run(page);
+            expect(
+              cubit.state,
+              isA<TakeReady>()
+                  .having((s) => s.orderChanged, 'found changed', isTrue)
+                  .having((s) => s.changes, 'changes', isEmpty),
+            );
+            await cubit.close();
+          },
+        );
       },
     );
 

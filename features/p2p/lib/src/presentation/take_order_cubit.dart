@@ -8,6 +8,7 @@ import 'package:robosats/robosats.dart';
 import '../../public/p2p_wallet_port.dart';
 import '../domain/p2p_failure.dart';
 import '../domain/robot_binding.dart';
+import '../domain/shown_text.dart';
 import '../domain/trade/make_price_check.dart';
 import '../domain/trade/take_changes.dart';
 import '../domain/trade/taken_price_check.dart';
@@ -25,6 +26,7 @@ typedef PrepareTake =
       TakeProgress? onStep,
       RobotSlot? garageRobot,
       double? shownTakerFee,
+      PreparedTake? previous,
     });
 
 /// [TakeOrderUsecase.prepareUnlisted], which the locator gives the cubit (#245).
@@ -35,6 +37,7 @@ typedef PrepareUnlistedTake =
       TakeProgress? onStep,
       RobotSlot? garageRobot,
       double? shownTakerFee,
+      PreparedTake? previous,
     });
 
 /// [TakeOrderUsecase.confirm], which the locator gives the cubit.
@@ -47,6 +50,9 @@ typedef ConfirmTake =
 
 /// [TakeOrderUsecase.abandon], which the locator gives the cubit.
 typedef AbandonTake = void Function(PreparedTake prepared);
+
+/// [TakeOrderUsecase.goBack], which the locator gives the cubit (#324).
+typedef GoBackFromTake = void Function(PreparedTake prepared);
 
 /// [TakeOrderUsecase.abandonOrder], which the locator gives the cubit.
 typedef AbandonOrderTake =
@@ -113,6 +119,9 @@ final class TakeCalls {
   final PrepareUnlistedTake? prepareUnlisted;
   final ConfirmTake confirm;
   final AbandonTake abandon;
+
+  /// « Go back » from a read: the read can no longer be confirmed and its robot is kept for the next read of the same order, while the page is open (#324).
+  final GoBackFromTake goBack;
   final AbandonOrderTake abandonOrder;
 
   /// The robot the Garage would show, read before each preparation, so that a robot reserved by it says whether it is another one (#251, design note `docs/design/phase-3-fresh-robot.md` § 4.2); `null` where none is read, and no line said.
@@ -123,6 +132,7 @@ final class TakeCalls {
     this.prepareUnlisted,
     required this.confirm,
     required this.abandon,
+    required this.goBack,
     required this.abandonOrder,
     this.garageRobot,
   });
@@ -185,9 +195,9 @@ final class TakeReady extends TakeOrderState {
   TakenPriceShown get priceShown =>
       TakenPriceCheck.shownOf(price.shownCheck, prepared.terms.role);
 
-  /// The maker's description, `null` when the read has none or only spaces.
+  /// The maker's description, `null` when the read has none or one that draws nothing once shown: only spaces, or characters drawn as nothing such as U+200B, U+2060 or U+3164 ([ShownText.showsNothing], #323).
   String? get description => switch (prepared.description) {
-    final text? when text.trim().isNotEmpty => text,
+    final text? when !ShownText.showsNothing(text) => text,
     _ => null,
   };
 
@@ -244,10 +254,10 @@ final class TakeWasNotMade extends TakeProblem {
 
 /// Takes one order of the book for a fresh robot of this device, in two steps (#88, #119): the only caller of [TakeOrderUsecase], which the locator gives it as [TakeCalls].
 ///
-/// [take] prepares (« Take Order »): the order read by the robot that will take it, then its price compared with the Bull wallet's, before [TakeReady] says whether there is something to read (#319); [confirm] sends the take of that read (at once when there is nothing to read, after the reminder of the external Garage Key when the trade uses it, else « Continue » of the dialog); [back] abandons it (« Go back »).
+/// [take] prepares (« Take Order »): the order read by the robot that will take it, then its price compared with the Bull wallet's, before [TakeReady] says whether there is something to read (#319); [confirm] sends the take of that read (at once when there is nothing to read, after the reminder of the external Garage Key when the trade uses it, else « Continue » of the dialog); [back] gives it up (« Go back »), its robot kept for the next read of the order while the page is open (#324).
 /// One step runs at a time: a second [take] or [confirm] while one runs, or after the take was sent, does nothing, so a double tap sends one request; an order found gone is not prepared again.
 /// Nothing changed is confirmed by itself: when the confirmation finds the order changed ([TakeOrderChanged]) the order is prepared again and its new read waits for the user, said changed; when it finds its preparation gone ([TakePreparationGone]) it is prepared again, said changed when the new read shows the order otherwise ([TakeChanges.afterRead]), once per « Take Order »: gone a second time, the take stops, said not made.
-/// Closing the cubit (the page left, a system back) abandons what is prepared, or the order when the last preparation failed or one runs, so that no robot stays kept for it; a confirmation that runs then is left to finish, the user having confirmed it.
+/// Closing the cubit (the page left, a system back) abandons what is prepared, or the order when the last preparation failed, was given up ([back]) or one runs, so that no robot stays kept for it; a confirmation that runs then is left to finish, the user having confirmed it.
 ///
 /// The owner's payment rule before the take (#249, slice 4; design note `docs/design/phase-3-taken-order-price-check.md` § 8, point 4): once the order is read, before [TakeReady] comes, the coordinator's price without the premium from its terms ([TakenPriceCheck.coordinatorPrice]) is compared with the Bull wallet's through `CheckMakePriceUsecase` as it is, the Bull wallet's price read at most once per [staleAfter] per currency by this cubit, and again at each « Retry » ([retryPrice]); never when the page opens, never while the book is browsed. « Take Order » stays busy until its verdict, bounded by the read itself (`ReadWalletRateUsecase.readBound`, a price that cannot be read being « Price not checked »). The verdict is not checked again at the read that [confirm] makes: the take is sent on the very terms compared.
 class TakeOrderCubit extends Cubit<TakeOrderState> {
@@ -399,12 +409,12 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
     }
   }
 
-  /// Goes back from the order as it was read (« Go back » of the dialog, a tap outside it, a system back, or « Go back » of « Store your garage key »): its preparation is abandoned, nothing is sent.
+  /// Goes back from the order as it was read (« Go back » of the dialog, a tap outside it, a system back, or « Go back » of « Store your garage key »): nothing is sent, the read can no longer be confirmed, and its robot is kept for the next « Take Order » of this order (#324): a read given up and asked again costs no fresh robot. Leaving the page ([close], from [TakeIdle]) forgets that robot.
   void back() {
     final current = state;
     if (isClosed || current is! TakeReady) return;
     _priceRead++;
-    _calls.abandon(current.prepared);
+    _calls.goBack(current.prepared);
     emit(const TakeIdle());
   }
 
@@ -488,7 +498,7 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
 
   /// Reads the order with the robot that will take it, then its price compared with the Bull wallet's, [TakePreparing] meanwhile, said [changed] when the confirmation found the order changed; then [TakeReady], or why it stopped.
   ///
-  /// [previous] is the read the user was shown, when the order is read again: the new read's changes are counted from it ([TakeChanges.afterRead]); from the order page otherwise ([PreparedTake.changes]).
+  /// [previous] is the read the user was shown, when the order is read again: the new read's changes are counted from it ([TakeChanges.afterRead]), and where the user saw the sats carries on from it ([PreparedTake.satsSeen], #323); from the order page otherwise ([PreparedTake.changes]).
   Future<void> _read({
     required PreparedTake? previous,
     required bool changed,
@@ -520,6 +530,7 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
             onStep: onStep,
             garageRobot: garageRobot,
             shownTakerFee: _shownTakerFee,
+            previous: previous,
           )
         : await _calls.prepare(
             order,
@@ -528,11 +539,17 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
             onStep: onStep,
             garageRobot: garageRobot,
             shownTakerFee: _shownTakerFee,
+            previous: previous,
           );
     if (isClosed) {
       _stillWaiting?.cancel();
-      // The page was left while the order was read: what was prepared is abandoned at once.
-      if (result case Ok(value: final prepared)) _calls.abandon(prepared);
+      // The page was left while the order was read: what was prepared is abandoned at once, and so is the order's robot when the read failed, which a preparation may have reserved after the page's own abandon of the order (security review of PR 329, R2): no robot outlives its page.
+      switch (result) {
+        case Ok(value: final prepared):
+          _calls.abandon(prepared);
+        case Err():
+          _calls.abandonOrder(order, network: network);
+      }
       return;
     }
     final PreparedTake prepared;
@@ -560,9 +577,15 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
     emit(
       TakeReady(
         prepared,
-        changes: previous == null
-            ? prepared.changes
-            : TakeChanges.afterRead(previous, prepared),
+        changes: switch (previous) {
+          null => prepared.changes,
+          // Said changed: never « The order changed. » alone when the sats moved from what was seen (functional review of PR 329, R1).
+          final before when changed => TakeChanges.afterOrderChanged(
+            before,
+            prepared,
+          ),
+          final before => TakeChanges.afterRead(before, prepared),
+        },
         orderChanged: changed,
         price: price,
       ),

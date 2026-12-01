@@ -18,6 +18,7 @@ void main() {
     prepareUnlisted: app.take.prepareUnlisted,
     confirm: app.take.confirm,
     abandon: app.take.abandon,
+    goBack: app.take.goBack,
     abandonOrder: app.take.abandonOrder,
   );
 
@@ -227,6 +228,7 @@ void main() {
               prepare: app.take.prepare,
               confirm: app.take.confirm,
               abandon: app.take.abandon,
+              goBack: app.take.goBack,
               abandonOrder: app.take.abandonOrder,
             ),
             (network) async => const Ok(true),

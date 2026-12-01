@@ -116,9 +116,11 @@ TakeOrderCubit _neverTaken(PublicOrder order) => TakeOrderCubit(
           onStep,
           garageRobot,
           shownTakerFee,
+          previous,
         }) => throw StateError('not prepared'),
     confirm: (prepared, {password, onStep}) => throw StateError('not taken'),
     abandon: (prepared) {},
+    goBack: (prepared) {},
     abandonOrder: (shown, {required network}) {},
   ),
   (network) async => const Ok(true),
@@ -1068,6 +1070,7 @@ void main() {
                     onStep,
                     garageRobot,
                     shownTakerFee,
+                    previous,
                   }) async {
                     takes.add(shown);
                     return Ok(_prepared);
@@ -1075,6 +1078,7 @@ void main() {
               confirm: (prepared, {password, onStep}) async =>
                   Ok(TakeOutcomeUnknown(_record)),
               abandon: (prepared) {},
+              goBack: (prepared) {},
               abandonOrder: (shown, {required network}) {},
             ),
             (network) async => const Ok(true),
@@ -1159,10 +1163,12 @@ void main() {
                     onStep,
                     garageRobot,
                     shownTakerFee,
+                    previous,
                   }) async => Err(TakeOrderAlreadyTraded(_record)),
               confirm: (prepared, {password, onStep}) =>
                   throw StateError('not taken'),
               abandon: (prepared) {},
+              goBack: (prepared) {},
               abandonOrder: (shown, {required network}) {},
             ),
             (network) async => const Ok(true),
