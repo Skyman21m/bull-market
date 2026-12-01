@@ -786,6 +786,19 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                                                 is! MakerFormLimitsRead))
                                 ? null
                                 : () => _toggleAdvanced(state),
+                            // Closed because the chosen coordinator's limits could not be read: said under it, with « Retry » (#321, seen in a real trial), where the reference keeps its spinner turning; nothing while they are read, nor while a make runs.
+                            onRetryLimits:
+                                !fieldsLocked &&
+                                    !_advanced &&
+                                    state.coordinatorsLoaded &&
+                                    state.coordinator != null &&
+                                    state.limits is MakerFormLimitsUnreadable
+                                ? () => unawaited(
+                                    context
+                                        .read<MakeOrderCubit>()
+                                        .retryLimits(),
+                                  )
+                                : null,
                           ),
                           const Gap(BullSpacing.md),
                           _Side(
@@ -984,7 +997,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   }
 }
 
-/// The reference's first row (`MakerForm.tsx:674-723`): « Clear form » at the left, a bin with its tooltip, then « Enable advanced options » with its switch, a wait shown while the coordinators or the limits are being read, as the reference's spinner (`:714-718`).
+/// The reference's first row (`MakerForm.tsx:674-723`): « Clear form » at the left, a bin with its tooltip, then « Enable advanced options » with its switch, a wait shown while the coordinators or the limits are being read, as the reference's spinner (`:714-718`); under it, when the limits could not be read, « The coordinator limits are not available. » and « Retry » (#321).
 class _AdvancedOptions extends StatelessWidget {
   /// « Clear form »; `null` while the form is locked.
   final VoidCallback? onClear;
@@ -994,15 +1007,44 @@ class _AdvancedOptions extends StatelessWidget {
   final bool loading;
   final VoidCallback? onToggle;
 
+  /// « Retry » of the chosen coordinator's limits, shown with the reason under the switch; `null` when the switch is not closed for limits that could not be read.
+  final VoidCallback? onRetryLimits;
+
   const _AdvancedOptions({
     required this.onClear,
     required this.advanced,
     required this.loading,
     required this.onToggle,
+    required this.onRetryLimits,
   });
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.bull;
+    final l10n = P2pLocalizations.of(context);
+    final row = _row(context);
+    final retry = onRetryLimits;
+    if (retry == null) return row;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        row,
+        _Line(
+          l10n.p2pMakeWhyLimitsUnavailable,
+          color: colors.warning,
+          live: true,
+        ),
+        const Gap(BullSpacing.xs),
+        TradeButton(
+          label: l10n.p2pCommonRetry,
+          outlined: true,
+          onPressed: retry,
+        ),
+      ],
+    );
+  }
+
+  Widget _row(BuildContext context) {
     final colors = context.bull;
     final text = Theme.of(context).textTheme;
     final l10n = P2pLocalizations.of(context);

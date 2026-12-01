@@ -400,8 +400,20 @@ final class _OsmMapTileSession implements MapTileSession {
     return OsmMapTileAdapter.defaultLifetime;
   }
 
-  /// Lets an answer go unread: its connection is closed, not reused.
+  /// Lets an answer go unread: its connection is closed, not reused. The cancel is not waited for, the tile's outcome being known; one that fails is dropped, but an `Error`, a bug, still surfaces in the zone (rule 11 of `AGENTS.md`, #316), as for a connection that comes after its wait.
   static void _discard(HttpClientResponse response) {
-    response.listen(null).cancel().ignore();
+    unawaited(
+      response
+          .listen(null)
+          .cancel()
+          .then(
+            (_) {},
+            onError: (Object error, StackTrace stackTrace) {
+              if (error is! Exception) {
+                Error.throwWithStackTrace(error, stackTrace);
+              }
+            },
+          ),
+    );
   }
 }

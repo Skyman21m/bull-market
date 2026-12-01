@@ -1579,7 +1579,7 @@ final class TorCoordinatorTransport
         _logAction(request, 'answer too large');
         return const _Answered(Err(CoordinatorResponseTooLarge()));
       }
-      final read = await _readCapped(
+      final read = await readCapped(
         body.stream,
         request.maxResponseBytes,
         cancel,
@@ -1602,8 +1602,9 @@ final class TorCoordinatorTransport
     }
   }
 
-  /// Reads [stream] until it ends, or cancels the request as soon as it exceeds [maxBytes].
-  static Future<Result<Uint8List, CoordinatorTransportFailure>> _readCapped(
+  /// Reads [stream] until it ends, or cancels the request as soon as it exceeds [maxBytes]: then the read of [stream] is cancelled without waiting, the answer being known, and a cancel that fails is dropped, but an `Error`, a bug, still surfaces in the zone (rule 11 of `AGENTS.md`, #316).
+  @visibleForTesting
+  static Future<Result<Uint8List, CoordinatorTransportFailure>> readCapped(
     Stream<Uint8List> stream,
     int maxBytes,
     CancelToken cancel,
@@ -1618,7 +1619,16 @@ final class TorCoordinatorTransport
         if (bytes.length + chunk.length > maxBytes) {
           // The chunk is dropped unread: nothing beyond the cap is kept.
           cancel.cancel();
-          subscription.cancel().ignore();
+          unawaited(
+            subscription.cancel().then<void>(
+              (_) {},
+              onError: (Object error, StackTrace trace) {
+                if (error is! Exception) {
+                  Zone.current.handleUncaughtError(error, trace);
+                }
+              },
+            ),
+          );
           completer.complete(const Err(CoordinatorResponseTooLarge()));
           return;
         }
@@ -1961,13 +1971,16 @@ final class _Deadline {
   /// Whether the deadline has passed: [expire] ran, or, for a publication, nothing is [left].
   bool get passed => _expired || (_total != null && left == Duration.zero);
 
+  /// Ends the deadline: the attempt in progress is cancelled, and the websocket watched closed, without waiting.
+  ///
+  /// The result of that close is dropped (`ignore`), an `Error` included: a declared exception to rule 11 of `AGENTS.md` (#316), since the read or the publication that watches the websocket closes it again in its `finally`, through `_closeRelaySocket`, which waits for the same future (`dart:io`'s `WebSocket.close` gives its sink's `done` each time) for up to its close timeout and lets an `Error` through; reporting it here too would report it twice.
   void expire() {
     _expired = true;
     _current?.cancel();
     _socket?.close().ignore();
   }
 
-  /// The websocket of a relay publication: closed when the deadline passes.
+  /// The websocket of a relay's read or publication: closed when the deadline passes, at once when it has passed already, its result dropped as in [expire] (a declared exception to rule 11 of `AGENTS.md`, #316).
   void watchSocket(WebSocket socket) {
     _socket = socket;
     if (passed) socket.close().ignore();

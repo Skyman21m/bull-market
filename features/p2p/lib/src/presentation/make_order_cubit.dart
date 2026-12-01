@@ -481,7 +481,7 @@ class MakeOrderCubit extends Cubit<MakeOrderState> {
     await _readLimits(coordinator);
   }
 
-  /// « Retry » of a renewal whose coordinator's limits could not be read (#185, functional review R3): its page offers no « Select Host », whose choice is a creation's way of reading them again; nothing while a make runs or has run.
+  /// « Retry » of the chosen coordinator's limits that could not be read: under « Create order » of a renewal (#185, functional review R3), whose page offers no « Select Host », and under « Enable advanced options » of a creation (#321), where choosing the same coordinator again in « Select Host » was the only way; nothing while a make runs or has run.
   Future<void> retryLimits() async {
     final coordinator = state.coordinator;
     if (state.locked ||
