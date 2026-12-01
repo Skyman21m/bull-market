@@ -99,8 +99,7 @@ List<RobotIdentity> _robots() {
 String _landing(WidgetTester tester, Offset at, P2pLocalizations l10n) {
   // While a dialog closes and the next opens, the newest, on top, is the one a tap reaches.
   bool on(Finder finder) =>
-      finder.evaluate().isNotEmpty &&
-      tester.getRect(finder.last).contains(at);
+      finder.evaluate().isNotEmpty && tester.getRect(finder.last).contains(at);
   final goBack = find.ancestor(
     of: find.descendant(
       of: find.byType(TakeReadDialog),
@@ -114,9 +113,7 @@ String _landing(WidgetTester tester, Offset at, P2pLocalizations l10n) {
   final shown = find.byType(TakeReadDialog);
   if (shown.evaluate().isNotEmpty &&
       on(
-        find
-            .ancestor(of: shown.last, matching: find.byType(Material))
-            .first,
+        find.ancestor(of: shown.last, matching: find.byType(Material)).first,
       )) {
     return 'content';
   }
@@ -274,6 +271,11 @@ void main() {
                 await pass(const Duration(milliseconds: 250));
                 if (dialog.evaluate().isEmpty) continue;
                 await pass(const Duration(milliseconds: 750));
+                final goBack = find.descendant(
+                  of: dialog,
+                  matching: find.text(l10n.p2pCommonGoBack),
+                );
+                if (goBack.evaluate().isEmpty) continue;
                 await tester.tap(
                   find
                       .descendant(
