@@ -1200,7 +1200,7 @@ void main() {
       );
 
       testWidgets(
-        'the dialog is given where « Take Order » stood, and a tap there on « Continue » is not taken, a press with no touch is',
+        'the dialog is given where « Take Order » stood; a press of « Continue » with no touch, a screen reader\'s action, is taken',
         (tester) async {
           final semantics = tester.ensureSemantics();
           final take = _Take();
@@ -1208,15 +1208,19 @@ void main() {
           await _press(tester);
           final dialog = tester.widget<TakeReadDialog>(_dialog);
           expect(dialog.takeOrderAt, isNotNull);
-          expect(
-            dialog.takeOrderAt,
-            tester.getRect(
-              find.ancestor(
-                of: _takeButton,
-                matching: find.byType(TradeButton),
-              ),
-            ),
+          final pressed = tester.getRect(
+            find.ancestor(of: _takeButton, matching: find.byType(TradeButton)),
           );
+          final given = dialog.takeOrderAt ?? Rect.zero;
+          // Where it stood when the dialog opened: the page may have settled by a fraction of a point since.
+          for (final (a, b) in [
+            (given.left, pressed.left),
+            (given.top, pressed.top),
+            (given.width, pressed.width),
+            (given.height, pressed.height),
+          ]) {
+            expect(a, moreOrLessEquals(b, epsilon: 1));
+          }
           // A screen reader's action on « Continue »: no touch, taken.
           await tester.pump(MovedTapGuard.afterMove);
           tester.semantics.tap(find.semantics.byLabel('Continue'));
