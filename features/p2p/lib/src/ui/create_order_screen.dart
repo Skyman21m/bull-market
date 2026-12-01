@@ -1029,11 +1029,8 @@ class _AdvancedOptions extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         row,
-        _Line(
-          l10n.p2pMakeWhyLimitsUnavailable,
-          color: colors.warning,
-          live: true,
-        ),
+        // Not read out: the same reason under « Create order » is, in the same frame (review of #321, C1).
+        _Line(l10n.p2pMakeWhyLimitsUnavailable, color: colors.warning),
         const Gap(BullSpacing.xs),
         TradeButton(
           label: l10n.p2pCommonRetry,

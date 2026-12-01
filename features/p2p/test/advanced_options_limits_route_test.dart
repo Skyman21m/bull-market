@@ -463,8 +463,89 @@ void main() {
     },
   );
 
+  for (final (late, how) in [
+    (null, 'its limits'),
+    (ScriptedFault.timedOut, 'its failure'),
+  ]) {
+    testWidgets(
+      'another coordinator chosen during a « Retry »: the first\'s late answer ($how) neither opens nor closes the second\'s switch, which can be used once its own limits are read',
+      (tester) async {
+        final form = await _Form.failed(tester);
+        final first = form.chosen;
+        form.coordinators.holdLimits = true;
+        await form.tap(form.retry);
+        expect(form.coordinators.holds(first), isTrue);
+        final second = form.another;
+        await form.choose(second);
+        expect(form.chosen, second.shortAlias);
+
+        form.coordinators.release(first, fault: late);
+        await settle(tester);
+        expect(form.chosen, second.shortAlias);
+        expect(form.state.limits, isA<MakerFormLimitsLoading>());
+        expect(form.optionsUsable, isFalse);
+        expect(form.spinner, findsOneWidget);
+        form.expectNothingUnderSwitch();
+        expect(form.reason, findsNothing);
+
+        form.coordinators.release(second.shortAlias);
+        await settle(tester);
+        expect(form.optionsUsable, isTrue);
+        expect(form.reason, findsNothing);
+        expect(form.retry, findsNothing);
+        expect(form.coordinators.limitsAsked, [
+          first,
+          first,
+          second.shortAlias,
+        ]);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets(
-    'while a make is sent: the switch stays closed, nothing under it, as before',
+    '« Retry » pressed twice before the form is built again: one read',
+    (tester) async {
+      final form = await _Form.failed(tester);
+      final alias = form.chosen;
+      form.coordinators.holdLimits = true;
+      await tester.ensureVisible(form.retry);
+      await tester.pump();
+      await tester.tap(form.retry);
+      await tester.tap(form.retry, warnIfMissed: false);
+      await settle(tester);
+      expect(form.coordinators.limitsAsked, [alias, alias]);
+      form.coordinators.release(alias);
+      await settle(tester);
+      expect(form.coordinators.limitsAsked, [alias, alias]);
+      expect(form.optionsUsable, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'the reason under the switch is not read out; the same reason under « Create order » is, so that a screen reader says it once (review of #321, C1)',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      final form = await _Form.failed(tester);
+      await form.expectButtonReasonToo();
+      final text = form.l10n.p2pMakeWhyLimitsUnavailable;
+      expect(
+        tester.getSemantics(form.reason.first),
+        containsSemantics(label: text, isLiveRegion: false),
+      );
+      expect(
+        tester.getSemantics(form.reason.last),
+        containsSemantics(label: text, isLiveRegion: true),
+      );
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+    },
+  );
+
+  // The switch's guard on a locked form (`fieldsLocked`) cannot be reached by a creation with limits that could not be read: « Create order » needs them read, `choose` and `retryLimits` do nothing once a make runs, and the read again at the press (`refreshIfStale`) ends before the press unlocks the form, in the same turn. A renewal reaches it, its fields always locked (`renew_order_screen_test.dart`, « Retry » shown once). Here, a make sent with the limits read.
+  testWidgets(
+    'while a make is sent, the limits read: the switch stays closed, nothing under it, as before',
     (tester) async {
       final form = await _Form.open(tester);
       await form.fill();

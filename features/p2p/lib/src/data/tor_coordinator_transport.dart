@@ -1973,7 +1973,7 @@ final class _Deadline {
 
   /// Ends the deadline: the attempt in progress is cancelled, and the websocket watched closed, without waiting.
   ///
-  /// The result of that close is dropped (`ignore`), an `Error` included: a declared exception to rule 11 of `AGENTS.md` (#316), since the read or the publication that watches the websocket closes it again in its `finally`, through `_closeRelaySocket`, which waits for the same future (`dart:io`'s `WebSocket.close` gives its sink's `done` each time) for up to its close timeout and lets an `Error` through; reporting it here too would report it twice.
+  /// The result of that close is dropped (`ignore`), an `Error` included: a declared exception to rule 11 of `AGENTS.md` (#316), since the read or the publication that watches the websocket closes it again in its `finally`, through `_closeRelaySocket`, which waits for the same future (`dart:io`'s `WebSocket.close` gives its sink's `done` each time) and lets an `Error` through; reporting it here too would report it twice. Two limits (review of #316): an `Error` that comes after `_closeRelaySocket`'s close timeout is lost there, by its `timeout`, not by this `ignore`; and should the `subscription.cancel()` that comes first in that `finally` throw, the websocket's close would not be awaited, and this `ignore` alone would drop an `Error` of the close.
   void expire() {
     _expired = true;
     _current?.cancel();
