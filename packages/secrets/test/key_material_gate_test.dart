@@ -3469,13 +3469,13 @@ final class DerivedGarageKeyAdapter {
       );
 
       test(
-        'a file of the adapter with no call passes the whole check, with two it fails',
+        'a file of the adapter with exactly one call passes the whole check, with none or two it fails',
         () async {
           for (final (name, source, fails) in [
             (
               'note_root_none',
               adapter.replaceAll(noteCall, 'return secret;'),
-              false,
+              true,
             ),
             ('note_root_one', adapter, false),
             (
@@ -3496,7 +3496,7 @@ final class DerivedGarageKeyAdapter {
               violations,
               fails
                   ? [
-                      '$adapterPath: DerivedGarageKeyAdapter.wordsNoteKey#more than one call of secret.derive.wordsNoteKey',
+                      '$adapterPath: DerivedGarageKeyAdapter.wordsNoteKey#not one call of secret.derive.wordsNoteKey of the allowed shape',
                     ]
                   : isEmpty,
               reason: name,
@@ -3505,6 +3505,219 @@ final class DerivedGarageKeyAdapter {
           // Each root resolves the vault again.
         },
         timeout: const Timeout(Duration(minutes: 3)),
+      );
+    });
+
+    test(
+      'the adapter is a final class, refused otherwise (review of #335, R8)',
+      () async {
+        const adapterPath =
+            'lib/features/p2p_garage_key/derived_garage_key_adapter.dart';
+        for (final (name, modifier, refused) in [
+          ('adapter_final', 'final class', false),
+          ('adapter_plain', 'class', true),
+          ('adapter_base', 'base class', true),
+          ('adapter_interface', 'interface class', true),
+          ('adapter_sealed', 'sealed class', true),
+        ]) {
+          final violations = await inspect(name, '''
+$modifier DerivedGarageKeyAdapter {}
+''', policyPath: adapterPath);
+          expect(
+            violations.contains(
+              '$adapterPath: DerivedGarageKeyAdapter#not a final class',
+            ),
+            refused,
+            reason: name,
+          );
+        }
+      },
+    );
+
+    group('the reader of the note key', () {
+      const readerPath = 'features/p2p/lib/src/data/words_note_key_reader.dart';
+      const read = 'WordsNoteKeys.fromNoteKey(material.bytes)';
+      const reader =
+          '''
+import 'package:robosats/robosats.dart' show WordsNoteKeys;
+import 'package:secrets/secrets.dart';
+final class WordsNoteKeyReader {
+  WordsNoteKeys keysOf(WordsNoteKeyMaterial material) => $read;
+}
+''';
+
+      test('its one read is accepted in its file, class and method', () async {
+        expect(
+          keyReads(
+            await inspect('note_reader', reader, policyPath: readerPath),
+          ),
+          isEmpty,
+        );
+      });
+
+      test(
+        'the same read in another file, class or method, or in another shape, is refused',
+        () async {
+          for (final (name, source, path) in [
+            ('note_reader_elsewhere', reader, 'features/p2p/lib/src/data/x.dart'),
+            (
+              'note_reader_garage',
+              reader,
+              'features/p2p/lib/src/data/garage_key_repository_impl.dart',
+            ),
+            (
+              'note_reader_other_class',
+              reader.replaceAll('WordsNoteKeyReader', 'OtherReader'),
+              readerPath,
+            ),
+            (
+              'note_reader_other_method',
+              reader.replaceAll('keysOf(', 'keys('),
+              readerPath,
+            ),
+            (
+              'note_reader_static',
+              reader.replaceAll('  WordsNoteKeys keysOf(', '  static WordsNoteKeys keysOf('),
+              readerPath,
+            ),
+            (
+              'note_reader_variable',
+              reader.replaceAll(
+                '=> $read;',
+                '{ final bytes = material.bytes; return WordsNoteKeys.fromNoteKey(bytes); }',
+              ),
+              readerPath,
+            ),
+            (
+              'note_reader_copy',
+              reader.replaceAll(
+                read,
+                'WordsNoteKeys.fromNoteKey([...material.bytes])',
+              ),
+              readerPath,
+            ),
+            (
+              'note_reader_pattern',
+              reader.replaceAll(
+                '=> $read;',
+                '=> switch (material) { WordsNoteKeyMaterial(:final bytes) => WordsNoteKeys.fromNoteKey(bytes) };',
+              ),
+              readerPath,
+            ),
+          ]) {
+            expect(
+              keyReads(await inspect(name, source, policyPath: path)),
+              contains(
+                allOf(
+                  contains('package:secrets/'),
+                  endsWith('#WordsNoteKeyMaterial.bytes'),
+                ),
+              ),
+              reason: name,
+            );
+          }
+        },
+      );
+
+      test('the reader is a final class, refused otherwise', () async {
+        expect(
+          await inspect(
+            'note_reader_plain',
+            reader.replaceAll('final class', 'class'),
+            policyPath: readerPath,
+          ),
+          contains('$readerPath: WordsNoteKeyReader#not a final class'),
+        );
+      });
+
+      test(
+        'a file of the reader with exactly one read passes the whole check, with none or two it fails',
+        () async {
+          const domain = 'features/p2p/lib/src/domain/words_note_key_source.dart';
+          const port = 'features/p2p/lib/public/p2p_garage_key_port.dart';
+          const full =
+              '''
+import 'package:primitives/primitives.dart';
+import 'package:robosats/robosats.dart' show RobosatsNetwork, WordsNoteKeys;
+import '../../public/p2p_garage_key_port.dart';
+import '../domain/p2p_failure.dart';
+import '../domain/words_note_key_source.dart';
+final class WordsNoteKeyReader implements WordsNoteKeySource {
+  final P2pGarageKeyPort _words;
+  const WordsNoteKeyReader(this._words);
+  @override
+  Future<Result<WordsNoteKeys, P2pFailure>> keysOf(
+    RobosatsNetwork network,
+  ) async => switch (await _words.wordsNoteKey(network)) {
+    Ok(value: final material) => Ok($read),
+    Err() => const Err(P2pFailure()),
+  };
+}
+''';
+          for (final (name, source, fails) in [
+            (
+              'note_reader_root_none',
+              full.replaceAll('Ok($read)', 'const Err(P2pFailure())'),
+              true,
+            ),
+            ('note_reader_root_one', full, false),
+            (
+              'note_reader_root_two',
+              full.replaceAll(
+                'Ok($read)',
+                'Ok(WordsNoteKeys.fromNoteKey(material.bytes) == $read ? $read : $read)',
+              ),
+              true,
+            ),
+          ]) {
+            final root = Directory('${fixture.path}/$name')..createSync();
+            File('${root.path}/$readerPath')
+              ..createSync(recursive: true)
+              ..writeAsStringSync(source);
+            File('${root.path}/$domain')
+              ..createSync(recursive: true)
+              ..writeAsStringSync('''
+import 'package:primitives/primitives.dart';
+import 'package:robosats/robosats.dart' show RobosatsNetwork, WordsNoteKeys;
+import 'p2p_failure.dart';
+abstract interface class WordsNoteKeySource {
+  Future<Result<WordsNoteKeys, P2pFailure>> keysOf(RobosatsNetwork network);
+}
+''');
+            File('${root.path}/features/p2p/lib/src/domain/p2p_failure.dart')
+              .writeAsStringSync('''
+import 'package:primitives/primitives.dart';
+class P2pFailure extends Failure {
+  const P2pFailure();
+}
+''');
+            File('${root.path}/$port')
+              ..createSync(recursive: true)
+              ..writeAsStringSync('''
+import 'package:primitives/primitives.dart';
+import 'package:robosats/robosats.dart' show RobosatsNetwork;
+import 'package:secrets/secrets.dart' show WordsNoteKeyMaterial;
+abstract interface class P2pGarageKeyPort {
+  Future<Result<WordsNoteKeyMaterial, Failure>> wordsNoteKey(
+    RobosatsNetwork network,
+  );
+}
+''');
+            final violations = (await checkKeyMaterial(root.path)).violations;
+            final counted = violations.where(
+              (violation) => violation.contains('not one read of'),
+            );
+            expect(counted, fails ? hasLength(1) : isEmpty, reason: name);
+            if (!fails) {
+              expect(
+                violations.where((violation) => violation.contains('#WordsNoteKeyMaterial.bytes')),
+                isEmpty,
+                reason: name,
+              );
+            }
+          }
+        },
+        timeout: const Timeout(Duration(minutes: 4)),
       );
     });
   });
