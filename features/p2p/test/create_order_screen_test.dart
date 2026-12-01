@@ -710,9 +710,10 @@ void main() {
       (tester) async {
         final form = _Form()..unreadable.add('temple');
         await _show(tester, form);
+        // Under « Create order », and under « Enable advanced options » with « Retry » (#321).
         expect(
           find.text('The coordinator limits are not available.'),
-          findsOneWidget,
+          findsNWidgets(2),
         );
         // The line stays, its figure waiting, as the reference's skeleton.
         expect(find.text('Order current rate:'), findsOneWidget);
