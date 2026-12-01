@@ -233,7 +233,11 @@ final class _Journey {
       expect(find.byType(TakeReadDialog), findsNothing);
     } else {
       // A public order shows its description to the robot: the dialog before the take, then « Store your garage key ».
-      await passReadStep(tester, find.text(l10n.p2pCommonDone), advance: advance);
+      await passReadStep(
+        tester,
+        find.text(l10n.p2pCommonDone),
+        advance: advance,
+      );
     }
     await tap(find.text(l10n.p2pCommonDone));
     await settle(tester);
