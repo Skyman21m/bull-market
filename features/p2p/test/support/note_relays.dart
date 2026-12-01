@@ -61,15 +61,23 @@ final class FakeNoteRelays implements OwnSessionNostrRelayTransport {
   /// While set, each publication waits for it before it is stored and answered.
   Future<void>? holdPublications;
 
+  /// What a relay answers to a publication, where the test set it (a refusal, say): nothing is stored; the others accept and store.
+  final Map<Uri, NostrRelayOutcome> publicationAnswers = {};
+
+  /// The bound of events each read asked, in order (`null` for the transport's own).
+  final List<int?> maxEventsAsked = [];
+
   /// The events of [relay].
   List<String> on(Uri relay) => stored.putIfAbsent(relay, () => []);
 
   @override
   Future<NostrRelayRead> readOnOwnSession(
     Uri relay,
-    List<NostrRelayFilter> filters,
-  ) async {
+    List<NostrRelayFilter> filters, {
+    int? maxEvents,
+  }) async {
     reads.add((relay, [for (final filter in filters) filter.toJson()]));
+    maxEventsAsked.add(maxEvents);
     if (down.contains(relay)) return const NostrRelayRead.none('unreachable');
     final answer = answers[relay];
     if (answer != null) return answer(on(relay), filters);
@@ -89,26 +97,52 @@ final class FakeNoteRelays implements OwnSessionNostrRelayTransport {
     final event = eventOf(message);
     asked.add((relay, event));
     if (holdPublications case final hold?) await hold;
+    if (publicationAnswers[relay] case final answer?) return answer;
     published.add((relay, event));
     on(relay).add(event);
     return const NostrRelayAccepted();
   }
 
-  /// The events of [events] a relay gives for [filters]: those whose `p` tag names an identity of a filter.
+  /// The events of [events] a relay gives for [filters], as NIP-01 reads a filter: for a filter with `#p`, those whose `p` tag names one of its identities; for a filter with `authors`, those of one of its authors, of its kinds, dated at or after its `since`, the newest first up to its `limit`.
   static List<String> matching(
     List<String> events,
     List<NostrRelayFilter> filters,
   ) {
-    final identities = {
-      for (final filter in filters)
-        ...((jsonDecode(filter.toJson()) as Map<String, Object?>)['#p']
-                as List<Object?>)
-            .cast<String>(),
-    };
-    return [
-      for (final event in events)
-        if (addresseesOf(event).any(identities.contains)) event,
-    ];
+    final given = <String>[];
+    for (final filter in filters) {
+      final json = jsonDecode(filter.toJson()) as Map<String, Object?>;
+      if (json['#p'] case final List<Object?> identities) {
+        given.addAll([
+          for (final event in events)
+            if (addresseesOf(event).any(identities.contains)) event,
+        ]);
+        continue;
+      }
+      final authors = (json['authors'] as List<Object?>).cast<String>();
+      final kinds = (json['kinds'] as List<Object?>).cast<int>();
+      final since = json['since'] as int?;
+      final limit = json['limit'] as int?;
+      final chosen = [
+        for (final event in events)
+          if (_fields(event) case (
+            final String author,
+            final int kind,
+            final int createdAt,
+          ) when authors.contains(author) &&
+              kinds.contains(kind) &&
+              (since == null || createdAt >= since))
+            (event, createdAt),
+      ]..sort((a, b) => b.$2.compareTo(a.$2));
+      given.addAll([
+        for (final (event, _) in chosen.take(limit ?? chosen.length)) event,
+      ]);
+    }
+    return given;
+  }
+
+  static (Object?, Object?, Object?) _fields(String event) {
+    final json = jsonDecode(event) as Map<String, Object?>;
+    return (json['pubkey'], json['kind'], json['created_at']);
   }
 }
 
@@ -151,6 +185,41 @@ final class InlineNoteCompute implements GarageNoteComputePort {
         random: Random(3),
       ),
     );
+  }
+
+  /// The number of events of each reading of the note of the words, in order.
+  final List<int> wordsReadings = [];
+
+  /// The number of notes of the words composed.
+  int wordsComposed = 0;
+
+  /// While set, each reading of the note of the words waits for it: a relay's events that take long to read.
+  Future<void>? holdWordsReadings;
+
+  @override
+  Future<Result<WordsNoteRelayReading, RobotKeyComputeFailure>>
+  readWordsNotes(
+    WordsNoteKeys keys,
+    List<String> events, {
+    required Duration limit,
+  }) async {
+    wordsReadings.add(events.length);
+    if (holdWordsReadings case final hold?) {
+      var slow = false;
+      await hold.timeout(limit, onTimeout: () => slow = true);
+      if (slow) return const Err(RobotKeyComputeFailure());
+    }
+    return Ok(WordsNoteRelayReading.of(keys, events));
+  }
+
+  @override
+  Future<Result<OutgoingWordsNote, RobotKeyComputeFailure>> composeWordsNote(
+    WordsNoteKeys keys,
+    WordsNoteContent content, {
+    required DateTime now,
+  }) async {
+    wordsComposed++;
+    return Ok(WordsNote.compose(keys, content, now: now, random: Random(5)));
   }
 
   @override

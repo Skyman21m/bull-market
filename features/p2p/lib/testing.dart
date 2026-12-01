@@ -15,7 +15,7 @@ import 'package:meta/meta.dart';
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart';
 import 'package:secrets/secrets.dart'
-    show GarageKeyMaterial, GarageKeySlot, GarageKeys;
+    show GarageKeyMaterial, GarageKeySlot, GarageKeys, WordsNoteKeyMaterial;
 
 import 'public/p2p_garage_key_port.dart';
 import 'public/p2p_wallet_port.dart';
@@ -108,7 +108,7 @@ export 'src/ui/trade/chat_actions.dart' show ChatAuditDialog;
 /// The trade's invoices are decoded by [bolt11Decoder], a decoder of the tests' invoices by default.
 /// With [wallet], a port the test wrote (never the shell's), the bond can be paid from the wallet in the trade screen (#100), as when the shell lends its port.
 /// The chat's messages are published over Nostr to [relays], a port the test wrote; by default to none, every publication answering « failed » at once.
-/// With [noteRelays], a port the test wrote (never the app's transport), the recovery notes of the Garage Keys are read and written on it as the app's composition reads and writes them on the coordinators' relays (#81), their events read by [noteCompute] when given (the app's isolate otherwise); without it, as by default, nothing reads or writes the notes.
+/// With [noteRelays], a port the test wrote (never the app's transport), the recovery notes of the Garage Keys, and the note of the words when [derivedGarageKeys] gives its key, are read and written on it as the app's composition reads and writes them on the coordinators' relays (#81), their events read by [noteCompute] when given (the app's isolate otherwise); without it, as by default, nothing reads or writes the notes.
 /// A meeting point pinned in the create form is moved by [locationDraws] (#189), each from 0 included to 1 excluded; by default 0.5, which leaves it where it was pinned.
 /// The maps' tiles come from [tiles], a provider the test wrote (#246), never OpenStreetMap; by default from none, every tile failing at once without any request.
 /// With [databaseUnavailable], that database cannot be opened, as when the directory the shell gives cannot be read: every record and read of it fails, a key drawn is stored of unknown history, and a delete asks the PIN.
@@ -216,7 +216,7 @@ Widget createOrderPageForTesting(
   P2pCreateRouteArgs(network, currency: currency, initialType: initialType),
 );
 
-/// Key 0 of the words as the key a test imported in the vault's slot of the network, every other index refused: the default of [setUpP2pForTesting] for the tests of trades, never a derivation.
+/// Key 0 of the words as the key a test imported in the vault's slot of the network, every other index refused, and no note of the words: the default of [setUpP2pForTesting] for the tests of trades, never a derivation.
 final class _SlotKeyAsWords implements P2pGarageKeyPort {
   final GarageKeys _vault;
 
@@ -244,6 +244,12 @@ final class _SlotKeyAsWords implements P2pGarageKeyPort {
       ),
     };
   }
+
+  /// No note of the words: a key in a slot has no words (#81).
+  @override
+  Future<Result<WordsNoteKeyMaterial, P2pGarageKeyRefusal>> wordsNoteKey(
+    RobosatsNetwork network,
+  ) async => const Err(P2pGarageKeyRefusal(P2pGarageKeyRefusalReason.noWords));
 }
 
 /// The draw in the middle of the range, which spreads no wait.

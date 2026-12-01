@@ -118,6 +118,3 @@ abstract interface class GarageKeyRepository {
   @useResult
   Future<Result<void, P2pFailure>> delete(RobosatsNetwork network);
 }
-
-/// The most keys of the words [GarageKeyRepository.activateUpTo] activates in one call (#81): a reading of the note of the words that finds a higher key number goes no further than this many keys above the highest, each a derivation from the words; the next reading goes on.
-const maxKeysActivatedAtOnce = 32;

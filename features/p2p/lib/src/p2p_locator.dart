@@ -24,6 +24,8 @@ import 'data/trade_payment_repository_impl.dart';
 import 'data/trade_payout_repository_impl.dart';
 import 'data/trade_record_repository_impl.dart';
 import 'data/trade_trail_repository_impl.dart';
+import 'data/words_note_key_reader.dart';
+import 'data/words_note_repository_impl.dart';
 import 'domain/book_requests_in_flight.dart';
 import 'domain/coordinator_lottery.dart';
 import 'domain/coordinator_sessions_port.dart';
@@ -44,6 +46,7 @@ import 'domain/repositories/trade_payment_repository.dart';
 import 'domain/repositories/trade_payout_repository.dart';
 import 'domain/repositories/trade_record_repository.dart';
 import 'domain/repositories/trade_trail_repository.dart';
+import 'domain/repositories/words_note_repository.dart';
 import 'domain/network_garage_key.dart';
 import 'domain/robot_key_compute_port.dart';
 import 'domain/robot_request_limiter.dart';
@@ -52,6 +55,7 @@ import 'domain/trade/trade_status.dart';
 import 'domain/trade/trade_take.dart';
 import 'domain/trade_record.dart';
 import 'domain/trade_robots.dart';
+import 'domain/words_note_sync.dart';
 import 'domain/usecases/acknowledge_garage_key_history_usecase.dart';
 import 'domain/usecases/close_coordinator_sessions_usecase.dart';
 import 'domain/usecases/close_robot_sessions_usecase.dart';
@@ -243,6 +247,29 @@ final class P2pLocator {
               : null,
         ),
       );
+      // The note of the words (schema 12, #81): its links and readings in the database, and the note kept on the relays, its key N from the shell's port read in one place only (`WordsNoteKeyReader`), derived again for each reading and write; read at the first showing of the P2P tab, before a new trade within the same 40 s as the RoboSats note, and before a write; written after each confirmed trade, at each « New internal Garage Key », and at the opening of the tab when its content changed or its last write is seven days old, always after a reading of the run with a majority.
+      locator.registerLazySingleton<WordsNoteRepository>(
+        () => WordsNoteRepositoryImpl(locator()),
+      );
+      locator.registerLazySingleton<WordsNoteSync>(
+        () => WordsNoteSync(
+          relays: noteRelays(),
+          compute: locator(),
+          keys: WordsNoteKeyReader(derivedGarageKeys),
+          notes: locator(),
+          bindings: locator<TradeRecordRepository>().noteBindingsOf,
+          activated: GarageKeyBookRepositoryImpl(
+            locator(),
+            clock: clock,
+          ).activatedKeys,
+          activateUpTo: locator<GarageKeyRepository>().activateUpTo,
+          federation: Federation.robosats,
+          clock: clock,
+          torReports: locator.isRegistered<WatchP2pTorStateUsecase>()
+              ? locator<WatchP2pTorStateUsecase>().execute
+              : null,
+        ),
+      );
     }
     // The hashing of a robot's key pair, away from the UI isolate.
     locator.registerLazySingleton<RobotKeyComputePort>(
@@ -297,7 +324,13 @@ final class P2pLocator {
       () => DeriveFirstRobotUsecase(locator()),
     );
     locator.registerFactory<NewGarageKeyUsecase>(
-      () => NewGarageKeyUsecase(locator()),
+      () => NewGarageKeyUsecase(
+        locator(),
+        // The note of the words written after each « New internal Garage Key » (#81), where the relays were lent.
+        activated: locator.isRegistered<WordsNoteSync>()
+            ? locator<WordsNoteSync>().keyActivated
+            : null,
+      ),
     );
     locator.registerFactory<DeleteGarageKeyUsecase>(
       () => DeleteGarageKeyUsecase(locator()),
@@ -363,6 +396,23 @@ final class P2pLocator {
   /// Registers the trades (#87): their records, terms and trails in the database, the robot layer that reserves a fresh robot for each take, and the trade use cases, the only callers of the coordinator's money members; the trade screens (#88) are their only callers.
   ///
   /// The invoices of a trade are decoded by the [Bolt11Decoder] the shell registered ([setup]); without one, every invoice is refused, so that none is shown or paid.
+  /// What a make or a take the coordinator confirmed tells the notes (#81): the RoboSats note of its key, then the note of the words of its network, each written in the background; `null` where neither is registered.
+  static void Function(TradeRecord record)? _notesOfConfirmedTrades(
+    GetIt locator,
+  ) {
+    final recovery = locator.isRegistered<RecoveryNoteSync>()
+        ? locator<RecoveryNoteSync>()
+        : null;
+    final words = locator.isRegistered<WordsNoteSync>()
+        ? locator<WordsNoteSync>()
+        : null;
+    if (recovery == null && words == null) return null;
+    return (record) {
+      recovery?.tradeConfirmed(record);
+      words?.tradeConfirmed(record);
+    };
+  }
+
   /// Whether the bond of a trade can be paid from the wallet: the wallet's port was lent and the trades are registered.
   static bool paysBondFromWallet(GetIt locator) =>
       locator.isRegistered<P2pWalletPort>() &&
@@ -398,10 +448,15 @@ final class P2pLocator {
       () => InterimTradeRobots(
         locator(),
         locator(),
-        // The floor of the key's recovery note, its first reading awaited within its limit (#81), where the relays were lent.
-        beforeNewTrade: locator.isRegistered<RecoveryNoteSync>()
-            ? locator<RecoveryNoteSync>().beforeNewTrade
-            : null,
+        // The floor of the key's recovery note, its first reading awaited within its limit (#81), and the reading of the note of the words within the same limit, never in addition, where the relays were lent.
+        beforeNewTrade: notesBeforeNewTrade(
+          recovery: locator.isRegistered<RecoveryNoteSync>()
+              ? locator<RecoveryNoteSync>().beforeNewTrade
+              : null,
+          words: locator.isRegistered<WordsNoteSync>()
+              ? locator<WordsNoteSync>().beforeNewTrade
+              : null,
+        ),
       ),
     );
     Bolt11Reader invoices() => Bolt11Reader(
@@ -423,10 +478,8 @@ final class P2pLocator {
         clock: clock,
         requestOrder: locator(),
         payouts: locator(),
-        // Each make and take the coordinator confirmed writes the recovery note of its key (#81), where the relays were lent.
-        confirmed: locator.isRegistered<RecoveryNoteSync>()
-            ? locator<RecoveryNoteSync>().tradeConfirmed
-            : null,
+        // Each make and take the coordinator confirmed writes the recovery note of its key and the note of the words of its network (#81), where the relays were lent.
+        confirmed: _notesOfConfirmedTrades(locator),
       ),
     );
     // One for the feature: the takes and the payouts of an order run one at a time, whichever use case object runs them.

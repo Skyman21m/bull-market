@@ -107,6 +107,15 @@ final class _RecordingRepository implements GarageKeyRepository {
   }
 
   @override
+  Future<Result<int, P2pFailure>> activateUpTo(
+    RobosatsNetwork network,
+    int index,
+  ) async {
+    calls.add('activateUpTo ${network.name} $index');
+    return _answer(index);
+  }
+
+  @override
   Future<Result<void, P2pFailure>> select(
     RobosatsNetwork network,
     GarageKeySelection selection,

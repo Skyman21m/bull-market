@@ -11,7 +11,13 @@ import '../repositories/garage_key_repository.dart';
 final class NewGarageKeyUsecase {
   final GarageKeyRepository _repository;
 
-  const NewGarageKeyUsecase(this._repository);
+  /// `WordsNoteSync.keyActivated` (#81): told of each key activated here, so that the note of the words, which carries the highest key, is written in the background; `null` where nothing writes that note.
+  final void Function(RobosatsNetwork network)? _activated;
+
+  const NewGarageKeyUsecase(
+    this._repository, {
+    void Function(RobosatsNetwork network)? activated,
+  }) : _activated = activated;
 
   /// Activates the key after [after], the highest key of [network] the screen showed, and gives its index.
   ///
@@ -20,5 +26,9 @@ final class NewGarageKeyUsecase {
   Future<Result<int, P2pFailure>> execute(
     RobosatsNetwork network, {
     required int after,
-  }) => _repository.activateNext(network, after: after);
+  }) async {
+    final activated = await _repository.activateNext(network, after: after);
+    if (activated case Ok()) _activated?.call(network);
+    return activated;
+  }
 }
