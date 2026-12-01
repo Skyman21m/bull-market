@@ -3795,7 +3795,11 @@ void main() {
         await waitFor(row);
         await tester.tap(row);
         await settle();
-        await waitFor(find.text(l10n.p2pTakeOrder));
+        await tester.scrollUntilVisible(
+          find.text(l10n.p2pTakeOrder),
+          200,
+          scrollable: pageList(),
+        );
         for (var i = 0; i < 3; i++) {
           position().jumpTo(position().maxScrollExtent);
           await settle();
@@ -3855,10 +3859,15 @@ void main() {
       }
 
       // 6: the robot built, on a phone of 320 × 568 with the text ×2; then the page left, the read abandoned.
+      await open();
       tester.view.physicalSize = const Size(640, 1136);
       tester.platformDispatcher.textScaleFactorTestValue = 2;
       await settle();
-      await open();
+      // « Prendre l'ordre » at the foot of the small screen, where it is pressed.
+      for (var i = 0; i < 3; i++) {
+        position().jumpTo(position().maxScrollExtent);
+        await settle();
+      }
       hold();
       await tester.tap(find.text(l10n.p2pTakeOrder));
       await settle();
