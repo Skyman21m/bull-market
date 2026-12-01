@@ -1105,6 +1105,8 @@ class RobotCoordinatorCubit {
         'lib/src/data/trade_payout_repository_impl.dart',
         'lib/src/data/trade_record_repository_impl.dart',
         'lib/src/data/trade_trail_repository_impl.dart',
+        // Schema 12 (#81): the links of the note of the words read, and its readings and writes.
+        'lib/src/data/words_note_repository_impl.dart',
         'lib/src/p2p_locator.dart',
         'lib/testing.dart',
       },
@@ -1130,6 +1132,8 @@ class RobotCoordinatorCubit {
         'lib/src/data/trade_payout_repository_impl.dart',
         'lib/src/data/trade_record_repository_impl.dart',
         'lib/src/data/trade_trail_repository_impl.dart',
+        // Schema 12 (#81): the links of the note of the words read, and its readings and writes.
+        'lib/src/data/words_note_repository_impl.dart',
         'lib/testing.dart',
       },
     );
@@ -1417,6 +1421,16 @@ class RobotCoordinatorCubit {
       'm.createTrigger(schema.garageRecoveryNotesNeverDeleted)',
       'm.createTrigger(schema.garageRecoveryNotesInsertedOnce)',
       'm.createTrigger(schema.garageRecoveryNotesForward)',
+      // Schema 12 (#81): the note of the words, two tables and their triggers, and R-5 of #297; no row written.
+      'm.createTable(schema.wordsNoteLinks)',
+      'm.createTrigger(schema.wordsNoteLinksNeverDeleted)',
+      'm.createTrigger(schema.wordsNoteLinksInsertedOnce)',
+      'm.createTrigger(schema.wordsNoteLinksForward)',
+      'm.createTable(schema.wordsNoteReadings)',
+      'm.createTrigger(schema.wordsNoteReadingsNeverDeleted)',
+      'm.createTrigger(schema.wordsNoteReadingsInsertedOnce)',
+      'm.createTrigger(schema.wordsNoteReadingsForward)',
+      'm.createTrigger(schema.derivedGarageKeysFingerprintOnce)',
     ]);
     // The `customStatement`s the database runs itself: the rebuild of the payments in the step to schema 7 (#97), which names the payments' table and its copy only; the rebuild of the trades, their trails and their payments in the step to schema 8 (#176), which names those tables, their copies and their triggers and the trigger it replaces on `trade_terms` only, and turns the foreign keys off when a connection has them on; and the foreign keys of the trades, on, at each opening.
     expect(database.calls.where((call) => call.startsWith('customStatement(')), [
@@ -1582,6 +1596,16 @@ class RobotCoordinatorCubit {
       'createTrigger(schema.garageRecoveryNotesNeverDeleted)',
       'createTrigger(schema.garageRecoveryNotesInsertedOnce)',
       'createTrigger(schema.garageRecoveryNotesForward)',
+      // Schema 12 (#81): the note of the words, two tables and their triggers, and R-5 of #297; no row written.
+      'createTable(schema.wordsNoteLinks)',
+      'createTrigger(schema.wordsNoteLinksNeverDeleted)',
+      'createTrigger(schema.wordsNoteLinksInsertedOnce)',
+      'createTrigger(schema.wordsNoteLinksForward)',
+      'createTable(schema.wordsNoteReadings)',
+      'createTrigger(schema.wordsNoteReadingsNeverDeleted)',
+      'createTrigger(schema.wordsNoteReadingsInsertedOnce)',
+      'createTrigger(schema.wordsNoteReadingsForward)',
+      'createTrigger(schema.derivedGarageKeysFingerprintOnce)',
       'customStatement(_foreignKeysOn)',
     ]);
     // What the two checks read (an invocation is listed before the one it is made on).
@@ -1778,10 +1802,27 @@ class RobotCoordinatorCubit {
       _drifted(File('lib/src/data/trade_payouts.drift').readAsStringSync()),
       '${_payoutTriggers.join(';')};',
     );
-    // And on the keys of the words, as written in `garage_keys.drift` (schema 10, #81).
+    // And on the keys of the words, as written in `garage_keys.drift` (schema 10, #81; R-5 of #297 since schema 12).
     expect(
       _drifted(File('lib/src/data/garage_keys.drift').readAsStringSync()),
       '${_garageKeyTriggers.join(';')};',
+    );
+    // And on the note of the words, as written in `words_notes.drift` (schema 12, #81).
+    expect(
+      _drifted(File('lib/src/data/words_notes.drift').readAsStringSync()),
+      '${_wordsNoteTriggers.join(';')};',
+    );
+    // No file of the feature writes into the bindings from the note of the words (#81): its repository names no table but its own two.
+    final wordsNotes =
+        libraries['lib/src/data/words_note_repository_impl.dart'] ??
+        fail('no repository of the note of the words');
+    expect(
+      wordsNotes.strings.where(
+        (text) => RegExp(
+          r'\b(robot_bindings|trades|derived_garage_keys)\b',
+        ).hasMatch(text),
+      ),
+      isEmpty,
     );
     // No other file holds SQL that writes either table of the pins, but the triggers as drift copies them.
     expect(
@@ -3186,6 +3227,8 @@ const _garageKeyTriggersAsWritten = [
   "CREATE TRIGGER IF NOT EXISTS derived_garage_keys_inserted_once BEFORE INSERT ON derived_garage_keys WHEN EXISTS (SELECT 1 FROM derived_garage_keys WHERE network = NEW.network AND key_index = NEW.key_index) BEGIN SELECT RAISE(IGNORE); END",
   "CREATE TRIGGER IF NOT EXISTS garage_notices_shown_once BEFORE UPDATE ON garage_notices WHEN NOT (OLD.shown = 0 AND NEW.shown = 1 AND NEW.notice = OLD.notice) BEGIN SELECT RAISE(ABORT, 'a Garage notice only turns shown'); END",
   "CREATE TRIGGER IF NOT EXISTS garage_notices_never_deleted BEFORE DELETE ON garage_notices BEGIN SELECT RAISE(ABORT, 'a Garage notice is kept'); END",
+  // Schema 12 (R-5 of #297): a fingerprint recorded once per network.
+  "CREATE TRIGGER IF NOT EXISTS derived_garage_keys_fingerprint_once BEFORE INSERT ON derived_garage_keys WHEN EXISTS (SELECT 1 FROM derived_garage_keys WHERE network = NEW.network AND key_fingerprint = NEW.key_fingerprint AND key_index IS NOT NEW.key_index) BEGIN SELECT RAISE(ABORT, 'a Garage Key fingerprint is recorded once'); END",
 ];
 
 final _garageKeyTriggers = [
@@ -3203,6 +3246,20 @@ final _noteTriggers = [
   for (final trigger in _noteTriggersAsWritten) _squeezed(trigger),
 ];
 
+/// The triggers of the note of the words (schema 12, #81), as `words_notes.drift` writes them: a link read and a reading never deleted, each row written once, a link never moved, a key number only going up, a time never cleared.
+const _wordsNoteTriggersAsWritten = [
+  "CREATE TRIGGER IF NOT EXISTS words_note_links_never_deleted BEFORE DELETE ON words_note_links BEGIN SELECT RAISE(ABORT, 'a link of the note of the words is kept'); END",
+  'CREATE TRIGGER IF NOT EXISTS words_note_links_inserted_once BEFORE INSERT ON words_note_links WHEN EXISTS (SELECT 1 FROM words_note_links WHERE network = NEW.network AND key_ref = NEW.key_ref AND robot_index = NEW.robot_index AND handle = NEW.handle AND coordinator_alias = NEW.coordinator_alias AND coordinator_hash = NEW.coordinator_hash) BEGIN SELECT RAISE(IGNORE); END',
+  "CREATE TRIGGER IF NOT EXISTS words_note_links_forward BEFORE UPDATE ON words_note_links WHEN NEW.network IS NOT OLD.network OR NEW.key_ref IS NOT OLD.key_ref OR NEW.robot_index IS NOT OLD.robot_index OR NEW.handle IS NOT OLD.handle OR NEW.coordinator_alias IS NOT OLD.coordinator_alias OR NEW.coordinator_hash IS NOT OLD.coordinator_hash OR (OLD.produced_binding = 1 AND NEW.produced_binding IS NOT 1) OR (OLD.robot_unknown_at IS NOT NULL AND NEW.robot_unknown_at IS NOT OLD.robot_unknown_at) BEGIN SELECT RAISE(ABORT, 'a link of the note of the words only goes forward'); END",
+  "CREATE TRIGGER IF NOT EXISTS words_note_readings_never_deleted BEFORE DELETE ON words_note_readings BEGIN SELECT RAISE(ABORT, 'a reading of the note of the words is kept'); END",
+  'CREATE TRIGGER IF NOT EXISTS words_note_readings_inserted_once BEFORE INSERT ON words_note_readings WHEN EXISTS (SELECT 1 FROM words_note_readings WHERE network = NEW.network) BEGIN SELECT RAISE(IGNORE); END',
+  "CREATE TRIGGER IF NOT EXISTS words_note_readings_forward BEFORE UPDATE ON words_note_readings WHEN NEW.network IS NOT OLD.network OR (OLD.key_index IS NOT NULL AND (NEW.key_index IS NULL OR NEW.key_index < OLD.key_index)) OR (OLD.read_at IS NOT NULL AND NEW.read_at IS NULL) OR (OLD.full_read_at IS NOT NULL AND NEW.full_read_at IS NULL) OR (OLD.deposited_at IS NOT NULL AND NEW.deposited_at IS NULL) BEGIN SELECT RAISE(ABORT, 'a reading of the note of the words only goes forward'); END",
+];
+
+final _wordsNoteTriggers = [
+  for (final trigger in _wordsNoteTriggersAsWritten) _squeezed(trigger),
+];
+
 /// The triggers schema 8 replaced (#176), as the `.drift` files wrote them up to schema 7: the migration steps keep them in the schemas of their versions, as drift copies them.
 const _replacedTriggersAsWritten = [
   "CREATE TRIGGER IF NOT EXISTS trades_set_once BEFORE UPDATE ON trades WHEN OLD.closed_at IS NOT NULL OR (OLD.confirmed_at IS NOT NULL AND NEW.confirmed_at IS NOT OLD.confirmed_at) OR NEW.network IS NOT OLD.network OR NEW.key_fingerprint IS NOT OLD.key_fingerprint OR NEW.robot_index IS NOT OLD.robot_index OR NEW.coordinator_alias IS NOT OLD.coordinator_alias OR NEW.coordinator_onion IS NOT OLD.coordinator_onion OR NEW.order_id IS NOT OLD.order_id OR NEW.role IS NOT OLD.role OR NEW.origin IS NOT OLD.origin OR NEW.taken_at IS NOT OLD.taken_at BEGIN SELECT RAISE(ABORT, 'a trade record only gains its times'); END",
@@ -3218,6 +3275,7 @@ const _replacedTriggersAsWritten = [
 final _driftTriggers = {
   ..._garageKeyTriggers,
   ..._noteTriggers,
+  ..._wordsNoteTriggers,
   ..._tradeTriggers,
   ..._trailTriggers,
   ..._paymentTriggers,
