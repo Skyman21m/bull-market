@@ -54,24 +54,24 @@ final class TakeStepRows {
   /// - An open trade of the order found on this device ([TakeSent] without a read, `TakeOrderAlreadyTraded`): no take is sent, its trade is opened; the rows [before] stay as they were shown, none running (#330, functional review of PR 336, R6).
   static TakeStepRows? of(TakeOrderState state, {TakeStepRows? before}) =>
       switch (state) {
-    TakeIdle() => null,
-    TakePreparing(:final step, :final slow, :final changed) => _at(
-      step ?? TakeStep.checkingOrder,
-      slow: slow,
-      changed: changed,
-    ),
-    TakeReady() => const TakeStepRows._(running: null, done: 3),
-    TakeConfirming(:final step, :final slow) => _at(
-      step ?? TakeStep.readingOrderAgain,
-      slow: slow,
-      changed: false,
-    ),
-    TakeSent(prepared: null) => TakeStepRows._(
-      running: null,
-      done: before?.done ?? 0,
-    ),
-    TakeSent() => const TakeStepRows._(running: 3, done: 3),
-  };
+        TakeIdle() => null,
+        TakePreparing(:final step, :final slow, :final changed) => _at(
+          step ?? TakeStep.checkingOrder,
+          slow: slow,
+          changed: changed,
+        ),
+        TakeReady() => const TakeStepRows._(running: null, done: 3),
+        TakeConfirming(:final step, :final slow) => _at(
+          step ?? TakeStep.readingOrderAgain,
+          slow: slow,
+          changed: false,
+        ),
+        TakeSent(prepared: null) => TakeStepRows._(
+          running: null,
+          done: before?.done ?? 0,
+        ),
+        TakeSent() => const TakeStepRows._(running: 3, done: 3),
+      };
 
   static TakeStepRows _at(
     TakeStep step, {

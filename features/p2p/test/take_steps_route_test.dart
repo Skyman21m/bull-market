@@ -663,7 +663,9 @@ void main() {
           var elapsed = Duration.zero;
           Duration? opened;
           Duration? sent;
-          var shown = false;
+          // The reminder may already be open once the read is let go.
+          var shown = find.byType(StoreTokenDialog).evaluate().isNotEmpty;
+          if (shown) opened = Duration.zero;
           bool goneOn() =>
               find.byType(TradeScreen).evaluate().isNotEmpty ||
               (find.byType(TakeOrderSection).evaluate().isNotEmpty &&
@@ -682,8 +684,8 @@ void main() {
           debugPrint(
             'DONE ${locale.languageCode} $width × $height ×$scale, $aim at $at: reminder at $opened, take at $sent',
           );
-          expect(opened, isNotNull);
           if (sent case final went?) {
+            expect(opened, isNotNull, reason: 'a take with no reminder seen');
             // The frames are 50 ms apart: the tap that took « Done » came at least the guard's delay less one frame after the reminder was seen.
             expect(
               went - (opened ?? Duration.zero),
@@ -723,7 +725,11 @@ void main() {
           final view = page.view();
           debugPrint('WHY ${locale.languageCode} $stage: $line in $view');
           expect(page.steps, findsNothing);
-          expect(line.top, greaterThanOrEqualTo(view.top - 0.5), reason: '$line in $view');
+          expect(
+            line.top,
+            greaterThanOrEqualTo(view.top - 0.5),
+            reason: '$line in $view',
+          );
           expect(line.top, lessThan(view.bottom), reason: '$line in $view');
           await page.close();
         },
@@ -738,17 +744,24 @@ void main() {
         await tester.tapAt(take.center);
         await page.pass(const Duration(milliseconds: 50));
         await page.until(TakeStep.readingOrder);
-        // The user scrolls the page back to its top.
-        await tester.drag(page.list, const Offset(0, 4000));
+        // The user scrolls the page up by 1,200 points, the steps still built.
+        await tester.drag(page.list, const Offset(0, 1200));
         await settle(tester);
-        expect(page.position.pixels, 0);
+        final left = page.position.pixels;
+        expect(find.byType(TakeStepsCard, skipOffstage: false), findsOneWidget);
         page.coordinator.takenByAnother();
         await page.release();
         await page.waitFor(
           find.text(page.l10n.p2pOrderNotAvailable, skipOffstage: false),
         );
         await page.settled();
-        expect(page.position.pixels, 0);
+        // The page left above its new end: a reveal would have moved it down to why.
+        final end = page.position.maxScrollExtent;
+        debugPrint(
+          'LEFT ${locale.languageCode}: $left, now ${page.position.pixels}, end $end',
+        );
+        expect(left, lessThan(end));
+        expect(page.position.pixels, left);
         await page.close();
       },
     );

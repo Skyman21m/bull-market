@@ -462,7 +462,12 @@ void main() {
                   '${locale.languageCode} $width × $height ×$scale, at once, ${place.name} every $every ms';
               final take = await page.size(width, height, scale);
               final at = place.of(take);
-              await page.open(take.center, storm: at, every: every, instant: true);
+              await page.open(
+                take.center,
+                storm: at,
+                every: every,
+                instant: true,
+              );
               final shown = tester.widget<TakeReadDialog>(page.dialog.last);
               final given = shown.takeOrderAt;
               if (given == null ||

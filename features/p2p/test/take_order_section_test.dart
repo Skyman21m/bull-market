@@ -268,7 +268,7 @@ Offset _continueAim(WidgetTester tester) {
   return button.center;
 }
 
-/// « Done » of « Store your garage key ».
+/// « Done » of « Store your garage key », once its guard is over (#330, security review of PR 336, C1).
 Future<void> _done(WidgetTester tester) async {
   expect(find.byType(StoreTokenDialog), findsOneWidget);
   final done = find.descendant(
@@ -276,7 +276,7 @@ Future<void> _done(WidgetTester tester) async {
     matching: find.text('Done'),
   );
   await tester.ensureVisible(done);
-  await tester.pump();
+  await tester.pump(MovedTapGuard.afterMove);
   await tester.tap(done);
   await settle(tester);
 }
@@ -1057,11 +1057,18 @@ void main() {
   testWidgets(
     'an open trade of the order found at the confirmation: the steps as they were, none running (#330, functional review of PR 336, R6)',
     (tester) async {
+      final confirming = Completer<Result<TakeOutcome, TakeRefusal>>();
       final take = _Take(prepared: [Ok(_readInternal)])
-        ..answers = [Err(TakeOrderAlreadyTraded(TradeScreenStatuses.record))];
+        ..confirming = confirming;
       final (taken, _) = await _show(tester, await _order(), take: take);
       await _press(tester);
       expect(take.confirmed, [_readInternal]);
+      // The robot reads the order again: the third step runs.
+      expect(_marks(tester), _running(2));
+      confirming.complete(
+        Err(TakeOrderAlreadyTraded(TradeScreenStatuses.record)),
+      );
+      await settle(tester);
       expect(taken, [(TradeScreenStatuses.record, null)]);
       expect(_marks(tester), [
         TakeStepMark.done,
@@ -1243,7 +1250,7 @@ void main() {
             nothingCut(tester, 'store your garage key');
             final done = find.text(fr ? 'Fait' : 'Done');
             await tester.ensureVisible(done);
-            await tester.pump();
+            await tester.pump(MovedTapGuard.afterMove);
             await tester.tap(done);
             await settle(tester);
             expect(take.confirmed, hasLength(1));

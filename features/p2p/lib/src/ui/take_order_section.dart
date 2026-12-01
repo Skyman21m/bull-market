@@ -331,12 +331,16 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
       listenWhen: (previous, current) =>
           current is TakeSent ||
           (current is TakeReady && previous is! TakeReady) ||
-          (current is TakeIdle && current.problem != null && previous is! TakeIdle),
+          (current is TakeIdle &&
+              current.problem != null &&
+              previous is! TakeIdle),
       listener: (_, state) {
         switch (state) {
           // A step failed: the steps go, « Take Order » and why come back. While the page still followed the steps, why is brought into view once, its start at the top should it be taller than the view (a large text on a small phone, where the page had scrolled far down the steps); never once the user scrolled the page.
           case TakeIdle() when TakeStepsCard.follows(_stepsKey):
-            WidgetsBinding.instance.addPostFrameCallback((_) => _revealProblem());
+            WidgetsBinding.instance.addPostFrameCallback(
+              (_) => _revealProblem(),
+            );
           case TakeSent(:final record, :final prepared):
             widget.onTaken(record, freshRobot: prepared?.freshRobot);
           case final TakeReady ready:

@@ -4,7 +4,7 @@ import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
 
 import 'harness.dart';
 
-/// After « Take Order »: the order read, then, when there is something to read, « Continue » of the dialog before the take once its guard is over (#319); until [done], « Done » of « Store your garage key », shows. [advance] moves the app's clock with the frames.
+/// After « Take Order »: the order read, then, when there is something to read, « Continue » of the dialog before the take once its guard is over (#319); until [done], « Done » of « Store your garage key », shows, then its guard's delay (#330). [advance] moves the app's clock with the frames.
 Future<void> passReadStep(
   WidgetTester tester,
   Finder done, {
@@ -13,6 +13,9 @@ Future<void> passReadStep(
   final go = find.byKey(TakeReadDialog.continueButton);
   for (var i = 0; i < 480; i++) {
     if (done.evaluate().isNotEmpty) {
+      // « Done » of « Store your garage key » ignores a tap for a moment once shown (#330, security review of PR 336, C1): its delay passed.
+      advance(MovedTapGuard.afterMove);
+      await tester.pump(MovedTapGuard.afterMove);
       await settle(tester);
       return;
     }
