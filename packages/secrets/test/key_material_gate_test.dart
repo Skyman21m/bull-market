@@ -3401,6 +3401,74 @@ final class DerivedGarageKeyAdapter {
       );
 
       test(
+        'a static method or a getter of the right name is refused, for both keys (#335)',
+        () async {
+          for (final (name, member, call) in [
+            (
+              'garage_key',
+              'garageKey',
+              'secret.derive.garageKey(network: GarageKeySlot.mainnet, index: 0)',
+            ),
+            (
+              'note_key',
+              'wordsNoteKey',
+              'secret.derive.wordsNoteKey(network: GarageKeySlot.mainnet)',
+            ),
+          ]) {
+            for (final (shape, source) in [
+              (
+                'static',
+                '''
+import 'package:secrets/secrets.dart';
+final class DerivedGarageKeyAdapter {
+  static Object $member(Secret secret) => $call;
+}
+''',
+              ),
+              (
+                'getter',
+                '''
+import 'package:secrets/secrets.dart';
+final class DerivedGarageKeyAdapter {
+  final Secret secret;
+  DerivedGarageKeyAdapter(this.secret);
+  Object get $member => $call;
+}
+''',
+              ),
+              (
+                'instance',
+                '''
+import 'package:secrets/secrets.dart';
+final class DerivedGarageKeyAdapter {
+  final Secret secret;
+  DerivedGarageKeyAdapter(this.secret);
+  Object $member() => $call;
+}
+''',
+              ),
+            ]) {
+              final violations = await inspect(
+                'adapter_${name}_$shape',
+                source,
+                policyPath: adapterPath,
+              );
+              final refused = violations.where(
+                (violation) =>
+                    violation.contains('package:secrets/') &&
+                    violation.endsWith('#SecretDerivation.$member'),
+              );
+              expect(
+                refused,
+                shape == 'instance' ? isEmpty : hasLength(1),
+                reason: '$member as a $shape member',
+              );
+            }
+          }
+        },
+      );
+
+      test(
         'a file of the adapter with no call passes the whole check, with two it fails',
         () async {
           for (final (name, source, fails) in [

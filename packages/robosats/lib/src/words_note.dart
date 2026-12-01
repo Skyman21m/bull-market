@@ -134,7 +134,7 @@ abstract final class WordsNote {
   /// The rumor of [written], dated [createdAt], padded to its tier with spaces in its content, or unpadded when [padded] is false (for the tests of the sizes).
   ///
   /// A [StateError] when the padded rumor is not exactly its tier's size: a bug of the arithmetic, never a note of another size.
-  @visibleForTesting
+  @internal
   static NostrEvent rumorOf(
     WordsNoteKeys keys,
     WordsNoteLayout written, {
@@ -163,7 +163,7 @@ abstract final class WordsNote {
   }
 
   /// [rumor] sealed by N and wrapped by W for V, at [nowSeconds].
-  @visibleForTesting
+  @internal
   static NostrEvent wrapRumor(
     WordsNoteKeys keys,
     NostrEvent rumor, {
@@ -343,8 +343,8 @@ final class WordsNoteKeys {
   /// V's x-only public key, the one `p` tag of every wrap.
   String get recipientPublicKeyHex => _recipient.publicKeyHex;
 
-  /// N's x-only public key, which appears only inside the seal, encrypted to V.
-  @visibleForTesting
+  /// N's x-only public key, which appears only inside the seal, encrypted to V: for the package and its tests.
+  @internal
   String get notePublicKeyHex => _note.publicKeyHex;
 
   @override

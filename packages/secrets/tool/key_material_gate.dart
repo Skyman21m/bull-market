@@ -351,8 +351,10 @@ class _KeyMaterialVisitor extends RecursiveAstVisitor<void> {
   bool isNoteKeyCall(AstNode node) =>
       _isAdapterCall(node, 'wordsNoteKey', {'network'});
 
-  /// Whether [node] calls a derivation of `SecretExtension.derive` in the method [method] of the adapter, with the named arguments [names] and no other.
-  bool _isAdapterCall(AstNode node, String method, Set<String> names) {
+  /// Whether [node] calls a derivation of `SecretExtension.derive` in the method [member] of the adapter, with the named arguments [names] and no other.
+  ///
+  /// [member] must be an instance method of the adapter: not a static method, which any code could call on any secret without the instance only the composition builds, and not a getter, a setter or an operator (review of #335).
+  bool _isAdapterCall(AstNode node, String member, Set<String> names) {
     final call = node.parent;
     if (path != _adapterPath ||
         node is! SimpleIdentifier ||
@@ -382,7 +384,15 @@ class _KeyMaterialVisitor extends RecursiveAstVisitor<void> {
       return false;
     }
     final (:owner, :function) = _enclosingDeclaration(node);
-    return owner == _adapterClass && function == method;
+    final method = _outermostMethod(node);
+    return owner == _adapterClass &&
+        function == member &&
+        method != null &&
+        method.name.lexeme == member &&
+        !method.isStatic &&
+        !method.isGetter &&
+        !method.isSetter &&
+        !method.isOperator;
   }
 
   /// Whether the class [element] is the adapter of the derived Garage Key, in its file.
@@ -1459,6 +1469,15 @@ Map<String, Element> _namesThrough(
     if (current is ClassDeclaration) owner = current.namePart.typeName.lexeme;
   }
   return (owner: owner, function: function);
+}
+
+/// The outermost method declaration that holds [node], or `null`: the member of the class the call is written in (#335).
+MethodDeclaration? _outermostMethod(AstNode node) {
+  MethodDeclaration? method;
+  for (AstNode? current = node; current != null; current = current.parent) {
+    if (current is MethodDeclaration) method = current;
+  }
+  return method;
 }
 
 /// Whether [type] is or contains `GarageKeys` of `package:secrets`.

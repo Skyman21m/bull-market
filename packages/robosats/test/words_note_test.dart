@@ -1245,6 +1245,223 @@ void main() {
     });
   });
 
+  group('the rules the format fixes, as written in § 4', () {
+    final rules = mapOf(vectors['spec_rules']);
+    final d = ['d', 'garage-key-index'];
+    List<List<String>> tagsNamed(WordsNoteLayout layout, String name) => [
+      for (final tag in layout.tags)
+        if (tag[0] == name) tag,
+    ];
+    WordsNoteLayout layoutOf(WordsNoteContent content) =>
+        WordsNote.layout(content, createdAt: rumorAt);
+    String unpaddedId(WordsNoteLayout layout) => WordsNote.rumorOf(
+      mainnet,
+      layout,
+      createdAt: rumorAt,
+      padded: false,
+    ).id;
+    String noteWith(List<Object> tags, String label) =>
+        wrapOf(sealOf(rumorWith(tags), label: label), label: label);
+    List<Object?> verdictRows(WordsNoteReading reading) => [
+      for (final (link, verdict) in reading.verdicts(listedHash))
+        [
+          link.key,
+          link.robot,
+          reading.coordinators[link.handle]?.alias,
+          link.open,
+          _verdictName(verdict),
+        ],
+    ];
+
+    test(
+      'two identities of one handle, other aliases: by hash, not by alias (R22)',
+      () {
+        final twins = mapOf(rules['twin_handles_different_aliases']);
+        final handle = temple.handle;
+        final layout = layoutOf(
+          WordsNoteContent(
+            index: 1,
+            coordinators: [
+              WordsNoteCoordinator(alias: 'zz', hash: '$handle${'0' * 48}'),
+              WordsNoteCoordinator(alias: 'aa', hash: '$handle${'f' * 48}'),
+            ],
+            links: [WordsNoteLink(key: '0', robot: 3, handle: handle)],
+          ),
+        );
+        expect(tagsNamed(layout, 'c'), twins['c_tags_written']);
+        expect(
+          WordsNote.rumorOf(mainnet, layout, createdAt: rumorAt).id,
+          twins['rumor_id'],
+        );
+      },
+    );
+
+    test('the writer writes only the identities the links name', () {
+      final named = mapOf(rules['writer_names_only_identities_linked']);
+      final layout = layoutOf(
+        WordsNoteContent(
+          index: 1,
+          coordinators: [temple, lake, bazaar],
+          links: [WordsNoteLink.internal(0, 1, temple)],
+        ),
+      );
+      expect(tagsNamed(layout, 'c'), named['c_tags_written']);
+      expect(unpaddedId(layout), named['rumor_id']);
+    });
+
+    test(
+      'a repeated link is written once, open when one of its copies is (C20)',
+      () {
+        final repeated = mapOf(rules['writer_repeated_link_once']);
+        final content = WordsNoteContent(
+          index: 1,
+          coordinators: [temple],
+          links: [
+            WordsNoteLink.internal(0, 1, temple),
+            WordsNoteLink.internal(0, 1, temple, open: true),
+            WordsNoteLink.internal(0, 1, temple),
+          ],
+        );
+        final layout = layoutOf(content);
+        expect(tagsNamed(layout, 'r'), [
+          ['r', '0', '1', temple.handle, 'open'],
+        ]);
+        expect(tagsNamed(layout, 'r'), repeated['r_tags_written']);
+        expect(unpaddedId(layout), repeated['rumor_id']);
+        // The composed note carries the one tag too.
+        final rumor = Nip44.decrypt(
+          (jsonDecode(
+                    Nip44.decrypt(
+                      WordsNote.compose(
+                        mainnet,
+                        content,
+                        now: now,
+                        random: DeterministicRandom('repeated'),
+                      ).wrap.content,
+                      v.conversationKeyWith(w.publicKeyHex),
+                    ),
+                  )
+                  as Map<String, dynamic>)['content']
+              as String,
+          v.conversationKeyWith(n.publicKeyHex),
+        );
+        expect([
+          for (final tag
+              in (jsonDecode(rumor) as Map<String, dynamic>)['tags'] as List)
+            if ((tag as List).first == 'r') tag,
+        ], repeated['r_tags_written']);
+      },
+    );
+
+    test(
+      'a repeated link is read once, open when one of its copies is (C20)',
+      () {
+        final reading = readOk(
+          mainnet,
+          noteWith([
+            d,
+            ['index', '1'],
+            temple.tag,
+            ['r', '0', '1', temple.handle],
+            ['r', '0', '1', temple.handle, 'open'],
+            ['r', '0', '1', temple.handle],
+          ], 'repeated'),
+        );
+        expect(readingJson(reading), rules['reader_repeated_link_once']);
+      },
+    );
+
+    test('two links of one robot are written by handle', () {
+      final layout = layoutOf(
+        WordsNoteContent(
+          index: 1,
+          coordinators: [temple, lake],
+          links: [
+            WordsNoteLink.internal(0, 1, lake),
+            WordsNoteLink.internal(0, 1, temple),
+          ],
+        ),
+      );
+      expect(tagsNamed(layout, 'r'), rules['two_handles_one_robot_written']);
+    });
+
+    test('a conflict comes before a handle without an identity tag', () {
+      final reading = readOk(
+        mainnet,
+        noteWith([
+          d,
+          ['index', '1'],
+          temple.tag,
+          ['r', '0', '5', temple.handle],
+          ['r', '0', '5', '0123456789abcdef'],
+        ], 'conflict-first'),
+      );
+      expect(verdictRows(reading), rules['conflict_before_missing_identity']);
+    });
+
+    test(
+      'a fifth value other than open reads as not in progress; other arities are skipped (C19)',
+      () {
+        final reading = readOk(
+          mainnet,
+          noteWith([
+            d,
+            ['index', '1'],
+            temple.tag,
+            [...lake.tag, 'x'],
+            ['c', lake.handle, 'lake'],
+            ['r', '0', '1', temple.handle, 'closed'],
+            ['r', '0', '2', temple.handle, 'open'],
+            ['r', '0', '3', temple.handle, 'open', 'x'],
+            ['r', '0', '4'],
+          ], 'arities'),
+        );
+        expect(readingJson(reading), rules['fifth_value_and_arities']);
+      },
+    );
+
+    test(
+      'a first index without a value, and a first tag not exactly d, are refused',
+      () {
+        final refused = {
+          'first_index_without_value': [
+            d,
+            ['index'],
+            ['index', '2'],
+            temple.tag,
+            ['r', '0', '1', temple.handle],
+          ],
+          'first_tag_d_with_a_third_value': [
+            [...d, 'x'],
+            ['index', '2'],
+          ],
+          'first_tag_d_of_another_value': [
+            ['d', 'robosats-garage-account'],
+            ['index', '2'],
+          ],
+          'first_tag_not_d': [
+            ['index', '2'],
+            d,
+          ],
+        };
+        expect(rules['refused'], refused.keys.toList()..sort());
+        for (final MapEntry(key: name, value: tags) in refused.entries) {
+          expect(
+            refusalOf(mainnet, noteWith(tags, name)),
+            isA<WordsNoteRumorNotANote>(),
+            reason: name,
+          );
+        }
+      },
+    );
+
+    test('the inputs name only public test words', () {
+      expect(inputs['external_key_fingerprint_source'], contains('key 0'));
+      expect(inputs['external_key_fingerprint_source_2'], contains('key 1'));
+      expect(inputs['coordinator_list'], contains('embedded federation list'));
+    });
+  });
+
   group('merging', () {
     test(
       'the vectors\' three notes: the largest index, the union, the conflict',
@@ -1512,24 +1729,17 @@ void main() {
             random: drawsOf('size'),
           ).toJson();
           final expected = mapOf(row[name]);
-          // The study's script wrote every identity it was given, the six of the worst shape even for one, two or four links; the format writes only the identities the links name (design note § 4, « one per coordinator identity the links name »), so these rows are smaller by the identity tags no link names.
-          final unnamed = [
-            for (final coordinator in content.coordinators)
-              if (count > 0 && !layout.coordinators.contains(coordinator))
-                utf8.encode(NostrEvent.stringify(coordinator.tag)).length + 1,
-          ].fold(0, (sum, length) => sum + length);
+          // Only the identities the links name are written (design note § 4), so a shape of six identities and fewer links writes fewer `c` tags.
           expect(
-            utf8.encode(rumor.toJson()).length + unnamed,
+            utf8.encode(rumor.toJson()).length,
             expected['rumor'],
             reason: '$name $count',
           );
-          if (unnamed == 0) {
-            expect(
-              utf8.encode(wrap).length,
-              expected['wrap'],
-              reason: '$name $count',
-            );
-          }
+          expect(
+            utf8.encode(wrap).length,
+            expected['wrap'],
+            reason: '$name $count',
+          );
         }
       }
     });

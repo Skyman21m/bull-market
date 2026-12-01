@@ -182,10 +182,11 @@
  "format": "final (decided on 2026-12-01: tiers, no ceilings tag)",
  "implementation": "A, Python standard library",
  "inputs": {
-  "coordinator_list": "federation_data.dart at 00c08bacb, mainnet: alias, onion, node keys, Nostr key",
+  "coordinator_list": "the embedded federation list of the app at the time of writing, mainnet: alias, onion, node keys, Nostr key",
   "external_key_fingerprint_example": "1df8c2da915a1a134963bb71d873c27b1d0f10fe4627069471ccbcc4c84278f5",
   "external_key_fingerprint_example_2": "71e8ff71941cc9610ec97403978db83dd1a2c0ecdf5bfead85198b19bdb34986",
-  "external_key_fingerprint_source": "vecteurs_simple.json, keys, root legal, mainnet, index 0 (a key that is not of these words, as an external key would be)",
+  "external_key_fingerprint_source": "the GarageKeyFingerprint of key 0, mainnet, of the words \u00ab legal winner thank year wave sausage worth useful legal winner thank yellow \u00bb, a key not of these words, as an external key would be",
+  "external_key_fingerprint_source_2": "the GarageKeyFingerprint of key 1, mainnet, of the same \u00ab legal winner \u00bb words",
   "mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
   "passphrase": "",
   "tiers": [
@@ -1076,6 +1077,124 @@
    ]
   ]
  },
+ "spec_rules": {
+  "conflict_before_missing_identity": [
+   [
+    "0",
+    5,
+    null,
+    false,
+    "conflict"
+   ],
+   [
+    "0",
+    5,
+    "temple",
+    false,
+    "conflict"
+   ]
+  ],
+  "fifth_value_and_arities": {
+   "coordinators": {
+    "6126267972fa8a99": [
+     "temple",
+     "6126267972fa8a99e4a3f95d5e4b00abe6591405f12ed83b53fba9fdb18f7506"
+    ]
+   },
+   "index": 1,
+   "links": [
+    [
+     "0",
+     1,
+     "6126267972fa8a99",
+     false
+    ],
+    [
+     "0",
+     2,
+     "6126267972fa8a99",
+     true
+    ]
+   ]
+  },
+  "reader_repeated_link_once": {
+   "coordinators": {
+    "6126267972fa8a99": [
+     "temple",
+     "6126267972fa8a99e4a3f95d5e4b00abe6591405f12ed83b53fba9fdb18f7506"
+    ]
+   },
+   "index": 1,
+   "links": [
+    [
+     "0",
+     1,
+     "6126267972fa8a99",
+     true
+    ]
+   ]
+  },
+  "refused": [
+   "first_index_without_value",
+   "first_tag_d_of_another_value",
+   "first_tag_d_with_a_third_value",
+   "first_tag_not_d"
+  ],
+  "twin_handles_different_aliases": {
+   "c_tags_written": [
+    [
+     "c",
+     "6126267972fa8a99",
+     "zz",
+     "6126267972fa8a99000000000000000000000000000000000000000000000000"
+    ],
+    [
+     "c",
+     "6126267972fa8a99",
+     "aa",
+     "6126267972fa8a99ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ]
+   ],
+   "rumor_id": "4b12a81633334708c446cc17374b00fd225b70892e3fdf1be3c6e32ce446c699"
+  },
+  "two_handles_one_robot_written": [
+   [
+    "r",
+    "0",
+    "1",
+    "6126267972fa8a99"
+   ],
+   [
+    "r",
+    "0",
+    "1",
+    "e573e6759e59d2b5"
+   ]
+  ],
+  "writer_names_only_identities_linked": {
+   "c_tags_written": [
+    [
+     "c",
+     "6126267972fa8a99",
+     "temple",
+     "6126267972fa8a99e4a3f95d5e4b00abe6591405f12ed83b53fba9fdb18f7506"
+    ]
+   ],
+   "rumor_id": "c6ee0d023ff9dc582115438f0a03e5e40cd681c40e62e70f5587e2e5f9e519db"
+  },
+  "writer_repeated_link_once": {
+   "r_tags_written": [
+    [
+     "r",
+     "0",
+     "1",
+     "6126267972fa8a99",
+     "open"
+    ]
+   ],
+   "rumor_id": "bce5a4d86ca666957ee450b76ea0dadfe5c9fcbe83826861cb5e6129017d67db"
+  }
+ },
  "tiers": [
   {
    "read_bytes_six_relays": {
@@ -1199,8 +1318,8 @@
     "wrap": 1873
    },
    "worst_closed": {
-    "rumor": 1067,
-    "wrap": 3921
+    "rumor": 432,
+    "wrap": 2213
    }
   },
   {
@@ -1210,8 +1329,8 @@
     "wrap": 2213
    },
    "worst_closed": {
-    "rumor": 1125,
-    "wrap": 3921
+    "rumor": 617,
+    "wrap": 2557
    }
   },
   {
@@ -1221,8 +1340,8 @@
     "wrap": 2213
    },
    "worst_closed": {
-    "rumor": 1241,
-    "wrap": 3921
+    "rumor": 987,
+    "wrap": 3237
    }
   },
   {
