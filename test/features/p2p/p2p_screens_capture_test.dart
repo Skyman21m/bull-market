@@ -3221,7 +3221,7 @@ void main() {
         tor.add(P2pTorState.ready);
         await settle();
 
-        // The order of Temple of Sats, « Take Order », its read, « Continue » of the dialog before the take (« Price not checked », #319): the dialog.
+        // The order of Temple of Sats, « Take Order », its read: nothing to read (no description, no wallet's price in this composition), so « Store your garage key » at once (#319).
         await tester.tap(find.text(l10n.p2pNavOffers));
         await settle();
         final row = find.text('100 EUR', findRichText: true);
@@ -3235,13 +3235,6 @@ void main() {
         await tester.ensureVisible(take);
         await settle();
         await tester.tap(take);
-        await waitFor(find.text(l10n.p2pCommonContinue, skipOffstage: false));
-        await tester.ensureVisible(
-          find.text(l10n.p2pCommonContinue, skipOffstage: false),
-        );
-        await settle();
-        await tester.tap(find.text(l10n.p2pCommonContinue));
-        await settle();
         await waitFor(find.text(l10n.p2pStoreKeyBackItUp));
         await capture('sauvegarder-cle-externe');
 
@@ -3545,12 +3538,29 @@ void main() {
       const description =
           'Paiement Revolut uniquement, pas de compte pro. Réponse sous 15 min.';
 
+      /// « Take Order » brought into view at the foot of the order's page, as a user scrolls to it.
+      Future<void> bringTakeOrder() async {
+        await tester.scrollUntilVisible(
+          find.text(l10n.p2pTakeOrder),
+          200,
+          scrollable: find
+              .byWidgetPredicate(
+                (widget) =>
+                    widget is Scrollable &&
+                    widget.axisDirection == AxisDirection.down,
+              )
+              .first,
+        );
+        await settle();
+      }
+
       /// The order of the book opened, « Take Order », then [shown] once the take's read and its price are known.
       Future<void> take(String name, Finder shown) async {
         final row = find.text('100 EUR', findRichText: true);
         await waitFor(row);
         await tester.tap(row);
         await settle();
+        await bringTakeOrder();
         await tester.tap(find.text(l10n.p2pTakeOrder));
         await waitFor(shown);
         await capture(name);
@@ -3572,7 +3582,10 @@ void main() {
       await take('2-alerte-prix', find.text(l10n.p2pTakePriceAgainst));
       // 3: both.
       coordinator.description = description;
-      await take('3-description-et-alerte', find.text(l10n.p2pTakePriceAgainst));
+      await take(
+        '3-description-et-alerte',
+        find.text(l10n.p2pTakePriceAgainst),
+      );
       // 4: the order changed since the page: its premium from 2 % to 4 %, its sats 4 % fewer.
       wallet.rate = P2pWalletRateRead(coordinatorPrice);
       coordinator.robotView.addAll({'premium': '4.00', 'satoshis_now': 102624});
@@ -3589,6 +3602,7 @@ void main() {
       await waitFor(row);
       await tester.tap(row);
       await settle();
+      await bringTakeOrder();
       await tester.tap(find.text(l10n.p2pTakeOrder));
       for (var i = 0; i < 40 && wallet.ratesAsked == 0; i++) {
         await tester.runAsync(
@@ -3600,7 +3614,7 @@ void main() {
       await capture('0-rien-a-lire-occupe');
       wallet.rateHeld?.complete();
       wallet.rateHeld = null;
-      await waitFor(find.text(l10n.p2pPayWithThisWallet));
+      await waitFor(find.text(l10n.p2pTradeTabContract));
       await capture('0-rien-a-lire-caution');
 
       await tester.pumpWidget(const SizedBox.shrink());
