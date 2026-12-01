@@ -65,6 +65,7 @@ final class _Take {
   final List<double?> shownFees = [];
   final List<PreparedTake> confirmed = [];
   final List<PreparedTake> abandoned = [];
+  final List<PreparedTake> goneBack = [];
   int abandonedOrders = 0;
 
   /// The steps each preparation and confirmation says, before it waits for [preparing] or [confirming].
@@ -91,6 +92,7 @@ final class _Take {
           onStep,
           garageRobot,
           shownTakerFee,
+          previous,
         }) async {
           amounts.add(amount);
           shownFees.add(shownTakerFee);
@@ -108,6 +110,7 @@ final class _Take {
       return Ok(TakeOutcomeUnknown(TradeScreenStatuses.record));
     },
     abandon: abandoned.add,
+    goBack: goneBack.add,
     abandonOrder: (shown, {required network}) => abandonedOrders++,
   );
 }
@@ -282,6 +285,7 @@ PreparedTake _withChanges(PreparedTake of, List<TakeChange> changes) =>
       externalKey: of.externalKey,
       freshRobot: of.freshRobot,
       changes: changes,
+      satsSeen: of.satsSeen,
     );
 
 void main() {
@@ -420,6 +424,7 @@ void main() {
           externalKey: false,
           // A fictional nickname, as on the owner's mock-up: never a real robot.
           freshRobot: 'SilentOtter218',
+          satsSeen: const SatsSeenOwn(),
         );
         final (taken, _) = await _show(
           tester,
@@ -1126,7 +1131,7 @@ void main() {
             TakeReadDialog.continueTakes(
               button: button,
               takeOrderAt: take,
-              down: const Offset(160, 420),
+              downs: const [Offset(160, 420)],
             ),
             isFalse,
           );
@@ -1138,7 +1143,7 @@ void main() {
           TakeReadDialog.continueTakes(
             button: button,
             takeOrderAt: take,
-            down: const Offset(160, 360),
+            downs: const [Offset(160, 360)],
           ),
           isTrue,
         );
@@ -1151,7 +1156,7 @@ void main() {
             TakeReadDialog.continueTakes(
               button: button,
               takeOrderAt: take,
-              down: null,
+              downs: const [],
             ),
             isTrue,
           );
@@ -1163,7 +1168,7 @@ void main() {
           TakeReadDialog.continueTakes(
             button: button,
             takeOrderAt: null,
-            down: const Offset(160, 420),
+            downs: const [Offset(160, 420)],
           ),
           isTrue,
         );
@@ -1181,7 +1186,7 @@ void main() {
               TakeReadDialog.continueTakes(
                 button: button,
                 takeOrderAt: over,
-                down: const Offset(160, 420),
+                downs: const [Offset(160, 420)],
               ),
               isTrue,
               reason: '$over',
@@ -1192,7 +1197,78 @@ void main() {
             TakeReadDialog.continueTakes(
               button: button,
               takeOrderAt: const Rect.fromLTRB(0, 397, 320, 600),
-              down: const Offset(160, 420),
+              downs: const [Offset(160, 420)],
+            ),
+            isFalse,
+          );
+        },
+      );
+
+      test(
+        'two fingers: not taken while any finger on « Continue » touched down where « Take Order » stood (#328)',
+        () {
+          // One finger left where « Take Order » stood, another on the free band.
+          expect(
+            TakeReadDialog.continueTakes(
+              button: button,
+              takeOrderAt: take,
+              downs: const [Offset(160, 420), Offset(160, 360)],
+            ),
+            isFalse,
+          );
+          expect(
+            TakeReadDialog.continueTakes(
+              button: button,
+              takeOrderAt: take,
+              downs: const [Offset(160, 360), Offset(160, 420)],
+            ),
+            isFalse,
+          );
+          // Both on the free band.
+          expect(
+            TakeReadDialog.continueTakes(
+              button: button,
+              takeOrderAt: take,
+              downs: const [Offset(100, 360), Offset(200, 370)],
+            ),
+            isTrue,
+          );
+        },
+      );
+
+      test(
+        'a band beside where « Take Order » stood is measured, never assumed (#328)',
+        () {
+          // « Take Order » over all of « Continue »'s height, and all of its width but a band of 1, 47, then 48 points on its left.
+          for (final (free, holds) in const [
+            (1.0, false),
+            (47.0, false),
+            (48.0, true),
+          ]) {
+            expect(
+              TakeReadDialog.continueTakes(
+                button: button,
+                takeOrderAt: Rect.fromLTRB(40 + free, 300, 320, 600),
+                downs: const [Offset(200, 400)],
+              ),
+              !holds,
+              reason: '$free points free on the left',
+            );
+          }
+          // The same on its right.
+          expect(
+            TakeReadDialog.continueTakes(
+              button: button,
+              takeOrderAt: const Rect.fromLTRB(0, 300, 279, 600),
+              downs: const [Offset(200, 400)],
+            ),
+            isTrue,
+          );
+          expect(
+            TakeReadDialog.continueTakes(
+              button: button,
+              takeOrderAt: const Rect.fromLTRB(0, 300, 232, 600),
+              downs: const [Offset(200, 400)],
             ),
             isFalse,
           );
@@ -1591,12 +1667,14 @@ void main() {
                     onStep,
                     garageRobot,
                     shownTakerFee,
+                    previous,
                   }) async {
                     events.add('prepare ${garageRobot?.accountIndex}');
                     return Ok(_read);
                   },
               confirm: calls.confirm,
               abandon: calls.abandon,
+              goBack: calls.goBack,
               abandonOrder: calls.abandonOrder,
               garageRobot: (network) async {
                 events.add('garage ${network.name}');
@@ -1629,6 +1707,7 @@ void main() {
                   onStep,
                   garageRobot,
                   shownTakerFee,
+                  previous,
                 }) async {
                   events.add('prepare');
                   return Ok(_read);
@@ -1636,6 +1715,7 @@ void main() {
             confirm: (prepared, {password, onStep}) =>
                 throw StateError('not taken'),
             abandon: (_) => events.add('abandon'),
+            goBack: (_) => events.add('go back'),
             abandonOrder: (shown, {required network}) =>
                 events.add('abandon order'),
             garageRobot: (network) {
@@ -1668,6 +1748,7 @@ void main() {
             readAt: _read.readAt,
             externalKey: true,
             freshRobot: 'SilentOtter218',
+            satsSeen: const SatsSeenOwn(),
           );
           await _show(
             tester,

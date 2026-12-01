@@ -196,6 +196,13 @@ final class _App {
           .length ??
       0;
 
+  /// The robots temple was asked to make or read back (`/api/robot/`): two for each robot put on it.
+  int get robotRequests =>
+      temple?.requests
+          .where((request) => request.url.path == '/api/robot/')
+          .length ??
+      0;
+
   Finder get dialog => find.byType(StoreTokenDialog);
 
   Finder inDialog(Finder finder) =>
@@ -566,7 +573,7 @@ void main() {
     );
 
     testWidgets(
-      'before a take: the copy passed puts the key of the take\'s robot on the clipboard; « Go back » sends nothing and abandons the read; « Done » sends once',
+      'before a take: the copy passed puts the key of the take\'s robot on the clipboard; « Go back » sends nothing and gives the read up, its robot kept for « Take Order » again (#324); « Done » sends once',
       (tester) async {
         final app = await _App.start(tester, _Key.external, take: true);
         await app.prepareTake();
@@ -582,13 +589,15 @@ void main() {
         expect(app.drawn().contains('robo1'), isFalse);
         expect(app.inDialog(find.text('Copied!')), findsOneWidget);
 
-        // « Go back » abandons the read (#319): nothing sent, « Take Order » again.
+        // « Go back » gives the read up (#319): nothing sent, « Take Order » again, read by the same robot of the external Garage Key, none made (#324).
+        final robots = app.robotRequests;
         await app.tap(app.inDialog(find.text('Go back')));
         await settle(tester);
         expect(app.dialog, findsNothing);
         expect(app.takes, 0);
 
         await app.takeAgain();
+        expect(app.robotRequests, robots);
         await app.tap(find.text('Continue'));
         await settle(tester);
         await app.tap(app.inDialog(find.text('Done')));

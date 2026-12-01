@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:robosats/robosats.dart';
 
 import '../../generated/l10n/p2p_localizations.dart';
+import '../domain/shown_text.dart';
 import '../domain/taker_estimate.dart';
 import '../domain/trade/make_price_check.dart';
 import '../domain/trade/take_changes.dart';
@@ -51,28 +53,35 @@ class TakeReadDialog extends StatelessWidget {
   /// The smallest height of a target the app's buttons give, the band of « Continue » left outside where « Take Order » stood for the rule to hold ([continueTakes]).
   static const double minTarget = kMinInteractiveDimension;
 
-  /// Whether « Continue », at [button] on the screen, takes a press whose finger touched down at [down] (`null` for a press with no touch: a screen reader's action, a key), « Take Order » having stood at [takeOrderAt] (security review of #319, C4).
+  /// The smallest height the content keeps above « Continue » and « Go back » while they stay in view: two of the app's targets, room for a few lines at a large text. Under it, as in a landscape view with a large text, the buttons scroll with the content (#328).
+  static const double minContent = 2 * minTarget;
+
+  /// Whether « Continue », at [button] on the screen, takes a press while the fingers on it touched down at [downs] (none for a press with no touch: a screen reader's action, a key), « Take Order » having stood at [takeOrderAt] (security review of #319, C4).
   ///
-  /// The rule is a place, never a time: a tap that touched down where « Take Order » stood is not taken, whatever the size of the screen and of the text, the language and the rhythm of the taps, since a finger that taps again where it pressed « Take Order » while the order is read has read nothing of the dialog. A press with no touch, from a screen reader or a key, is always taken: it is aimed at « Continue » itself.
-  /// No dead end: the rule holds only while « Continue » keeps, outside that place, a band of at least [minTarget] across its whole width; otherwise it does not hold at all in this dialog, and the place of the buttons (« Go back » at the very bottom) and the guard of « Continue » are what protect.
+  /// The rule is a place, never a time: a tap is not taken while any finger on « Continue » touched down where « Take Order » stood, whatever the size of the screen and of the text, the language and the rhythm of the taps, since a finger that taps again where it pressed « Take Order » while the order is read has read nothing of the dialog; a second finger put elsewhere on « Continue » does not lift it (#328). A press with no touch, from a screen reader or a key, is always taken: it is aimed at « Continue » itself.
+  /// No dead end: the rule holds only while « Continue » keeps, outside that place, a band of at least [minTarget] by [minTarget] that runs across it: above or under that place across its whole width, or beside it across its whole height (#328: measured, never assumed); otherwise it does not hold at all in this dialog, and the place of the buttons (« Go back » at the very bottom) and the guard of « Continue » are what protect.
   static bool continueTakes({
     required Rect button,
     required Rect? takeOrderAt,
-    required Offset? down,
+    required Iterable<Offset> downs,
   }) {
-    if (takeOrderAt == null || down == null) return true;
-    if (!takeOrderAt.contains(down)) return true;
+    if (takeOrderAt == null) return true;
+    if (!downs.any(takeOrderAt.contains)) return true;
     if (!button.overlaps(takeOrderAt)) return true;
-    // The bands of « Continue » left free above and under where « Take Order » stood, across its whole width.
-    final above = (takeOrderAt.top - button.top).clamp(0.0, button.height);
-    final under = (button.bottom - takeOrderAt.bottom).clamp(
-      0.0,
-      button.height,
-    );
-    final coversWidth =
-        takeOrderAt.left <= button.left && takeOrderAt.right >= button.right;
-    final free = coversWidth ? (above > under ? above : under) : button.height;
-    return free < minTarget;
+    // The bands of « Continue » left free where « Take Order » did not stand: above and under it across the button's whole width, beside it across its whole height.
+    double band(double free, double whole) => free.clamp(0.0, whole);
+    final above = band(takeOrderAt.top - button.top, button.height);
+    final under = band(button.bottom - takeOrderAt.bottom, button.height);
+    final left = band(takeOrderAt.left - button.left, button.width);
+    final right = band(button.right - takeOrderAt.right, button.width);
+    bool usable(double across, double along) =>
+        across >= minTarget && along >= minTarget;
+    final free =
+        usable(above, button.width) ||
+        usable(under, button.width) ||
+        usable(left, button.height) ||
+        usable(right, button.height);
+    return !free;
   }
 
   /// « Continue ».
@@ -200,13 +209,13 @@ class TakeReadDialog extends StatelessWidget {
               )
             : OrderDescriptionRow(description),
     ];
-    // The content scrolls; « Go back » and « Continue » stay under it, always in view, as the reference's `DialogActions` (review of #319, C1).
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Flexible(
-          child: SingleChildScrollView(
+    // The content scrolls; « Go back » and « Continue » stay under it, always in view, as the reference's `DialogActions` (review of #319, C1), while the content keeps [minContent]; under that (a landscape view with a large text) the buttons scroll with the content, which can then be read (#328).
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        primary: false,
+        child: _ContentOverActions(
+          viewport: constraints.maxHeight,
+          content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -223,7 +232,19 @@ class TakeReadDialog extends StatelessWidget {
               ],
             ),
           ),
+          actions: _actions(context, state, reading),
         ),
+      ),
+    );
+  }
+
+  /// « Continue » then « Go back », under the content.
+  Widget _actions(BuildContext context, TakeReady state, bool reading) {
+    final l10n = P2pLocalizations.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         const Gap(BullSpacing.lg),
         // « Continue » above, « Go back » at the very bottom: on a short screen with a large text the bottom of the dialog stands where « Take Order » stood, and a tap repeated there while the order was read lands on the button that gives up, never on the one that accepts what it did not read (security review of #319, C4).
         // A new guard for each comparison shown: an alert that « Retry » brings starts the delay even where it moves nothing.
@@ -252,7 +273,7 @@ class TakeReadDialog extends StatelessWidget {
   }
 }
 
-/// « Continue » kept from a tap that touched down where « Take Order » stood ([TakeReadDialog.continueTakes]): the last touch on the button is read as it lands, before the button sees its tap; a press with no touch (a screen reader's action, a key) has none, and is taken.
+/// « Continue » kept from a tap while a finger on it touched down where « Take Order » stood ([TakeReadDialog.continueTakes]): every touch on the button is read as it lands, one per pointer, before the button sees its tap, and forgotten once no finger is left on it (#328); a press with no touch (a screen reader's action, a key) has none, and is taken.
 class _AwayFrom extends StatefulWidget {
   final Rect? takeOrderAt;
   final Widget Function(
@@ -268,21 +289,31 @@ class _AwayFrom extends StatefulWidget {
 }
 
 class _AwayFromState extends State<_AwayFrom> {
-  /// Where the finger touched down for the tap now ending, `null` when no touch is in progress.
-  Offset? _down;
+  /// Where each finger on the button touched down, by pointer, kept until every finger on it is lifted: the finger whose end gives the tap included, and one lifted while another stays (#328).
+  final Map<int, Offset> _downs = {};
+
+  /// The fingers of [_downs] already lifted.
+  final Set<int> _ended = {};
+
+  /// [pointer] lifted or cancelled: the touches are forgotten once no finger is left on the button.
+  void _end(int pointer) {
+    _ended.add(pointer);
+    if (_downs.keys.every(_ended.contains)) {
+      _downs.clear();
+      _ended.clear();
+    }
+  }
 
   VoidCallback? _away(VoidCallback? onPressed) => onPressed == null
       ? null
       : () {
           final box = context.findRenderObject();
-          final down = _down;
-          _down = null;
           if (box is RenderBox && box.attached && box.hasSize) {
             final button = box.localToGlobal(Offset.zero) & box.size;
             if (!TakeReadDialog.continueTakes(
               button: button,
               takeOrderAt: widget.takeOrderAt,
-              down: down,
+              downs: _downs.values,
             )) {
               return;
             }
@@ -292,10 +323,10 @@ class _AwayFromState extends State<_AwayFrom> {
 
   @override
   Widget build(BuildContext context) => Listener(
-    onPointerDown: (event) => _down = event.position,
+    onPointerDown: (event) => _downs[event.pointer] = event.position,
     // The tap is decided after every listener has seen its end: the touch is forgotten once that is done, so that a later press with no touch is not taken for it.
-    onPointerUp: (_) => scheduleMicrotask(() => _down = null),
-    onPointerCancel: (_) => _down = null,
+    onPointerUp: (event) => scheduleMicrotask(() => _end(event.pointer)),
+    onPointerCancel: (event) => _end(event.pointer),
     child: widget.builder(context, _away),
   );
 }
@@ -341,6 +372,137 @@ class _InertAtFirstState extends State<_InertAtFirst> {
       widget.child,
     ],
   );
+}
+
+/// [content] above [actions] in the dialog's height, [viewport] (#328): [actions] stay in view under [content], which is held to the height they leave, while that height is at least [TakeReadDialog.minContent] ([content] scrolls in it, review of #319, C1); under it, [content] takes its whole height and the two scroll together in the scroll view around them, so that the content can be read and the buttons reached in a landscape view with a large text.
+///
+/// One tree whatever the height: what is open in the content, and the guard of « Continue », are kept when the view changes.
+class _ContentOverActions extends MultiChildRenderObjectWidget {
+  final double viewport;
+
+  _ContentOverActions({
+    required this.viewport,
+    required Widget content,
+    required Widget actions,
+  }) : super(children: [content, actions]);
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderContentOverActions(viewport);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderContentOverActions renderObject,
+  ) => renderObject.viewport = viewport;
+}
+
+class _ContentOverActionsData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderContentOverActions extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _ContentOverActionsData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _ContentOverActionsData> {
+  double _viewport;
+
+  _RenderContentOverActions(this._viewport);
+
+  set viewport(double value) {
+    if (value == _viewport) return;
+    _viewport = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _ContentOverActionsData) {
+      child.parentData = _ContentOverActionsData();
+    }
+  }
+
+  /// Its two children, the content then the actions, `null` while it has not both.
+  (RenderBox, RenderBox)? get _children => switch (firstChild) {
+    final content? => switch (childAfter(content)) {
+      final actions? => (content, actions),
+      null => null,
+    },
+    null => null,
+  };
+
+  @override
+  void performLayout() {
+    final children = _children;
+    if (children == null) {
+      size = constraints.smallest;
+      return;
+    }
+    final (content, actions) = children;
+    final across = BoxConstraints.tightFor(width: constraints.maxWidth);
+    actions.layout(across, parentUsesSize: true);
+    // The height the actions leave the content in view; under [TakeReadDialog.minContent] the content takes its whole height, and the actions follow it.
+    final room = _viewport - actions.size.height;
+    content.layout(
+      room >= TakeReadDialog.minContent
+          ? across.copyWith(maxHeight: room)
+          : across,
+      parentUsesSize: true,
+    );
+    (content.parentData as _ContentOverActionsData).offset = Offset.zero;
+    (actions.parentData as _ContentOverActionsData).offset = Offset(
+      0,
+      content.size.height,
+    );
+    size = constraints.constrain(
+      Size(constraints.maxWidth, content.size.height + actions.size.height),
+    );
+  }
+
+  @override
+  double computeMinIntrinsicWidth(double height) =>
+      _widest((child) => child.getMinIntrinsicWidth(double.infinity));
+
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      _widest((child) => child.getMaxIntrinsicWidth(double.infinity));
+
+  @override
+  double computeMinIntrinsicHeight(double width) =>
+      _stacked((child) => child.getMinIntrinsicHeight(width));
+
+  @override
+  double computeMaxIntrinsicHeight(double width) =>
+      _stacked((child) => child.getMaxIntrinsicHeight(width));
+
+  /// The widest of the children.
+  double _widest(double Function(RenderBox child) of) {
+    var widest = 0.0;
+    var child = firstChild;
+    while (child != null) {
+      final width = of(child);
+      if (width > widest) widest = width;
+      child = childAfter(child);
+    }
+    return widest;
+  }
+
+  /// The children's heights added, one under the other.
+  double _stacked(double Function(RenderBox child) of) {
+    var total = 0.0;
+    var child = firstChild;
+    while (child != null) {
+      total += of(child);
+      child = childAfter(child);
+    }
+    return total;
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
 }
 
 /// « The order changed. », in bold, then a row for each term changed: its label, its old value struck through, an arrow, its new value in the warning colour and bold, as the order page marked a changed row (#119).
@@ -491,14 +653,16 @@ class _Changes extends StatelessWidget {
       TakeChange(term: TakeTerm.description) => (
         l10n.p2pOrderDescription,
         switch (change) {
-          TakeChangedFromRead(:final previous) =>
-            switch (previous.description) {
-              final words? => CoordinatorText.of(
-                words,
-                maxCodePoints: CoordinatorText.paragraph,
-              ),
-              null => null,
-            },
+          // One that drew nothing was none (#323).
+          TakeChangedFromRead(:final previous) => switch (ShownText.shownOrNone(
+            previous.description,
+          )) {
+            final words? => CoordinatorText.of(
+              words,
+              maxCodePoints: CoordinatorText.paragraph,
+            ),
+            null => null,
+          },
           TakeChangedFromShown() => null,
         },
         null,

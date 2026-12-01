@@ -2,6 +2,7 @@ import 'package:meta/meta.dart';
 import 'package:primitives/primitives.dart' show Sats;
 import 'package:robosats/robosats.dart';
 
+import '../shown_text.dart';
 import 'taken_price_check.dart';
 import 'trade_take.dart';
 import 'trade_terms.dart';
@@ -17,7 +18,7 @@ enum TakeTerm {
   /// The sats at the price now, beyond [TradeTolerances.price] ([TakeChanges.nearSats]): the taker's « You receive » or « You send ».
   sats,
 
-  /// The payment methods, exactly.
+  /// The payment methods, as they are shown ([TakeChanges.sameMethods]): two texts that read the same are not a change (#323).
   paymentMethods,
 
   /// The amount, or the range, exactly.
@@ -32,7 +33,7 @@ enum TakeTerm {
   /// The taker fee of the terms, exactly: compared with the fee the order page showed, when it showed one, and between two reads of the robot (review of #319, C3).
   takerFee,
 
-  /// The maker's description, exactly: compared between two reads of the robot only, the order page showing none; a description changed, given or taken away always waits for « Continue » (review of #319, R2).
+  /// The maker's description, as it is shown ([ShownText.shownOrNone]): compared between two reads of the robot only, the order page showing none; a description changed, given or taken away always waits for « Continue » (review of #319, R2), and one that draws nothing is none (#323).
   description,
 }
 
@@ -82,7 +83,63 @@ final class TakeChangedFromRead extends TakeChange {
   String toString() => 'TakeChangedFromRead($term)';
 }
 
-/// The one place that says what of an order may change before a take and what may not (#319): `TakeOrderUsecase` refuses a read that is not [sameOrder], and lists the rest with [ofFirstRead]; `TakeOrderCubit` compares a read made again with [afterRead]. A term the take may go out on otherwise than the user saw is always listed, so that the user is shown it before « Continue ».
+/// Where the user saw the sats at the price now that a take is held to once its read is shown, until the take is sent (#323): what the confirmation's read is compared with, within [TradeTolerances.price] ([TakeChanges.stillAsSeen]), so that the tolerance never counts twice.
+///
+/// The order page's ([SatsSeenOnPage]) while no change of the sats was listed; the read's own ([SatsSeenOwn]) once one was listed for it; an earlier read's ([SatsSeenOnRead]) when a read made again was within the tolerance of what was seen and listed no change of the sats.
+@immutable
+sealed class SatsSeen {
+  const SatsSeen();
+}
+
+/// The order page's sats: no change of the sats listed since « Take Order ».
+final class SatsSeenOnPage extends SatsSeen {
+  final PublicOrder shown;
+
+  const SatsSeenOnPage(this.shown);
+
+  @override
+  bool operator ==(Object other) =>
+      other is SatsSeenOnPage && identical(other.shown, shown);
+
+  @override
+  int get hashCode => identityHashCode(shown);
+
+  @override
+  String toString() => 'SatsSeenOnPage';
+}
+
+/// The sats of [read], a read shown before with a change of the sats.
+final class SatsSeenOnRead extends SatsSeen {
+  final PreparedTake read;
+
+  const SatsSeenOnRead(this.read);
+
+  @override
+  bool operator ==(Object other) =>
+      other is SatsSeenOnRead && identical(other.read, read);
+
+  @override
+  int get hashCode => identityHashCode(read);
+
+  @override
+  String toString() => 'SatsSeenOnRead';
+}
+
+/// The read's own sats: a change of the sats was listed for it.
+final class SatsSeenOwn extends SatsSeen {
+  const SatsSeenOwn();
+
+  @override
+  bool operator ==(Object other) => other is SatsSeenOwn;
+
+  @override
+  int get hashCode => (SatsSeenOwn).hashCode;
+
+  @override
+  String toString() => 'SatsSeenOwn';
+}
+
+/// The one place that says what of an order may change before a take and what may not (#319): `TakeOrderUsecase` refuses a read that is not [sameOrder], lists the rest with [ofFirstRead], says where the user saw its sats with [satsSeen], and holds the confirmation's read to them with [stillAsSeen]; `TakeOrderCubit` compares a read made again with [afterRead]. A term the take may go out on otherwise than the user saw is always listed, so that the user is shown it before « Continue ».
 abstract final class TakeChanges {
   /// Whether [fresh] is still the order of [shown]: the same coordinator, number, type, currency, maker, bond size and escrow duration, with a range exactly when [shown] has one, and priced in sats exactly when [shown] is. Anything else would change the nature of the trade, or is something the book could not show honestly: the take is refused (`TakeOrderChanged`).
   static bool sameOrder(OrderFacts shown, OrderFacts fresh) =>
@@ -110,7 +167,10 @@ abstract final class TakeChanges {
               ? terms.premium != shown.premium
               : TakenPriceCheck.premiumMovedFrom(terms, shown.premium),
         TakeTerm.sats => !nearSats(shown.satoshisNow, read.satoshisNow),
-        TakeTerm.paymentMethods => read.paymentMethods != shown.paymentMethods,
+        TakeTerm.paymentMethods => !sameMethods(
+          read.paymentMethods,
+          shown.paymentMethods,
+        ),
         TakeTerm.amount => read.amount != shown.amount,
         TakeTerm.explicitSatoshis =>
           read.explicitSatoshis != shown.explicitSatoshis,
@@ -122,6 +182,8 @@ abstract final class TakeChanges {
   ];
 
   /// What [prepared], a read made again after the confirmation found the order changed or its preparation gone, shows otherwise than what the user saw: each term that differs from [previous], the read shown before, as [TakeChangedFromRead]; then each term the use case found changed from the order page ([PreparedTake.changes]) that [previous] did not, as it found it, so that a term that moved by small steps past the tolerance is said all the same.
+  ///
+  /// The sats are compared with where the user saw them ([SatsSeen], [satsChangeAfter]), never with [previous]'s own when its change of the sats was not listed (#323): said against the order page, or against the read that last showed them.
   static List<TakeChange> afterRead(
     PreparedTake previous,
     PreparedTake prepared,
@@ -136,8 +198,12 @@ abstract final class TakeChanges {
                 prepared.terms,
                 previous.terms.premium,
               ),
-      TakeTerm.sats => !nearSats(before.satoshisNow, now.satoshisNow),
-      TakeTerm.paymentMethods => now.paymentMethods != before.paymentMethods,
+      // Said by [satsChangeAfter] below.
+      TakeTerm.sats => false,
+      TakeTerm.paymentMethods => !sameMethods(
+        now.paymentMethods,
+        before.paymentMethods,
+      ),
       TakeTerm.amount =>
         now.amount != before.amount ||
             prepared.amount?.amount != previous.amount?.amount,
@@ -145,18 +211,75 @@ abstract final class TakeChanges {
         prepared.terms.explicitSatoshis != previous.terms.explicitSatoshis,
       TakeTerm.expiry => now.expiresAt != before.expiresAt,
       TakeTerm.takerFee => prepared.terms.takerFee != previous.terms.takerFee,
-      TakeTerm.description => prepared.description != previous.description,
+      TakeTerm.description =>
+        ShownText.shownOrNone(prepared.description) !=
+            ShownText.shownOrNone(previous.description),
     };
-    return [
-      for (final term in TakeTerm.values)
-        if (differs(term))
-          TakeChangedFromRead(term, previous)
-        else if (prepared.changes.where((c) => c.term == term).firstOrNull
-            case final fromShown?
-            when !previous.changes.any((c) => c.term == term))
-          fromShown,
-    ];
+    TakeChange? changeOf(TakeTerm term) {
+      if (term == TakeTerm.sats) {
+        return satsChangeAfter(previous, now.satoshisNow);
+      }
+      if (differs(term)) return TakeChangedFromRead(term, previous);
+      if (previous.changes.any((c) => c.term == term)) return null;
+      return prepared.changes.where((c) => c.term == term).firstOrNull;
+    }
+
+    return [for (final term in TakeTerm.values) ?changeOf(term)];
   }
+
+  /// Where the user saw the sats of [read], the read of a take of [shown] whose terms differ from [shown] by [changes] ([ofFirstRead]), once what it changes is shown (#323): at a first read, its own when [changes] lists the sats, else the order page's; at a read made again after [previous], its own when [satsChangeAfter] lists the sats, else where they were seen before.
+  static SatsSeen satsSeen(
+    PublicOrder shown,
+    CoordinatorOrder read,
+    List<TakeChange> changes, {
+    required PreparedTake? previous,
+  }) => switch (previous) {
+    null when changes.any((change) => change.term == TakeTerm.sats) =>
+      const SatsSeenOwn(),
+    null => SatsSeenOnPage(shown),
+    final before when satsChangeAfter(before, read.satoshisNow) != null =>
+      const SatsSeenOwn(),
+    final before => seenBy(before),
+  };
+
+  /// Where the user saw the sats once [read] was shown: [PreparedTake.satsSeen], the read's own sats named by the read itself.
+  static SatsSeen seenBy(PreparedTake read) => switch (read.satsSeen) {
+    SatsSeenOwn() => SatsSeenOnRead(read),
+    final seen => seen,
+  };
+
+  /// The sats the user saw at [seen].
+  static Sats? satsAt(SatsSeen seen, PreparedTake read) => switch (seen) {
+    SatsSeenOnPage(:final shown) => shown.satoshisNow,
+    SatsSeenOnRead(read: final earlier) => earlier.order.satoshisNow,
+    SatsSeenOwn() => read.order.satoshisNow,
+  };
+
+  /// The change of the sats a read made again after [previous] shows, its sats being [now]: none within [TradeTolerances.price] of where the user saw them once [previous] was shown ([seenBy]); else against the order page ([TakeChangedFromShown]) or the read that showed them ([TakeChangedFromRead]), its old value the one the user saw.
+  static TakeChange? satsChangeAfter(PreparedTake previous, Sats? now) {
+    final seen = seenBy(previous);
+    if (nearSats(satsAt(seen, previous), now)) return null;
+    return switch (seen) {
+      SatsSeenOnPage(:final shown) => TakeChangedFromShown(
+        TakeTerm.sats,
+        shown,
+      ),
+      SatsSeenOnRead(:final read) => TakeChangedFromRead(TakeTerm.sats, read),
+      SatsSeenOwn() => TakeChangedFromRead(TakeTerm.sats, previous),
+    };
+  }
+
+  /// Whether [again], the order read once more by the robot at the confirmation of [prepared], still has the sats the user saw ([PreparedTake.seenSats]), within [TradeTolerances.price]: never within the tolerance of a read whose sats were not shown (#323).
+  static bool stillAsSeen(PreparedTake prepared, CoordinatorOrder again) =>
+      nearSats(prepared.seenSats, again.satoshisNow);
+
+  /// Whether the payment methods [a] and [b] read the same, as they are shown ([ShownText.prose]): two texts that differ only by what is drawn as nothing are not a change, and two that read otherwise always are (#323).
+  static bool sameMethods(PaymentMethods a, PaymentMethods b) =>
+      a == b || ShownText.prose(a.text) == ShownText.prose(b.text);
+
+  /// Whether the maker's descriptions [a] and [b] read the same, as they are shown ([ShownText.shownOrNone]): one that draws nothing is none (#323).
+  static bool sameDescription(String? a, String? b) =>
+      a == b || ShownText.shownOrNone(a) == ShownText.shownOrNone(b);
 
   /// [OrderFacts] of an order of the book.
   static OrderFacts factsOfBook(PublicOrder order) => (

@@ -27,7 +27,7 @@ import 'support/trade_harness.dart' show HarnessKeys, tradeKey;
 
 /// Taps repeated where « Take Order » stood while the order was read never take « Continue » of the dialog before the take (security reviews of #319, C4), on the app's real composition (`P2pFeature().route` over `setUpP2pForTesting`), the coordinator scripted, never a real one.
 ///
-/// « Take Order » of an order with a description (something to read), then taps where « Take Order » stood, from the dialog's appearance and for 2 s: at its middle, near its top edge, near its bottom edge and near its left edge (2 points inside), every 50 ms, every 800 ms and every second. No take is sent and « Store your garage key » (which « Continue » opens for this external Garage Key) never opens: « Continue » never takes a tap that touched down where « Take Order » stood (`TakeReadDialog.continueTakes`). On the barrier, after its inert moments, a tap is « Go back », and the next one, on « Take Order » again, reads anew and opens another dialog: each is checked as the first.
+/// « Take Order » of an order with a description (something to read), then taps where « Take Order » stood, from the dialog's appearance and for 2 s, every read given up and asked again by the same robot, made once (#324): at its middle, near its top edge, near its bottom edge and near its left edge (2 points inside), every 50 ms, every 800 ms and every second. No take is sent and « Store your garage key » (which « Continue » opens for this external Garage Key) never opens: « Continue » never takes a tap that touched down where « Take Order » stood (`TakeReadDialog.continueTakes`). On the barrier, after its inert moments, a tap is « Go back », and the next one, on « Take Order » again, reads anew and opens another dialog: each is checked as the first.
 ///
 /// The sizes: each language, width (320, 360, 390), height (568, 640, 800) and text size (×1, ×2, ×3), 54. Every place and rhythm on the tight ones (568 and 640 high at ×2 and ×3, where « Continue » can stand over « Take Order »); the middle every 50 ms and the top edge every 800 ms and every second on the others, to keep the file's time within the CI's.
 const _net = RobosatsNetwork.testnet;
@@ -160,6 +160,11 @@ final class _Page {
       )
       .map((request) => unsignedBodyOf(request.body))
       .where((body) => body.contains('"take"'))
+      .length;
+
+  /// The requests temple received to make or read back a robot (`/api/robot/`): two for each robot put on it.
+  int robotRequests() => coordinator.requests
+      .where((request) => request.url.path == '/api/robot/')
       .length;
 
   /// The view at [width] × [height], the text ×[scale], « Take Order » brought into view: where it stands.
@@ -303,6 +308,8 @@ void main() {
           (tester) async {
             final page = await _Page.start(tester, locale);
             final taken = <String>[];
+            // The robot of the first read, made once: every read given up keeps it for the next « Take Order » of the order (#324).
+            int? robots;
             for (final scale in const [1.0, 2.0, 3.0]) {
               final tight = height <= 640 && scale >= 2;
               final cases = tight
@@ -322,6 +329,7 @@ void main() {
                 final take = await page.size(width, height, scale);
                 final at = place.of(take);
                 await page.open(take.center);
+                robots ??= page.robotRequests();
                 final landings = <String>{};
                 final reads = <Object>{};
                 // A tap at the dialog's appearance, then every [every] ms for 2 s, the screen read every 50 ms.
@@ -366,6 +374,9 @@ void main() {
               debugPrint('TAKEN $line');
             }
             expect(taken, isEmpty);
+            // One robot for all these reads given up and asked again: none made after the first (#324).
+            expect(robots, isNotNull);
+            expect(page.robotRequests(), robots);
             await page.close();
           },
         );
@@ -399,5 +410,154 @@ void main() {
         await page.close();
       },
     );
+  }
+
+  // Two fingers (security review of #319, R8): one left where « Take Order » stood, another on the free band of « Continue ». Whichever is lifted first, « Continue » is not taken; one finger on the free band alone still takes it.
+  for (final width in const [320.0, 360.0, 390.0]) {
+    testWidgets(
+      'fr, $width × 568, the text ×3: two fingers, one put where « Take Order » stood, never take « Continue » (#328)',
+      (tester) async {
+        final page = await _Page.start(tester, const Locale('fr'));
+        final take = await page.size(width, 568, 3);
+        await page.open(take.center);
+        final button = tester.getRect(
+          find.byKey(TakeReadDialog.continueButton),
+        );
+        final inside = Offset(take.center.dx, take.top + 2);
+        final free = Offset(button.center.dx, button.top + 4);
+        // Where « Continue » stands over « Take Order », and its band outside.
+        expect(button.contains(inside), isTrue);
+        expect(take.contains(free), isFalse);
+        await page.pass(const Duration(milliseconds: 800));
+        var pointer = 40;
+        for (final firstLifted in const [true, false]) {
+          final one = await tester.startGesture(inside, pointer: ++pointer);
+          await page.pass(const Duration(milliseconds: 50));
+          final two = await tester.startGesture(free, pointer: ++pointer);
+          await page.pass(const Duration(milliseconds: 50));
+          await (firstLifted ? one : two).up();
+          await page.pass(const Duration(milliseconds: 50));
+          await (firstLifted ? two : one).up();
+          await page.pass(const Duration(milliseconds: 50));
+          await settle(tester);
+          expect(
+            find.byType(StoreTokenDialog),
+            findsNothing,
+            reason: firstLifted ? 'first lifted first' : 'second lifted first',
+          );
+          expect(page.dialog, findsOneWidget);
+        }
+        // One finger on the free band: taken.
+        await tester.tapAt(free);
+        await page.pass(const Duration(milliseconds: 50));
+        await settle(tester);
+        expect(find.byType(StoreTokenDialog), findsOneWidget);
+        expect(page.takes(), 0);
+        // Its « Go back » may stand off this small screen: the reminder closed as « Go back » closes it.
+        Navigator.of(tester.element(find.byType(StoreTokenDialog))).pop(false);
+        await settle(tester);
+        await page.close();
+      },
+    );
+  }
+
+  // A landscape view with a large text (security review of #319, R9): the buttons scroll with the content, which can be read; nothing overflows. In portrait, the buttons stay in view under the content (review of #319, C1).
+  for (final locale in const [Locale('en'), Locale('fr')]) {
+    for (final (width, height) in const [
+      (568.0, 320.0),
+      (640.0, 360.0),
+      (667.0, 375.0),
+    ]) {
+      testWidgets(
+        '${locale.languageCode}, $width × $height, the text ×3: the content can be read, the buttons reached, nothing overflows (#328)',
+        (tester) async {
+          final page = await _Page.start(tester, locale);
+          final take = await page.size(width, height, 3);
+          await page.open(take.center);
+          await page.pass(const Duration(milliseconds: 800));
+          final screen = Offset.zero & Size(width, height);
+          final description = find.descendant(
+            of: page.dialog,
+            matching: find.text('Revolut only, no notes in the transfer.'),
+          );
+          // The title at the top of the dialog, in view; the description brought into view and read whole.
+          final title = find.descendant(
+            of: page.dialog,
+            matching: find.text(page.l10n.p2pOrderDescription),
+          );
+          expect(screen.contains(tester.getRect(title).topLeft), isTrue);
+          await tester.ensureVisible(description);
+          await settle(tester);
+          expect(tester.getRect(description).top, greaterThanOrEqualTo(0));
+          unawaited(
+            Scrollable.ensureVisible(tester.element(description), alignment: 1),
+          );
+          await settle(tester);
+          expect(tester.getRect(description).bottom, lessThanOrEqualTo(height));
+          debugPrint(
+            'LANDSCAPE ${locale.languageCode} $width × $height ×3: dialog ${tester.getRect(find.ancestor(of: page.dialog, matching: find.byType(Material)).first)}, description ${tester.getRect(description)}, Take Order $take',
+          );
+          // « Go back » and « Continue » reached by scrolling, « Continue » taken once its guard's delay is over, at a place where « Take Order » did not stand.
+          final goBack = find.descendant(
+            of: page.dialog,
+            matching: find.text(page.l10n.p2pCommonGoBack),
+          );
+          await tester.ensureVisible(goBack);
+          await settle(tester);
+          expect(screen.contains(tester.getRect(goBack).center), isTrue);
+          final go = find.byKey(TakeReadDialog.continueButton);
+          await tester.ensureVisible(go);
+          await settle(tester);
+          final at = tester.getRect(go);
+          expect(at.top, greaterThanOrEqualTo(0));
+          expect(at.bottom, lessThanOrEqualTo(height));
+          await page.pass(const Duration(milliseconds: 800));
+          final aim =
+              [
+                at.center,
+                Offset(at.center.dx, at.top + 4),
+                Offset(at.center.dx, at.bottom - 4),
+              ].firstWhere(
+                (point) => !take.contains(point),
+                orElse: () => at.center,
+              );
+          await tester.tapAt(aim);
+          await page.pass(const Duration(milliseconds: 50));
+          await settle(tester);
+          expect(find.byType(StoreTokenDialog), findsOneWidget);
+          expect(page.takes(), 0);
+          Navigator.of(
+            tester.element(find.byType(StoreTokenDialog)),
+          ).pop(false);
+          await settle(tester);
+          expect(tester.takeException(), isNull);
+          await page.close();
+        },
+      );
+    }
+    for (final width in const [320.0, 390.0]) {
+      testWidgets(
+        '${locale.languageCode}, $width × 568, the text ×3: the buttons in view under the content as the dialog opens (#328)',
+        (tester) async {
+          const height = 568.0;
+          final page = await _Page.start(tester, locale);
+          final take = await page.size(width, height, 3);
+          await page.open(take.center);
+          for (final button in [
+            find.byKey(TakeReadDialog.continueButton),
+            find.descendant(
+              of: page.dialog,
+              matching: find.text(page.l10n.p2pCommonGoBack),
+            ),
+          ]) {
+            final at = tester.getRect(button);
+            expect(at.top, greaterThanOrEqualTo(0), reason: '$at');
+            expect(at.bottom, lessThanOrEqualTo(height), reason: '$at');
+          }
+          await page.giveUp();
+          await page.close();
+        },
+      );
+    }
   }
 }

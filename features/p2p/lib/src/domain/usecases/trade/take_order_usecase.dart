@@ -105,12 +105,13 @@ final class TakeOrderUsecase {
   /// 3. `GET /api/order/` by that robot, through its places in `RobotRequestLimiter`: it must be of a public order without a password that this robot takes no part in ([TakeOrderGone] otherwise), and agree with the book's read (type, currency, amount or range, payment methods, maker, bond size, escrow duration, sats of an order priced in sats, premium of an order priced against the market, sats at the current price within `TradeTolerances.price`) and with [shown]'s sats ([TakeOrderChanged] otherwise), the read of the robot never being preferred over the book's, nor the book's over it;
   /// 4. the terms built from the robot's read (`TradeTerms.takeRead`): the read of the robot that takes is the one the take and every later answer are checked against.
   ///
-  /// A robot reserved stays the order's until the take is confirmed or abandoned, the order is gone or refused for good ([TakeOrderGone], [TakeTermsRefused], [TakeOrderAlreadyTraded]: then it is forgotten), or another order is prepared: a new preparation of the order (a second tap, a read that failed, figures that changed, another amount) reuses it. A robot reserved and put on the coordinator is a robot the coordinator now knows, without an order, whatever comes next.
+  /// A robot reserved stays the order's until the take is confirmed or abandoned, the order is gone or refused for good ([TakeOrderGone], [TakeTermsRefused], [TakeOrderAlreadyTraded]: then it is forgotten), or another order is prepared: a new preparation of the order (a second tap, a read that failed, figures that changed, another amount, a read given up by [goBack]) reuses it. A robot reserved and put on the coordinator is a robot the coordinator now knows, without an order, whatever comes next.
   /// [TakePreparationGone] when the order was abandoned or another order prepared while this preparation ran.
   /// [onStep] is told [TakeStep.checkingOrder], [TakeStep.creatingRobot] when a fresh robot is reserved, then [TakeStep.readingOrder], each as it starts.
   /// An order protected by a password is not in the public book, and its robot's read is refused here ([TakeOrderGone]): [prepareUnlisted] prepares it, as an order reached by its URL that no book received (#245).
   /// [garageRobot] is the robot the Garage showed before this call, as the take's screen read it (#251, § 4.2): only kept with a robot reserved here, to say on [PreparedTake.freshRobot] whether the two differ; the robot of the take never comes from it.
   /// [shownTakerFee] is the taker fee the order page showed, `null` when it showed none: a take whose fee read again differs from it lists that change ([TakeTerm.takerFee], #319).
+  /// [previous] is the read of the same order the user was shown before, when the order is read again after the confirmation found it changed or its preparation gone, `null` at « Take Order »: where the user saw the sats ([PreparedTake.satsSeen], #323) carries on from it.
   Future<Result<PreparedTake, TakeRefusal>> prepare(
     PublicOrder shown, {
     required RobosatsNetwork network,
@@ -118,6 +119,7 @@ final class TakeOrderUsecase {
     TakeProgress? onStep,
     RobotSlot? garageRobot,
     double? shownTakerFee,
+    PreparedTake? previous,
   }) => _prepareLocked(
     shown,
     network: network,
@@ -126,6 +128,7 @@ final class TakeOrderUsecase {
     unlisted: null,
     garageRobot: garageRobot,
     shownTakerFee: shownTakerFee,
+    previous: previous,
   );
 
   /// Reads order [orderId] of [coordinator] on [network] with the robot that will take it, for an order no book received (#245): a password-protected one, which every book leaves out (`api/views.py:788-790`) and a coordinator shows only to an authenticated robot (`:232-233`), or a public one the book in memory does not hold yet; what the reference's order page does with the user's robot (`basic/OrderPage/index.tsx:75-96`).
@@ -156,13 +159,14 @@ final class TakeOrderUsecase {
   /// Prepares a take of [shown], an order no book received that its robot read ([readUnlisted]), for [amount] when it has a range (#245): [prepare]'s steps and checks, with [shown] in place of the book's read.
   ///
   /// No open trade of the order here; the taker fee read again, anonymously ([TakeStep.checkingOrder]); the terms of [shown] checked as [prepare] checks the book's read (the taker fee under its ceiling, sats known, the amount in the range); then the robot kept for the order, or a fresh one; then its read again, which must still be public, with a password exactly when [shown] has one ([TakeOrderGone] otherwise), and agree with [shown] as [prepare]'s read agrees with the book's (type, currency, amount or range, payment methods, maker, bond size, escrow duration, sats of an order priced in sats, premium of an order priced against the market, sats at the current price within `TradeTolerances.price`: [TakeOrderChanged] otherwise); the terms built from that read. None of [prepare]'s protections is lifted; [confirm] then reads the order a third time and sends the take, with the password's hash for a protected order. The book is not read again: a coordinator caches its book for 10 s (`api/views.py:85`, `:824`), and the robot's read of the page stands for it.
-  /// [garageRobot] and [shownTakerFee] as for [prepare].
+  /// [garageRobot], [shownTakerFee] and [previous] as for [prepare].
   Future<Result<PreparedTake, TakeRefusal>> prepareUnlisted(
     UnlistedOrder shown, {
     TakeAmount? amount,
     TakeProgress? onStep,
     RobotSlot? garageRobot,
     double? shownTakerFee,
+    PreparedTake? previous,
   }) => _prepareLocked(
     shown.order,
     network: shown.network,
@@ -171,6 +175,7 @@ final class TakeOrderUsecase {
     unlisted: shown,
     garageRobot: garageRobot,
     shownTakerFee: shownTakerFee,
+    previous: previous,
   );
 
   Future<Result<PreparedTake, TakeRefusal>> _prepareLocked(
@@ -181,7 +186,16 @@ final class TakeOrderUsecase {
     required UnlistedOrder? unlisted,
     required RobotSlot? garageRobot,
     required double? shownTakerFee,
+    required PreparedTake? previous,
   }) async {
+    // A read shown before is of this very order: anything else is a bug of the caller.
+    if (previous != null &&
+        (previous.terms.network != network ||
+            previous.terms.coordinator.shortAlias !=
+                shown.coordinator.shortAlias ||
+            previous.terms.orderId != shown.id)) {
+      throw ArgumentError.value(previous, 'previous', 'another order');
+    }
     return _locks.run(network, shown.coordinator, shown.id, () async {
       final prepared = await _prepare(
         shown,
@@ -191,6 +205,7 @@ final class TakeOrderUsecase {
         unlisted: unlisted,
         garageRobot: garageRobot,
         shownTakerFee: shownTakerFee,
+        previous: previous,
       );
       if (prepared case Err(
         failure: TakeOrderGone() ||
@@ -207,7 +222,7 @@ final class TakeOrderUsecase {
   /// Sends the take [prepared] holds, on the terms the user saw (#119): steps 3 to 5 of [execute], once the order read again by the same robot is still the one [prepared] shows.
   ///
   /// [TakePreparationGone] when [prepared] is not the current preparation of its order (confirmed already, abandoned, replaced, prepared before a restart, or abandoned while this confirmation read the order), or when the Garage Key that gave its robot was deleted or replaced since; [TakeOrderAlreadyTraded] when the order has an open trade here.
-  /// The read again, by the robot, must still be of a public order that it takes no part in, with a password exactly when [prepared]'s read had one ([TakeOrderGone] otherwise), and agree with [prepared]'s read as [prepare] checks the book's, sats within `TradeTolerances.price` of those the user saw, the description the same ([TakeOrderChanged] otherwise: prepare again, with the same robot, to show the new figures): a preparation grown old is never sent, whatever the time it took.
+  /// The read again, by the robot, must still be of a public order that it takes no part in, with a password exactly when [prepared]'s read had one ([TakeOrderGone] otherwise), and agree with [prepared]'s read as [prepare] checks the book's, sats within `TradeTolerances.price` of those the user saw ([PreparedTake.seenSats]: the order page's unless a change of the sats was shown, #323), the description the same as it is shown ([TakeOrderChanged] otherwise: prepare again, with the same robot, to show the new figures): a preparation grown old is never sent, whatever the time it took.
   /// Then the pending take, its terms ([PreparedTake.terms]) and its first trail are written, the take is sent once, and its answer kept, as [execute] does; the order's robot is then the trade's, or spent. An [abandon] after that point does not stop the take.
   /// [onStep] is told [TakeStep.readingOrderAgain], then [TakeStep.sendingTake], each as it starts.
   /// For an order with a password ([prepareUnlisted], #245), [password] is sent as its hash, and without one nothing is read or sent ([TakePasswordMissing]), the preparation kept; the read again must still be of an order with a password. For an order without one, [password] is never sent: its take carries no `password` field.
@@ -232,6 +247,11 @@ final class TakeOrderUsecase {
   ///
   /// The robot was put on the coordinator, which keeps it as a robot without an order; its read of a public order left nothing there but its last activity: no take, no penalty (`api/views.py:226-299`, `robosats/middleware.py:95-96`, commit ff1998c).
   void abandon(PreparedTake prepared) => _prepared.release(prepared);
+
+  /// Goes back from [prepared] (« Go back » of the dialog before the take, a tap beside it, a system back, « Go back » of « Store your garage key »), when it is still its order's latest preparation: nothing is sent, [prepared] can no longer be confirmed, and its robot stays kept for the next preparation of the same order (#324), as after a refusal that is not for good; the order page left forgets it ([abandonOrder]), and so does an order of another coordinator or id prepared meanwhile.
+  ///
+  /// So a read given up and asked again costs no fresh robot: the reference keeps the Garage's robot when its « Order description » is closed (`OrderDetails/TakeButton.tsx`, commit babf62e). The robot kept never serves another order, nor outlives its page.
+  void goBack(PreparedTake prepared) => _prepared.forget(prepared);
 
   /// The robot of [prepared], without its token, while [prepared] is its order's current preparation and its robot was reserved from the external Garage Key; `null` otherwise. For the copy of « Back it up! » of « Store your garage key » (#318), which reads that key only once the wallet's re-authentication passed (`TradeGarageKeyUsecase.externalKeyOfTake`).
   RobotSlot? externalRobotOf(PreparedTake prepared) =>
@@ -260,6 +280,7 @@ final class TakeOrderUsecase {
     required UnlistedOrder? unlisted,
     required RobotSlot? garageRobot,
     required double? shownTakerFee,
+    required PreparedTake? previous,
   }) async {
     final coordinator = shown.coordinator;
     if (await _noOpenTrade(network, coordinator, shown.id) case Err(
@@ -358,18 +379,21 @@ final class TakeOrderUsecase {
       case Err(:final failure):
         return Err(TakeTermsRefused(failure));
     }
+    final changes = TakeChanges.ofFirstRead(
+      shown,
+      read,
+      terms,
+      shownTakerFee: shownTakerFee,
+    );
     final prepared = PreparedTake(
       order: read,
       terms: terms,
       amount: amount,
       readAt: _reader.now(),
       externalKey: reserved.externalKey,
-      changes: TakeChanges.ofFirstRead(
-        shown,
-        read,
-        terms,
-        shownTakerFee: shownTakerFee,
-      ),
+      changes: changes,
+      // Where the user will have seen the sats once this read is shown: what the confirmation holds the take to (#323).
+      satsSeen: TakeChanges.satsSeen(shown, read, changes, previous: previous),
       // Kept with the robot when it was reserved, never computed again (#251, § 4.2).
       freshRobot:
           _prepared.changedRobotFor(network, coordinator.shortAlias, shown.id)
@@ -423,9 +447,9 @@ final class TakeOrderUsecase {
       case Err(:final failure):
         return Err(failure);
     }
-    final seen = prepared.order;
-    if (!_sameRead(seen, again) ||
-        !TakeChanges.nearSats(seen.satoshisNow, again.satoshisNow)) {
+    // The sats within the tolerance of those the user saw, never of a read whose sats were not shown: the tolerance counts once (#323).
+    if (!_sameRead(prepared.order, again) ||
+        !TakeChanges.stillAsSeen(prepared, again)) {
       _prepared.forget(prepared);
       return const Err(TakeOrderChanged());
     }
@@ -588,6 +612,8 @@ final class TakeOrderUsecase {
       };
 
   /// Whether the robot's read [again] says what its read [seen], which the user saw, said of the order: its type, currency, amount or range, payment methods, maker, bond size, escrow duration, sats of an order priced in sats, premium of an order priced against the market, and the same description.
+  ///
+  /// The payment methods and the description are compared as they are shown ([TakeChanges.sameMethods], [TakeChanges.sameDescription], #323): a difference drawn as nothing would refuse the confirmation, read the order again and show « The order changed. » with nothing changed under it, at each confirmation should the coordinator keep making one; a difference that reads otherwise is still refused. Neither is sent with the take nor kept in its terms.
   static bool _sameRead(CoordinatorOrder seen, CoordinatorOrder again) =>
       again.coordinator == seen.coordinator &&
       again.network == seen.network &&
@@ -595,13 +621,13 @@ final class TakeOrderUsecase {
       again.type == seen.type &&
       again.currency == seen.currency &&
       again.amount == seen.amount &&
-      again.paymentMethods == seen.paymentMethods &&
+      TakeChanges.sameMethods(again.paymentMethods, seen.paymentMethods) &&
       again.maker == seen.maker &&
       again.bondSize == seen.bondSize &&
       again.escrowDuration == seen.escrowDuration &&
       again.explicitSatoshis == seen.explicitSatoshis &&
       (seen.explicitSatoshis != null || again.premium == seen.premium) &&
-      again.description == seen.description;
+      TakeChanges.sameDescription(again.description, seen.description);
 
   Future<Result<TakeOutcome, TakeRefusal>> _take(
     PublicOrder shown, {

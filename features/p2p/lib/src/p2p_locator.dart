@@ -687,6 +687,7 @@ final class P2pLocator {
         prepareUnlisted: take.prepareUnlisted,
         confirm: take.confirm,
         abandon: take.abandon,
+        goBack: take.goBack,
         abandonOrder: take.abandonOrder,
         // The robot the Garage would show, for the line of the order page only (#251).
         garageRobot: locator<GarageRobotUsecase>().execute,

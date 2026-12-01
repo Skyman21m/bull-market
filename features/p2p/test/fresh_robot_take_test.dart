@@ -4,12 +4,14 @@ import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/p2p_failure.dart';
 import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
+import 'package:p2p/src/domain/trade/take_changes.dart';
 import 'package:p2p/src/domain/trade/trade_take.dart';
 import 'package:p2p/src/domain/trade_record.dart';
 import 'package:p2p/src/domain/usecases/trade/follow_trades_usecase.dart';
 import 'package:p2p/src/domain/usecases/trade/garage_robot_usecase.dart';
 import 'package:p2p/src/presentation/take_order_cubit.dart';
 import 'package:p2p/src/presentation/unlisted_order_cubit.dart';
+import 'package:p2p/testing.dart' show ScriptedRequest;
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart';
 import 'package:test/test.dart';
@@ -72,6 +74,7 @@ void main() {
         prepareUnlisted: app.take.prepareUnlisted,
         confirm: app.take.confirm,
         abandon: app.take.abandon,
+        goBack: app.take.goBack,
         abandonOrder: app.take.abandonOrder,
         garageRobot: garage.execute,
       ),
@@ -303,6 +306,131 @@ void main() {
       await reader.close();
     },
   );
+
+  group('a read given up, then « Take Order » again (#324)', () {
+    int robotsMade(TradeHarness app) => app.coordinator.received
+        .where((kind) => kind == ScriptedRequest.robot)
+        .length;
+
+    test(
+      '« Go back », then « Take Order »: the same robot reads the order again, none made',
+      () async {
+        final app = await TradeHarness.start();
+        final wired = wiring(app);
+        final cubit = TakeOrderCubit(
+          await app.shownOrder(),
+          app.network,
+          wired.calls,
+          (network) async => const Ok(true),
+        );
+        await cubit.take();
+        final first = (cubit.state as TakeReady).prepared;
+        final made = robotsMade(app);
+        final bound = await inUse(app);
+        cubit.back();
+        await cubit.take();
+        final again = (cubit.state as TakeReady).prepared;
+        expect(robotsMade(app), made);
+        expect(await inUse(app), bound);
+        expect(again.freshRobot, first.freshRobot);
+        // The harness's key is an internal one (the external Garage Key is played on the app's real composition, `take_read_storm_route_test.dart` and `garage_key_reminder_route_test.dart`): the robot read again says the same of its key.
+        expect(first.externalKey, isFalse);
+        expect(again.externalKey, first.externalKey);
+        // Sent, the trade is that very robot's.
+        await cubit.confirm();
+        final sent = cubit.state;
+        expect(sent, isA<TakeSent>());
+        expect((sent as TakeSent).record.robot.accountIndex, bound.single);
+        await cubit.close();
+      },
+    );
+
+    test(
+      'given up again and again: one robot, whatever the number of tries',
+      () async {
+        final app = await TradeHarness.start();
+        final wired = wiring(app);
+        final cubit = TakeOrderCubit(
+          await app.shownOrder(),
+          app.network,
+          wired.calls,
+          (network) async => const Ok(true),
+        );
+        for (var i = 0; i < 5; i++) {
+          await cubit.take();
+          expect(cubit.state, isA<TakeReady>());
+          cubit.back();
+        }
+        expect(robotsMade(app), 2);
+        expect(await inUse(app), {0});
+        await cubit.close();
+      },
+    );
+
+    test(
+      'the order changed between the two tries: the same robot reads it, the change listed',
+      () async {
+        final app = await TradeHarness.start();
+        final wired = wiring(app);
+        final cubit = TakeOrderCubit(
+          await app.shownOrder(),
+          app.network,
+          wired.calls,
+          (network) async => const Ok(true),
+        );
+        await cubit.take();
+        final made = robotsMade(app);
+        cubit.back();
+        app.coordinator.premium = 4;
+        await cubit.take();
+        expect(
+          cubit.state,
+          isA<TakeReady>().having(
+            (s) => s.changes.map((c) => c.term),
+            'changes',
+            contains(TakeTerm.premium),
+          ),
+        );
+        expect(robotsMade(app), made);
+        expect(await inUse(app), {0});
+        await cubit.close();
+      },
+    );
+
+    test(
+      'the order gone between the two tries: its robot forgotten, never used for the order back in the book',
+      () async {
+        final app = await TradeHarness.start();
+        final wired = wiring(app);
+        final cubit = TakeOrderCubit(
+          await app.shownOrder(),
+          app.network,
+          wired.calls,
+          (network) async => const Ok(true),
+        );
+        await cubit.take();
+        cubit.back();
+        app.coordinator.takenByAnother();
+        await cubit.take();
+        expect(
+          cubit.state,
+          isA<TakeIdle>().having((s) => s.orderGone, 'gone', isTrue),
+        );
+        await cubit.close();
+        app.coordinator.backToPublic();
+        final next = TakeOrderCubit(
+          await app.shownOrder(),
+          app.network,
+          wired.calls,
+          (network) async => const Ok(true),
+        );
+        await next.take();
+        expect(next.state, isA<TakeReady>());
+        expect(await inUse(app), {0, 1});
+        await next.close();
+      },
+    );
+  });
 
   test(
     'the take\'s robot is never the Garage\'s when that one is bound or recorded',

@@ -429,6 +429,31 @@ void main() {
         expect((cubit.state as TakeReady).somethingToRead, isFalse);
       });
 
+      test(
+        'a description drawn as nothing is none: invisible characters, alone or with spaces (#323)',
+        () async {
+          for (final blank in const ['​', '⁠⁠', 'ㅤ', ' ​ ﻿', '‍️', '⠀']) {
+            take = _Take([Ok(await preparedTake(description: blank))]);
+            cubit = build();
+            await cubit.take();
+            final ready = cubit.state as TakeReady;
+            expect(ready.description, isNull, reason: blank.runes.toString());
+            expect(
+              ready.somethingToRead,
+              isFalse,
+              reason: blank.runes.toString(),
+            );
+            await cubit.close();
+          }
+          // A word among them is something to read.
+          take = _Take([Ok(await preparedTake(description: '​Cash'))]);
+          cubit = build();
+          await cubit.take();
+          expect((cubit.state as TakeReady).description, '​Cash');
+          expect((cubit.state as TakeReady).somethingToRead, isTrue);
+        },
+      );
+
       for (final (name, rate) in [
         ('the red alert', P2pWalletRateRead(91711.15 * 1.25)),
         ('« Price not checked »', const P2pWalletRateUnavailable()),
@@ -506,6 +531,7 @@ final class _Take {
   Result<TakeOutcome, TakeRefusal> Function()? answer;
   final List<PreparedTake> confirmed = [];
   final List<PreparedTake> abandoned = [];
+  final List<PreparedTake> goneBack = [];
   final List<double?> shownFees = [];
 
   _Take(this.prepared);
@@ -519,6 +545,7 @@ final class _Take {
           onStep,
           garageRobot,
           shownTakerFee,
+          previous,
         }) async {
           shownFees.add(shownTakerFee);
           final waiting = preparing;
@@ -537,6 +564,7 @@ final class _Take {
       return result;
     },
     abandon: abandoned.add,
+    goBack: goneBack.add,
     abandonOrder: (shown, {required network}) {},
   );
 }

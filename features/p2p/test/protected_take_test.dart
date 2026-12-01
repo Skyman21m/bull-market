@@ -427,4 +427,27 @@ void main() {
       expect(typed?.hash.hex, hash);
     });
   });
+
+  test(
+    'a protected order: the confirmation held to the sats the page showed while no change of them was listed (#323)',
+    () async {
+      final (app, shown) = await readOne();
+      final page = shown.order.satoshisNow?.value.toInt() ?? 0;
+      // Within the tolerance of the page, then within that of the read: 3.7 % from the page, never shown.
+      final near = (page * 1.0187).round();
+      app.coordinator.robotView['satoshis_now'] = near;
+      final prepared = await prepare(app, shown);
+      expect(prepared.changes, isEmpty);
+      expect(prepared.satsSeen, SatsSeenOnPage(shown.order));
+      app.coordinator.robotView['satoshis_now'] = (near * 1.0184).round();
+      expect(
+        await app.take.confirm(
+          prepared,
+          password: OrderPassword.tryCreate(password),
+        ),
+        refused<TakeOrderChanged>(),
+      );
+      expect(app.coordinator.received, isNot(contains(ScriptedRequest.take)));
+    },
+  );
 }
