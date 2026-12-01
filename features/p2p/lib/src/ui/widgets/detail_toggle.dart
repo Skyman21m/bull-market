@@ -15,6 +15,9 @@ class DetailToggle extends StatelessWidget {
   final String? showLabel;
   final String? hideLabel;
 
+  /// Whether the link is centred, as in every card; at the start of its line under an alert of the dialog before a take, as its mock-up lays it (#319).
+  final bool centred;
+
   /// A font size to tell an enlarged text by: the scale of the text, not of this size, is what counts.
   static const double _normal = 14;
 
@@ -24,6 +27,7 @@ class DetailToggle extends StatelessWidget {
     required this.onPressed,
     this.showLabel,
     this.hideLabel,
+    this.centred = true,
   });
 
   @override
@@ -39,7 +43,8 @@ class DetailToggle extends StatelessWidget {
     final style = Theme.of(
       context,
     ).textTheme.labelLarge?.copyWith(color: colors.primary);
-    return Center(
+    return Align(
+      alignment: centred ? Alignment.center : AlignmentDirectional.centerStart,
       child: TextButton(
         onPressed: onPressed,
         child: Row(

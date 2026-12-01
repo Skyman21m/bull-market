@@ -27,6 +27,7 @@ import 'package:secrets/secrets.dart' show Secrets;
 import 'package:secrets/testing.dart';
 
 import 'support/harness.dart';
+import 'support/take_steps.dart';
 import 'support/lean_confirmation.dart';
 import 'support/trade_harness.dart' show HarnessKeys, TradeHarness, tradeKey;
 
@@ -214,16 +215,15 @@ final class _Journey {
     return journey;
   }
 
-  /// The order of the book tapped, « Take Order », the robot's read shown, « Continue » and « Done »: the trade screen at the bond.
+  /// The order of the book tapped, « Take Order », « Done » of « Store your garage key »: the trade screen at the bond.
   Future<void> take() async {
     await waitFor(find.byType(OfferRow));
     await tap(find.byType(OfferRow).first);
     await settle(tester);
     await waitFor(find.text(l10n.p2pTakeOrder));
     await tap(find.text(l10n.p2pTakeOrder));
-    await waitFor(find.text(l10n.p2pTakerBond));
-    await tap(find.text(l10n.p2pCommonContinue));
-    await settle(tester);
+    // The dialog before the take when there is something to read (#319), then « Store your garage key ».
+    await passReadStep(tester, find.text(l10n.p2pCommonDone), advance: advance);
     await tap(find.text(l10n.p2pCommonDone));
     await settle(tester);
     await waitFor(find.byType(TradeScreen));

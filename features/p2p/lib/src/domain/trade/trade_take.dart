@@ -4,6 +4,7 @@ import 'package:robosats/robosats.dart';
 
 import '../p2p_failure.dart';
 import '../trade_record.dart';
+import 'take_changes.dart';
 import 'trade_status.dart';
 import 'trade_terms.dart';
 import 'trade_warning.dart';
@@ -341,6 +342,9 @@ final class PreparedTake {
   /// Whether the robot that read [order] and will take it is of the external Garage Key, the key the vault keeps, as its reservation said (`ReservedRobot.externalKey`): « Store your garage key » is shown before the take only then, a key of the wallet's words coming back with the words (#318, decided on 2026-11-28). Public, never the key.
   final bool externalKey;
 
+  /// The terms of [order] that differ from the order page the user pressed « Take Order » on ([TakeChanges.ofFirstRead]), which the user is shown before the take is sent (#319); empty when the read says what the page said, within the tolerances.
+  final List<TakeChange> changes;
+
   const PreparedTake({
     required this.order,
     required this.terms,
@@ -348,6 +352,7 @@ final class PreparedTake {
     required this.readAt,
     required this.externalKey,
     this.freshRobot,
+    this.changes = const [],
   });
 
   /// The maker's description, as the robot's read gave it: at most 240 code points, cleaned by the package (`displayText`), or `null` when there is none. The maker's own words: shown as plain text, never acted on.
@@ -358,25 +363,6 @@ final class PreparedTake {
 
   /// The largest bond, in sats, that the state machine takes for these terms without a [BondAmountOutsideOrder] warning: [TradeTerms.bondCeiling], the very value the wallet's payment of the bond accepts (#100), never a second computation.
   int get bondCeiling => terms.bondCeiling.value.toInt();
-
-  /// Whether [other] shows the user what this read shows: the same payment methods, maker, description, price and premium, sats, expiry, escrow duration, amount, bond and taker fee (security reviews of #133: a read made again must say when it changed).
-  bool showsTheSameAs(PreparedTake other) {
-    final a = order;
-    final b = other.order;
-    return a.paymentMethods == b.paymentMethods &&
-        a.maker == b.maker &&
-        a.description == b.description &&
-        a.priceNow == b.priceNow &&
-        a.satoshisNow == b.satoshisNow &&
-        a.expiresAt == b.expiresAt &&
-        a.escrowDuration == b.escrowDuration &&
-        terms.premium == other.terms.premium &&
-        terms.explicitSatoshis == other.terms.explicitSatoshis &&
-        amount?.amount == other.amount?.amount &&
-        bondCeiling == other.bondCeiling &&
-        expectedBond.round() == other.expectedBond.round() &&
-        terms.takerFee == other.terms.takerFee;
-  }
 
   @override
   String toString() => 'PreparedTake($terms)';

@@ -1016,16 +1016,6 @@ class P2pLocalizationsSw extends P2pLocalizations {
   String get p2pTakerBond => 'Taker bond';
 
   @override
-  String p2pTakeBondEstimate(String estimate, String ceiling) {
-    return '$estimate Sats, at most $ceiling Sats';
-  }
-
-  @override
-  String p2pTakeReadAt(String time) {
-    return 'Read by your robot at $time';
-  }
-
-  @override
   String p2pTakeFreshRobot(String nickname) {
     return 'A fresh robot for this order: $nickname.';
   }
@@ -1037,6 +1027,9 @@ class P2pLocalizationsSw extends P2pLocalizations {
 
   @override
   String get p2pTakeOrderChangedRead => 'The order changed.';
+
+  @override
+  String get p2pTakeBeforeTitle => 'Before taking the order';
 
   @override
   String p2pTakeStepCheckingOrder(String coordinator) {
@@ -4219,13 +4212,6 @@ class P2pLocalizationsSw extends P2pLocalizations {
   @override
   String get p2pTakePriceUnverifiedDetail =>
       'Without this price, it cannot compare the coordinator\'s price. You can try again, or take the order without this check.';
-
-  @override
-  String get p2pTakePageChangedTitle => 'This page has changed';
-
-  @override
-  String get p2pTakePageChangedLine =>
-      'Read the price line again, then continue again.';
 
   @override
   String get p2pHistoryShow => 'See history';

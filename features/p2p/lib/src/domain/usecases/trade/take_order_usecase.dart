@@ -9,6 +9,7 @@ import '../../robot_request_limiter.dart';
 import '../../trade/bolt11.dart';
 import '../../trade/trade_answer.dart';
 import '../../trade/trade_status.dart';
+import '../../trade/take_changes.dart';
 import '../../trade/trade_take.dart';
 import '../../trade/trade_terms.dart';
 import '../../trade/trade_tolerances.dart';
@@ -109,12 +110,14 @@ final class TakeOrderUsecase {
   /// [onStep] is told [TakeStep.checkingOrder], [TakeStep.creatingRobot] when a fresh robot is reserved, then [TakeStep.readingOrder], each as it starts.
   /// An order protected by a password is not in the public book, and its robot's read is refused here ([TakeOrderGone]): [prepareUnlisted] prepares it, as an order reached by its URL that no book received (#245).
   /// [garageRobot] is the robot the Garage showed before this call, as the take's screen read it (#251, § 4.2): only kept with a robot reserved here, to say on [PreparedTake.freshRobot] whether the two differ; the robot of the take never comes from it.
+  /// [shownTakerFee] is the taker fee the order page showed, `null` when it showed none: a take whose fee read again differs from it lists that change ([TakeTerm.takerFee], #319).
   Future<Result<PreparedTake, TakeRefusal>> prepare(
     PublicOrder shown, {
     required RobosatsNetwork network,
     TakeAmount? amount,
     TakeProgress? onStep,
     RobotSlot? garageRobot,
+    double? shownTakerFee,
   }) => _prepareLocked(
     shown,
     network: network,
@@ -122,6 +125,7 @@ final class TakeOrderUsecase {
     onStep: onStep,
     unlisted: null,
     garageRobot: garageRobot,
+    shownTakerFee: shownTakerFee,
   );
 
   /// Reads order [orderId] of [coordinator] on [network] with the robot that will take it, for an order no book received (#245): a password-protected one, which every book leaves out (`api/views.py:788-790`) and a coordinator shows only to an authenticated robot (`:232-233`), or a public one the book in memory does not hold yet; what the reference's order page does with the user's robot (`basic/OrderPage/index.tsx:75-96`).
@@ -152,12 +156,13 @@ final class TakeOrderUsecase {
   /// Prepares a take of [shown], an order no book received that its robot read ([readUnlisted]), for [amount] when it has a range (#245): [prepare]'s steps and checks, with [shown] in place of the book's read.
   ///
   /// No open trade of the order here; the taker fee read again, anonymously ([TakeStep.checkingOrder]); the terms of [shown] checked as [prepare] checks the book's read (the taker fee under its ceiling, sats known, the amount in the range); then the robot kept for the order, or a fresh one; then its read again, which must still be public, with a password exactly when [shown] has one ([TakeOrderGone] otherwise), and agree with [shown] as [prepare]'s read agrees with the book's (type, currency, amount or range, payment methods, maker, bond size, escrow duration, sats of an order priced in sats, premium of an order priced against the market, sats at the current price within `TradeTolerances.price`: [TakeOrderChanged] otherwise); the terms built from that read. None of [prepare]'s protections is lifted; [confirm] then reads the order a third time and sends the take, with the password's hash for a protected order. The book is not read again: a coordinator caches its book for 10 s (`api/views.py:85`, `:824`), and the robot's read of the page stands for it.
-  /// [garageRobot] as for [prepare].
+  /// [garageRobot] and [shownTakerFee] as for [prepare].
   Future<Result<PreparedTake, TakeRefusal>> prepareUnlisted(
     UnlistedOrder shown, {
     TakeAmount? amount,
     TakeProgress? onStep,
     RobotSlot? garageRobot,
+    double? shownTakerFee,
   }) => _prepareLocked(
     shown.order,
     network: shown.network,
@@ -165,6 +170,7 @@ final class TakeOrderUsecase {
     onStep: onStep,
     unlisted: shown,
     garageRobot: garageRobot,
+    shownTakerFee: shownTakerFee,
   );
 
   Future<Result<PreparedTake, TakeRefusal>> _prepareLocked(
@@ -174,6 +180,7 @@ final class TakeOrderUsecase {
     required TakeProgress? onStep,
     required UnlistedOrder? unlisted,
     required RobotSlot? garageRobot,
+    required double? shownTakerFee,
   }) async {
     return _locks.run(network, shown.coordinator, shown.id, () async {
       final prepared = await _prepare(
@@ -183,6 +190,7 @@ final class TakeOrderUsecase {
         onStep: onStep ?? _noStep,
         unlisted: unlisted,
         garageRobot: garageRobot,
+        shownTakerFee: shownTakerFee,
       );
       if (prepared case Err(
         failure: TakeOrderGone() ||
@@ -251,6 +259,7 @@ final class TakeOrderUsecase {
     required TakeProgress onStep,
     required UnlistedOrder? unlisted,
     required RobotSlot? garageRobot,
+    required double? shownTakerFee,
   }) async {
     final coordinator = shown.coordinator;
     if (await _noOpenTrade(network, coordinator, shown.id) case Err(
@@ -261,7 +270,12 @@ final class TakeOrderUsecase {
     onStep(TakeStep.checkingOrder);
     final _FreshRead fresh;
     switch (unlisted == null
-        ? await _freshRead(shown, network: network, amount: amount)
+        ? await _freshRead(
+            shown,
+            network: network,
+            amount: amount,
+            exact: false,
+          )
         : await _unlistedRead(shown, network: network, amount: amount)) {
       case Ok(:final value):
         fresh = value;
@@ -322,9 +336,16 @@ final class TakeOrderUsecase {
       case Err(:final failure):
         return Err(failure);
     }
-    if (!_agree(fresh.order, read) ||
-        !_nearSats(shown.satoshisNow, read.satoshisNow)) {
+    // Still the order shown: anything else is refused. What may change (the premium, the sats, the payment methods, the amount) is listed for the user to see before the take is sent, never taken silently (#319).
+    if (!TakeChanges.sameOrder(
+      TakeChanges.factsOfBook(fresh.order),
+      TakeChanges.factsOfRead(read),
+    )) {
       return const Err(TakeOrderChanged());
+    }
+    // The amount chosen against the range the robot read, which the take is sent on: refused in the words of an amount out of the range (security review of #319, C2).
+    if (!_amountFitsIn(read.amount, amount)) {
+      return const Err(TakeAmountRefused());
     }
     final TradeTerms<TakenSide> terms;
     switch (TradeTerms.takeRead(
@@ -343,6 +364,12 @@ final class TakeOrderUsecase {
       amount: amount,
       readAt: _reader.now(),
       externalKey: reserved.externalKey,
+      changes: TakeChanges.ofFirstRead(
+        shown,
+        read,
+        terms,
+        shownTakerFee: shownTakerFee,
+      ),
       // Kept with the robot when it was reserved, never computed again (#251, § 4.2).
       freshRobot:
           _prepared.changedRobotFor(network, coordinator.shortAlias, shown.id)
@@ -398,7 +425,7 @@ final class TakeOrderUsecase {
     }
     final seen = prepared.order;
     if (!_sameRead(seen, again) ||
-        !_nearSats(seen.satoshisNow, again.satoshisNow)) {
+        !TakeChanges.nearSats(seen.satoshisNow, again.satoshisNow)) {
       _prepared.forget(prepared);
       return const Err(TakeOrderChanged());
     }
@@ -549,29 +576,18 @@ final class TakeOrderUsecase {
 
   /// Whether [amount] is given for a range of [order] and within it, or not given for a fixed amount.
   static bool _amountFits(PublicOrder order, TakeAmount? amount) =>
-      switch ((order.amount, amount?.amount)) {
+      _amountFitsIn(order.amount, amount);
+
+  /// Whether [amount] is given for a range [orderAmount] and within it, or not given for a fixed amount.
+  static bool _amountFitsIn(OrderAmount orderAmount, TakeAmount? amount) =>
+      switch ((orderAmount, amount?.amount)) {
         (FixedOrderAmount(), null) => true,
         (RangeOrderAmount(:final min, :final max), final value?) =>
           value.value >= min.value && value.value <= max.value,
         _ => false,
       };
 
-  /// Whether the robot's [read] says what the book's [fresh] says of the order: its type, currency, amount or range, payment methods, maker, bond size, escrow duration, sats of an order priced in sats, premium of an order priced against the market, and sats at the current price within [TradeTolerances.price].
-  static bool _agree(PublicOrder fresh, CoordinatorOrder read) =>
-      read.coordinator == fresh.coordinator &&
-      read.id == fresh.id &&
-      read.type == fresh.type &&
-      read.currency == fresh.currency &&
-      read.amount == fresh.amount &&
-      read.paymentMethods == fresh.paymentMethods &&
-      read.maker == fresh.maker &&
-      read.bondSize == fresh.bondSize &&
-      read.escrowDuration == fresh.escrowDuration &&
-      read.explicitSatoshis == fresh.explicitSatoshis &&
-      (fresh.explicitSatoshis != null || read.premium == fresh.premium) &&
-      _nearSats(fresh.satoshisNow, read.satoshisNow);
-
-  /// Whether the robot's read [again] says what its read [seen], which the user saw, said of the order: the same as [_agree], and the same description.
+  /// Whether the robot's read [again] says what its read [seen], which the user saw, said of the order: its type, currency, amount or range, payment methods, maker, bond size, escrow duration, sats of an order priced in sats, premium of an order priced against the market, and the same description.
   static bool _sameRead(CoordinatorOrder seen, CoordinatorOrder again) =>
       again.coordinator == seen.coordinator &&
       again.network == seen.network &&
@@ -602,7 +618,12 @@ final class TakeOrderUsecase {
     }
     // 1. A fresh read of the order and of the taker fee, with no robot.
     final _FreshRead read;
-    switch (await _freshRead(shown, network: network, amount: amount)) {
+    switch (await _freshRead(
+      shown,
+      network: network,
+      amount: amount,
+      exact: true,
+    )) {
       case Ok(:final value):
         read = value;
       case Err(:final failure):
@@ -655,11 +676,12 @@ final class TakeOrderUsecase {
     Ok(value: null) => const Ok(null),
   };
 
-  /// The order [shown] read again from its coordinator's book, with the taker fee of its `/api/info/`, both anonymous, checked against [shown] and [amount]: nothing sent with a robot.
+  /// The order [shown] read again from its coordinator's book, with the taker fee of its `/api/info/`, both anonymous, checked against [shown] and [amount]: nothing sent with a robot. [exact], for a take in one step, refuses any term otherwise than [shown] ([_sameTerms]); otherwise only another order is refused ([TakeChanges.sameOrder]).
   Future<Result<_FreshRead, TakeRefusal>> _freshRead(
     PublicOrder shown, {
     required RobosatsNetwork network,
     required TakeAmount? amount,
+    required bool exact,
   }) async {
     final coordinator = shown.coordinator;
     final (book, info) = await (
@@ -687,7 +709,14 @@ final class TakeOrderUsecase {
       case Err(:final failure):
         return Err(TakeCoordinatorUnreadable(failure));
     }
-    if (!_sameTerms(shown, fresh)) return const Err(TakeOrderChanged());
+    // Another order, or the same with another maker, type, currency, bond size, escrow duration or way of pricing: refused before any robot. For a take in two steps, what may change is compared with the robot's read, which the take is sent on and the user is shown (#319); a take in one step ([execute]) shows nothing more, and takes only the very terms shown.
+    if (!TakeChanges.sameOrder(
+          TakeChanges.factsOfBook(shown),
+          TakeChanges.factsOfBook(fresh),
+        ) ||
+        (exact && !_sameTerms(shown, fresh))) {
+      return const Err(TakeOrderChanged());
+    }
     if (!_amountFits(fresh, amount)) return const Err(TakeAmountRefused());
     return Ok((order: fresh, takerFee: takerFee));
   }
@@ -886,30 +915,13 @@ final class TakeOrderUsecase {
     }
   }
 
-  /// Whether the order read just before the take is the one the user accepted on the order's page: the same type, currency, amount or range, payment methods, maker, bond size, escrow duration, sats of an order priced in sats, premium of an order priced against the market (the premium of an order priced in sats moves with its price), and sats at the current price within [TradeTolerances.price] of those the page showed, both ways, so that the bond the terms expect is the one the user saw (the reference's flow has no confirmation apart from the page).
-  ///
-  /// The payment methods and the maker are compared too (security review of #133): otherwise a book could show one method on the page and the take go out on another.
+  /// Whether the order read just before a take in one step ([execute]) is the one the user accepted on the order's page: the same order ([TakeChanges.sameOrder]), the same amount or range, payment methods, sats of an order priced in sats, premium of an order priced against the market (the premium of an order priced in sats moves with its price), and sats at the current price within [TradeTolerances.price] of those the page showed, both ways, so that the bond the terms expect is the one the user saw.
   static bool _sameTerms(PublicOrder shown, PublicOrder fresh) =>
-      fresh.coordinator == shown.coordinator &&
-      fresh.type == shown.type &&
-      fresh.currency == shown.currency &&
       fresh.amount == shown.amount &&
       fresh.paymentMethods == shown.paymentMethods &&
-      fresh.maker == shown.maker &&
-      fresh.bondSize == shown.bondSize &&
-      fresh.escrowDuration == shown.escrowDuration &&
       fresh.explicitSatoshis == shown.explicitSatoshis &&
       (shown.explicitSatoshis != null || fresh.premium == shown.premium) &&
-      _nearSats(shown.satoshisNow, fresh.satoshisNow);
-
-  /// Whether [fresh] is within [TradeTolerances.price] of [shown], plus [TradeTolerances.roundingSats], both known.
-  static bool _nearSats(Sats? shown, Sats? fresh) {
-    if (shown == null || fresh == null) return shown == fresh;
-    final a = shown.value.toInt();
-    final b = fresh.value.toInt();
-    return (b - a).abs() <=
-        a * TradeTolerances.price + TradeTolerances.roundingSats;
-  }
+      TakeChanges.nearSats(shown.satoshisNow, fresh.satoshisNow);
 
   /// The open trade of order [orderId] of [coordinator] on [network], if this device has one.
   Future<Result<TradeRecord?, P2pFailure>> _openTradeOf(

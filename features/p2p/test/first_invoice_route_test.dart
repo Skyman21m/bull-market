@@ -29,6 +29,7 @@ import 'package:secrets/testing.dart';
 
 import 'support/fakes.dart' show FakeTransport;
 import 'support/harness.dart';
+import 'support/take_steps.dart';
 import 'support/make_harness.dart';
 import 'support/trade_harness.dart' show HarnessKeys, TradeHarness, tradeKey;
 
@@ -724,15 +725,18 @@ void main() {
             }
           }
 
-          // The take: the order of the book, « Take Order », « Continue », « Done ».
+          // The take: the order of the book, « Take Order », « Done » (nothing to read before the take, #319).
           await waitFor(find.byType(OfferRow));
           await tap(find.byType(OfferRow).first);
           await settle(tester);
           await waitFor(find.text(l10n.p2pTakeOrder));
           await tap(find.text(l10n.p2pTakeOrder));
-          await waitFor(find.text(l10n.p2pTakerBond));
-          await tap(find.text(l10n.p2pCommonContinue));
-          await settle(tester);
+          // The dialog before the take when there is something to read (#319), then « Store your garage key ».
+          await passReadStep(
+            tester,
+            find.text(l10n.p2pCommonDone),
+            advance: advance,
+          );
           await tap(find.text(l10n.p2pCommonDone));
           await settle(tester);
           await waitFor(find.byType(TradeScreen));

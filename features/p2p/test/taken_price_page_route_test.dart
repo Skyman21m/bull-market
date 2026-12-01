@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:bull_ui/bull_ui.dart' show BullTheme;
+import 'package:bull_ui/bull_ui.dart' show BullSpacing, BullTheme;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -18,12 +18,11 @@ import 'package:p2p/src/domain/trade/trade_tolerances.dart';
 import 'package:p2p/src/presentation/p2p_formats.dart';
 import 'package:p2p/src/presentation/take_order_cubit.dart';
 import 'package:p2p/src/ui/search_order_dialog.dart';
-import 'package:p2p/src/ui/take_order_section.dart';
+import 'package:p2p/src/ui/take_read_dialog.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/src/ui/unlisted_order_screen.dart';
 import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
 import 'package:p2p/src/ui/widgets/offer_row.dart';
-import 'package:p2p/src/ui/widgets/order_detail_row.dart';
 import 'package:p2p/src/ui/widgets/price_check_lines.dart';
 import 'package:p2p/src/ui/widgets/store_token_dialog.dart';
 import 'package:p2p/testing.dart';
@@ -240,10 +239,21 @@ final class _Journey {
     expect(wallet.ratesAsked, isEmpty, reason: 'nothing read at the opening');
   }
 
-  /// « Take Order »: the robot's read shown, its « Taker bond » row with it.
+  /// The dialog shown before the take when there is something to read (#319).
+  Finder get dialog => find.byType(TakeReadDialog);
+
+  /// « Take Order »: the robot reads the order and the Bull wallet's price is compared with it; then the dialog when there is something to read, else « Store your garage key » at once (the key of the tests is an external Garage Key, #318).
   Future<void> prepare() async {
     await tap(find.text(l10n.p2pTakeOrder));
-    await waitFor(find.text(l10n.p2pTakerBond));
+    for (var i = 0; i < 240; i++) {
+      if (dialog.evaluate().isNotEmpty ||
+          find.byType(StoreTokenDialog).evaluate().isNotEmpty ||
+          find.byType(TradeScreen).evaluate().isNotEmpty) {
+        break;
+      }
+      advance(const Duration(milliseconds: 250));
+      await tester.pump(const Duration(milliseconds: 250));
+    }
     await settle(tester);
   }
 
@@ -270,18 +280,20 @@ final class _Journey {
     return reported;
   }
 
-  Finder get continueButton => find.byKey(TakeOrderSection.continueButton);
+  Finder get continueButton => find.byKey(TakeReadDialog.continueButton);
 
-  /// « Continue » then « Done »: the trade's screen.
+  /// « Continue » of the dialog, when there is one, then « Done »: the trade's screen.
   Future<void> send() async {
-    await tap(continueButton);
-    await settle(tester);
+    if (dialog.evaluate().isNotEmpty) {
+      await tap(continueButton);
+      await settle(tester);
+    }
     await tap(find.text(l10n.p2pCommonDone));
     await settle(tester);
     await waitFor(find.byType(TradeScreen));
   }
 
-  Finder get alert => find.byKey(TakeOrderDetailsCard.priceAlert);
+  Finder get alert => find.byKey(TakeReadDialog.priceAlert);
 
   /// The comparison of the page for [sats] at the Bull wallet's price of the tests.
   MakePriceCompared compared() => switch (MakePriceCheck.of(
@@ -301,7 +313,7 @@ final class _Journey {
       text.data ?? '',
   ].join(' | ');
 
-  /// Nothing under « Price and premium »: no line of the comparison, never a reassuring one.
+  /// No line of the comparison, never a reassuring one.
   void expectNothing() {
     expect(alert, findsNothing);
     for (final text in [
@@ -314,6 +326,21 @@ final class _Journey {
     ]) {
       expect(find.text(text), findsNothing);
     }
+  }
+
+  /// After « Retry » brought a price within the threshold to a dialog opened for « Price not checked » alone: no alert, only the gap to the Bull price, the dialog still waiting for « Continue » (review of #319, C2).
+  void expectGapOnly() {
+    expect(alert, findsNothing);
+    for (final text in [
+      l10n.p2pTakePriceAgainst,
+      l10n.p2pTakePriceFarBelow,
+      l10n.p2pTakePriceUnverified,
+      l10n.p2pPayoutBreakdownGapNotPriced,
+    ]) {
+      expect(find.text(text), findsNothing);
+    }
+    expect(find.byKey(PriceCheckLines.gapRow), findsOneWidget);
+    expect(dialog, findsOneWidget);
   }
 
   /// The red alert's explanation, behind « Show details ».
@@ -349,7 +376,11 @@ final class _Journey {
   }
 
   /// « Show details » / « Hide details » of the alert.
-  Finder get toggle => find.byKey(TakeOrderDetailsCard.priceDetailToggle);
+  Finder get toggle => find.byKey(TakeReadDialog.priceDetailToggle);
+
+  /// The link itself, its button: at the start of its line in the dialog (review of #319, R3), so that a tap is aimed at it, not at the middle of the line (`toggle` spans the line).
+  Finder get link =>
+      find.descendant(of: toggle, matching: find.byType(TextButton));
 
   /// The alert's explanation [detail] folded: « Show details » in the alert's frame, under its lines, said folded to a screen reader; the explanation nowhere.
   void expectFolded(String detail) {
@@ -411,7 +442,7 @@ final class _Journey {
       0,
       folded.length - ' | ${l10n.p2pDetailShow}'.length,
     );
-    await tap(toggle);
+    await tap(link);
     expectOpen(detail);
     expect(lines(), '$alertLines | ${l10n.p2pDetailHide} | $detail');
     expect(find.byType(StoreTokenDialog), findsNothing);
@@ -419,7 +450,7 @@ final class _Journey {
     await tap(continueButton);
     expect(find.byType(StoreTokenDialog), findsNothing);
     await tester.pump(MovedTapGuard.afterMove);
-    await tap(toggle);
+    await tap(link);
     expectFolded(detail);
     expect(lines(), folded);
     expect(find.byType(StoreTokenDialog), findsNothing);
@@ -428,22 +459,6 @@ final class _Journey {
     expect(takes, isEmpty);
     await tester.pump(MovedTapGuard.afterMove);
   }
-
-  /// The « Price and premium » row of the read, and whether it is marked as changed.
-  OrderDetailRow priceRow() => tester.widget<OrderDetailRow>(
-    find.ancestor(
-      of: find.text(l10n.p2pOrderPriceAndPremium),
-      matching: find.byType(OrderDetailRow),
-    ),
-  );
-
-  /// The value « Price and premium » shows for a price with the premium of [price] and [premium] %.
-  String priceValue(double price, double premium) =>
-      l10n.p2pOrderPriceAndPremiumValue(
-        formats.price(price),
-        'USD',
-        formats.premiumNumber(some(Premium.tryCreate(premium))),
-      );
 
   Future<void> close() async {
     await tester.pumpWidget(const SizedBox.shrink());
@@ -535,23 +550,35 @@ void main() {
       }
 
       testWidgets(
-        'a market order\'s read: « Price and premium » from the terms, the alert\'s coordinator price that price without the premium',
+        '« Take Order » stays busy while the Bull wallet\'s price is read: no dialog, no reminder, nothing sent; its verdict, the red alert, then opens the dialog',
         (tester) async {
           final journey = await _Journey.start(tester, locale, sats: 112362);
+          final held = journey.wallet.rateHeld = Completer();
           await journey.open(byUrl: false);
-          await journey.prepare();
-          final row = journey.priceRow();
-          expect(row.value, journey.priceValue(1e10 / 112362, 3.5));
-          expect(row.changed, isFalse);
-          expect(find.text(journey.l10n.p2pTakeOrderChangedRead), findsNothing);
-          // The figure the alert names is the one shown, the premium taken off.
+          await journey.tap(find.text(journey.l10n.p2pTakeOrder));
+          for (var i = 0; i < 40; i++) {
+            journey.advance(const Duration(milliseconds: 250));
+            await tester.pump(const Duration(milliseconds: 250));
+          }
+          expect(journey.wallet.ratesAsked, hasLength(1));
+          expect(journey.dialog, findsNothing);
+          expect(find.byType(StoreTokenDialog), findsNothing);
+          expect(journey.takes, isEmpty);
+          final cubit = BlocProvider.of<TakeOrderCubit>(
+            tester.element(find.text(journey.l10n.p2pTakeOrder)),
+          );
+          expect(cubit.state, isA<TakePreparing>());
+          held.complete();
+          await settle(tester);
+          expect(journey.dialog, findsOneWidget);
           journey.expectRed();
+          expect(journey.takes, isEmpty);
           await journey.close();
         },
       );
 
       testWidgets(
-        'an order priced in sats whose robot\'s read gives no price and a premium of 39.55 % where the book said 3.5 %: « Price and premium » shows it, marked, « The order changed. » said with it; nothing is compared beyond the threshold; « Continue » stays offered',
+        'an order priced in sats whose robot\'s read gives no price and a premium of 39.55 % where the book said 3.5 %: the dialog says « The order changed. » with the premium from 3.5 % to 39.55 %; nothing is compared beyond the threshold; « Continue » goes on (#319)',
         (tester) async {
           // 100 USD for 100,000 sats: 100,000 USD/BTC, 39.55 % above the Bull wallet's 71,657; without that premium, 71,659: within the threshold.
           final journey = await _Journey.start(
@@ -565,25 +592,31 @@ void main() {
             ..['premium_now'] = 39.55;
           await journey.open(byUrl: false);
           await journey.prepare();
-          final row = journey.priceRow();
-          expect(row.value, journey.priceValue(100000, 39.55));
-          expect(row.changed, isTrue);
-          // Said in words too, above « Continue » (#270).
+          final l10n = journey.l10n;
+          final formats = journey.formats;
+          // The dialog says it: « The order changed. », then the premium, from the book's to the read's.
+          expect(journey.dialog, findsOneWidget);
+          expect(find.text(l10n.p2pTakeBeforeTitle), findsOneWidget);
+          expect(find.text(l10n.p2pTakeOrderChangedRead), findsOneWidget);
           expect(
-            find.text(journey.l10n.p2pTakeOrderChangedRead),
+            find.descendant(
+              of: find.byKey(TakeReadDialog.changeBlock),
+              matching: find.text(l10n.p2pBookColumnPremium),
+            ),
             findsOneWidget,
           );
           expect(
-            tester
-                .getTopLeft(find.text(journey.l10n.p2pTakeOrderChangedRead))
-                .dy,
+            find.text(formats.premium(some(Premium.tryCreate(3.5)))),
+            findsOneWidget,
+          );
+          expect(
+            find.text(formats.premium(some(Premium.tryCreate(39.55)))),
+            findsOneWidget,
+          );
+          expect(
+            tester.getTopLeft(find.text(l10n.p2pTakeOrderChangedRead)).dy,
             lessThan(tester.getTopLeft(journey.continueButton).dy),
           );
-          expect(
-            find.text(journey.l10n.p2pOrderAmountOfSatoshis),
-            findsOneWidget,
-          );
-          expect(find.text(journey.formats.sats(100000)), findsWidgets);
           journey.expectNothing();
           await tester.pump(MovedTapGuard.afterMove);
           await journey.send();
@@ -593,7 +626,7 @@ void main() {
       );
 
       testWidgets(
-        'an honest order priced in sats: its premium shown with its price, not marked, its sats under them, nothing else, no « The order changed. »',
+        'an honest order priced in sats: nothing to read, no dialog, no « The order changed. »; the take goes on (#319)',
         (tester) async {
           final journey = await _Journey.start(
             tester,
@@ -603,14 +636,9 @@ void main() {
           );
           await journey.open(byUrl: false);
           await journey.prepare();
-          final row = journey.priceRow();
-          expect(row.value, journey.priceValue(1e10 / 134834, 3.5));
-          expect(row.changed, isFalse);
-          expect(find.text(journey.l10n.p2pTakeOrderChangedRead), findsNothing);
-          expect(
-            find.text(journey.l10n.p2pOrderAmountOfSatoshis),
-            findsOneWidget,
-          );
+          // Nothing to read: no dialog, the reminder of the external key at once.
+          expect(journey.dialog, findsNothing);
+          expect(find.byType(StoreTokenDialog), findsOneWidget);
           journey.expectNothing();
           await journey.send();
           expect(journey.takes, hasLength(1));
@@ -676,7 +704,7 @@ void main() {
           await journey.tap(find.byKey(PriceCheckLines.retryButton));
           await settle(tester);
           expect(journey.wallet.ratesAsked, hasLength(2));
-          journey.expectNothing();
+          journey.expectGapOnly();
           await tester.pump(MovedTapGuard.afterMove);
           await journey.send();
           await journey.close();
@@ -716,16 +744,16 @@ void main() {
                 ].join(' | '),
               );
             }
-            // The link is not against « Continue »: rows of the order and of its maker stand between them.
+            // The link is not against « Continue »: at least the gap above the dialog's buttons stands between them (« Continue » above « Go back » since the security review of #319, C4; a tap after a move of either is ignored, `openAndFold`).
             expect(
               tester.getTopLeft(journey.continueButton).dy -
                   tester.getBottomLeft(journey.toggle).dy,
-              greaterThan(kMinInteractiveDimension * 2),
+              greaterThanOrEqualTo(BullSpacing.lg),
             );
             await tester.pump(MovedTapGuard.afterMove);
             await journey.openAndFold(detail);
             // Opened again, then « Continue » once its guard is over: the take goes on, the detail still open.
-            await journey.tap(journey.toggle);
+            await journey.tap(journey.link);
             journey.expectOpen(detail);
             await tester.pump(MovedTapGuard.afterMove);
             await journey.send();
@@ -746,7 +774,7 @@ void main() {
           final l10n = journey.l10n;
           await journey.open(byUrl: false);
           await journey.prepare();
-          await journey.tap(journey.toggle);
+          await journey.tap(journey.link);
           journey.expectOpen(l10n.p2pTakePriceUnverifiedDetail);
           // The Bull wallet's price 20 % below the coordinator's: red for a buyer.
           journey.wallet.rate = P2pWalletRateRead(_bull / 1.2);
@@ -781,7 +809,7 @@ void main() {
           final l10n = journey.l10n;
           await journey.open(byUrl: false);
           await journey.prepare();
-          await journey.tap(journey.toggle);
+          await journey.tap(journey.link);
           journey.expectOpen(l10n.p2pTakePriceUnverifiedDetail);
           await journey.tap(find.byKey(PriceCheckLines.retryButton));
           await settle(tester);
@@ -820,74 +848,7 @@ void main() {
       );
 
       testWidgets(
-        '« Continue » pressed while the Bull wallet\'s price is read: it waits, then stops once with « This page has changed » when the red alert came; a press again goes on',
-        (tester) async {
-          final journey = await _Journey.start(tester, locale);
-          final l10n = journey.l10n;
-          final held = journey.wallet.rateHeld = Completer();
-          await journey.open(byUrl: false);
-          await journey.prepare();
-          expect(journey.wallet.ratesAsked, hasLength(1));
-          journey.expectNothing();
-          await journey.tap(journey.continueButton);
-          await settle(tester);
-          // Waiting: no dialog yet.
-          expect(find.byType(StoreTokenDialog), findsNothing);
-          // The Bull wallet's price read 20 % below the coordinator's: red for a buyer.
-          journey.wallet.rate = P2pWalletRateRead(_bull / 1.2);
-          held.complete();
-          await settle(tester);
-          expect(find.byType(StoreTokenDialog), findsNothing);
-          expect(find.byKey(TakeOrderSection.pageChangedBlock), findsOneWidget);
-          expect(find.text(l10n.p2pTakePageChangedTitle), findsOneWidget);
-          expect(find.text(l10n.p2pTakePageChangedLine), findsOneWidget);
-          expect(find.text(l10n.p2pTakePriceAgainst), findsOneWidget);
-          expect(journey.takes, isEmpty);
-          await tester.pump(MovedTapGuard.afterMove);
-          await journey.send();
-          expect(journey.takes, hasLength(1));
-          expect(journey.wallet.ratesAsked, hasLength(1));
-          await journey.close();
-        },
-      );
-
-      testWidgets(
-        '« Continue » pressed while the first read fails: one stop, « This page has changed » over « Price not checked »; a press again goes on',
-        (tester) async {
-          final journey = await _Journey.start(
-            tester,
-            locale,
-            rate: const P2pWalletRateUnavailable(),
-          );
-          final l10n = journey.l10n;
-          final held = journey.wallet.rateHeld = Completer();
-          await journey.open(byUrl: false);
-          await journey.prepare();
-          await journey.tap(journey.continueButton);
-          await settle(tester);
-          expect(find.byType(StoreTokenDialog), findsNothing);
-          held.complete();
-          await settle(tester);
-          expect(find.byType(StoreTokenDialog), findsNothing);
-          expect(find.byKey(TakeOrderSection.pageChangedBlock), findsOneWidget);
-          expect(find.text(l10n.p2pTakePriceUnverified), findsOneWidget);
-          // The stop's block is over « Continue », under the card that holds « Price not checked ».
-          expect(
-            tester.getTopLeft(find.byKey(TakeOrderSection.pageChangedBlock)).dy,
-            greaterThan(
-              tester.getTopLeft(find.text(l10n.p2pTakePriceUnverified)).dy,
-            ),
-          );
-          expect(journey.takes, isEmpty);
-          await tester.pump(MovedTapGuard.afterMove);
-          await journey.send();
-          expect(journey.takes, hasLength(1));
-          await journey.close();
-        },
-      );
-
-      testWidgets(
-        '« Continue » pressed while the Bull wallet\'s price is read, a currency it does not price: one stop for the « not quoted » line',
+        '« Take Order » waits for a currency the Bull wallet does not price: the « not quoted » line in the dialog, never after it opened',
         (tester) async {
           final journey = await _Journey.start(
             tester,
@@ -897,13 +858,16 @@ void main() {
           );
           final held = journey.wallet.rateHeld = Completer();
           await journey.open(byUrl: false);
-          await journey.prepare();
-          await journey.tap(journey.continueButton);
-          await settle(tester);
+          await journey.tap(find.text(journey.l10n.p2pTakeOrder));
+          for (var i = 0; i < 40; i++) {
+            journey.advance(const Duration(milliseconds: 250));
+            await tester.pump(const Duration(milliseconds: 250));
+          }
+          expect(journey.dialog, findsNothing);
+          expect(find.byType(StoreTokenDialog), findsNothing);
           held.complete();
           await settle(tester);
-          expect(find.byType(StoreTokenDialog), findsNothing);
-          expect(find.byKey(TakeOrderSection.pageChangedBlock), findsOneWidget);
+          expect(journey.dialog, findsOneWidget);
           expect(
             find.text(journey.l10n.p2pPayoutBreakdownNotPriced),
             findsOneWidget,
@@ -916,7 +880,7 @@ void main() {
       );
 
       testWidgets(
-        '« Retry », then « Continue » pressed while the price is read again: it waits; back within the threshold, nothing new to read, it goes on with no stop and the take is sent once',
+        '« Retry », then « Continue » while the price is read again: « Continue » waits, busy, a tap sends nothing; back within the threshold, it goes on and the take is sent once',
         (tester) async {
           final journey = await _Journey.start(
             tester,
@@ -935,49 +899,18 @@ void main() {
           await tester.pump(MovedTapGuard.afterMove);
           await journey.tap(journey.continueButton);
           await settle(tester);
-          // It waits for the read « Retry » started: no dialog meanwhile.
+          // « Continue » waits for the read « Retry » started: the dialog stays, nothing sent.
+          expect(journey.dialog, findsOneWidget);
           expect(find.byType(StoreTokenDialog), findsNothing);
           held.complete();
           await settle(tester);
-          expect(find.byKey(TakeOrderSection.pageChangedBlock), findsNothing);
-          journey.expectNothing();
-          expect(find.byType(StoreTokenDialog), findsOneWidget);
-          await journey.tap(find.text(journey.l10n.p2pCommonDone));
-          await journey.waitFor(find.byType(TradeScreen));
-          expect(journey.takes, hasLength(1));
-          expect(journey.wallet.ratesAsked, hasLength(2));
-          await journey.close();
-        },
-      );
-
-      testWidgets(
-        '« Retry » that fails again, « Continue » pressed while it reads: « Price not checked » was drawn at the press and is drawn again, so it goes on with no stop and the take is sent once (#270)',
-        (tester) async {
-          final journey = await _Journey.start(
-            tester,
-            locale,
-            rate: const P2pWalletRateUnavailable(),
-          );
-          final l10n = journey.l10n;
-          await journey.open(byUrl: false);
-          await journey.prepare();
-          expect(find.text(l10n.p2pTakePriceUnverified), findsOneWidget);
-          final held = journey.wallet.rateHeld = Completer();
-          await journey.tap(find.byKey(PriceCheckLines.retryButton));
+          journey.expectGapOnly();
+          expect(journey.dialog, findsOneWidget);
+          expect(journey.takes, isEmpty);
           await tester.pump(MovedTapGuard.afterMove);
-          await journey.tap(journey.continueButton);
-          await settle(tester);
-          // It waits for the read « Retry » started: no dialog meanwhile.
-          expect(find.byType(StoreTokenDialog), findsNothing);
-          held.complete();
-          await settle(tester);
-          expect(journey.wallet.ratesAsked, hasLength(2));
-          expect(find.text(l10n.p2pTakePriceUnverified), findsOneWidget);
-          expect(find.byKey(TakeOrderSection.pageChangedBlock), findsNothing);
-          expect(find.byType(StoreTokenDialog), findsOneWidget);
-          await journey.tap(find.text(l10n.p2pCommonDone));
-          await journey.waitFor(find.byType(TradeScreen));
+          await journey.send();
           expect(journey.takes, hasLength(1));
+          expect(journey.wallet.ratesAsked, hasLength(2));
           await journey.close();
         },
       );
@@ -1022,115 +955,50 @@ void main() {
       );
 
       testWidgets(
-        'a read that throws while « Continue » waits for it: one stop over « Price not checked »; « Retry » then reads again, and the take goes on (#270)',
+        'the red alert that « Retry » brings after the dialog opened: a tap on « Continue » at once is ignored, moved or not, the next one after the delay goes on',
         (tester) async {
-          final journey = await _Journey.start(tester, locale);
-          final l10n = journey.l10n;
-          final bug = journey.wallet.rateError = StateError(
-            'a bug of the price',
+          final journey = await _Journey.start(
+            tester,
+            locale,
+            sats: 112362,
+            rate: const P2pWalletRateUnavailable(),
           );
-          final held = journey.wallet.rateHeld = Completer();
           await journey.open(byUrl: false);
-          final reported = await journey.prepareReporting();
-          await journey.tap(journey.continueButton);
-          await settle(tester);
-          expect(find.byType(StoreTokenDialog), findsNothing);
-          expect(reported, isEmpty);
-          held.complete();
-          await settle(tester);
-          expect(reported, hasLength(1));
-          expect(reported.single.$1, same(bug));
-          expect(find.byType(StoreTokenDialog), findsNothing);
-          expect(find.byKey(TakeOrderSection.pageChangedBlock), findsOneWidget);
-          expect(find.text(l10n.p2pTakePriceUnverified), findsOneWidget);
-          // « Retry » reads again, the service mended: the alert goes.
-          journey.wallet
-            ..rateError = null
-            ..rateHeld = null;
+          await journey.prepare();
+          await tester.pump(MovedTapGuard.afterMove);
+          journey.wallet.rate = P2pWalletRateRead(_bull);
+          final held = journey.wallet.rateHeld = Completer();
           await journey.tap(find.byKey(PriceCheckLines.retryButton));
-          await settle(tester);
-          expect(journey.wallet.ratesAsked, hasLength(2));
-          journey.expectNothing();
           await tester.pump(MovedTapGuard.afterMove);
-          await journey.send();
-          expect(journey.takes, hasLength(1));
-          await journey.close();
-        },
-      );
-
-      testWidgets(
-        '« Continue » pressed while the price is read, then the take gone back and prepared again meanwhile: the press is for a read no longer shown, nothing opens',
-        (tester) async {
-          final journey = await _Journey.start(tester, locale);
-          final held = journey.wallet.rateHeld = Completer();
-          await journey.open(byUrl: false);
-          await journey.prepare();
-          await journey.tap(journey.continueButton);
-          await settle(tester);
-          // The page's own « Take Order » is not offered while a « Continue » waits (one dialog of the take at a time): the take is moved on by its cubit, as any later path could move it.
-          final cubit = BlocProvider.of<TakeOrderCubit>(
-            tester.element(find.byType(TakeOrderSection)),
-          );
-          final first = (cubit.state as TakeReady).prepared;
-          cubit.back();
-          await settle(tester);
-          unawaited(cubit.take());
-          await journey.waitFor(find.text(journey.l10n.p2pTakerBond));
-          await settle(tester);
-          expect(
-            identical((cubit.state as TakeReady).prepared, first),
-            isFalse,
-          );
           held.complete();
-          await settle(tester);
+          await tester.pump();
+          await tester.pump();
+          expect(find.text(journey.l10n.p2pTakePriceAgainst), findsOneWidget);
+          // A new comparison arms the guard, whether its lines moved « Continue » or not (in French the two alerts take the same room): a tap at once was aimed at what stood there before, nothing opens.
+          await tester.tap(journey.continueButton);
+          await tester.pump();
           expect(find.byType(StoreTokenDialog), findsNothing);
-          expect(find.byKey(TakeOrderSection.pageChangedBlock), findsNothing);
-          expect(journey.takes, isEmpty);
-          // The new read's own « Continue » goes on.
+          expect(journey.dialog, findsOneWidget);
           await tester.pump(MovedTapGuard.afterMove);
-          await journey.send();
-          expect(journey.takes, hasLength(1));
-          await journey.close();
-        },
-      );
-
-      testWidgets(
-        '« Continue » pressed while the Bull wallet\'s price is read, within the threshold: it waits, then goes on with no stop',
-        (tester) async {
-          final journey = await _Journey.start(tester, locale);
-          final held = journey.wallet.rateHeld = Completer();
-          await journey.open(byUrl: false);
-          await journey.prepare();
-          await journey.tap(journey.continueButton);
-          await settle(tester);
-          expect(find.byType(StoreTokenDialog), findsNothing);
-          held.complete();
+          await tester.tap(journey.continueButton);
           await settle(tester);
           expect(find.byType(StoreTokenDialog), findsOneWidget);
-          expect(find.byKey(TakeOrderSection.pageChangedBlock), findsNothing);
-          await journey.tap(find.text(journey.l10n.p2pCommonDone));
-          await journey.waitFor(find.byType(TradeScreen));
           await journey.close();
         },
       );
 
       testWidgets(
-        'the red alert that arrives moves « Continue »: a tap at once is ignored, the next one after the delay goes on',
+        'the dialog just opened: a tap on « Continue » at once is ignored (a tap repeated as it opens), the next one after the delay goes on',
         (tester) async {
           final journey = await _Journey.start(tester, locale, sats: 112362);
-          final held = journey.wallet.rateHeld = Completer();
           await journey.open(byUrl: false);
-          await journey.prepare();
-          final before = tester.getTopLeft(journey.continueButton);
-          held.complete();
+          await journey.tap(find.text(journey.l10n.p2pTakeOrder));
+          await journey.waitFor(journey.continueButton);
           await tester.pump();
-          await tester.pump();
-          expect(journey.alert, findsOneWidget);
-          expect(tester.getTopLeft(journey.continueButton), isNot(before));
-          // Aimed at what stood there a moment before: nothing opens.
           await tester.tap(journey.continueButton);
           await tester.pump();
           expect(find.byType(StoreTokenDialog), findsNothing);
+          expect(journey.dialog, findsOneWidget);
           await tester.pump(MovedTapGuard.afterMove);
           await tester.tap(journey.continueButton);
           await settle(tester);
@@ -1140,18 +1008,13 @@ void main() {
       );
 
       testWidgets(
-        'on a phone of 320 points, at the text size ×1, ×2 and ×3: the alerts, their explanation opened and « This page has changed » cut nothing; « Show details » reached',
+        'on a phone of 320 points, at the text size ×1, ×2 and ×3: the alerts and their explanation opened cut nothing in the dialog; « Show details » reached',
         (tester) async {
           await loadAppFont();
           final journey = await _Journey.start(tester, locale, sats: 168543);
-          final held = journey.wallet.rateHeld = Completer();
           await journey.open(byUrl: false);
           await journey.prepare();
-          await journey.tap(journey.continueButton);
-          held.complete();
-          await settle(tester);
           expect(journey.alert, findsOneWidget);
-          expect(find.byKey(TakeOrderSection.pageChangedBlock), findsOneWidget);
           addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
           tester.view
             ..physicalSize = const Size(320 * 3, 6000 * 3)
@@ -1160,11 +1023,7 @@ void main() {
             tester.platformDispatcher.textScaleFactorTestValue = scale;
             await tester.pump();
             _expectNothingCut(tester, journey.alert, 'red ×$scale');
-            _expectNothingCut(
-              tester,
-              find.byKey(TakeOrderSection.pageChangedBlock),
-              'changed ×$scale',
-            );
+            _expectNothingCut(tester, journey.dialog, 'dialog ×$scale');
             await _expectDetailReachable(
               journey,
               journey.redDetail,
@@ -1217,44 +1076,6 @@ void main() {
 
     group('the order page with a large text, $code', () {
       testWidgets(
-        'at 360 points and the normal text size, « Show details » and « Hide details » are laid out exactly as before the follow-ups of #270, #273 and #283',
-        (tester) async {
-          await loadAppFont();
-          final journey = await _Journey.start(tester, locale, sats: 112362);
-          tester.view.physicalSize = const Size(360 * 3, 3200 * 3);
-          await journey.open(byUrl: false);
-          await journey.prepare();
-          journey.expectRed();
-          final l10n = journey.l10n;
-          final button = find.descendant(
-            of: journey.toggle,
-            matching: find.byType(TextButton),
-          );
-          final icon = find.descendant(
-            of: journey.toggle,
-            matching: find.byType(Icon),
-          );
-          final folded = [
-            tester.getRect(button),
-            tester.getRect(find.text(l10n.p2pDetailShow)),
-            tester.getRect(icon),
-            tester.getRect(journey.continueButton),
-          ];
-          await journey.tap(journey.toggle);
-          journey.expectOpen(journey.redDetail);
-          final open = [
-            tester.getRect(button),
-            tester.getRect(find.text(l10n.p2pDetailHide)),
-            tester.getRect(icon),
-            tester.getRect(find.byKey(PriceCheckLines.explanationLine)),
-            tester.getRect(journey.continueButton),
-          ];
-          expect([...folded, ...open], _toggleLayoutBefore[code]);
-          await journey.close();
-        },
-      );
-
-      testWidgets(
         'at 320 and 360 points, at the text size ×1, ×2 and ×3: « Show details » and « Hide details » keep the same place and size, a target of at least 44 points, their words whole; two quick taps at the same place open then fold the explanation, and never reach « Continue » (review of #276, R3)',
         (tester) async {
           await loadAppFont();
@@ -1305,7 +1126,7 @@ void main() {
       );
 
       testWidgets(
-        'an order priced in sats whose premium read moved from the book\'s, found changed again at « Done » (its description): « The order changed. » is said once for its two causes at once, then still once on the new read',
+        'an order priced in sats whose premium read moved from the book\'s, found changed again at « Done » (its description): « The order changed. » is said in the dialog, then once more in a dialog over the new read, never sent by itself',
         (tester) async {
           await loadAppFont();
           final journey = await _Journey.start(
@@ -1320,8 +1141,7 @@ void main() {
           await journey.open(byUrl: false);
           await journey.prepare();
           final said = find.text(journey.l10n.p2pTakeOrderChangedRead);
-          // The first cause alone: the premium read moved, « Price and premium » marked.
-          expect(journey.priceRow().changed, isTrue);
+          // The first cause alone: the premium read moved, said in the dialog.
           expect(said, findsOneWidget);
           await tester.pump(MovedTapGuard.afterMove);
           await journey.tap(journey.continueButton);
@@ -1337,15 +1157,16 @@ void main() {
           expect(find.byType(TradeScreen), findsNothing);
           expect(
             BlocProvider.of<TakeOrderCubit>(
-              tester.element(journey.continueButton),
+              tester.element(find.text(journey.l10n.p2pTakeOrder)),
             ).state,
             isA<TakeReady>().having((s) => s.changed, 'found changed', isTrue),
           );
-          expect(journey.priceRow().changed, isTrue);
+          // Said once, over the new description, in the dialog again.
           expect(said, findsOneWidget);
+          expect(journey.dialog, findsOneWidget);
           expect(
             tester.getTopLeft(said).dy,
-            lessThan(tester.getTopLeft(journey.continueButton).dy),
+            lessThan(tester.getTopLeft(find.text('Revolut only.')).dy),
           );
           await journey.close();
         },
@@ -1363,12 +1184,13 @@ Future<void> _expectDetailReachable(
   final tester = journey.tester;
   await tester.ensureVisible(journey.toggle);
   await tester.pump();
-  expect(journey.toggle.hitTestable(), findsOneWidget, reason: reason);
-  await tester.tap(journey.toggle);
+  final link = journey.link;
+  expect(link.hitTestable(), findsOneWidget, reason: reason);
+  await tester.tap(link);
   await tester.pump();
   journey.expectOpen(detail);
   _expectNothingCut(tester, journey.alert, '$reason, opened');
-  await journey.tap(journey.toggle);
+  await journey.tap(link);
   journey.expectFolded(detail);
   expect(find.byType(StoreTokenDialog), findsNothing, reason: reason);
 }
@@ -1388,32 +1210,6 @@ void _expectSameRoom(
     expect(now.contains(finger), isTrue, reason: '$reason: $now');
   }
 }
-
-/// The places of « Show details » (its button, its words, its chevron) and of « Continue », then of « Hide details », its words, its chevron, the explanation and « Continue », at 360 points and the normal text size, with the app's font, as `main` drew them before the follow-ups of #270, #273 and #283 (0e8bb8a84).
-const _toggleLayoutBefore = <String, List<Rect>>{
-  'en': [
-    Rect.fromLTWH(118.1097412109375, 616.0, 123.780517578125, 48.0),
-    Rect.fromLTWH(130.1097412109375, 631.5, 75.780517578125, 17.0),
-    Rect.fromLTWH(209.8902587890625, 630.0, 20.0, 20.0),
-    Rect.fromLTWH(16.0, 945.0, 328.0, 52.0),
-    Rect.fromLTWH(120.80976104736328, 616.0, 118.38047790527344, 48.0),
-    Rect.fromLTWH(132.80976104736328, 631.5, 70.38047790527344, 17.0),
-    Rect.fromLTWH(207.19023895263672, 630.0, 20.0, 20.0),
-    Rect.fromLTWH(33.0, 664.0, 294.0, 80.0),
-    Rect.fromLTWH(16.0, 1027.0, 328.0, 52.0),
-  ],
-  'fr': [
-    Rect.fromLTWH(119.08974075317383, 634.0, 121.82051849365234, 48.0),
-    Rect.fromLTWH(131.08974075317383, 649.5, 73.82051849365234, 17.0),
-    Rect.fromLTWH(208.91025924682617, 648.0, 20.0, 20.0),
-    Rect.fromLTWH(16.0, 963.0, 328.0, 52.0),
-    Rect.fromLTWH(105.25965881347656, 634.0, 149.48068237304688, 48.0),
-    Rect.fromLTWH(117.25965881347656, 649.5, 101.48068237304688, 17.0),
-    Rect.fromLTWH(222.74034118652344, 648.0, 20.0, 20.0),
-    Rect.fromLTWH(33.0, 682.0, 294.0, 100.0),
-    Rect.fromLTWH(16.0, 1065.0, 328.0, 52.0),
-  ],
-};
 
 /// Nothing overflows under [scope], no paragraph exceeds its lines, and no line breaks between two letters (as `LeanConfirmation.expectNothingCut` checks the confirmations).
 void _expectNothingCut(WidgetTester tester, Finder scope, String reason) {

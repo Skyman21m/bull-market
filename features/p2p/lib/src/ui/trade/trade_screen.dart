@@ -36,6 +36,7 @@ import '../../presentation/trade_l10n.dart';
 import '../../presentation/trade_order_page_cubit.dart';
 import '../../presentation/trade_panel.dart';
 import '../coordinator_details_dialog.dart';
+import '../order_details_screen.dart';
 import '../take_order_section.dart';
 import 'trade_first_read_wait.dart';
 import '../widgets/order_detail_row.dart';
@@ -110,7 +111,7 @@ class TradeScreen extends StatefulWidget {
   final VoidCallback? onOpenGarage;
 
   /// Opens the trade a new take of the order started.
-  final ValueChanged<TradeRecord>? onTaken;
+  final OnTaken? onTaken;
 
   /// Every order the book of the tab received when the trade was opened (`BookState.receivedOrders`), for the figures of a maker's public order (« Public orders for … », « Premium rank », `Prompts/PublicWait.tsx:52-78`, #182); `null` when no book was received, and those figures are not shown.
   final List<PublicOrder>? book;
@@ -126,6 +127,9 @@ class TradeScreen extends StatefulWidget {
 
   /// Opens the trade of another order of this device: the newest order made since with the terms of this one (#217), in place of this page; `null` with [onRenew].
   final ValueChanged<TradeRecord>? onOpenTrade;
+
+  /// The nickname of the fresh robot that took the order, when the take just made from the order page used another robot than the one the Garage showed (#251): said in one discreet line on the taker bond's page (#319, decided on 2026-11-28, on mock-ups), in place of the order page, which no longer shows the read; `null` otherwise.
+  final String? freshRobot;
 
   const TradeScreen({
     super.key,
@@ -149,6 +153,7 @@ class TradeScreen extends StatefulWidget {
     this.onRenew,
     this.readsRenewals = false,
     this.onOpenTrade,
+    this.freshRobot,
   });
 
   @override
@@ -577,6 +582,7 @@ class _TradeScreenState extends State<TradeScreen> with WidgetsBindingObserver {
                             : null,
                         onRenew: _renewalOf(record, contract.seen),
                         renewing: _renewing,
+                        freshRobot: widget.freshRobot,
                       ),
                     },
                     // The end read again with other terms, said under its panel (functional review of #220, R10).
@@ -931,6 +937,9 @@ class _Contract extends StatelessWidget {
   final VoidCallback? onRenew;
   final bool renewing;
 
+  /// [TradeScreen.freshRobot], said under the title of the taker bond's step only.
+  final String? freshRobot;
+
   const _Contract({
     super.key,
     required this.contract,
@@ -964,6 +973,7 @@ class _Contract extends StatelessWidget {
     required this.beforeAct,
     required this.onRenew,
     required this.renewing,
+    required this.freshRobot,
   });
 
   @override
@@ -1048,6 +1058,15 @@ class _Contract extends StatelessWidget {
           ),
         ),
         Divider(height: BullSpacing.lg, color: colors.outlineVariant),
+        // The robot of the take is not the one the Garage showed (#251): one discreet line at the taker bond's step, information and no alert (#319).
+        if (contract.title == TradeTitle.lockBond && freshRobot != null) ...[
+          _Line(
+            l10n.p2pTakeFreshRobot(freshRobot ?? ''),
+            color: colors.textMuted,
+            center: true,
+          ),
+          const Gap(BullSpacing.sm),
+        ],
         for (final warning in warnings) ...[
           _warningLine(context, warning, coordinator),
           const Gap(BullSpacing.sm),
@@ -2214,7 +2233,7 @@ class _PublicAgain extends StatelessWidget {
   final PublicOrderLookup lookup;
   final TakeOrderCubit Function(PublicOrder order)? takeCubitFor;
   final VoidCallback? onOpenGarage;
-  final ValueChanged<TradeRecord>? onTaken;
+  final OnTaken? onTaken;
   final VoidCallback onOpenCoordinator;
 
   const _PublicAgain({
@@ -2240,7 +2259,7 @@ class _PublicAgain extends StatelessWidget {
       if (lookup case PublicOrderFound(
         order: final public,
       ) when public.id == order.id) {
-        // The take's cubit is above the order details too, which show the robot's read once the take is prepared (#119).
+        // The take's cubit is above the section, which shows what the robot read in a dialog when there is something to read (#319).
         return BlocProvider(
           key: ValueKey(public.id),
           create: (_) => takeCubitFor(public),
@@ -2253,26 +2272,30 @@ class _PublicAgain extends StatelessWidget {
                 onTap: onOpenCoordinator,
               ),
               const Gap(BullSpacing.sm),
-              TakeOrderFeeRow(info: info, canTake: true),
+              OrderFeeRow(info: info),
               const Gap(BullSpacing.sm),
-              TakeOrderDetailsCard(
+              PublicOrderDetailsCard(
                 order: public,
                 estimate: TakerEstimate.of(
                   public,
                   takerFee: info?.takerFee ?? 0,
                 ),
                 now: now,
-                canTake: true,
               ),
               const Gap(BullSpacing.md),
-              TakeOrderMakerRow(order: public, canTake: true),
+              OrderMakerRow(
+                maker: public.maker,
+                activity: public.makerActivity,
+              ),
               const Gap(BullSpacing.lg),
               TakeOrderSection(
                 order: public,
                 takerFee: info?.takerFee ?? 0,
+                shownTakerFee: info?.takerFee,
                 canTake: true,
                 onOpenGarage: onOpenGarage,
                 onTaken: onTaken,
+                now: () => now,
               ),
             ],
           ),

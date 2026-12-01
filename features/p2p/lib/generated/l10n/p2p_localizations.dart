@@ -1733,53 +1733,47 @@ abstract class P2pLocalizations {
   /// **'Could not reach {coordinator}. The order was not taken.'**
   String p2pTakeCoordinatorUnreadable(String coordinator);
 
-  /// Not in the RoboSats texts: the project's own: the order read again just before the take differs from the one shown (anything but its price).
+  /// Not in the RoboSats texts: the project's own: the order read just before the take is no longer the same order as the one shown (another maker, type, currency, bond size, escrow duration or way of pricing; a change of its premium, sats, payment methods or amount is shown before the take instead, #319).
   ///
   /// In en, this message translates to:
   /// **'This order changed since it was shown. It was not taken: open it again from the book.'**
   String get p2pTakeOrderChanged;
 
-  /// The official client's text (`frontend/static/locales/en.json` at commit ff1998c), the title of its dialog « Order description » (`Dialogs/OrderDescription.tsx:38`); its `fr.json` leaves it in English, so the French is the project's own. Label of the maker's description among the order details once the robot that takes the order read it (#119).
+  /// The official client's text (`frontend/static/locales/en.json` at commit ff1998c), the title of its dialog « Order description » (`Dialogs/OrderDescription.tsx:38`); its `fr.json` leaves it in English, so the French is the project's own. The title of the dialog shown before a take when it holds the maker's description alone, and the label of that description when the dialog holds more (#319).
   ///
   /// In en, this message translates to:
   /// **'Order description'**
   String get p2pOrderDescription;
 
-  /// The official client's text (`frontend/static/locales/en.json` at commit ff1998c), with its French (`fr.json`). Label of the bond the take asks, among the order details once the robot that takes it read the order (#119).
+  /// The official client's text (`frontend/static/locales/en.json` at commit ff1998c), with its French (`fr.json`). Label of the taker's bond in the trade summary at the end of a trade (`successful_panel.dart`); the order page no longer shows the bond before a take (#319).
   ///
   /// In en, this message translates to:
   /// **'Taker bond'**
   String get p2pTakerBond;
 
-  /// Not in the RoboSats texts: the project's own: the bond the take asks, at the price the robot read, and the most the app accepts of the coordinator's bond invoice for it (#119). Both are numbers of sats, written already.
-  ///
-  /// In en, this message translates to:
-  /// **'{estimate} Sats, at most {ceiling} Sats'**
-  String p2pTakeBondEstimate(String estimate, String ceiling);
-
-  /// Not in the RoboSats texts: the project's own: under the order details once the robot that takes the order read it (#119): when it read it; read out when it arrives. {time} is hours, minutes and seconds.
-  ///
-  /// In en, this message translates to:
-  /// **'Read by your robot at {time}'**
-  String p2pTakeReadAt(String time);
-
-  /// Not in the RoboSats texts: the project's own (#251, the owner's decision of 2026-11-25, French as on the mock-up he accepted): under « Read by your robot at … » on the order page, only when the robot reserved for the take is not the robot the Garage would show; read out when it appears. {nickname} is the nickname of the robot that takes the order.
+  /// Not in the RoboSats texts: the project's own (#251, the owner's decision of 2026-11-25, French as on the mock-up he accepted): one discreet line on the taker bond's page of a take just made (#319, decided on 2026-11-28, on mock-ups; before, under « Read by your robot at … » on the order page), only when the robot reserved for the take is not the robot the Garage would show. {nickname} is the nickname of the robot that takes the order.
   ///
   /// In en, this message translates to:
   /// **'A fresh robot for this order: {nickname}.'**
   String p2pTakeFreshRobot(String nickname);
 
-  /// Not in the RoboSats texts: the project's own: what a screen reader hears of a row of the order details whose value changed since the read the user saw before, when a confirmation found the order changed (#119, second interface review of #133).
+  /// Not in the RoboSats texts: the project's own: what a screen reader hears of a value that changed since what the user saw: a row of the order details (#119, second interface review of #133), or the new value of a term in the dialog shown before a take (#319).
   ///
   /// In en, this message translates to:
   /// **'New value: {value}'**
   String p2pOrderNewValue(String value);
 
-  /// Not in the RoboSats texts: the project's own: over « Continue », from the start of the read made again when a confirmation found the order changed, then with the new read, whose changed rows are marked: nothing was taken (#119, review of #133).
+  /// Not in the RoboSats texts: the project's own: in bold over the changed terms in the dialog shown before a take, when the read the take is sent on differs from what the user saw (#319), and under « Take Order » from the start of the read made again when a confirmation found the order changed: nothing was taken (#119, review of #133).
   ///
   /// In en, this message translates to:
   /// **'The order changed.'**
   String get p2pTakeOrderChangedRead;
+
+  /// Not in the RoboSats texts: the project's own (#319, decided on 2026-11-28, on mock-ups; the French of the mock-up, the English composed on its model): the title of the dialog shown before a take when it holds more than the maker's description (a line of the comparison with the Bull wallet's price, or « The order changed. »); with the description alone the dialog keeps the reference's title, p2pOrderDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Before taking the order'**
+  String get p2pTakeBeforeTitle;
 
   /// Not in the RoboSats texts: the project's own: a step of the wait of a take (#119): the order read again from the coordinator's book, with its fees, anonymously. The reference has no such line, its robot existing before the take.
   ///
@@ -6539,18 +6533,6 @@ abstract class P2pLocalizations {
   /// In en, this message translates to:
   /// **'Without this price, it cannot compare the coordinator\'s price. You can try again, or take the order without this check.'**
   String get p2pTakePriceUnverifiedDetail;
-
-  /// Not in the RoboSats texts: the project's own (#249, slice 4: the order page, once « Take Order » has shown the robot's read, before the take is sent; option B decided by the owner on 2026-11-24, the alert only). Proposed on 2026-11-25, after the functional review of this slice, on the model of the words the owner validated for #250, not validated; the English is composed on the model of the French: the bold line of an orange block over « Continue » when « Continue » was pressed while the Bull wallet's price was read and the page, once it was read, shows a line of the comparison it did not show at the press (the red alert, « Price not checked » or « not quoted »): nothing was sent, a press again goes on. On the model of p2pPayConfirmAgainTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'This page has changed'**
-  String get p2pTakePageChangedTitle;
-
-  /// Not in the RoboSats texts: the project's own (#249, slice 4: the order page, once « Take Order » has shown the robot's read, before the take is sent; option B decided by the owner on 2026-11-24, the alert only). Proposed on 2026-11-25, after the functional review of this slice, on the model of the words the owner validated for #250, not validated; the English is composed on the model of the French: the second line of p2pTakePageChangedTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Read the price line again, then continue again.'**
-  String get p2pTakePageChangedLine;
 
   /// Not in the RoboSats texts: the project's own (#253, an addition of Bull Market: the reference has no history; the words of the mock-up the owner validated on 2026-11-25; the English is composed on the model of the French): under the « Last order #N » lines of the Garage, opens the history of finished orders in place, with a chevron drawn as an icon; shown only when the history holds an order those lines do not show.
   ///
