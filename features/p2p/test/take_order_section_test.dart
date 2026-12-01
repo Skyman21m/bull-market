@@ -341,7 +341,7 @@ void main() {
       'a system back',
     ]) {
       testWidgets(
-        '« Store your garage key » closed by $exit: the read abandoned, nothing sent, « Take Order » again',
+        '« Store your garage key » closed by $exit: the read given up, nothing sent, « Take Order » again',
         (tester) async {
           final take = _Take(prepared: [Ok(_readWithout)]);
           final (taken, cubit) = await _show(
@@ -366,7 +366,9 @@ void main() {
           }
           await settle(tester);
           expect(find.byType(StoreTokenDialog), findsNothing);
-          expect(take.abandoned, [_readWithout]);
+          // Given up, its robot kept for « Take Order » again (#324).
+          expect(take.goneBack, [_readWithout]);
+          expect(take.abandoned, isEmpty);
           expect(take.confirmed, isEmpty);
           expect(taken, isEmpty);
           expect(cubit.state, isA<TakeIdle>());
@@ -467,7 +469,7 @@ void main() {
       'a system back',
     ]) {
       testWidgets(
-        'the dialog closed by $exit: the read abandoned, nothing sent, « Take Order » again',
+        'the dialog closed by $exit: the read given up, nothing sent, « Take Order » again',
         (tester) async {
           final take = _Take();
           final (taken, cubit) = await _show(
@@ -489,7 +491,9 @@ void main() {
           await settle(tester);
           expect(_dialog, findsNothing);
           expect(find.byType(StoreTokenDialog), findsNothing);
-          expect(take.abandoned, [_read]);
+          // Given up, its robot kept for « Take Order » again (#324).
+          expect(take.goneBack, [_read]);
+          expect(take.abandoned, isEmpty);
           expect(take.confirmed, isEmpty);
           expect(taken, isEmpty);
           expect(cubit.state, isA<TakeIdle>());
@@ -579,7 +583,7 @@ void main() {
         await tester.tap(_dialogBack);
         await settle(tester);
         expect(take.confirmed, isEmpty);
-        expect(take.abandoned, [changed]);
+        expect(take.goneBack, [changed]);
       },
     );
 
@@ -1621,13 +1625,13 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         expect(_dialog, findsOneWidget);
-        expect(take.abandoned, isEmpty);
+        expect(take.goneBack, isEmpty);
         expect(cubit.state, isA<TakeReady>());
         await tester.pump(MovedTapGuard.afterMove);
         await tester.tapAt(const Offset(4, 4));
         await settle(tester);
         expect(_dialog, findsNothing);
-        expect(take.abandoned, [_read]);
+        expect(take.goneBack, [_read]);
         expect(take.confirmed, isEmpty);
       },
     );
