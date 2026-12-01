@@ -16,7 +16,6 @@ import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/p2p_failure.dart';
 import 'package:p2p/src/domain/recovery_note_sync.dart'
     show newTradeNoteWait;
-import 'package:p2p/src/domain/repositories/trade_record_repository.dart';
 import 'package:p2p/src/domain/repositories/words_note_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/trade_record.dart';
@@ -302,7 +301,8 @@ void main() {
       'a later run reads with since = min(T, now) − 3 days, a week later in full again, and in full when T lies in the future',
       () async {
         await sync().beforeNewTrade(network);
-        expect(filtersRead().single.containsKey('since'), isFalse);
+        expect(filtersRead(), hasLength(6));
+        expect(filtersRead().every((filter) => !filter.containsKey('since')), isTrue);
         // A day later, a new run: since T − 3 days.
         relaysPlayed.reads.clear();
         now = at.add(const Duration(days: 1));
@@ -450,10 +450,11 @@ void main() {
         // Their events never reach the reader; the three others answered, no majority of six.
         expect(compute.wordsReadings, isEmpty);
         expect((await standingOn(database)).readAt, isNull);
+        final copies = _copies(output);
         expect(
           'P2P words note read: a relay did not answer (tooManyEvents)'
               .allMatches(output),
-          hasLength(3),
+          hasLength(3 * copies),
         );
       },
     );
@@ -487,15 +488,16 @@ void main() {
             ),
           ),
         ) as Map<String, Object?>;
-        // Each event keeps a true id and a false signature (the last character changed).
+        // Each event keeps its true id and has a false signature (its last byte changed), the costly case: the id passes, the signature is verified and fails.
+        final signature = note['sig'] as String;
         final forged = [
-          for (var i = 0; i < 100; i++)
-            jsonEncode({
-              ...note,
-              'created_at': (note['created_at'] as int) - i,
-              'sig': '${(note['sig'] as String).substring(0, 127)}${i.isEven ? '0' : '1'}',
-            }),
-        ];
+          for (var i = 0; i < 256; i++)
+            if (i.toRadixString(16).padLeft(2, '0') != signature.substring(126))
+              jsonEncode({
+                ...note,
+                'sig': '${signature.substring(0, 126)}${i.toRadixString(16).padLeft(2, '0')}',
+              }),
+        ].take(100).toList();
         final watch = Stopwatch()..start();
         final read = await const IsolateGarageNoteCompute().readWordsNotes(
           keysOfWords(),
@@ -536,15 +538,16 @@ void main() {
         final output = await captureKeyOutput(() async {
           await sync().beforeNewTrade(network);
         });
+        final copies = _copies(output);
         expect(
           'P2P words note read: a relay did not answer (authRequired)'
               .allMatches(output),
-          hasLength(2),
+          hasLength(2 * copies),
         );
         expect(
           'P2P words note read: a relay did not answer (restricted)'
               .allMatches(output),
-          hasLength(1),
+          hasLength(copies),
         );
         expect(output, contains('3 of 6 relays answered'));
         expect((await standingOn(database)).readAt, isNull);
@@ -827,6 +830,7 @@ void main() {
         await notes.beforeNewTrade(network);
         expect(waited.elapsed, lessThan(const Duration(seconds: 1)));
         slow.complete(NostrRelayRead.none('timedOut'));
+        await Future<void>.delayed(const Duration(milliseconds: 100));
       },
     );
   });
@@ -835,13 +839,13 @@ void main() {
     'the log holds counts and fixed words only: never N, W, V, a handle, a hash, an alias, a robot or an x reference',
     () async {
       await activate(database, 2);
-      await bind(database, internal(2), 417, 0, open: true);
-      await bind(database, external, 523, 1);
+      await bind(database, internal(2), 418273645, 0, open: true);
+      await bind(database, external, 523918274, 1);
       holdNote(
         WordsNoteContent(
           index: 2,
           coordinators: [tagOf(3)],
-          links: [WordsNoteLink.internal(1, 619, tagOf(3))],
+          links: [WordsNoteLink.internal(1, 619283746, tagOf(3))],
         ),
         at,
         relays,
@@ -850,7 +854,7 @@ void main() {
         final notes = sync();
         notes.opened(network);
         await settle(notes);
-        notes.tradeConfirmed(_recordOf(RobotSlot(network, internal(2), 417)));
+        notes.tradeConfirmed(_recordOf(RobotSlot(network, internal(2), 418273645)));
         await settle(notes);
       });
       expect(output, contains('P2P words note read: full, 6 of 6 relays answered'));
@@ -868,15 +872,22 @@ void main() {
         '1df8c2da915a1a13',
         external.hex,
         internal(2).hex,
-        '417',
-        '523',
-        '619',
+        '418273645',
+        '523918274',
+        '619283746',
       ];
       for (final text in forbidden) {
         expect(output.contains(text), isFalse, reason: 'a forbidden value');
       }
     },
   );
+}
+
+/// How many times the output holds each log line: the logger prints each line it writes, in debug mode, and both reach the capture.
+int _copies(String output) {
+  final copies = RegExp('P2P words note read: (full|since), ').allMatches(output).length;
+  expect(copies, greaterThan(0));
+  return copies;
 }
 
 /// A trade record of [robot], as the coordinator's confirmation hands it to the notes.

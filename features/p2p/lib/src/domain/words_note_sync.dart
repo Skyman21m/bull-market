@@ -249,9 +249,10 @@ final class WordsNoteSync {
         for (final link in note.links)
           WordsNoteLinkRead(link, note.coordinators[link.handle]),
     ];
-    if (links.isNotEmpty &&
-        await _notes.recordLinks(network, links) case Err()) {
-      log.info('P2P words note: links not recorded');
+    if (links.isNotEmpty) {
+      if (await _notes.recordLinks(network, links) case Err()) {
+        log.info('P2P words note: links not recorded');
+      }
     }
     if (merged == null) return (keyIndex: null, links: 0);
     if (await _notes.recordKeyIndex(network, merged.index) case Err()) {
