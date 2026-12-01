@@ -345,15 +345,22 @@ final class PreparedTake {
   /// The terms of [order] that differ from the order page the user pressed « Take Order » on ([TakeChanges.ofFirstRead]), which the user is shown before the take is sent (#319); empty when the read says what the page said, within the tolerances.
   final List<TakeChange> changes;
 
+  /// Where the user saw the sats at the price now once [order] is shown ([TakeChanges.satsSeen], #323): the order page's while no change of the sats was listed, [order]'s own once one was, an earlier read's when this one was within the tolerance of it. The confirmation holds its read to them ([TakeChanges.stillAsSeen]).
+  final SatsSeen satsSeen;
+
   const PreparedTake({
     required this.order,
     required this.terms,
     required this.amount,
     required this.readAt,
     required this.externalKey,
+    required this.satsSeen,
     this.freshRobot,
     this.changes = const [],
   });
+
+  /// The sats at the price now the user saw for this read ([satsSeen]).
+  Sats? get seenSats => TakeChanges.satsAt(satsSeen, this);
 
   /// The maker's description, as the robot's read gave it: at most 240 code points, cleaned by the package (`displayText`), or `null` when there is none. The maker's own words: shown as plain text, never acted on.
   String? get description => order.description;
