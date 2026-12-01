@@ -108,8 +108,15 @@ TakeOrderCubit _neverTaken(PublicOrder order) => TakeOrderCubit(
   order,
   RobosatsNetwork.mainnet,
   TakeCalls(
-    prepare: (shown, {required network, amount, onStep, garageRobot, shownTakerFee}) =>
-        throw StateError('not prepared'),
+    prepare:
+        (
+          shown, {
+          required network,
+          amount,
+          onStep,
+          garageRobot,
+          shownTakerFee,
+        }) => throw StateError('not prepared'),
     confirm: (prepared, {password, onStep}) => throw StateError('not taken'),
     abandon: (prepared) {},
     abandonOrder: (shown, {required network}) {},

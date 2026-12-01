@@ -78,31 +78,31 @@ class TakeReadDialog extends StatelessWidget {
           barrierDismissible: false,
           builder: (_) => _InertAtFirst(
             child: Dialog(
-            alignment: Alignment.topCenter,
-            insetPadding: const EdgeInsets.fromLTRB(
-              BullSpacing.md,
-              _top,
-              BullSpacing.md,
-              BullSpacing.lg,
-            ),
-            backgroundColor: colors.background,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-              side: BorderSide(color: colors.secondaryFixedDim),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(BullSpacing.md),
-              child: BlocProvider.value(
-                value: cubit,
-                child: TakeReadDialog(
-                  prepared: prepared,
-                  order: order,
-                  takerFee: takerFee,
-                  now: now,
+              alignment: Alignment.topCenter,
+              insetPadding: const EdgeInsets.fromLTRB(
+                BullSpacing.md,
+                _top,
+                BullSpacing.md,
+                BullSpacing.lg,
+              ),
+              backgroundColor: colors.background,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+                side: BorderSide(color: colors.secondaryFixedDim),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(BullSpacing.md),
+                child: BlocProvider.value(
+                  value: cubit,
+                  child: TakeReadDialog(
+                    prepared: prepared,
+                    order: order,
+                    takerFee: takerFee,
+                    now: now,
+                  ),
                 ),
               ),
             ),
-          ),
           ),
         ) ??
         false;
@@ -189,10 +189,7 @@ class TakeReadDialog extends StatelessWidget {
                     style: styles.headlineLarge?.copyWith(color: colors.text),
                   ),
                 ),
-                for (final part in parts) ...[
-                  const Gap(BullSpacing.md),
-                  part,
-                ],
+                for (final part in parts) ...[const Gap(BullSpacing.md), part],
               ],
             ),
           ),

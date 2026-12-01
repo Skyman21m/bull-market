@@ -82,14 +82,22 @@ final class _Take {
     : prepared = prepared ?? [Ok(_read)];
 
   TakeCalls get calls => TakeCalls(
-    prepare: (shown, {required network, amount, onStep, garageRobot, shownTakerFee}) async {
-      amounts.add(amount);
-      shownFees.add(shownTakerFee);
-      preparingSteps.forEach(onStep ?? (_) {});
-      final waiting = preparing;
-      if (waiting != null) return waiting.future;
-      return prepared.length > 1 ? prepared.removeAt(0) : prepared.single;
-    },
+    prepare:
+        (
+          shown, {
+          required network,
+          amount,
+          onStep,
+          garageRobot,
+          shownTakerFee,
+        }) async {
+          amounts.add(amount);
+          shownFees.add(shownTakerFee);
+          preparingSteps.forEach(onStep ?? (_) {});
+          final waiting = preparing;
+          if (waiting != null) return waiting.future;
+          return prepared.length > 1 ? prepared.removeAt(0) : prepared.single;
+        },
     confirm: (prepared, {password, onStep}) async {
       confirmed.add(prepared);
       confirmingSteps.forEach(onStep ?? (_) {});
@@ -1242,9 +1250,8 @@ void main() {
               take: take,
               size: Size(width, height),
               textScale: scale,
-              cubit: (calls, keys) => priced(order, calls, keys, [
-                P2pWalletRateRead(70000),
-              ]),
+              cubit: (calls, keys) =>
+                  priced(order, calls, keys, [P2pWalletRateRead(70000)]),
             );
             await _reveal(tester, _takeButton);
             await tester.tap(_takeButton);
@@ -1310,10 +1317,9 @@ void main() {
         final take = _Take(prepared: [Ok(_readInternal)]);
         final rates = <P2pWalletBitcoinRate>[
           const P2pWalletRateUnavailable(),
-          P2pWalletRateRead(TakenPriceCheck.coordinatorPrice(
-                _readInternal.terms,
-              ) ??
-              0),
+          P2pWalletRateRead(
+            TakenPriceCheck.coordinatorPrice(_readInternal.terms) ?? 0,
+          ),
         ];
         await _show(
           tester,
@@ -1426,7 +1432,14 @@ void main() {
           RobosatsNetwork.mainnet,
           TakeCalls(
             prepare:
-                (shown, {required network, amount, onStep, garageRobot, shownTakerFee}) async {
+                (
+                  shown, {
+                  required network,
+                  amount,
+                  onStep,
+                  garageRobot,
+                  shownTakerFee,
+                }) async {
                   events.add('prepare');
                   return Ok(_read);
                 },

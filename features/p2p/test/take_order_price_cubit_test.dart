@@ -511,15 +511,23 @@ final class _Take {
   _Take(this.prepared);
 
   TakeCalls get calls => TakeCalls(
-    prepare: (shown, {required network, amount, onStep, garageRobot, shownTakerFee}) async {
-      shownFees.add(shownTakerFee);
-      final waiting = preparing;
-      if (waiting != null) {
-        preparing = null;
-        return waiting.future;
-      }
-      return prepared.length > 1 ? prepared.removeAt(0) : prepared.single;
-    },
+    prepare:
+        (
+          shown, {
+          required network,
+          amount,
+          onStep,
+          garageRobot,
+          shownTakerFee,
+        }) async {
+          shownFees.add(shownTakerFee);
+          final waiting = preparing;
+          if (waiting != null) {
+            preparing = null;
+            return waiting.future;
+          }
+          return prepared.length > 1 ? prepared.removeAt(0) : prepared.single;
+        },
     confirm: (prepared, {password, onStep}) async {
       confirmed.add(prepared);
       final result =

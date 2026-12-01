@@ -1745,7 +1745,7 @@ abstract class P2pLocalizations {
   /// **'Order description'**
   String get p2pOrderDescription;
 
-  /// The official client's text (`frontend/static/locales/en.json` at commit ff1998c), with its French (`fr.json`). Label of the bond the take asks, among the order details once the robot that takes it read the order (#119).
+  /// The official client's text (`frontend/static/locales/en.json` at commit ff1998c), with its French (`fr.json`). Label of the taker's bond in the trade summary at the end of a trade (`successful_panel.dart`); the order page no longer shows the bond before a take (#319).
   ///
   /// In en, this message translates to:
   /// **'Taker bond'**

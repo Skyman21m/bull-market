@@ -44,9 +44,7 @@ class DetailToggle extends StatelessWidget {
       context,
     ).textTheme.labelLarge?.copyWith(color: colors.primary);
     return Align(
-      alignment: centred
-          ? Alignment.center
-          : AlignmentDirectional.centerStart,
+      alignment: centred ? Alignment.center : AlignmentDirectional.centerStart,
       child: TextButton(
         onPressed: onPressed,
         child: Row(
