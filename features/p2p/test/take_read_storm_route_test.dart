@@ -343,14 +343,10 @@ void main() {
                   // « Continue » taken: « Store your garage key » open. Said, then given up, and the next case played: every case that fails is listed.
                   if (find.byType(StoreTokenDialog).evaluate().isNotEmpty) {
                     taken.add('$size: « Continue » taken at $t ms');
-                    await tester.tap(
-                      find
-                          .descendant(
-                            of: find.byType(StoreTokenDialog),
-                            matching: find.text(page.l10n.p2pCommonGoBack),
-                          )
-                          .last,
-                    );
+                    // Its « Go back » may stand off this small screen: the reminder closed as « Go back » closes it.
+                    Navigator.of(
+                      tester.element(find.byType(StoreTokenDialog).last),
+                    ).pop(false);
                     await settle(tester);
                     break;
                   }
