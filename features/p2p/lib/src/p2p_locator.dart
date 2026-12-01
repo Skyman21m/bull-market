@@ -98,8 +98,8 @@ import 'domain/usecases/trade/export_chat_usecase.dart';
 import 'domain/usecases/trade/send_chat_message_usecase.dart';
 import 'domain/usecases/trade/submit_payout_usecase.dart';
 import 'domain/usecases/trade/take_order_usecase.dart';
-import 'domain/usecases/trade/trade_garage_key_usecase.dart';
 import 'domain/usecases/trade/trade_chats.dart';
+import 'domain/usecases/trade/trade_garage_key_usecase.dart';
 import 'domain/usecases/trade/trade_keyring.dart';
 import 'domain/usecases/trade/trade_read_order.dart';
 import 'domain/usecases/trade/trade_reader.dart';
@@ -435,7 +435,10 @@ final class P2pLocator {
     locator.registerLazySingleton<PreparedTakes>(PreparedTakes.new);
     // « Store your garage key » only for the external Garage Key, and its copy (#318).
     locator.registerFactory<TradeGarageKeyUsecase>(
-      () => TradeGarageKeyUsecase(locator(), locator()),
+      () => TradeGarageKeyUsecase(
+        locator(),
+        locator<TakeOrderUsecase>().externalRobotOf,
+      ),
     );
     locator.registerFactory<TakeOrderUsecase>(
       () => TakeOrderUsecase(
