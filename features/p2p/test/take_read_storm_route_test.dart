@@ -106,12 +106,13 @@ String _landing(WidgetTester tester, Offset at, P2pLocalizations l10n) {
     ),
     matching: find.byType(TradeButton),
   );
-  if (on(find.byKey(TakeReadDialog.continueButton))) return 'Continue';
-  if (on(goBack)) return 'Go back';
+  // While a dialog closes and the next opens, the newest, on top, is the one a tap reaches.
+  if (on(find.byKey(TakeReadDialog.continueButton).last)) return 'Continue';
+  if (on(goBack.last)) return 'Go back';
   // The dialog's own surface, not the whole room `Dialog` lays it out in.
   final surface = find
       .ancestor(
-        of: find.byType(TakeReadDialog),
+        of: find.byType(TakeReadDialog).last,
         matching: find.byType(Material),
       )
       .first;
@@ -241,14 +242,16 @@ void main() {
               expect(dialog, findsOneWidget, reason: size);
               final surfaceRect = tester.getRect(
                 find
-                    .ancestor(of: dialog, matching: find.byType(Material))
+                    .ancestor(of: dialog.last, matching: find.byType(Material))
                     .first,
               );
               final landings = <String>[];
               // The reads shown, by the read each dialog was opened on: a tap on the barrier after its inert moments is « Go back », and the next one, on « Take Order » again, reads anew and opens another dialog (no take, a fresh robot each time).
               final reads = <Object>{};
               for (var i = 0; i < 40 && dialog.evaluate().isNotEmpty; i++) {
-                reads.add(tester.widget<TakeReadDialog>(dialog).prepared);
+                for (final shown in tester.widgetList<TakeReadDialog>(dialog)) {
+                  reads.add(shown.prepared);
+                }
                 landings.add(_landing(tester, at, l10n));
                 await tester.tapAt(at);
                 await pass(const Duration(milliseconds: 50));
@@ -263,16 +266,23 @@ void main() {
               );
               expect(landings, isNot(contains('Continue')), reason: size);
               expect(takes(), 0, reason: size);
-              // The read given up when the dialog is still open: back to the order page.
-              if (dialog.evaluate().isNotEmpty) {
+              // The read given up when a dialog is still open, or opens from a read the last taps started: back to the order page.
+              for (var i = 0; i < 20; i++) {
+                await pass(const Duration(milliseconds: 250));
+                if (dialog.evaluate().isEmpty) continue;
+                await pass(const Duration(milliseconds: 750));
                 await tester.tap(
-                  find.descendant(
-                    of: dialog,
-                    matching: find.text(l10n.p2pCommonGoBack),
-                  ),
+                  find
+                      .descendant(
+                        of: dialog,
+                        matching: find.text(l10n.p2pCommonGoBack),
+                      )
+                      .last,
                 );
               }
               await settle(tester);
+              expect(find.byType(StoreTokenDialog), findsNothing, reason: size);
+              expect(takes(), 0, reason: size);
               expect(dialog, findsNothing, reason: size);
               tester.platformDispatcher.textScaleFactorTestValue = 1;
               tester.view.physicalSize = const Size(390 * 3, 3200 * 3);
