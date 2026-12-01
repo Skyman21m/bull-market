@@ -441,6 +441,40 @@ void main() {
       },
     );
 
+    test(
+      'an answer let go unread: the tile\'s outcome as before; a cancel that fails is dropped when the network fails it, an Error still surfaces in the zone (#316)',
+      () async {
+        final outcomes = <MapTileOutcome>[];
+        final reported = <Object>[];
+        final cancels = <_UnreadAnswer>[];
+        await runZonedGuarded(() async {
+          for (final (status, failure) in <(int, Object)>[
+            (HttpStatus.notFound, const SocketException('cancel')),
+            (HttpStatus.notFound, StateError('a bug')),
+            (HttpStatus.tooManyRequests, const SocketException('cancel')),
+            (HttpStatus.tooManyRequests, StateError('a bug')),
+          ]) {
+            final answer = _UnreadAnswer(status, failure);
+            cancels.add(answer);
+            final session = OsmMapTileAdapter(
+              createClient: () => _OneAnswerClient(answer),
+            ).open();
+            outcomes.add(await session.fetch(tile));
+            await Future<void>.delayed(Duration.zero);
+            session.close();
+          }
+        }, (error, _) => reported.add(error));
+        expect(outcomes, [
+          isA<MapTileFailed>(),
+          isA<MapTileFailed>(),
+          isA<MapTileRefused>(),
+          isA<MapTileRefused>(),
+        ]);
+        expect(cancels.map((answer) => answer.cancelled), everyElement(isTrue));
+        expect(reported, [isA<StateError>(), isA<StateError>()]);
+      },
+    );
+
     test('a direct connection, whatever proxy the environment names', () async {
       await HttpOverrides.runZoned(() async {
         final session = provider.adapter().open();
@@ -971,6 +1005,99 @@ final class _Provider {
       cancelOnError: true,
     );
   }
+}
+
+/// An answer of [statusCode] that the client lets go unread, whose cancel fails with [cancelFailure] (#316).
+final class _UnreadAnswer extends Stream<List<int>>
+    implements HttpClientResponse {
+  @override
+  final int statusCode;
+  final Object cancelFailure;
+  bool cancelled = false;
+
+  _UnreadAnswer(this.statusCode, this.cancelFailure);
+
+  @override
+  StreamSubscription<List<int>> listen(
+    void Function(List<int> event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) {
+    final body = StreamController<List<int>>(
+      onCancel: () {
+        cancelled = true;
+        return Future<void>.error(cancelFailure);
+      },
+    );
+    return body.stream.listen(
+      onData,
+      onError: onError,
+      onDone: onDone,
+      cancelOnError: cancelOnError,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw StateError('the answer was read: ${invocation.memberName}');
+}
+
+/// A client whose one request is answered with [answer], its headers and settings taken and not checked.
+final class _OneAnswerClient implements HttpClient {
+  final _UnreadAnswer answer;
+
+  _OneAnswerClient(this.answer);
+
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) async => _Request(answer);
+
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw StateError('the client was used: ${invocation.memberName}');
+}
+
+final class _Request implements HttpClientRequest {
+  final _UnreadAnswer answer;
+
+  @override
+  final HttpHeaders headers = _Headers();
+
+  @override
+  bool followRedirects = true;
+
+  @override
+  int maxRedirects = 5;
+
+  @override
+  bool persistentConnection = true;
+
+  _Request(this.answer);
+
+  @override
+  Future<HttpClientResponse> close() async => answer;
+
+  @override
+  void abort([Object? exception, StackTrace? stackTrace]) {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw StateError('the request was used: ${invocation.memberName}');
+}
+
+final class _Headers implements HttpHeaders {
+  @override
+  void removeAll(String name) {}
+
+  @override
+  void set(String name, Object value, {bool preserveHeaderCase = false}) {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw StateError('the headers were used: ${invocation.memberName}');
 }
 
 /// A file that refuses everything, for the overrides that watch for one.

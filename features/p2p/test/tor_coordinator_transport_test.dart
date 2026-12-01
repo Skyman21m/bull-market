@@ -5,6 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:bull_tor/tor.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/foundation.dart' show DebugPrintCallback, debugPrint;
 import 'package:p2p/src/data/tor_coordinator_transport.dart';
 import 'package:primitives/primitives.dart';
@@ -615,6 +616,75 @@ void main() {
           compressed,
         ),
       );
+    });
+
+    test(
+      'a body past the cap: too large, the request cancelled and the body\'s read too; a cancel that fails is dropped when the network fails it, an Error still surfaces in the zone (#316)',
+      () async {
+        final results = <Result<Uint8List, CoordinatorTransportFailure>>[];
+        final tokens = <CancelToken>[];
+        final cancelled = <bool>[];
+        final reported = <Object>[];
+        await runZonedGuarded(() async {
+          for (final failure in <Object>[
+            const SocketException('cancel'),
+            StateError('a bug'),
+          ]) {
+            var bodyCancelled = false;
+            final body = StreamController<Uint8List>(
+              onCancel: () {
+                bodyCancelled = true;
+                return Future<void>.error(failure);
+              },
+            );
+            final token = CancelToken();
+            tokens.add(token);
+            final read = TorCoordinatorTransport.readCapped(
+              body.stream,
+              4,
+              token,
+            );
+            body
+              ..add(Uint8List(3))
+              ..add(Uint8List(3));
+            results.add(await read);
+            await Future<void>.delayed(Duration.zero);
+            cancelled.add(bodyCancelled);
+          }
+        }, (error, _) => reported.add(error));
+        expect(
+          results,
+          everyElement(
+            isA<Err<Uint8List, CoordinatorTransportFailure>>().having(
+              (err) => err.failure,
+              'failure',
+              isA<CoordinatorResponseTooLarge>(),
+            ),
+          ),
+        );
+        expect(tokens.map((token) => token.isCancelled), [true, true]);
+        expect(cancelled, [true, true]);
+        expect(reported, [isA<StateError>()]);
+      },
+    );
+
+    test('a body within the cap: its bytes, nothing cancelled', () async {
+      final body = StreamController<Uint8List>();
+      final token = CancelToken();
+      final read = TorCoordinatorTransport.readCapped(body.stream, 4, token);
+      body
+        ..add(Uint8List.fromList([1, 2]))
+        ..add(Uint8List.fromList([3, 4]));
+      await body.close();
+      expect(
+        await read,
+        isA<Ok<Uint8List, CoordinatorTransportFailure>>().having(
+          (ok) => ok.value,
+          'bytes',
+          [1, 2, 3, 4],
+        ),
+      );
+      expect(token.isCancelled, isFalse);
     });
   });
 
