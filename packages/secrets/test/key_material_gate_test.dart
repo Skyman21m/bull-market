@@ -3174,4 +3174,268 @@ void keep(GetIt locator, P2pGarageKeyPort port) =>
       );
     });
   });
+
+  group('the key of the note of the words has one caller (#81)', () {
+    const grouped = '''
+import 'package:secrets/secrets.dart';
+Object key(Secret secret) =>
+    secret.derive.wordsNoteKey(network: GarageKeySlot.mainnet);
+''';
+
+    test('the grouped call is refused everywhere but the adapter', () async {
+      for (final (name, path) in [
+        ('note_key_app', null),
+        ('note_key_locator', 'lib/locator.dart'),
+        ('note_key_bip85', 'lib/core/bip85/note.dart'),
+        ('note_key_feature', 'features/p2p/lib/src/data/note.dart'),
+        (
+          'note_key_reader',
+          'features/p2p/lib/src/data/garage_key_repository_impl.dart',
+        ),
+        ('note_key_package', 'packages/robosats/lib/src/note.dart'),
+      ]) {
+        expect(
+          keyReads(await inspect(name, grouped, policyPath: path)).single,
+          allOf(
+            contains('package:secrets/'),
+            endsWith('#SecretDerivation.wordsNoteKey'),
+          ),
+          reason: name,
+        );
+      }
+    });
+
+    test(
+      'the flat operation, a tear-off, an alias and a pattern keep the identity',
+      () async {
+        for (final (name, source, symbol) in [
+          (
+            'note_key_flat',
+            '''
+import 'package:secrets/secrets.dart';
+Object key(Secret secret) =>
+    secret.wordsNoteKey(network: GarageKeySlot.testnet);
+''',
+            '#Secret.wordsNoteKey',
+          ),
+          (
+            'note_key_tear_off',
+            '''
+import 'package:secrets/secrets.dart';
+Object key(Secret secret) => secret.derive.wordsNoteKey;
+''',
+            '#SecretDerivation.wordsNoteKey',
+          ),
+          (
+            'note_key_alias',
+            '''
+import 'package:secrets/secrets.dart' as custody;
+typedef Handle = custody.Secret;
+Object key(Handle secret) =>
+    secret.derive.wordsNoteKey(network: custody.GarageKeySlot.mainnet);
+''',
+            '#SecretDerivation.wordsNoteKey',
+          ),
+          (
+            'note_key_pattern',
+            '''
+import 'package:secrets/secrets.dart';
+Object key(Object value) => switch (value) {
+  Secret(wordsNoteKey: final derive) => derive,
+  _ => 0,
+};
+''',
+            '#Secret.wordsNoteKey',
+          ),
+        ]) {
+          expect(
+            (await inspect(name, source)).single,
+            allOf(contains('package:secrets/'), endsWith(symbol)),
+            reason: name,
+          );
+        }
+      },
+    );
+
+    test(
+      'its bytes are read nowhere, the Garage Key reader included',
+      () async {
+        const source = '''
+import 'package:secrets/secrets.dart';
+Object read(WordsNoteKeyMaterial key) => key.bytes;
+Object pattern(Object value) => switch (value) {
+  WordsNoteKeyMaterial(:final bytes) => bytes,
+  _ => 0,
+};
+''';
+        for (final (name, path) in [
+          ('note_bytes_app', null),
+          (
+            'note_bytes_reader',
+            'features/p2p/lib/src/data/garage_key_repository_impl.dart',
+          ),
+          (
+            'note_bytes_adapter',
+            'lib/features/p2p_garage_key/derived_garage_key_adapter.dart',
+          ),
+        ]) {
+          expect(
+            keyReads(await inspect(name, source, policyPath: path)).where(
+              (violation) => violation.endsWith('#WordsNoteKeyMaterial.bytes'),
+            ),
+            hasLength(1),
+            reason: name,
+          );
+        }
+      },
+    );
+
+    test('dynamic access fails closed', () async {
+      expect(
+        await inspect('note_key_dynamic', '''
+Object call(dynamic secret) =>
+    secret.derive.wordsNoteKey(network: 0);
+'''),
+        ['lib/note_key_dynamic.dart: unresolved sensitive member wordsNoteKey'],
+      );
+    });
+
+    group('in the adapter of the derived Garage Key', () {
+      const adapterPath =
+          'lib/features/p2p_garage_key/derived_garage_key_adapter.dart';
+      const noteCall = '''return secret.derive.wordsNoteKey(
+      network: GarageKeySlot.mainnet,
+    );''';
+      const adapter =
+          '''
+import 'package:primitives/primitives.dart';
+import 'package:secrets/secrets.dart';
+final class DerivedGarageKeyAdapter {
+  final Secrets _secrets;
+  DerivedGarageKeyAdapter(this._secrets);
+  Future<Secret> _secret(Fingerprint id) async =>
+      switch (await _secrets.fetch(id)) {
+        Ok(:final value) => value,
+        Err() => throw StateError('no secret'),
+      };
+  Future<Object> garageKey(Fingerprint id, {required int index}) async {
+    final secret = await _secret(id);
+    return secret.derive.garageKey(
+      network: GarageKeySlot.mainnet,
+      index: index,
+    );
+  }
+  Future<Object> wordsNoteKey(Fingerprint id) async {
+    final secret = await _secret(id);
+    $noteCall
+  }
+}
+''';
+
+      test('its one call is accepted in its method', () async {
+        expect(
+          await inspect('note_adapter', adapter, policyPath: adapterPath),
+          isEmpty,
+        );
+      });
+
+      test(
+        'the same call in another method, class or file, or in another shape, is refused',
+        () async {
+          for (final (name, source, path) in [
+            (
+              'note_adapter_elsewhere',
+              adapter,
+              'lib/features/p2p/adapter.dart',
+            ),
+            (
+              'note_adapter_other_class',
+              adapter.replaceAll('DerivedGarageKeyAdapter', 'OtherAdapter'),
+              adapterPath,
+            ),
+            (
+              'note_adapter_other_method',
+              adapter.replaceAll(
+                'Future<Object> wordsNoteKey(',
+                'Future<Object> noteKey(',
+              ),
+              adapterPath,
+            ),
+            (
+              'note_adapter_tear_off',
+              adapter.replaceAll(
+                noteCall,
+                'return secret.derive.wordsNoteKey;',
+              ),
+              adapterPath,
+            ),
+          ]) {
+            expect(
+              keyReads(await inspect(name, source, policyPath: path)),
+              contains(
+                allOf(
+                  contains('package:secrets/'),
+                  endsWith('#SecretDerivation.wordsNoteKey'),
+                ),
+              ),
+              reason: name,
+            );
+          }
+          expect(
+            await inspect(
+              'note_adapter_flat',
+              adapter.replaceAll(
+                'secret.derive.wordsNoteKey(',
+                'secret.wordsNoteKey(',
+              ),
+              policyPath: adapterPath,
+            ),
+            contains(
+              allOf(
+                contains('package:secrets/'),
+                endsWith('#Secret.wordsNoteKey'),
+              ),
+            ),
+          );
+        },
+      );
+
+      test(
+        'a file of the adapter with no call passes the whole check, with two it fails',
+        () async {
+          for (final (name, source, fails) in [
+            (
+              'note_root_none',
+              adapter.replaceAll(noteCall, 'return secret;'),
+              false,
+            ),
+            ('note_root_one', adapter, false),
+            (
+              'note_root_two',
+              adapter.replaceAll(
+                noteCall,
+                'await secret.derive.wordsNoteKey(network: GarageKeySlot.testnet);\n    $noteCall',
+              ),
+              true,
+            ),
+          ]) {
+            final root = Directory('${fixture.path}/$name')..createSync();
+            File('${root.path}/$adapterPath')
+              ..createSync(recursive: true)
+              ..writeAsStringSync(source);
+            final violations = (await checkKeyMaterial(root.path)).violations;
+            expect(
+              violations,
+              fails
+                  ? [
+                      '$adapterPath: DerivedGarageKeyAdapter.wordsNoteKey#more than one call of secret.derive.wordsNoteKey',
+                    ]
+                  : isEmpty,
+              reason: name,
+            );
+          }
+        },
+      );
+    });
+  });
 }

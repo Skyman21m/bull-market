@@ -14,6 +14,7 @@
 /// As the official client, a message is also sent over Nostr: an [OutgoingNostrChatMessage] holds its two NIP-59 gift wraps (NIP-44 v2, BIP-340 signatures through the `bip340` package), which the app publishes to the coordinators' relays.
 /// At the end of a trade, the client asks the coordinator for a [HostReviewToken] (`/api/review/`), with which an [OutgoingHostRating] rates the coordinator over Nostr, as « Rate your host » of the official client.
 /// The [GarageRecoveryNote] of a Garage Key, the index of its last robot that the official client keeps on Nostr, is written as an [OutgoingGarageRecoveryNote] and read back, one relay at a time, from the events relays answer to its [GarageRecoveryFilter]s as a [GarageRecoveryReading]; the app publishes and reads it through an [OwnSessionNostrRelayTransport], each call on a Tor session of its own, on every relay [nostrRelaysOfNetwork] gives; nothing here connects to a relay.
+/// The [WordsNote], this app's own note under the keys of the wallet's words ([WordsNoteKeys], from the note key `packages/secrets` derives), says the last internal Garage Key and the coordinator of every robot ([WordsNoteLink], [WordsNoteCoordinator]): it is composed as an [OutgoingWordsNote], read back as a [WordsNoteReading] and merged without a clock; nothing calls it yet.
 library;
 
 export 'src/bitcoin_address.dart' show BitcoinAddress, BitcoinAddressKind;
@@ -138,6 +139,18 @@ export 'src/robot_pgp_key.dart'
         RobotPgpKey,
         UnlockedRobotPgpKey;
 export 'src/robot_token.dart' show RobotToken, TokenEntropy;
+export 'src/words_note.dart'
+    show
+        OutgoingWordsNote,
+        WordsNote,
+        WordsNoteConflict,
+        WordsNoteContent,
+        WordsNoteCoordinator,
+        WordsNoteKeys,
+        WordsNoteLayout,
+        WordsNoteLink,
+        WordsNoteReading,
+        WordsNoteVerdict;
 export 'src/coordinator/chat.dart'
     show
         ChatMessage,
