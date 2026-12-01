@@ -1430,26 +1430,50 @@ void main() {
           final methods = await preparedTake(
             changes: {'payment_method': 'Revolut Wise'},
           );
+          final page =
+              PublicOrder.ofRead(methods.order) ??
+              (throw StateError('not a public order'));
+          Future<PreparedTake> readAs(String text) =>
+              preparedTake(changes: {'payment_method': text});
+          // Drawn as nothing, the same methods recognised: no change, at the first read as between two reads.
           for (final invisible in const [
             'Revolut\u200B Wise',
-            'Revo\u00ADlut Wise',
             'Revolut Wise\u2060',
           ]) {
-            final same = await preparedTake(
-              changes: {'payment_method': invisible},
-            );
+            final same = await readAs(invisible);
             expect(
               TakeChanges.afterRead(methods, same),
               isEmpty,
               reason: invisible,
             );
+            expect(
+              TakeChanges.ofFirstRead(page, same.order, same.terms),
+              isEmpty,
+              reason: invisible,
+            );
           }
-          final other = await preparedTake(
-            changes: {'payment_method': 'Revolut Wise Zelle'},
+          // Another method, or a mark drawn as nothing inside a name, which takes it off the page's methods and its reversible payments' warning (security review of PR 329, R1): a change, at the first read as between two reads.
+          for (final otherwise in const [
+            'Revolut Wise Zelle',
+            'Revo\u00ADlut Wise',
+            'Revo\u200Blut Wise',
+          ]) {
+            final other = await readAs(otherwise);
+            expect(
+              TakeChanges.afterRead(methods, other),
+              [TakeChangedFromRead(TakeTerm.paymentMethods, methods)],
+              reason: otherwise,
+            );
+            expect(
+              TakeChanges.ofFirstRead(page, other.order, other.terms),
+              [TakeChangedFromShown(TakeTerm.paymentMethods, page)],
+              reason: otherwise,
+            );
+          }
+          expect(
+            (await readAs('Revo\u00ADlut Wise')).order.paymentMethods.hasReversible,
+            isNot(methods.order.paymentMethods.hasReversible),
           );
-          expect(TakeChanges.afterRead(methods, other), [
-            TakeChangedFromRead(TakeTerm.paymentMethods, methods),
-          ]);
           final words = await preparedTake(description: 'Revolut only.');
           final hidden = await preparedTake(description: 'Revolut\u200B only.');
           final none = await preparedTake();
@@ -1462,6 +1486,122 @@ void main() {
           ]);
         },
       );
+    },
+  );
+
+  group('the confirmation compares what is shown (#323)', () {
+    test(
+      'payment methods and a description read again otherwise only by what is drawn as nothing: taken',
+      () async {
+        final (app, prepared) = await prepareOne();
+        app.coordinator.robotView['payment_method'] = 'Revolut\u200B Instant SEPA';
+        app.coordinator.description =
+            'Revolut only,\u2060 no notes in the transfer.';
+        expect(
+          await app.take.confirm(prepared),
+          isA<Ok<TakeOutcome, TakeRefusal>>().having(
+            (ok) => ok.value,
+            'outcome',
+            isA<TakeStarted>(),
+          ),
+        );
+        expect(count(app, take), 1);
+      },
+    );
+
+    test(
+      'payment methods or a description read again otherwise to the eye: refused, read again, and shown',
+      () async {
+        for (final (term, change) in <(TakeTerm, void Function(TradeHarness))>[
+          (
+            TakeTerm.paymentMethods,
+            (app) => app.coordinator.robotView['payment_method'] = 'Wise',
+          ),
+          (
+            TakeTerm.description,
+            (app) => app.coordinator.description = 'Now pay first.',
+          ),
+        ]) {
+          final (app, prepared) = await prepareOne();
+          change(app);
+          expect(
+            await app.take.confirm(prepared),
+            refused<TakeOrderChanged>(),
+            reason: '$term',
+          );
+          expect(count(app, take), 0, reason: '$term');
+          final again = switch (await app.take.prepare(
+            await app.shownOrder(),
+            network: app.network,
+            previous: prepared,
+          )) {
+            Ok(:final value) => value,
+            Err(:final failure) => fail('$failure'),
+          };
+          expect(
+            TakeChanges.afterRead(prepared, again).map((c) => c.term),
+            contains(term),
+            reason: '$term',
+          );
+        }
+      },
+    );
+  });
+
+  test(
+    '« Go back »: the read given up can no longer be confirmed, nothing sent, its robot kept for the next read of the order (#324, security review of PR 329, R4)',
+    () async {
+      final (app, prepared) = await prepareOne();
+      final requests = app.coordinator.requests.length;
+      app.take.goBack(prepared);
+      expect(app.take.externalRobotOf(prepared), isNull);
+      expect(
+        await app.take.confirm(prepared),
+        refused<TakePreparationGone>(),
+      );
+      expect(app.coordinator.requests, hasLength(requests));
+      expect(count(app, take), 0);
+      // Read again with the same robot: none made, none bound.
+      final robots = count(app, ScriptedRequest.robot);
+      expect(
+        await app.take.prepare(await app.shownOrder(), network: app.network),
+        isA<Ok<PreparedTake, TakeRefusal>>(),
+      );
+      expect(count(app, ScriptedRequest.robot), robots);
+      expect(await bindings(app), 1);
+    },
+  );
+
+  test(
+    'the premium of an order priced in sats moved by small steps: said from the page once past the tolerance, though within that of the read shown (the fallback of afterRead, security review of PR 329, R3)',
+    () async {
+      final app = await TradeHarness.start();
+      app.coordinator.explicitSatoshis = 106900;
+      final shown = await app.shownOrder();
+      // The page's premium 2 %; the read shown at 3.9 % (a factor of 1.0186 against the page: within the tolerance), then 5.8 % (1.0373 against the page, 1.0183 against the read shown).
+      app.coordinator.robotView['premium_now'] = 3.9;
+      final first = switch (await app.take.prepare(shown, network: app.network)) {
+        Ok(:final value) => value,
+        Err(:final failure) => fail('$failure'),
+      };
+      expect(first.changes, isEmpty);
+      // Refused at the confirmation for another reason, then read again.
+      app.coordinator.description = 'Now pay first.';
+      expect(await app.take.confirm(first), refused<TakeOrderChanged>());
+      app.coordinator.robotView['premium_now'] = 5.8;
+      final second = switch (await app.take.prepare(
+        shown,
+        network: app.network,
+        previous: first,
+      )) {
+        Ok(:final value) => value,
+        Err(:final failure) => fail('$failure'),
+      };
+      expect(second.changes, [TakeChangedFromShown(TakeTerm.premium, shown)]);
+      expect(TakeChanges.afterRead(first, second), [
+        TakeChangedFromShown(TakeTerm.premium, shown),
+        TakeChangedFromRead(TakeTerm.description, first),
+      ]);
     },
   );
 

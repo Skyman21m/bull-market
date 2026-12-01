@@ -139,7 +139,7 @@ final class SatsSeenOwn extends SatsSeen {
   String toString() => 'SatsSeenOwn';
 }
 
-/// The one place that says what of an order may change before a take and what may not (#319): `TakeOrderUsecase` refuses a read that is not [sameOrder], lists the rest with [ofFirstRead], says where the user saw its sats with [satsSeen], and holds the confirmation's read to them with [stillAsSeen]; `TakeOrderCubit` compares a read made again with [afterRead]. A term the take may go out on otherwise than the user saw is always listed, so that the user is shown it before « Continue ».
+/// The one place that says what of an order may change before a take and what may not (#319): `TakeOrderUsecase` refuses a read that is not [sameOrder], lists the rest with [ofFirstRead], says where the user saw its sats with [satsSeen], and holds the confirmation's read to them with [stillAsSeen]; `TakeOrderCubit` compares a read made again with [afterRead], or [afterOrderChanged] once the confirmation found the order changed. A term the take may go out on otherwise than the user saw is always listed, so that the user is shown it before « Continue ».
 abstract final class TakeChanges {
   /// Whether [fresh] is still the order of [shown]: the same coordinator, number, type, currency, maker, bond size and escrow duration, with a range exactly when [shown] has one, and priced in sats exactly when [shown] is. Anything else would change the nature of the trade, or is something the book could not show honestly: the take is refused (`TakeOrderChanged`).
   static bool sameOrder(OrderFacts shown, OrderFacts fresh) =>
@@ -259,23 +259,50 @@ abstract final class TakeChanges {
   static TakeChange? satsChangeAfter(PreparedTake previous, Sats? now) {
     final seen = seenBy(previous);
     if (nearSats(satsAt(seen, previous), now)) return null;
-    return switch (seen) {
-      SatsSeenOnPage(:final shown) => TakeChangedFromShown(
-        TakeTerm.sats,
-        shown,
-      ),
-      SatsSeenOnRead(:final read) => TakeChangedFromRead(TakeTerm.sats, read),
-      SatsSeenOwn() => TakeChangedFromRead(TakeTerm.sats, previous),
-    };
+    return _satsChangeFrom(seen, previous);
   }
+
+  /// What a read made again after the confirmation found the order changed shows: [afterRead]; and when that lists nothing, the sats of [prepared] against where the user saw them ([seenBy]), should they differ by a sat or more, so that « The order changed. » never stands alone when the sats moved (functional review of PR 329, R1: a read past the tolerance at the confirmation, then back within it). That row is information only: where the user saw the sats ([PreparedTake.satsSeen]) does not move, and the confirmation is still held to them.
+  static List<TakeChange> afterOrderChanged(
+    PreparedTake previous,
+    PreparedTake prepared,
+  ) {
+    final changes = afterRead(previous, prepared);
+    if (changes.isNotEmpty) return changes;
+    final seen = seenBy(previous);
+    final before = satsAt(seen, previous)?.value.toInt();
+    final now = prepared.order.satoshisNow?.value.toInt();
+    if (before == null || now == null || before == now) return changes;
+    return [_satsChangeFrom(seen, previous)];
+  }
+
+  /// The change of the sats against [seen], where the user saw them once [previous] was shown, its old value the one seen.
+  static TakeChange _satsChangeFrom(SatsSeen seen, PreparedTake previous) =>
+      switch (seen) {
+        SatsSeenOnPage(:final shown) => TakeChangedFromShown(
+          TakeTerm.sats,
+          shown,
+        ),
+        SatsSeenOnRead(:final read) => TakeChangedFromRead(TakeTerm.sats, read),
+        SatsSeenOwn() => TakeChangedFromRead(TakeTerm.sats, previous),
+      };
 
   /// Whether [again], the order read once more by the robot at the confirmation of [prepared], still has the sats the user saw ([PreparedTake.seenSats]), within [TradeTolerances.price]: never within the tolerance of a read whose sats were not shown (#323).
   static bool stillAsSeen(PreparedTake prepared, CoordinatorOrder again) =>
       nearSats(prepared.seenSats, again.satoshisNow);
 
-  /// Whether the payment methods [a] and [b] read the same, as they are shown ([ShownText.prose]): two texts that differ only by what is drawn as nothing are not a change, and two that read otherwise always are (#323).
-  static bool sameMethods(PaymentMethods a, PaymentMethods b) =>
-      a == b || ShownText.prose(a.text) == ShownText.prose(b.text);
+  /// Whether the payment methods [a] and [b] read the same, as they are shown: their texts the same once cleaned ([ShownText.prose]), and the same methods recognised in them ([PaymentMethods.recognized], which the order page lists and its reversible payments' warning comes from, read by the package on the raw text). Two texts that differ only by what is drawn as nothing are not a change; two whose cleaned texts or recognised methods differ always are, so that a mark drawn as nothing can never take a method, or the warning, off the page (#323, security review of PR 329, R1).
+  static bool sameMethods(PaymentMethods a, PaymentMethods b) {
+    if (a == b) return true;
+    if (ShownText.prose(a.text) != ShownText.prose(b.text)) return false;
+    final ofA = a.recognized;
+    final ofB = b.recognized;
+    if (ofA.length != ofB.length) return false;
+    for (var i = 0; i < ofA.length; i++) {
+      if (ofA[i] != ofB[i]) return false;
+    }
+    return true;
+  }
 
   /// Whether the maker's descriptions [a] and [b] read the same, as they are shown ([ShownText.shownOrNone]): one that draws nothing is none (#323).
   static bool sameDescription(String? a, String? b) =>

@@ -543,8 +543,13 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
           );
     if (isClosed) {
       _stillWaiting?.cancel();
-      // The page was left while the order was read: what was prepared is abandoned at once.
-      if (result case Ok(value: final prepared)) _calls.abandon(prepared);
+      // The page was left while the order was read: what was prepared is abandoned at once, and so is the order's robot when the read failed, which a preparation may have reserved after the page's own abandon of the order (security review of PR 329, R2): no robot outlives its page.
+      switch (result) {
+        case Ok(value: final prepared):
+          _calls.abandon(prepared);
+        case Err():
+          _calls.abandonOrder(order, network: network);
+      }
       return;
     }
     final PreparedTake prepared;
@@ -572,9 +577,15 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
     emit(
       TakeReady(
         prepared,
-        changes: previous == null
-            ? prepared.changes
-            : TakeChanges.afterRead(previous, prepared),
+        changes: switch (previous) {
+          null => prepared.changes,
+          // Said changed: never « The order changed. » alone when the sats moved from what was seen (functional review of PR 329, R1).
+          final before? when changed => TakeChanges.afterOrderChanged(
+            before,
+            prepared,
+          ),
+          final before? => TakeChanges.afterRead(before, prepared),
+        },
         orderChanged: changed,
         price: price,
       ),
