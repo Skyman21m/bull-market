@@ -20,6 +20,7 @@ import 'package:p2p/src/ui/take_order_section.dart';
 import 'package:p2p/src/ui/take_read_dialog.dart';
 import 'package:p2p/src/ui/take_steps_card.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
+import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
 import 'package:p2p/src/ui/widgets/offer_row.dart';
 import 'package:p2p/src/ui/widgets/store_token_dialog.dart';
 import 'package:p2p/testing.dart';
@@ -432,6 +433,8 @@ void main() {
         expect(page.marks(), _read3);
         // « Done »: the robot reads the order again on the third row, said so, then the take on the fourth (5).
         page.hold();
+        // « Done » once its guard is over (#330, security review of PR 336, C1).
+        await page.pass(MovedTapGuard.afterMove);
         await tester.tap(find.text(l10n.p2pCommonDone));
         await page.pass(const Duration(milliseconds: 50));
         await page.until(TakeStep.readingOrderAgain);
@@ -466,6 +469,8 @@ void main() {
       // The robot's read at « Done » finds another description.
       page.coordinator.description = 'Revolut only.';
       page.hold();
+      // « Done » once its guard is over (#330, security review of PR 336, C1).
+      await page.pass(MovedTapGuard.afterMove);
       await tester.tap(find.text(l10n.p2pCommonDone));
       await page.pass(const Duration(milliseconds: 50));
       for (var i = 0; i < 40 && page.state is! TakePreparing; i++) {
@@ -508,7 +513,11 @@ void main() {
       page.coordinator.takenByAnother();
       await page.release();
       await page.waitFor(find.text(page.l10n.p2pOrderNotAvailable));
+      await page.settled();
       expect(page.steps, findsNothing);
+      // At this size « Take Order » and why stand whole in view, as before (#330, functional review of PR 336, C1).
+      expect(page.whole(find.text(page.l10n.p2pOrderNotAvailable)), isTrue);
+      expect(page.whole(page.takeOrder), isTrue);
       expect(
         find.descendant(
           of: find.byType(TakeOrderSection),
@@ -622,5 +631,126 @@ void main() {
         },
       );
     }
+  }
+
+  // « Done » of « Store your garage key » (security review of PR 336, C1): nothing to read, the external Garage Key, the reminder opens where the steps stood; taps repeated on a row of the steps or on its spinner, from the robot's read and on, never send the take before « Done »'s guard is over. The sizes where the review saw a take sent without the guard.
+  for (final (locale, width, height, scale) in const [
+    (Locale('en'), 360.0, 640.0, 1.0),
+    (Locale('en'), 360.0, 844.0, 1.3),
+    (Locale('en'), 390.0, 844.0, 1.3),
+    (Locale('fr'), 390.0, 640.0, 1.0),
+  ]) {
+    for (final target in const [0, 1, 2, 3, -1]) {
+      final aim = target < 0 ? 'the spinner' : 'row $target';
+      testWidgets(
+        '${locale.languageCode}, $width × $height ×$scale, nothing to read: taps on $aim never send the take before the guard of « Done »',
+        (tester) async {
+          final page = await _Page.start(tester, locale, description: null);
+          final take = await page.size(width, height, scale);
+          page.hold();
+          await tester.tapAt(take.center);
+          await page.pass(const Duration(milliseconds: 50));
+          await page.until(TakeStep.readingOrder);
+          final at = tester.getCenter(
+            target < 0
+                ? find.descendant(
+                    of: page.steps,
+                    matching: find.byType(CircularProgressIndicator),
+                  )
+                : find.byKey(TakeStepsCard.rowKey(target)),
+          );
+          await page.release();
+          var elapsed = Duration.zero;
+          Duration? opened;
+          Duration? sent;
+          var shown = false;
+          bool goneOn() =>
+              find.byType(TradeScreen).evaluate().isNotEmpty ||
+              (find.byType(TakeOrderSection).evaluate().isNotEmpty &&
+                  page.state is TakeConfirming) ||
+              page.takes() > 0;
+          // A tap every 50 ms for 3.5 s, the reminder's appearance and the take's start noted.
+          for (var i = 0; i < 70 && sent == null; i++) {
+            await tester.tapAt(at);
+            await page.pass(const Duration(milliseconds: 50));
+            elapsed += const Duration(milliseconds: 50);
+            final now = find.byType(StoreTokenDialog).evaluate().isNotEmpty;
+            if (now && !shown) opened = elapsed;
+            shown = now;
+            if (opened != null && goneOn()) sent = elapsed;
+          }
+          debugPrint(
+            'DONE ${locale.languageCode} $width × $height ×$scale, $aim at $at: reminder at $opened, take at $sent',
+          );
+          expect(opened, isNotNull);
+          if (sent case final went?) {
+            // The frames are 50 ms apart: the tap that took « Done » came at least the guard's delay less one frame after the reminder was seen.
+            expect(
+              went - (opened ?? Duration.zero),
+              greaterThanOrEqualTo(
+                MovedTapGuard.afterMove - const Duration(milliseconds: 50),
+              ),
+              reason: 'taken at $went, shown at $opened',
+            );
+          }
+          await page.close();
+        },
+      );
+    }
+  }
+
+  // After a step that fails, with a large text on a small phone (functional review of PR 336, C1): the page had scrolled far down the steps; while it still followed them, why the take did not happen is brought into view, its start at the top; once the user scrolled the page, nothing moves.
+  for (final locale in const [Locale('en'), Locale('fr')]) {
+    for (final (stage, at) in const [
+      ('the check', TakeStep.checkingOrder),
+      ('the read', TakeStep.readingOrder),
+    ]) {
+      testWidgets(
+        '${locale.languageCode}, 320 × 568, the text ×3, a failure at $stage: why is brought into view',
+        (tester) async {
+          final page = await _Page.start(tester, locale);
+          final take = await page.size(320, 568, 3);
+          page.hold();
+          await tester.tapAt(take.center);
+          await page.pass(const Duration(milliseconds: 50));
+          await page.until(at);
+          page.coordinator.takenByAnother();
+          await page.release();
+          final why = find.text(page.l10n.p2pOrderNotAvailable);
+          await page.waitFor(why);
+          await page.settled();
+          final line = tester.getRect(why);
+          final view = page.view();
+          debugPrint('WHY ${locale.languageCode} $stage: $line in $view');
+          expect(page.steps, findsNothing);
+          expect(line.top, greaterThanOrEqualTo(view.top - 0.5), reason: '$line in $view');
+          expect(line.top, lessThan(view.bottom), reason: '$line in $view');
+          await page.close();
+        },
+      );
+    }
+    testWidgets(
+      '${locale.languageCode}, 320 × 568, the text ×3, a failure after the user scrolled up: nothing moves',
+      (tester) async {
+        final page = await _Page.start(tester, locale);
+        final take = await page.size(320, 568, 3);
+        page.hold();
+        await tester.tapAt(take.center);
+        await page.pass(const Duration(milliseconds: 50));
+        await page.until(TakeStep.readingOrder);
+        // The user scrolls the page back to its top.
+        await tester.drag(page.list, const Offset(0, 4000));
+        await settle(tester);
+        expect(page.position.pixels, 0);
+        page.coordinator.takenByAnother();
+        await page.release();
+        await page.waitFor(
+          find.text(page.l10n.p2pOrderNotAvailable, skipOffstage: false),
+        );
+        await page.settled();
+        expect(page.position.pixels, 0);
+        await page.close();
+      },
+    );
   }
 }

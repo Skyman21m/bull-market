@@ -2379,8 +2379,7 @@ void main() {
 
         await tester.tap(find.text(l10n.p2pTakeOrder));
         await settle();
-        await tester.ensureVisible(find.text(l10n.p2pTakeOrder));
-        await settle();
+        // The steps in place of « Take Order », the page scrolled by itself to show them (#330).
         await capture('prise-attente-verification');
         await letGo();
         await capture('prise-attente-robot');

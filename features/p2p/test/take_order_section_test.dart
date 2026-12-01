@@ -1038,6 +1038,40 @@ void main() {
     });
   }
 
+  testWidgets(
+    'an open trade of the order found here, at the read or at the confirmation: its trade opens, and no step is said to run, the take sent by none (#330, functional review of PR 336, R6)',
+    (tester) async {
+      final found = Err<PreparedTake, TakeRefusal>(
+        TakeOrderAlreadyTraded(TradeScreenStatuses.record),
+      );
+      // At the read: no step done.
+      final take = _Take(prepared: [found]);
+      final (taken, _) = await _show(tester, await _order(), take: take);
+      await _press(tester);
+      expect(taken, [(TradeScreenStatuses.record, null)]);
+      expect(_marks(tester), List.filled(4, TakeStepMark.toCome));
+      expect(take.confirmed, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'an open trade of the order found at the confirmation: the steps as they were, none running (#330, functional review of PR 336, R6)',
+    (tester) async {
+      final take = _Take(prepared: [Ok(_readInternal)])
+        ..answers = [Err(TakeOrderAlreadyTraded(TradeScreenStatuses.record))];
+      final (taken, _) = await _show(tester, await _order(), take: take);
+      await _press(tester);
+      expect(take.confirmed, [_readInternal]);
+      expect(taken, [(TradeScreenStatuses.record, null)]);
+      expect(_marks(tester), [
+        TakeStepMark.done,
+        TakeStepMark.done,
+        TakeStepMark.toCome,
+        TakeStepMark.toCome,
+      ]);
+    },
+  );
+
   for (final (refusal, text) in <(Result<PreparedTake, TakeRefusal>, String)>[
     (const Err(TakeOrderGone()), 'This order is not available'),
     (

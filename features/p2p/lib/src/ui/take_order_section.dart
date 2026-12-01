@@ -84,6 +84,12 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
   /// The steps of the take, in place of « Take Order » while it runs (#330), whose place on the screen when the dialog opens it is given too.
   final _stepsKey = GlobalKey();
 
+  /// Why the last take did not happen, under the button: brought into view once after the steps go on a failure, while the page still followed them (#330, functional review of PR 336, C1).
+  final _problemKey = GlobalKey();
+
+  /// The rows of the steps last shown, `null` while « Take Order » is: kept for an open trade found on this device, which sends no take ([TakeStepRows.of]).
+  TakeStepRows? _shownRows;
+
   /// Where « Take Order » stood on the screen when it was last pressed, `null` when it was not laid out: the place a finger that taps again while the order is read taps, the page scrolling under it to show the steps (#330).
   Rect? _pressedAt;
 
@@ -186,6 +192,25 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
     await _send(cubit, prepared);
   }
 
+  /// Why the last take did not happen brought into view: its end, if it is below the view, then its start, if it is above it; « Take Order » when no line is laid out.
+  void _revealProblem() {
+    if (!mounted) return;
+    final shown = _problemKey.currentContext ?? _takeOrderKey.currentContext;
+    if (shown == null) return;
+    unawaited(
+      Scrollable.ensureVisible(
+        shown,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ),
+    );
+    unawaited(
+      Scrollable.ensureVisible(
+        shown,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      ),
+    );
+  }
+
   /// Whether [prepared] is still the read ready to send.
   static bool _stillReady(TakeOrderCubit cubit, PreparedTake prepared) =>
       switch (cubit.state) {
@@ -253,7 +278,8 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
       maxCodePoints: CoordinatorText.name,
     );
     // From the press to the trade's screen, the steps in place of the button, the read waiting for the user (the dialog, « Store your garage key ») included (#330).
-    final rows = TakeStepRows.of(state);
+    final rows = TakeStepRows.of(state, before: _shownRows);
+    _shownRows = rows;
     final Widget button = rows != null
         ? TakeStepsCard(key: _stepsKey, rows: rows, coordinator: coordinator)
         : TradeButton(
@@ -273,6 +299,7 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
         )
       else if (state case TakeIdle(:final problem?))
         _Line(
+          key: _problemKey,
           problem.toText(context, coordinator: coordinator),
           color: context.bull.error,
           live: true,
@@ -303,9 +330,13 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
       // A read as it comes, from a preparation: never again for the same read, whose « Retry » gives another state of it.
       listenWhen: (previous, current) =>
           current is TakeSent ||
-          (current is TakeReady && previous is! TakeReady),
+          (current is TakeReady && previous is! TakeReady) ||
+          (current is TakeIdle && current.problem != null && previous is! TakeIdle),
       listener: (_, state) {
         switch (state) {
+          // A step failed: the steps go, « Take Order » and why come back. While the page still followed the steps, why is brought into view once, its start at the top should it be taller than the view (a large text on a small phone, where the page had scrolled far down the steps); never once the user scrolled the page.
+          case TakeIdle() when TakeStepsCard.follows(_stepsKey):
+            WidgetsBinding.instance.addPostFrameCallback((_) => _revealProblem());
           case TakeSent(:final record, :final prepared):
             widget.onTaken(record, freshRobot: prepared?.freshRobot);
           case final TakeReady ready:
@@ -533,7 +564,7 @@ class _Line extends StatelessWidget {
   final Color? color;
   final bool live;
 
-  const _Line(this.text, {this.color, this.live = false});
+  const _Line(this.text, {super.key, this.color, this.live = false});
 
   @override
   Widget build(BuildContext context) => Semantics(

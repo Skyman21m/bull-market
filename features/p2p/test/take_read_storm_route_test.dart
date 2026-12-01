@@ -189,24 +189,26 @@ final class _Page {
 
   /// « Take Order » pressed at [at], then the dialog shown; with [storm], taps at [storm] every [every] ms from the press until the dialog shows, while the order is read and the page scrolls to show the steps (#330).
   ///
-  /// With [storm], the coordinator's answers are held for [reading], as over Tor, so that the steps are shown and the page scrolls before the dialog opens.
+  /// With [storm], the coordinator's answers are held for [reading], as over Tor, so that the steps are shown and the page scrolls before the dialog opens; unless [instant], where they are not held and the dialog can open before the steps are ever laid out.
   Future<void> open(
     Offset at, {
     Offset? storm,
     int every = 50,
     Duration reading = const Duration(milliseconds: 1500),
+    bool instant = false,
   }) async {
     final held = Completer<void>();
-    if (storm != null) coordinator.hold = held.future;
+    final holds = storm != null && !instant;
+    if (holds) coordinator.hold = held.future;
     await tester.tapAt(at);
     await tester.pump();
     for (var i = 0; i < 1200 && dialog.evaluate().isEmpty; i++) {
       if (storm != null && i > 0 && (i * 50) % every == 0) {
         await tester.tapAt(storm);
       }
-      if (i * 50 == reading.inMilliseconds) {
+      if (holds && i * 50 == reading.inMilliseconds) {
         // The steps shown in place of « Take Order », the page scrolled under the finger.
-        if (storm != null) {
+        {
           expect(find.byType(TakeStepsCard), findsOneWidget);
           expect(find.text(l10n.p2pTakeOrder), findsNothing);
         }
@@ -440,6 +442,64 @@ void main() {
         );
       }
     }
+  }
+
+  // A read that comes at once (security review of PR 336, R3): the dialog may open before the steps are ever laid out, and is then given « Take Order » itself as where the steps stood. Taps from the press, at its middle and near its top edge, every 50 ms and every 800 ms, then for 2 s once the dialog shows: never « Continue », no take.
+  for (final locale in const [Locale('en'), Locale('fr')]) {
+    testWidgets(
+      '${locale.languageCode}, 320 × 568 and 360 × 640, the text ×1 and ×2, a read that comes at once: taps where « Take Order » was pressed never take « Continue »',
+      (tester) async {
+        final page = await _Page.start(tester, locale);
+        final taken = <String>[];
+        final misplaced = <String>[];
+        for (final (width, height) in const [(320.0, 568.0), (360.0, 640.0)]) {
+          for (final scale in const [1.0, 2.0]) {
+            for (final (place, every) in const [
+              (_Place.middle, 50),
+              (_Place.top, 800),
+            ]) {
+              final size =
+                  '${locale.languageCode} $width × $height ×$scale, at once, ${place.name} every $every ms';
+              final take = await page.size(width, height, scale);
+              final at = place.of(take);
+              await page.open(take.center, storm: at, every: every, instant: true);
+              final shown = tester.widget<TakeReadDialog>(page.dialog.last);
+              final given = shown.takeOrderAt;
+              if (given == null ||
+                  (given.topLeft - take.topLeft).distance >= 1 ||
+                  (given.bottomRight - take.bottomRight).distance >= 1) {
+                misplaced.add('$size: given $given for $take');
+              }
+              debugPrint('PLACE $size: ${page.place(take)}');
+              for (var t = 0; t <= 2000; t += 50) {
+                if (t % every == 0) await tester.tapAt(at);
+                await page.pass(const Duration(milliseconds: 50));
+                if (find.byType(StoreTokenDialog).evaluate().isNotEmpty) {
+                  taken.add('$size: « Continue » taken at $t ms');
+                  Navigator.of(
+                    tester.element(find.byType(StoreTokenDialog).last),
+                  ).pop(false);
+                  await settle(tester);
+                  break;
+                }
+              }
+              expect(page.takes(), 0, reason: size);
+              await page.giveUp();
+              expect(page.takes(), 0, reason: size);
+              tester.platformDispatcher.textScaleFactorTestValue = 1;
+              tester.view.physicalSize = const Size(390 * 3, 3200 * 3);
+              await settle(tester);
+            }
+          }
+        }
+        for (final line in taken) {
+          debugPrint('TAKEN $line');
+        }
+        expect(taken, isEmpty);
+        expect(misplaced, isEmpty);
+        await page.close();
+      },
+    );
   }
 
   // Where « Continue » stood over « Take Order » (security review of #319, C4: French, 568 high, text ×3): it still goes on, once its guard's delay is over, at a tap outside where « Take Order » stood.

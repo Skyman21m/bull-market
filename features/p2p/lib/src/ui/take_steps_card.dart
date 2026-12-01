@@ -50,8 +50,10 @@ final class TakeStepRows {
   /// - While the order is read ([TakePreparing]), the row of its step runs, those before it are done: a robot kept from a read given up (#324) builds nothing, its row to come until the order is read, then done, the robot being there.
   /// - While the read waits for the user ([TakeReady]: the dialog before the take, « Store your garage key », « Retry » of the price), the first three rows are done and none runs.
   /// - While the take is confirmed ([TakeConfirming]), the third row runs again while the robot reads the order again, said so, then the fourth while the take is sent.
-  /// - Once the take is sent ([TakeSent]), the fourth row runs until the trade's screen is shown, as « Take Order » stayed busy then.
-  static TakeStepRows? of(TakeOrderState state) => switch (state) {
+  /// - Once the take is sent ([TakeSent] with its read), the fourth row runs until the trade's screen is shown, as « Take Order » stayed busy then.
+  /// - An open trade of the order found on this device ([TakeSent] without a read, `TakeOrderAlreadyTraded`): no take is sent, its trade is opened; the rows [before] stay as they were shown, none running (#330, functional review of PR 336, R6).
+  static TakeStepRows? of(TakeOrderState state, {TakeStepRows? before}) =>
+      switch (state) {
     TakeIdle() => null,
     TakePreparing(:final step, :final slow, :final changed) => _at(
       step ?? TakeStep.checkingOrder,
@@ -63,6 +65,10 @@ final class TakeStepRows {
       step ?? TakeStep.readingOrderAgain,
       slow: slow,
       changed: false,
+    ),
+    TakeSent(prepared: null) => TakeStepRows._(
+      running: null,
+      done: before?.done ?? 0,
     ),
     TakeSent() => const TakeStepRows._(running: 3, done: 3),
   };
@@ -142,6 +148,12 @@ class TakeStepsCard extends StatefulWidget {
 
   /// The row of [index], from 0.
   static ValueKey<String> rowKey(int index) => ValueKey('take-step-row-$index');
+
+  /// Whether the card that [key] holds is shown and the page still follows it: the user has not scrolled the page since it appeared.
+  static bool follows(GlobalKey key) => switch (key.currentState) {
+    final _TakeStepsCardState card => card._follow,
+    _ => false,
+  };
 
   @override
   State<TakeStepsCard> createState() => _TakeStepsCardState();
