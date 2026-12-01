@@ -108,10 +108,11 @@ String _landing(WidgetTester tester, Offset at, P2pLocalizations l10n) {
   );
   if (on(find.byKey(TakeReadDialog.continueButton))) return 'Continue';
   if (on(goBack)) return 'Go back';
-  final frame = find
-      .ancestor(of: find.byType(TakeReadDialog), matching: find.byType(Dialog))
+  // The dialog's own surface, not the whole room `Dialog` lays it out in.
+  final surface = find
+      .ancestor(of: find.byType(TakeReadDialog), matching: find.byType(Material))
       .first;
-  if (on(frame)) return 'content';
+  if (on(surface)) return 'content';
   return 'barrier';
 }
 
@@ -235,6 +236,11 @@ void main() {
                 await pass(const Duration(milliseconds: 50));
               }
               expect(dialog, findsOneWidget, reason: size);
+              final surfaceRect = tester.getRect(
+                find
+                    .ancestor(of: dialog, matching: find.byType(Material))
+                    .first,
+              );
               final landings = <String>[];
               for (var i = 0; i < 40 && dialog.evaluate().isNotEmpty; i++) {
                 landings.add(_landing(tester, at, l10n));
@@ -247,7 +253,7 @@ void main() {
                 );
               }
               debugPrint(
-                'STORM ${locale.languageCode} $size: Take Order at $at, ${landings.toSet().join(', ')} (${landings.length} taps)${dialog.evaluate().isEmpty ? ', the dialog gone' : ''}',
+                'STORM ${locale.languageCode} $size: Take Order at $at, the dialog $surfaceRect: ${landings.toSet().join(', ')} (${landings.length} taps)${dialog.evaluate().isEmpty ? ', the dialog gone' : ''}',
               );
               expect(landings, isNot(contains('Continue')), reason: size);
               expect(takes(), 0, reason: size);
