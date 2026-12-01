@@ -97,8 +97,10 @@ List<RobotIdentity> _robots() {
 
 /// Where a tap at [at] lands while the dialog is shown.
 String _landing(WidgetTester tester, Offset at, P2pLocalizations l10n) {
+  // While a dialog closes and the next opens, the newest, on top, is the one a tap reaches.
   bool on(Finder finder) =>
-      finder.evaluate().isNotEmpty && tester.getRect(finder).contains(at);
+      finder.evaluate().isNotEmpty &&
+      tester.getRect(finder.last).contains(at);
   final goBack = find.ancestor(
     of: find.descendant(
       of: find.byType(TakeReadDialog),
@@ -106,17 +108,18 @@ String _landing(WidgetTester tester, Offset at, P2pLocalizations l10n) {
     ),
     matching: find.byType(TradeButton),
   );
-  // While a dialog closes and the next opens, the newest, on top, is the one a tap reaches.
-  if (on(find.byKey(TakeReadDialog.continueButton).last)) return 'Continue';
-  if (on(goBack.last)) return 'Go back';
+  if (on(find.byKey(TakeReadDialog.continueButton))) return 'Continue';
+  if (on(goBack)) return 'Go back';
   // The dialog's own surface, not the whole room `Dialog` lays it out in.
-  final surface = find
-      .ancestor(
-        of: find.byType(TakeReadDialog).last,
-        matching: find.byType(Material),
-      )
-      .first;
-  if (on(surface)) return 'content';
+  final shown = find.byType(TakeReadDialog);
+  if (shown.evaluate().isNotEmpty &&
+      on(
+        find
+            .ancestor(of: shown.last, matching: find.byType(Material))
+            .first,
+      )) {
+    return 'content';
+  }
   return 'barrier';
 }
 
