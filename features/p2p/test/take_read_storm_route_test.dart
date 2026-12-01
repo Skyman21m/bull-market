@@ -480,6 +480,21 @@ void main() {
             of: page.dialog,
             matching: find.text('Revolut only, no notes in the transfer.'),
           );
+          // The content is given at least its smallest height in the dialog: never a band of a few points.
+          final box = tester.getRect(
+            find
+                .ancestor(of: page.dialog, matching: find.byType(Material))
+                .first,
+          );
+          final content = tester.getRect(
+            find
+                .ancestor(of: description, matching: find.byType(Scrollable))
+                .first,
+          );
+          expect(
+            content.intersect(box).height,
+            greaterThanOrEqualTo(TakeReadDialog.minContent),
+          );
           // The title at the top of the dialog, in view; the description brought into view and read whole.
           final title = find.descendant(
             of: page.dialog,
@@ -494,9 +509,6 @@ void main() {
           );
           await settle(tester);
           expect(tester.getRect(description).bottom, lessThanOrEqualTo(height));
-          debugPrint(
-            'LANDSCAPE ${locale.languageCode} $width × $height ×3: dialog ${tester.getRect(find.ancestor(of: page.dialog, matching: find.byType(Material)).first)}, description ${tester.getRect(description)}, Take Order $take',
-          );
           // « Go back » and « Continue » reached by scrolling, « Continue » taken once its guard's delay is over, at a place where « Take Order » did not stand.
           final goBack = find.descendant(
             of: page.dialog,
@@ -543,6 +555,24 @@ void main() {
           final page = await _Page.start(tester, locale);
           final take = await page.size(width, height, 3);
           await page.open(take.center);
+          // The content keeps at least its smallest height above the buttons.
+          final content = tester.getRect(
+            find
+                .ancestor(
+                  of: find.descendant(
+                    of: page.dialog,
+                    matching: find.text(
+                      'Revolut only, no notes in the transfer.',
+                    ),
+                  ),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+          expect(
+            content.height,
+            greaterThanOrEqualTo(TakeReadDialog.minContent),
+          );
           for (final button in [
             find.byKey(TakeReadDialog.continueButton),
             find.descendant(

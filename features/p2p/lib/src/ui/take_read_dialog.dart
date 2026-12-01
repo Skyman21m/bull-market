@@ -273,7 +273,7 @@ class TakeReadDialog extends StatelessWidget {
   }
 }
 
-/// « Continue » kept from a tap while a finger on it touched down where « Take Order » stood ([TakeReadDialog.continueTakes]): every touch on the button is read as it lands, one per pointer, before the button sees its tap, and forgotten once no finger is left on it (#328); a press with no touch (a screen reader's action, a key) has none, and is taken.
+/// « Continue » kept from a tap while a finger on it touched down where « Take Order » stood ([TakeReadDialog.continueTakes]): every touch on the button is read as it lands, one per pointer, before the button sees its tap, and forgotten once it ends (#328); a press with no touch (a screen reader's action, a key) has none, and is taken.
 class _AwayFrom extends StatefulWidget {
   final Rect? takeOrderAt;
   final Widget Function(
@@ -289,20 +289,8 @@ class _AwayFrom extends StatefulWidget {
 }
 
 class _AwayFromState extends State<_AwayFrom> {
-  /// Where each finger on the button touched down, by pointer, kept until every finger on it is lifted: the finger whose end gives the tap included, and one lifted while another stays (#328).
+  /// Where each finger on the button touched down, by pointer, while it is down: the finger whose end gives the tap included (#328).
   final Map<int, Offset> _downs = {};
-
-  /// The fingers of [_downs] already lifted.
-  final Set<int> _ended = {};
-
-  /// [pointer] lifted or cancelled: the touches are forgotten once no finger is left on the button.
-  void _end(int pointer) {
-    _ended.add(pointer);
-    if (_downs.keys.every(_ended.contains)) {
-      _downs.clear();
-      _ended.clear();
-    }
-  }
 
   VoidCallback? _away(VoidCallback? onPressed) => onPressed == null
       ? null
@@ -325,8 +313,9 @@ class _AwayFromState extends State<_AwayFrom> {
   Widget build(BuildContext context) => Listener(
     onPointerDown: (event) => _downs[event.pointer] = event.position,
     // The tap is decided after every listener has seen its end: the touch is forgotten once that is done, so that a later press with no touch is not taken for it.
-    onPointerUp: (event) => scheduleMicrotask(() => _end(event.pointer)),
-    onPointerCancel: (event) => _end(event.pointer),
+    onPointerUp: (event) =>
+        scheduleMicrotask(() => _downs.remove(event.pointer)),
+    onPointerCancel: (event) => _downs.remove(event.pointer),
     child: widget.builder(context, _away),
   );
 }
