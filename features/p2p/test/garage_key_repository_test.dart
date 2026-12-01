@@ -159,6 +159,37 @@ void main() {
     );
 
     test(
+      'the note of the words activates the keys up to the number it read, one after the other as « New key », selecting none, and never goes back (#81)',
+      () async {
+        final database = memory();
+        final repository = repositoryOver(database);
+        expect(
+          await repository.keyring(mainnet),
+          isA<Ok<GarageKeyring, P2pFailure>>(),
+        );
+        expect(await selectionsOf(database), ['mainnet 0']);
+        expect(await repository.activateUpTo(mainnet, 2), isOk(2));
+        expect(
+          keyOf(await repository.derived(mainnet, 1)).key.revealBech32(),
+          abandonMainnet1,
+        );
+        expect(
+          keyOf(await repository.derived(mainnet, 2)).key.revealBech32(),
+          abandonMainnet2,
+        );
+        // The key of new trades stays the one the user chose.
+        expect(await selectionsOf(database), ['mainnet 0']);
+        expect(keyOf(await repository.forNewTrade(mainnet)).index, 0);
+        // A lower number, or the same: nothing.
+        expect(await repository.activateUpTo(mainnet, 1), isOk(2));
+        expect(await repository.activateUpTo(mainnet, 2), isOk(2));
+        expect(await countOf(database, 'derived_garage_keys'), 3);
+        expect(maxKeysActivatedAtOnce, 32);
+      },
+      timeout: slow,
+    );
+
+    test(
       '« New key » activates the next index, one at a time, and new trades take the highest key only',
       () async {
         final repository = repositoryOver(memory());

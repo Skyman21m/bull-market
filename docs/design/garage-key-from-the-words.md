@@ -157,6 +157,14 @@ As the RoboSats note gives, from a Garage Key, its last robot, this note gives, 
 
   The Dart code pins these vectors byte for byte, the wrap and its labelled randomness included.
 
+**As the first half of step 5 built it.** The note is read and written on the coordinators' relays as above (`WordsNoteSync`), with these points of its own:
+
+- Step 5 is cut in two pull requests: this one reads, keeps and writes; the bindings written again from the links, the reads of robots marked open and the rest of « What a link does on a device » come with the next one, with its own security review. Until then a link read binds nothing, asks no coordinator anything, and does not keep a new trade off its robot; schema 12 is whole already (`words_note_links`, `words_note_readings`, and #297's trigger).
+- A link read is kept with the identity its own note gave its handle, one row per link and identity, so that a handle two notes give two identities names nobody, as within one note; a later note carries every link read that has an identity, and both identities of such a handle.
+- The key n of a note is activated as « New internal Garage Key » activates keys, each derived and recorded, but without selecting it: the key of new trades stays the one the user chose (a choice of this pull request, to be confirmed). The keys are contiguous in the book, so a reading activates at most 32 keys above the highest; the number read is kept apart (`key_index`, only up) and every note written carries it, so an absurd number costs 32 derivations per reading and loses nothing.
+- A relay that answers more than the 100 events asked counts as one that did not answer, and its events are not read; the events of a relay are read in an isolate killed after 20 seconds, within the reading's own 96.
+- The opening's rule « changed or seven days » compares the SHA-256 of the note's tags, under a label of its own, with that of the last write a strict majority of the relays accepted; a write fewer relays accepted is written again at the next opening.
+
 ## 5. First launch and restore
 
 - **First opening of the Garage with a wallet.** The same path as a restore, since the app cannot tell a first install from a reinstall: the key note is read in the background, key 0 and its robot 0 are shown. No wizard, no backup alert. Until a trade, nothing reaches a coordinator but the readings of the notes on its relay and the lookups of § 5 (below): robot 0 of key 0 at the first showing of the P2P tab, then any robot the Garage shows two seconds that no note names.

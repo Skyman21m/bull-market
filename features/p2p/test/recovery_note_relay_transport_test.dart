@@ -207,7 +207,61 @@ void main() {
     final read = await transport().readOnOwnSession(fake.url, filters);
     expect(read.complete, isFalse);
     expect(read.label, 'closedByRelay');
+    // The prefix of the relay's message, as a fixed word (#81); the label of the log line stays.
+    expect(read.closedBecause, NostrRelayRefusalReason.authRequired);
   });
+
+  test(
+    'a read may lower the bound of events to what its filter asks (#81): exactly that many, whole; one more, cut; never above the transport\'s own',
+    () async {
+      final one = [filters.first];
+      final whole = await relay(_Behaviour.answer)
+        ..events = List.filled(100, event);
+      final read = await transport().readOnOwnSession(
+        whole.url,
+        one,
+        maxEvents: 100,
+      );
+      expect(read.complete, isTrue);
+      expect(read.events, hasLength(100));
+      final over = await relay(_Behaviour.answer)
+        ..events = List.filled(101, event);
+      final cut = await transport().readOnOwnSession(
+        over.url,
+        one,
+        maxEvents: 100,
+      );
+      expect(cut.complete, isFalse);
+      expect(cut.label, 'tooManyEvents');
+      expect(cut.events, hasLength(100));
+      final above = await relay(_Behaviour.answer)
+        ..events = List.filled(maxRelayReadEvents + 1, event);
+      final clamped = await transport().readOnOwnSession(
+        above.url,
+        one,
+        maxEvents: maxRelayReadEvents * 2,
+      );
+      expect(clamped.complete, isFalse);
+      expect(clamped.events, hasLength(maxRelayReadEvents));
+    },
+  );
+
+  test(
+    'a publication refused says why from the prefix of the relay\'s message, never its text, and its log line stays « refused »',
+    () async {
+      for (final (message, reason) in [
+        ('auth-required: we only accept events from registered users', NostrRelayRefusalReason.authRequired),
+        ('pow: difficulty 8 is less than 20', NostrRelayRefusalReason.proofOfWork),
+        ('restricted: not allowed', NostrRelayRefusalReason.restricted),
+        ('blocked: no', NostrRelayRefusalReason.other),
+      ]) {
+        final fake = await relay(_Behaviour.answer)..refusal = message;
+        final outcome = await transport().publishOnOwnSession(fake.url, note);
+        expect(outcome, NostrRelayRefused(reason), reason: message);
+        expect(outcome.label, 'refused');
+      }
+    },
+  );
 
   test(
     'messages of other subscriptions, notices, binary and over-long messages are ignored',
@@ -480,6 +534,9 @@ final class _NoteRelay {
   final Completer<void> closed = Completer<void>();
   List<Object?> events = [];
 
+  /// When set, every event published is refused with this message.
+  String? refusal;
+
   _NoteRelay._(this._server, this._behaviour) {
     _server.listen(_serve);
   }
@@ -507,7 +564,7 @@ final class _NoteRelay {
         switch (message[0]) {
           case 'EVENT':
             final id = (message[1] as Map<String, Object?>)['id'];
-            socket.add(jsonEncode(['OK', id, true, '']));
+            socket.add(jsonEncode(['OK', id, refusal == null, refusal ?? '']));
           case 'REQ':
             final id = message[1] as String;
             void send(Object? event) =>
