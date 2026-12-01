@@ -13,7 +13,9 @@ import 'package:p2p/p2p.dart';
 import 'package:p2p/src/domain/garage_key_fingerprint.dart';
 import 'package:p2p/src/domain/p2p_failure.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
+import 'package:p2p/src/domain/trade/make_price_check.dart';
 import 'package:p2p/src/domain/trade/take_changes.dart';
+import 'package:p2p/src/domain/trade/taken_price_check.dart';
 import 'package:p2p/src/domain/trade/trade_take.dart';
 import 'package:p2p/src/domain/trade_record.dart';
 import 'package:p2p/src/domain/usecases/fetch_coordinator_info_usecase.dart';
@@ -25,6 +27,7 @@ import 'package:p2p/src/ui/take_read_dialog.dart';
 import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
 import 'package:p2p/src/ui/widgets/no_robot_dialog.dart';
 import 'package:p2p/src/ui/widgets/order_detail_row.dart';
+import 'package:p2p/src/ui/widgets/price_check_lines.dart';
 import 'package:p2p/src/ui/widgets/store_token_dialog.dart';
 import 'package:robosats/robosats.dart';
 
@@ -56,6 +59,9 @@ late PreparedTake _readInternal;
 final class _Take {
   /// The amounts of the preparations asked, in order.
   final List<TakeAmount?> amounts = [];
+
+  /// The taker fees the page showed, handed to each preparation, in order (review of #319, C3).
+  final List<double?> shownFees = [];
   final List<PreparedTake> confirmed = [];
   final List<PreparedTake> abandoned = [];
   int abandonedOrders = 0;
@@ -76,8 +82,9 @@ final class _Take {
     : prepared = prepared ?? [Ok(_read)];
 
   TakeCalls get calls => TakeCalls(
-    prepare: (shown, {required network, amount, onStep, garageRobot}) async {
+    prepare: (shown, {required network, amount, onStep, garageRobot, shownTakerFee}) async {
       amounts.add(amount);
+      shownFees.add(shownTakerFee);
       preparingSteps.forEach(onStep ?? (_) {});
       final waiting = preparing;
       if (waiting != null) return waiting.future;
@@ -100,6 +107,7 @@ Future<PublicOrder> _order({
   int type = 1,
   bool range = false,
   int currency = 2,
+  String paymentMethod = 'Revolut Instant SEPA',
 }) async => (await parseOrders([
   bookOrder(
     id: 42,
@@ -108,6 +116,7 @@ Future<PublicOrder> _order({
     amount: range ? null : 100,
     minAmount: range ? 50 : null,
     maxAmount: range ? 200 : null,
+    paymentMethod: paymentMethod,
   ),
 ])).single;
 
@@ -453,6 +462,8 @@ void main() {
             take: take,
           );
           await _press(tester);
+          // The barrier is inert for a moment once the dialog shows (review of #319, R6).
+          await tester.pump(MovedTapGuard.afterMove);
           switch (exit) {
             case 'its « Go back »':
               await tester.tap(_dialogBack);
@@ -1092,6 +1103,264 @@ void main() {
     }
   });
 
+  group('the review of #319', () {
+    /// The take's cubit over [calls], the Bull wallet's price read by [rate] for each read (« Retry » included), in turn; the last one stays.
+    TakeOrderCubit priced(
+      PublicOrder order,
+      TakeCalls calls,
+      HasGarageKey keys,
+      List<P2pWalletBitcoinRate> rates,
+    ) => TakeOrderCubit(
+      order,
+      RobosatsNetwork.mainnet,
+      calls,
+      keys,
+      checkPrice: (network, currency, coordinatorPrice) async =>
+          MakePriceCheck.of(
+            currency: currency,
+            coordinatorPrice: coordinatorPrice,
+            wallet: rates.length > 1 ? rates.removeAt(0) : rates.single,
+          ),
+    );
+
+    testWidgets(
+      'the taker fee the page showed is handed to the preparation, none when it showed none (C3)',
+      (tester) async {
+        final take = _Take(prepared: [Ok(_readInternal)]);
+        await _show(tester, await _order(), take: take, withFees: true);
+        await _press(tester);
+        final none = _Take(prepared: [Ok(_readInternal)]);
+        await _show(tester, await _order(), take: none);
+        await _press(tester);
+        expect(take.shownFees, [0.00175]);
+        expect(none.shownFees, [null]);
+      },
+    );
+
+    testWidgets(
+      'a taker fee read otherwise than the page\'s: the dialog says it, the old fee struck through, the new one marked (C3)',
+      (tester) async {
+        final order = await _order();
+        final dearer = await preparedTake(
+          fee: 0.004,
+          externalKey: false,
+          takeChanges: [TakeChangedFromShown(TakeTerm.takerFee, order)],
+        );
+        final take = _Take(prepared: [Ok(dearer)]);
+        await _show(tester, order, take: take, withFees: true);
+        await _press(tester);
+        expect(_dialog, findsOneWidget);
+        final block = find.byKey(TakeReadDialog.changeBlock);
+        expect(
+          find.descendant(of: block, matching: find.text('Taker fee')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: block, matching: find.text('0.175%')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: block, matching: find.text('0.400%')),
+          findsOneWidget,
+        );
+        expect(take.confirmed, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'payment methods of free text changed: both drawn as they are compared, never the same line (C1)',
+      (tester) async {
+        final order = await _order(
+          paymentMethod: 'Revolut Instant SEPA same-day',
+        );
+        final read = _withChanges(
+          await preparedTake(
+            externalKey: false,
+            changes: {'payment_method': 'Revolut Instant SEPA cash-by-mail'},
+          ),
+          [TakeChangedFromShown(TakeTerm.paymentMethods, order)],
+        );
+        await _show(tester, order, take: _Take(prepared: [Ok(read)]));
+        await _press(tester);
+        final block = find.byKey(TakeReadDialog.changeBlock);
+        expect(
+          find.descendant(
+            of: block,
+            matching: find.text('Revolut Instant SEPA same-day'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: block,
+            matching: find.text('Revolut Instant SEPA cash-by-mail'),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'a description taken away between two reads: said changed, the old one struck through, and « Continue » waited for (R2)',
+      (tester) async {
+        final without = await preparedTake(externalKey: false);
+        final take = _Take(prepared: [Ok(_read), Ok(without)])
+          ..answers = [const Err(TakeOrderChanged())];
+        await _show(tester, await _order(), take: take);
+        await _press(tester);
+        await _continue(tester);
+        await _done(tester);
+        expect(_dialog, findsOneWidget);
+        final block = find.byKey(TakeReadDialog.changeBlock);
+        expect(
+          find.descendant(of: block, matching: find.text('Order description')),
+          findsOneWidget,
+        );
+        final old = tester.widget<Text>(
+          find.descendant(of: block, matching: find.text(_description)),
+        );
+        expect(old.style?.decoration, TextDecoration.lineThrough);
+        expect(take.confirmed, [_read]);
+      },
+    );
+
+    for (final (width, height) in const [(320.0, 568.0), (320.0, 640.0)]) {
+      for (final scale in const [1.0, 2.0, 3.0]) {
+        testWidgets(
+          '$width × $height ×$scale, the longest description, an alert and three changes: « Go back » and « Continue » in view at the opening, nothing cut (C1)',
+          (tester) async {
+            final order = await _order();
+            final read = _withChanges(_readLong, [
+              TakeChangedFromShown(TakeTerm.premium, order),
+              TakeChangedFromShown(TakeTerm.sats, order),
+              TakeChangedFromShown(TakeTerm.paymentMethods, order),
+            ]);
+            final take = _Take(prepared: [Ok(read)]);
+            await _show(
+              tester,
+              order,
+              take: take,
+              size: Size(width, height),
+              textScale: scale,
+              cubit: (calls, keys) => priced(order, calls, keys, [
+                P2pWalletRateRead(70000),
+              ]),
+            );
+            await _reveal(tester, _takeButton);
+            await tester.tap(_takeButton);
+            await settle(tester);
+            expect(find.byKey(TakeReadDialog.priceAlert), findsOneWidget);
+            expect(tester.takeException(), isNull);
+            final screen = Offset.zero & Size(width, height);
+            for (final button in [_dialogBack, _continueButton]) {
+              final rect = tester.getRect(button);
+              expect(
+                screen.contains(rect.topLeft) &&
+                    screen.contains(rect.bottomRight - const Offset(1, 1)),
+                isTrue,
+                reason: '$button at $rect',
+              );
+            }
+            await _continue(tester);
+            await _done(tester);
+            expect(take.confirmed, [read]);
+          },
+        );
+      }
+    }
+
+    testWidgets(
+      '« Hide details » folds the explanation and « Continue » moves up: a tap there at once is ignored, the next after the delay goes on (C1)',
+      (tester) async {
+        final order = await _order();
+        final take = _Take(prepared: [Ok(_readInternal)]);
+        await _show(
+          tester,
+          order,
+          take: take,
+          cubit: (calls, keys) =>
+              priced(order, calls, keys, [P2pWalletRateRead(70000)]),
+        );
+        await _press(tester);
+        await tester.pump(MovedTapGuard.afterMove);
+        final toggle = find.byKey(TakeReadDialog.priceDetailToggle);
+        await tester.tap(toggle);
+        await tester.pump();
+        await tester.pump(MovedTapGuard.afterMove);
+        final open = tester.getCenter(_continueButton);
+        await tester.tap(toggle);
+        await tester.pump();
+        await tester.pump();
+        final folded = tester.getCenter(_continueButton);
+        expect(folded.dy, lessThan(open.dy));
+        await tester.tapAt(folded);
+        await tester.pump();
+        await settle(tester);
+        expect(_dialog, findsOneWidget);
+        expect(take.confirmed, isEmpty);
+        await _continue(tester);
+        expect(take.confirmed, [_readInternal]);
+      },
+    );
+
+    testWidgets(
+      '« Price not checked » alone, « Retry » back within the threshold: the gap to the Bull price, « Continue » still waited for (C2)',
+      (tester) async {
+        final order = await _order();
+        final take = _Take(prepared: [Ok(_readInternal)]);
+        final rates = <P2pWalletBitcoinRate>[
+          const P2pWalletRateUnavailable(),
+          P2pWalletRateRead(TakenPriceCheck.coordinatorPrice(
+                _readInternal.terms,
+              ) ??
+              0),
+        ];
+        await _show(
+          tester,
+          order,
+          take: take,
+          cubit: (calls, keys) => priced(order, calls, keys, rates),
+        );
+        await _press(tester);
+        expect(find.text('Price not checked'), findsOneWidget);
+        await tester.tap(find.byKey(PriceCheckLines.retryButton));
+        await settle(tester);
+        expect(_dialog, findsOneWidget);
+        expect(find.text('Price not checked'), findsNothing);
+        expect(find.byKey(PriceCheckLines.gapRow), findsOneWidget);
+        expect(find.text('Gap to the Bull price (indicative)'), findsOneWidget);
+        expect(take.confirmed, isEmpty);
+        await _continue(tester);
+        expect(take.confirmed, [_readInternal]);
+      },
+    );
+
+    testWidgets(
+      'a tap beside the dialog as it shows is ignored: the read kept; after the delay it is « Go back » (R6)',
+      (tester) async {
+        final take = _Take();
+        final (_, cubit) = await _show(tester, await _order(), take: take);
+        await _reveal(tester, _takeButton);
+        await tester.tap(_takeButton);
+        await tester.pump();
+        await tester.pump();
+        expect(_dialog, findsOneWidget);
+        await tester.tapAt(const Offset(4, 4));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(_dialog, findsOneWidget);
+        expect(take.abandoned, isEmpty);
+        expect(cubit.state, isA<TakeReady>());
+        await tester.pump(MovedTapGuard.afterMove);
+        await tester.tapAt(const Offset(4, 4));
+        await settle(tester);
+        expect(_dialog, findsNothing);
+        expect(take.abandoned, [_read]);
+        expect(take.confirmed, isEmpty);
+      },
+    );
+  });
+
   group('the Garage\'s robot (#251)', () {
     testWidgets(
       'the Garage\'s robot read before the preparation, and handed to it',
@@ -1125,6 +1394,7 @@ void main() {
                     amount,
                     onStep,
                     garageRobot,
+                    shownTakerFee,
                   }) async {
                     events.add('prepare ${garageRobot?.accountIndex}');
                     return Ok(_read);
@@ -1156,7 +1426,7 @@ void main() {
           RobosatsNetwork.mainnet,
           TakeCalls(
             prepare:
-                (shown, {required network, amount, onStep, garageRobot}) async {
+                (shown, {required network, amount, onStep, garageRobot, shownTakerFee}) async {
                   events.add('prepare');
                   return Ok(_read);
                 },

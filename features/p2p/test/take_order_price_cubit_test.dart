@@ -341,6 +341,57 @@ void main() {
     );
 
     test(
+      'the preparation gone at the confirmation, read again with another description: said changed, and waited for (review of #319, R2, S8)',
+      () async {
+        final first = await preparedTake(description: 'Revolut only.');
+        final again = await preparedTake(description: 'Pay first.');
+        take
+          ..prepared = [Ok(first), Ok(again)]
+          ..answer = () => const Err(TakePreparationGone());
+        await cubit.take();
+        await cubit.confirm();
+        final state = cubit.state as TakeReady;
+        expect(identical(state.prepared, again), isTrue);
+        expect(state.orderChanged, isFalse);
+        expect(state.changes, [
+          TakeChangedFromRead(TakeTerm.description, first),
+        ]);
+        expect(state.somethingToRead, isTrue);
+        expect(take.confirmed, [first]);
+      },
+    );
+
+    test(
+      'the order changed at the confirmation by its description alone: the change listed, never an empty « The order changed. » (review of #319, R2, S9)',
+      () async {
+        final first = await preparedTake(description: 'Revolut only.');
+        final again = await preparedTake(description: 'Pay first.');
+        take
+          ..prepared = [Ok(first), Ok(again)]
+          ..answer = () => const Err(TakeOrderChanged());
+        await cubit.take();
+        await cubit.confirm();
+        final state = cubit.state as TakeReady;
+        expect(state.orderChanged, isTrue);
+        expect(state.changes, [
+          TakeChangedFromRead(TakeTerm.description, first),
+        ]);
+      },
+    );
+
+    test(
+      'the taker fee the page showed is handed to each preparation, a preparation made again included (review of #319, C3)',
+      () async {
+        take
+          ..prepared = [Ok(read), Ok(read)]
+          ..answer = () => const Err(TakePreparationGone());
+        await cubit.take(shownTakerFee: 0.00175);
+        await cubit.confirm();
+        expect(take.shownFees, [0.00175, 0.00175]);
+      },
+    );
+
+    test(
       'a comparison never stops the take: « Continue » sends it, red or not checked',
       () async {
         prices.rate = const P2pWalletRateUnavailable();
@@ -455,11 +506,13 @@ final class _Take {
   Result<TakeOutcome, TakeRefusal> Function()? answer;
   final List<PreparedTake> confirmed = [];
   final List<PreparedTake> abandoned = [];
+  final List<double?> shownFees = [];
 
   _Take(this.prepared);
 
   TakeCalls get calls => TakeCalls(
-    prepare: (shown, {required network, amount, onStep, garageRobot}) async {
+    prepare: (shown, {required network, amount, onStep, garageRobot, shownTakerFee}) async {
+      shownFees.add(shownTakerFee);
       final waiting = preparing;
       if (waiting != null) {
         preparing = null;

@@ -12,6 +12,7 @@ import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/repositories/robot_binding_repository.dart';
 import 'package:p2p/src/ui/unlisted_order_screen.dart';
 import 'package:p2p/src/ui/search_order_dialog.dart';
+import 'package:p2p/src/ui/take_read_dialog.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/testing.dart';
 import 'package:robosats/robosats.dart';
@@ -19,7 +20,6 @@ import 'package:secrets/secrets.dart' show Secrets;
 import 'package:secrets/testing.dart';
 
 import 'support/harness.dart';
-import 'support/take_steps.dart';
 import 'support/signed_bodies.dart';
 import 'support/trade_harness.dart' show HarnessKeys, TradeHarness, tradeKey;
 
@@ -225,7 +225,10 @@ final class _Journey {
   /// « Take Order »: nothing to read (a protected order's description is hidden from a robot that takes no part in it), so « Store your garage key » at once, and « Done » (#319).
   Future<void> take() async {
     await tap(find.text(l10n.p2pTakeOrder));
-    await passReadStep(tester, find.text(l10n.p2pCommonDone), advance: advance);
+    await waitFor(find.text(l10n.p2pCommonDone));
+    await settle(tester);
+    // Nothing to read: no dialog before the take was ever shown (functional review of #319, R4).
+    expect(find.byType(TakeReadDialog), findsNothing);
     await tap(find.text(l10n.p2pCommonDone));
     await settle(tester);
   }

@@ -108,7 +108,7 @@ TakeOrderCubit _neverTaken(PublicOrder order) => TakeOrderCubit(
   order,
   RobosatsNetwork.mainnet,
   TakeCalls(
-    prepare: (shown, {required network, amount, onStep, garageRobot}) =>
+    prepare: (shown, {required network, amount, onStep, garageRobot, shownTakerFee}) =>
         throw StateError('not prepared'),
     confirm: (prepared, {password, onStep}) => throw StateError('not taken'),
     abandon: (prepared) {},
@@ -1060,6 +1060,7 @@ void main() {
                     amount,
                     onStep,
                     garageRobot,
+                    shownTakerFee,
                   }) async {
                     takes.add(shown);
                     return Ok(_prepared);
@@ -1150,6 +1151,7 @@ void main() {
                     amount,
                     onStep,
                     garageRobot,
+                    shownTakerFee,
                   }) async => Err(TakeOrderAlreadyTraded(_record)),
               confirm: (prepared, {password, onStep}) =>
                   throw StateError('not taken'),

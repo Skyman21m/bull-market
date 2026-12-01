@@ -1241,6 +1241,74 @@ void main() {
     },
   );
 
+  group('the review of #319: the fee, the amount, the description', () {
+    test(
+      'the taker fee read again otherwise than the page showed it is listed; the same, or none shown, lists nothing (C3)',
+      () async {
+        for (final (shownFee, listed) in <(double?, bool)>[
+          (0.001, true),
+          (0.00175, false),
+          (null, false),
+        ]) {
+          final app = await TradeHarness.start();
+          final shown = await app.shownOrder();
+          final prepared = switch (await app.take.prepare(
+            shown,
+            network: app.network,
+            shownTakerFee: shownFee,
+          )) {
+            Ok(:final value) => value,
+            Err(:final failure) => fail('not prepared: $failure'),
+          };
+          expect(
+            prepared.changes,
+            listed ? [TakeChangedFromShown(TakeTerm.takerFee, shown)] : isEmpty,
+            reason: '$shownFee',
+          );
+          expect(count(app, take), 0);
+        }
+      },
+    );
+
+    test(
+      'an amount chosen within the range of the page and of the book, outside the range the robot read: refused as an amount out of the range, nothing taken (C2)',
+      () async {
+        final app = await TradeHarness.start(range: true);
+        final shown = await app.shownOrder();
+        app.coordinator.robotView['min_amount'] = '130.00000000';
+        expect(
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            amount: TakeAmount.tryCreate(120),
+          ),
+          refused<TakeAmountRefused>(),
+        );
+        expect(count(app, take), 0);
+        expect(await app.allTrades(), isEmpty);
+      },
+    );
+
+    test(
+      'a description given, changed or taken away between two reads is listed (R2)',
+      () async {
+        final none = await preparedTake();
+        final one = await preparedTake(description: 'Revolut only.');
+        final other = await preparedTake(description: 'Pay first.');
+        expect(TakeChanges.afterRead(none, one), [
+          TakeChangedFromRead(TakeTerm.description, none),
+        ]);
+        expect(TakeChanges.afterRead(one, other), [
+          TakeChangedFromRead(TakeTerm.description, one),
+        ]);
+        expect(TakeChanges.afterRead(one, none), [
+          TakeChangedFromRead(TakeTerm.description, one),
+        ]);
+        expect(TakeChanges.afterRead(one, one), isEmpty);
+      },
+    );
+  });
+
   group(
     'TakeChanges.afterRead: a read made again, compared with the read shown (#319)',
     () {

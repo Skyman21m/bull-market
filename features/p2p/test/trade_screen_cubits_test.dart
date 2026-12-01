@@ -132,7 +132,7 @@ void main() {
         harness,
         await harness.shownOrder(),
         calls: TakeCalls(
-          prepare: (shown, {required network, amount, onStep, garageRobot}) {
+          prepare: (shown, {required network, amount, onStep, garageRobot, shownTakerFee}) {
             prepares++;
             return take.prepare(
               shown,
