@@ -8,7 +8,7 @@ import 'p2p_tables.dart';
 
 part 'p2p_database.g.dart';
 
-/// The P2P feature's own database, `p2p.sqlite`, apart from the wallet's: the bindings of the robots, the history of the Garage Keys, the trades of the robots, the terms and trail of each trade (a make's terms apart, since schema 8), the payments of its invoices asked of the wallet, the payouts a buyer gave per contract (since schema 9), and the keys of the peer its chat pinned (the PGP public key with its fingerprints, and the Nostr keys); since schema 10 (#81), the Garage Keys of the wallet's words this device activated, by index and fingerprint, the key selected on each network (an internal Garage Key, or the external Garage Key the vault keeps) with the last internal one selected, and the Garage's notices shown once; since schema 11 (#81), what this device read of the RoboSats recovery note of each Garage Key on each network's relays (the floor of the key's new trades, and whether a reading had an answer).
+/// The P2P feature's own database, `p2p.sqlite`, apart from the wallet's: the bindings of the robots, the history of the Garage Keys, the trades of the robots, the terms and trail of each trade (a make's terms apart, since schema 8), the payments of its invoices asked of the wallet, the payouts a buyer gave per contract (since schema 9), and the keys of the peer its chat pinned (the PGP public key with its fingerprints, and the Nostr keys); since schema 10 (#81), the Garage Keys of the wallet's words this device activated, by index and fingerprint, the key selected on each network (an internal Garage Key, or the external Garage Key the vault keeps) with the last internal one selected, and the Garage's notices shown once; since schema 11 (#81), what this device read of the RoboSats recovery note of each Garage Key on each network's relays (the floor of the key's new trades, and whether a reading had an answer); since schema 12 (#81), the links of the note of the words this device read, and per network the times of its last readings, the highest key number read and its last write accepted.
 ///
 /// It holds no secret, and lives where the shell says, which keeps it out of cloud backups.
 /// Only the foreground composition of the app opens it: the WorkManager isolate is given no directory, so no background task opens or migrates it.
@@ -30,6 +30,8 @@ part 'p2p_database.g.dart';
     SelectedGarageKeys,
     GarageNotices,
     StoredGarageRecoveryNotes,
+    StoredWordsNoteLinks,
+    StoredWordsNoteReadings,
   ],
   include: {
     'trades.drift',
@@ -40,10 +42,11 @@ part 'p2p_database.g.dart';
     'trade_payouts.drift',
     'garage_keys.drift',
     'garage_recovery_notes.drift',
+    'words_notes.drift',
   },
 )
 final class P2pDatabase extends _$P2pDatabase {
-  static const int schema = 11;
+  static const int schema = 12;
 
   /// Turns on SQLite's foreign keys for the connection, which are off by default: a trade's robot must be bound.
   ///
@@ -441,6 +444,18 @@ final class P2pDatabase extends _$P2pDatabase {
         await m.createTrigger(schema.garageRecoveryNotesNeverDeleted);
         await m.createTrigger(schema.garageRecoveryNotesInsertedOnce);
         await m.createTrigger(schema.garageRecoveryNotesForward);
+      },
+      from11To12: (m, schema) async {
+        // The note of the words (#81, design note `docs/design/garage-key-from-the-words.md` § 4): the links this device read and what it read and wrote per network, each table with its three triggers, and the trigger R-5 of #297 on the keys of the words (a fingerprint recorded once per network, so that `INSERT OR REPLACE` cannot delete a key through the unique constraint); each made only when missing, so that a step that stopped after any of them runs again over the file it left. The step writes no row: no row of an older table is copied, changed or deleted, and the bindings already in the book go into the note at the first opening of the tab after the update, under the rule of any opening.
+        await m.createTable(schema.wordsNoteLinks);
+        await m.createTrigger(schema.wordsNoteLinksNeverDeleted);
+        await m.createTrigger(schema.wordsNoteLinksInsertedOnce);
+        await m.createTrigger(schema.wordsNoteLinksForward);
+        await m.createTable(schema.wordsNoteReadings);
+        await m.createTrigger(schema.wordsNoteReadingsNeverDeleted);
+        await m.createTrigger(schema.wordsNoteReadingsInsertedOnce);
+        await m.createTrigger(schema.wordsNoteReadingsForward);
+        await m.createTrigger(schema.derivedGarageKeysFingerprintOnce);
       },
     ),
     // Every connection, the app's and the tests', enforces the foreign key of the trades.

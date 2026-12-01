@@ -105,6 +105,7 @@ export 'src/coordinator/nostr_relay.dart'
         NostrRelayOutcome,
         NostrRelayPublication,
         NostrRelayRead,
+        NostrRelayRefusalReason,
         NostrRelayRefused,
         NostrRelayTimedOut,
         NostrRelayTransport,

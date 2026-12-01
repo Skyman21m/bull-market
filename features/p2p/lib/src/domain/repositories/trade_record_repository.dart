@@ -35,6 +35,14 @@ abstract interface class TradeRecordRepository {
     RobosatsNetwork network,
   );
 
+  /// Every binding on [network], of every key, trades ended and attempts that failed included, each with the coordinator identity it recorded and whether the robot has a trade record still open (pending or confirmed, not closed): what the note of the words carries (#81, design note `docs/design/garage-key-from-the-words.md` § 4, « Written »), the bindings read, never written.
+  ///
+  /// It reads only, in one statement: a database that cannot be read, or a row this code never writes, is a [P2pStorageFailure].
+  @useResult
+  Future<Result<List<NoteBinding>, P2pFailure>> noteBindingsOf(
+    RobosatsNetwork network,
+  );
+
   /// Binds [robot] to [coordinator] for a new trade, in one statement, and gives the [TradeReservation] a pending take needs when this call bound it.
   ///
   /// It writes the binding only when the robot's index has no binding, on either network, and no trade record, whatever the history of its key (decided on 2026-11-26, #81); the binding's provenance is `generated`, which marks a binding made for a new trade (or under a key drawn here).
@@ -138,4 +146,27 @@ abstract interface class TradeRecordRepository {
   Stream<Result<List<ClosedTrade>, P2pFailure>> watchClosedTrades(
     RobosatsNetwork network,
   );
+}
+
+/// A binding as the note of the words carries it (#81): the robot, the coordinator identity its binding recorded, and whether this device knows the robot's trade to be in progress (a record not closed).
+@immutable
+final class NoteBinding {
+  final RobotSlot robot;
+  final CoordinatorIdentity coordinator;
+  final bool tradeOpen;
+
+  const NoteBinding(this.robot, this.coordinator, {required this.tradeOpen});
+
+  @override
+  bool operator ==(Object other) =>
+      other is NoteBinding &&
+      other.robot == robot &&
+      other.coordinator == coordinator &&
+      other.tradeOpen == tradeOpen;
+
+  @override
+  int get hashCode => Object.hash(robot, coordinator, tradeOpen);
+
+  @override
+  String toString() => 'NoteBinding(•••)';
 }

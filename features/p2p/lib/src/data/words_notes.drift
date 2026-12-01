@@ -1,0 +1,53 @@
+-- The rules of what this device read and wrote of the note of the words that the database keeps itself (schema 12, #81): see `StoredWordsNoteLinks` and `StoredWordsNoteReadings` in `p2p_tables.dart`.
+import 'p2p_tables.dart';
+
+-- A link read is never deleted: every later note carries it again.
+CREATE TRIGGER IF NOT EXISTS words_note_links_never_deleted BEFORE DELETE ON words_note_links
+BEGIN
+  SELECT RAISE(ABORT, 'a link of the note of the words is kept');
+END;
+
+-- A row is written once: a second insert, `INSERT OR REPLACE` included (whose delete fires no trigger while recursive triggers are off, and would clear what a later step recorded), writes nothing.
+CREATE TRIGGER IF NOT EXISTS words_note_links_inserted_once BEFORE INSERT ON words_note_links
+WHEN EXISTS (SELECT 1 FROM words_note_links WHERE network = NEW.network AND key_ref = NEW.key_ref AND robot_index = NEW.robot_index AND handle = NEW.handle AND coordinator_alias = NEW.coordinator_alias AND coordinator_hash = NEW.coordinator_hash)
+BEGIN
+  SELECT RAISE(IGNORE);
+END;
+
+-- A row stays the row of its link and identity; a binding produced stays produced, and the time of a `RobotUnknown` is written once.
+CREATE TRIGGER IF NOT EXISTS words_note_links_forward BEFORE UPDATE ON words_note_links
+WHEN NEW.network IS NOT OLD.network
+  OR NEW.key_ref IS NOT OLD.key_ref
+  OR NEW.robot_index IS NOT OLD.robot_index
+  OR NEW.handle IS NOT OLD.handle
+  OR NEW.coordinator_alias IS NOT OLD.coordinator_alias
+  OR NEW.coordinator_hash IS NOT OLD.coordinator_hash
+  OR (OLD.produced_binding = 1 AND NEW.produced_binding IS NOT 1)
+  OR (OLD.robot_unknown_at IS NOT NULL AND NEW.robot_unknown_at IS NOT OLD.robot_unknown_at)
+BEGIN
+  SELECT RAISE(ABORT, 'a link of the note of the words only goes forward');
+END;
+
+-- What was read and written on a network is never deleted.
+CREATE TRIGGER IF NOT EXISTS words_note_readings_never_deleted BEFORE DELETE ON words_note_readings
+BEGIN
+  SELECT RAISE(ABORT, 'a reading of the note of the words is kept');
+END;
+
+-- A row is written once per network, then only updated: a second insert, `INSERT OR REPLACE` included, writes nothing.
+CREATE TRIGGER IF NOT EXISTS words_note_readings_inserted_once BEFORE INSERT ON words_note_readings
+WHEN EXISTS (SELECT 1 FROM words_note_readings WHERE network = NEW.network)
+BEGIN
+  SELECT RAISE(IGNORE);
+END;
+
+-- The key number read only goes up; a time or the digest written is never cleared (a time may go down, a clock that was ahead corrected); a row stays the row of its network.
+CREATE TRIGGER IF NOT EXISTS words_note_readings_forward BEFORE UPDATE ON words_note_readings
+WHEN NEW.network IS NOT OLD.network
+  OR (OLD.key_index IS NOT NULL AND (NEW.key_index IS NULL OR NEW.key_index < OLD.key_index))
+  OR (OLD.read_at IS NOT NULL AND NEW.read_at IS NULL)
+  OR (OLD.full_read_at IS NOT NULL AND NEW.full_read_at IS NULL)
+  OR (OLD.deposited_at IS NOT NULL AND NEW.deposited_at IS NULL)
+BEGIN
+  SELECT RAISE(ABORT, 'a reading of the note of the words only goes forward');
+END;

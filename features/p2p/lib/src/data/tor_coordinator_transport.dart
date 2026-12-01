@@ -394,11 +394,15 @@ final class TorCoordinatorTransport
   /// Reads from [relay] the events of [filters] through a Tor session of its own, opened for this read and closed after it: see the class doc.
   ///
   /// The events received when the read stops short (its deadline, a bound, the relay closing) are given with the read marked incomplete.
+  ///
+  /// [maxEvents] lowers [maxRelayReadEvents] for this read, never raises it.
   @override
   Future<NostrRelayRead> readOnOwnSession(
     Uri relay,
-    List<NostrRelayFilter> filters,
-  ) {
+    List<NostrRelayFilter> filters, {
+    int? maxEvents,
+  }) {
+    final events = min(maxEvents ?? maxRelayReadEvents, maxRelayReadEvents);
     if (filters.isEmpty) {
       return Future.value(const NostrRelayRead.none('noFilter'));
     }
@@ -422,7 +426,7 @@ final class TorCoordinatorTransport
           maxRelayReadBytes,
         )) {
           case _RelayUpgraded(:final socket):
-            return _readOn(socket, filters, deadline);
+            return _readOn(socket, filters, deadline, maxEvents: events);
           case _RelayNotUpgraded(attempt: _RelayAnswered(:final outcome)):
             return NostrRelayRead.none(outcome.label);
           case _RelayNotUpgraded(attempt: _RelayConnectFailed()):
@@ -611,8 +615,9 @@ final class TorCoordinatorTransport
   Future<NostrRelayRead> _readOn(
     WebSocket socket,
     List<NostrRelayFilter> filters,
-    _Deadline deadline,
-  ) async {
+    _Deadline deadline, {
+    required int maxEvents,
+  }) async {
     final ids = <String>[];
     for (final filter in filters) {
       String id;
@@ -625,11 +630,17 @@ final class TorCoordinatorTransport
     final events = <String>[];
     var frames = 0;
     var closedByRelay = false;
+    NostrRelayRefusalReason? closedBecause;
     final done = Completer<NostrRelayRead>();
     void finish({required bool complete, required String label}) {
       if (!done.isCompleted) {
         done.complete(
-          NostrRelayRead(events: events, complete: complete, label: label),
+          NostrRelayRead(
+            events: events,
+            complete: complete,
+            label: label,
+            closedBecause: closedBecause,
+          ),
         );
       }
     }
@@ -661,7 +672,7 @@ final class TorCoordinatorTransport
             final event = message[2];
             if (event is! Map<String, Object?>) return;
             // A thousand events are kept, and an answer that ends there is whole (500 per request, the reference relay's bound); one more stops the read, incomplete (review of #302).
-            if (events.length >= maxRelayReadEvents) {
+            if (events.length >= maxEvents) {
               finish(complete: false, label: 'tooManyEvents');
               return;
             }
@@ -675,7 +686,13 @@ final class TorCoordinatorTransport
               );
             }
           case 'CLOSED':
-            if (pending.remove(id)) closedByRelay = true;
+            if (pending.remove(id)) {
+              closedByRelay = true;
+              // Only the prefix of the relay's message, as a fixed word (#81: a relay that asks for an authentication counts as one that did not answer, with a log line of its own).
+              closedBecause ??= NostrRelayRefusalReason.of(
+                message.length > 2 ? message[2] : null,
+              );
+            }
             if (pending.isEmpty) {
               finish(complete: false, label: 'closedByRelay');
             }
@@ -696,7 +713,12 @@ final class TorCoordinatorTransport
       final read = await done.future.timeout(
         deadline.left,
         onTimeout: () =>
-            NostrRelayRead(events: events, complete: false, label: 'timedOut'),
+            NostrRelayRead(
+              events: events,
+              complete: false,
+              label: 'timedOut',
+              closedBecause: closedBecause,
+            ),
       );
       // The subscriptions are closed, as the reference does (`CLOSE`), on a socket still open.
       if (socket.readyState == WebSocket.open) {
@@ -1038,11 +1060,18 @@ final class TorCoordinatorTransport
   ) async {
     var frames = 0;
     final waiting = {...message.eventIds};
-    var refused = false;
+    NostrRelayRefusalReason? refused;
     final answered = Completer<NostrRelayOutcome>();
     void finish(NostrRelayOutcome outcome) {
       if (!answered.isCompleted) answered.complete(outcome);
     }
+
+    // A refusal seen wins over [otherwise], with the reason of the first event refused.
+    NostrRelayOutcome refusedOr(NostrRelayOutcome otherwise) =>
+        switch (refused) {
+          final reason? => NostrRelayRefused(reason),
+          null => otherwise,
+        };
 
     final subscription = socket.listen(
       (Object? frame) {
@@ -1054,20 +1083,13 @@ final class TorCoordinatorTransport
         if (frame is! String || frame.length > maxRelayFrameLength) return;
         final ok = NostrRelayOk.parse(frame);
         if (ok == null || !waiting.remove(ok.eventId)) return;
-        if (!ok.accepted) refused = true;
-        if (waiting.isEmpty) {
-          finish(
-            refused ? const NostrRelayRefused() : const NostrRelayAccepted(),
-          );
-        }
+        // The reason of the first event refused, a fixed word from the prefix of the relay's message (#81).
+        if (!ok.accepted) refused ??= ok.reason;
+        if (waiting.isEmpty) finish(refusedOr(const NostrRelayAccepted()));
       },
       // Closed by the relay, or broken, before every event was answered. Whatever reaches it ends the publication, an `Error` included, as in the read of a relay above (a declared exception to rule 11 of `AGENTS.md`, #314).
-      onError: (Object _) => finish(
-        refused ? const NostrRelayRefused() : const NostrRelayFailed(),
-      ),
-      onDone: () => finish(
-        refused ? const NostrRelayRefused() : const NostrRelayFailed(),
-      ),
+      onError: (Object _) => finish(refusedOr(const NostrRelayFailed())),
+      onDone: () => finish(refusedOr(const NostrRelayFailed())),
       cancelOnError: true,
     );
     deadline.watchSocket(socket);

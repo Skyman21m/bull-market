@@ -63,6 +63,12 @@ abstract interface class GarageKeyRepository {
     required int after,
   });
 
+  /// Activates the keys of the words after the highest activated on [network], one after the other as [activateNext] does (the words checked to give back the highest recorded, each key derived and recorded with its fingerprint), up to [index], at most [maxKeysActivatedAtOnce] in one call; selects none, so that the key of new trades stays the one the user chose; and gives the highest activated after the call. An [index] at or below the highest activates nothing: keys only go forward.
+  ///
+  /// The note of the words (#81, design note `docs/design/garage-key-from-the-words.md` § 4): the largest key number a valid note gives becomes this device's, as after « New internal Garage Key », the keys up to it then in the Garage. The bound keeps a note at an absurd number (2^31−1, written by a bug or by whoever holds the note key) from asking two billion derivations: the next readings go on from there.
+  @useResult
+  Future<Result<int, P2pFailure>> activateUpTo(RobosatsNetwork network, int index);
+
   /// Selects the internal Garage Key « Back to internal Garage Keys » returns to on [network]: the last internal one selected, else the highest, activating key 0 when none is; the words' refusal when they give none.
   @useResult
   Future<Result<void, P2pFailure>> selectInternal(RobosatsNetwork network);
@@ -112,3 +118,6 @@ abstract interface class GarageKeyRepository {
   @useResult
   Future<Result<void, P2pFailure>> delete(RobosatsNetwork network);
 }
+
+/// The most keys of the words [GarageKeyRepository.activateUpTo] activates in one call (#81): a reading of the note of the words that finds a higher key number goes no further than this many keys above the highest, each a derivation from the words; the next reading goes on.
+const maxKeysActivatedAtOnce = 32;

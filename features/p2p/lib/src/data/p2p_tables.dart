@@ -720,3 +720,90 @@ class StoredGarageRecoveryNotes extends Table {
     'CHECK (read_at IS NULL OR read_at BETWEEN 0 AND 8640000000000000)',
   ];
 }
+
+/// The links of the note of the words this device read (schema 12, #81, design note `docs/design/garage-key-from-the-words.md` § 4, « Merging »): one row per link of a valid note, robot and handle, with the coordinator identity that note gave its handle, never deleted, so that every later note carries them again and a later version can find every binding that came from a note.
+///
+/// - `network`: the network whose relays gave the note, one note per network.
+/// - `key_ref`: the key of the link as the note writes it, the canonical decimal number of an internal Garage Key or `x` and the first 16 lowercase hexadecimal characters of the `GarageKeyFingerprint` of an external one: the reference is only resolved to a key of the device by a later step, never stored as a fingerprint.
+/// - `robot_index`: the robot of that key, 0 to 2^31−1.
+/// - `handle`: the 16 hexadecimal characters the link carries, the start of its coordinator's hash.
+/// - `coordinator_alias` and `coordinator_hash`: the identity tag (`c`) the note gave that handle, its alias and the full SHA-256 of the identity the binding recorded; both empty when that note gave the handle no valid tag, or two different ones (the handle then names nobody). They are part of the key: two notes that give one handle two identities make two rows, so that the handle names nobody, as the reader of the package decides within one note.
+/// - `open`: whether a note said the robot's trade was in progress; set again by a note that says so, and cleared only by the step that reads the robot at its coordinator (not this one).
+/// - `produced_binding`: whether the link bound its robot again on this device; written 0 here, and only ever turned to 1 by the step that writes bindings from links.
+/// - `robot_unknown_at`: when the coordinator of a binding made from the link answered `RobotUnknown`, in milliseconds since the epoch; `NULL` here, set once by that later step.
+///
+/// The triggers of `words_notes.drift` refuse any delete, a second insert of a row (`INSERT OR REPLACE` included), a row moved to another link or identity, `produced_binding` turned back to 0 and `robot_unknown_at` changed once set.
+@DataClassName('WordsNoteLinkRow')
+class StoredWordsNoteLinks extends Table {
+  @override
+  String get tableName => 'words_note_links';
+
+  TextColumn get network => text()();
+  TextColumn get keyRef => text()();
+  IntColumn get robotIndex => integer()();
+  TextColumn get handle => text()();
+  TextColumn get coordinatorAlias => text()();
+  TextColumn get coordinatorHash => text()();
+  IntColumn get open => integer()();
+  IntColumn get producedBinding => integer()();
+  IntColumn get robotUnknownAt => integer().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {
+    network,
+    keyRef,
+    robotIndex,
+    handle,
+    coordinatorAlias,
+    coordinatorHash,
+  };
+
+  @override
+  List<String> get customConstraints => const [
+    "CHECK (typeof(network) = 'text' AND typeof(key_ref) = 'text' AND typeof(robot_index) = 'integer' AND typeof(handle) = 'text' AND typeof(coordinator_alias) = 'text' AND typeof(coordinator_hash) = 'text' AND typeof(open) = 'integer' AND typeof(produced_binding) = 'integer' AND (robot_unknown_at IS NULL OR typeof(robot_unknown_at) = 'integer'))",
+    "CHECK (network IN ('mainnet', 'testnet'))",
+    "CHECK ((length(key_ref) = 17 AND substr(key_ref, 1, 1) = 'x' AND substr(key_ref, 2) NOT GLOB '*[^0-9a-f]*') OR (length(key_ref) BETWEEN 1 AND 10 AND key_ref NOT GLOB '*[^0-9]*' AND (key_ref = '0' OR substr(key_ref, 1, 1) <> '0') AND CAST(key_ref AS INTEGER) <= 2147483647))",
+    'CHECK (robot_index BETWEEN 0 AND 2147483647)',
+    "CHECK (length(handle) = 16 AND handle NOT GLOB '*[^0-9a-f]*')",
+    "CHECK ((coordinator_alias = '' AND coordinator_hash = '') OR (length(coordinator_alias) BETWEEN 1 AND 32 AND coordinator_alias NOT GLOB '*[^!-~]*' AND instr(coordinator_alias, '\"') = 0 AND instr(coordinator_alias, char(92)) = 0 AND length(coordinator_hash) = 64 AND coordinator_hash NOT GLOB '*[^0-9a-f]*' AND substr(coordinator_hash, 1, 16) = handle))",
+    'CHECK (open IN (0, 1))',
+    'CHECK (produced_binding IN (0, 1))',
+    'CHECK (robot_unknown_at IS NULL OR robot_unknown_at BETWEEN 0 AND 8640000000000000)',
+  ];
+}
+
+/// What this device read and wrote of the note of the words on each network (schema 12, #81, design note `docs/design/garage-key-from-the-words.md` § 4, « What a read asks » and « Written »): one row per network, never deleted.
+///
+/// - `read_at`: T, when the last reading, full or not, that reached a strict majority of the relays ended, in milliseconds since the epoch: a later reading asks the relays for the notes since min(T, now) − 3 days. It may go down (a clock that was ahead, corrected), never back to `NULL`.
+/// - `full_read_at`: when the last full reading (without `since`) that reached a majority ended: a full reading comes again when there is none, when it or T lies in the future, and once a week.
+/// - `key_index`: the highest number of an internal Garage Key a valid note gave, whatever the majority; it only goes up. Every note this device writes carries at least it, even while the keys up to it are still being activated.
+/// - `deposited_at` and `deposit_digest`: when the last note this device wrote was accepted by a strict majority of the relays, and the SHA-256 of what that note held (its tags, under a label of its own): the rule « written at the opening of the tab only when its content changed or that write is more than seven days old ». The digest is made only of what the file already holds (the links read, the bindings and the keys activated), so it tells whoever reads the file nothing more.
+///
+/// The triggers of `words_notes.drift` refuse any delete, a second insert (`INSERT OR REPLACE` included), a row moved to another network, `key_index` lowered or cleared, and a time or the digest cleared once written.
+@DataClassName('WordsNoteReadingRow')
+class StoredWordsNoteReadings extends Table {
+  @override
+  String get tableName => 'words_note_readings';
+
+  TextColumn get network => text()();
+  IntColumn get readAt => integer().nullable()();
+  IntColumn get fullReadAt => integer().nullable()();
+  IntColumn get keyIndex => integer().nullable()();
+  IntColumn get depositedAt => integer().nullable()();
+  TextColumn get depositDigest => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {network};
+
+  @override
+  List<String> get customConstraints => const [
+    "CHECK (typeof(network) = 'text' AND (read_at IS NULL OR typeof(read_at) = 'integer') AND (full_read_at IS NULL OR typeof(full_read_at) = 'integer') AND (key_index IS NULL OR typeof(key_index) = 'integer') AND (deposited_at IS NULL OR typeof(deposited_at) = 'integer') AND (deposit_digest IS NULL OR typeof(deposit_digest) = 'text'))",
+    "CHECK (network IN ('mainnet', 'testnet'))",
+    'CHECK (read_at IS NULL OR read_at BETWEEN 0 AND 8640000000000000)',
+    'CHECK (full_read_at IS NULL OR full_read_at BETWEEN 0 AND 8640000000000000)',
+    'CHECK (key_index IS NULL OR key_index BETWEEN 0 AND 2147483647)',
+    'CHECK (deposited_at IS NULL OR deposited_at BETWEEN 0 AND 8640000000000000)',
+    "CHECK (deposit_digest IS NULL OR (length(deposit_digest) = 64 AND deposit_digest NOT GLOB '*[^0-9a-f]*'))",
+    'CHECK ((deposited_at IS NULL) = (deposit_digest IS NULL))',
+  ];
+}
