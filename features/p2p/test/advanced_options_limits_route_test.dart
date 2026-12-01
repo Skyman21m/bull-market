@@ -149,26 +149,30 @@ final class _Form {
   double get sideTop =>
       tester.getTopLeft(inForm(find.text('${l10n.p2pMakeBuyOrSell} *'))).dy;
 
-  /// The reason and « Retry » shown between the switch and « Buy or Sell Bitcoin? * », once each; the reason, the button's own, under « Create order » too.
+  /// The reason and « Retry » shown between the switch and « Buy or Sell Bitcoin? * », « Retry » once.
   void expectRetryUnderSwitch() {
     expect(optionsUsable, isFalse);
     expect(spinner, findsNothing);
     expect(retry, findsOneWidget);
+    expect(reason, findsWidgets);
     final switchBottom = tester.getBottomLeft(optionsSwitch).dy;
-    final reasons = reason.evaluate().toList();
-    expect(reasons, hasLength(2));
     final underSwitch = tester.getTopLeft(reason.first).dy;
     expect(underSwitch, greaterThanOrEqualTo(switchBottom - 1));
     expect(underSwitch, lessThan(sideTop));
     final retryTop = tester.getTopLeft(retry).dy;
     expect(retryTop, greaterThan(underSwitch));
     expect(tester.getBottomLeft(retry).dy, lessThanOrEqualTo(sideTop));
-    // The button's own reason, under « Create order », as before.
+  }
+
+  /// The button's own reason, under « Create order », as before: the same text twice on the form.
+  Future<void> expectButtonReasonToo() async {
+    final create = inForm(find.text(l10n.p2pMakeCreateOrder));
+    await tester.ensureVisible(create);
+    await tester.pump();
+    expect(reason, findsNWidgets(2));
     expect(
       tester.getTopLeft(reason.last).dy,
-      greaterThan(
-        tester.getTopLeft(inForm(find.text(l10n.p2pMakeCreateOrder))).dy,
-      ),
+      greaterThan(tester.getTopLeft(create).dy),
     );
   }
 
@@ -185,6 +189,15 @@ final class _Form {
     await tester.pump();
     await tester.tap(finder);
     await settle(tester);
+  }
+
+  /// The form scrolled back to its top, where the switch is: a tap brings its target to the top of the form, which at a large text can leave the switch out of the built part of the list.
+  Future<void> toTop() async {
+    tester
+        .state<ScrollableState>(inForm(find.byType(Scrollable)).first)
+        .position
+        .jumpTo(0);
+    await tester.pump();
   }
 
   /// « Select Host », then [coordinator].
@@ -341,6 +354,7 @@ void main() {
         final form = await _Form.failed(tester, fault: fault);
         final alias = form.chosen;
         form.expectRetryUnderSwitch();
+        await form.expectButtonReasonToo();
         expect(form.coordinators.limitsAsked, [alias]);
 
         // Not read again by itself: ten minutes go by.
@@ -490,7 +504,9 @@ void main() {
           expect(size.width, lessThanOrEqualTo(320));
           await form.tap(form.retry);
           expect(form.coordinators.limitsAsked, hasLength(2));
+          await form.toTop();
           expect(form.optionsUsable, isTrue);
+          expect(form.reason, findsNothing);
           expect(tester.takeException(), isNull);
         },
       );
