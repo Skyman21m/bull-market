@@ -3603,8 +3603,9 @@ void main() {
       await tester.tap(row);
       await settle();
       await bringTakeOrder();
+      final asked = wallet.ratesAsked;
       await tester.tap(find.text(l10n.p2pTakeOrder));
-      for (var i = 0; i < 40 && wallet.ratesAsked == 0; i++) {
+      for (var i = 0; i < 40 && wallet.ratesAsked == asked; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 50)),
         );
@@ -3614,6 +3615,11 @@ void main() {
       await capture('0-rien-a-lire-occupe');
       wallet.rateHeld?.complete();
       wallet.rateHeld = null;
+      // The key of this capture is the external Garage Key: « Store your garage key » first (#318), then the bond.
+      await waitFor(find.text(l10n.p2pCommonDone));
+      await capture('0-rien-a-lire-rappel-cle');
+      await tester.tap(find.text(l10n.p2pCommonDone));
+      await settle();
       await waitFor(find.text(l10n.p2pTradeTabContract));
       await capture('0-rien-a-lire-caution');
 
