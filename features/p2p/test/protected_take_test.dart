@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart' show sha256;
+import 'package:p2p/src/domain/trade/take_changes.dart';
 import 'package:p2p/src/domain/trade/trade_take.dart';
 import 'package:p2p/src/domain/trade/trade_terms.dart';
 import 'package:p2p/testing.dart' show ScriptedRequest;
@@ -206,24 +207,40 @@ void main() {
     );
 
     test(
-      'every protection of the take holds: an order read otherwise is refused before any take, at the preparation and at the confirmation',
+      'every protection of the take holds: an order read otherwise is refused before any take, at the preparation and at the confirmation; a premium or sats read otherwise at the preparation is listed for the user, nothing taken (#319)',
       () async {
-        for (final (label, change) in [
-          ('premium', {'premium': '5.00', 'premium_now': 5.0}),
-          ('bond', {'bond_size': '4.00'}),
-          ('escrow', {'escrow_duration': 7200}),
-          ('sats', {'satoshis_now': 110107}),
-          ('no longer protected', {'has_password': false}),
+        for (final (label, change, Object expected) in [
+          (
+            'premium',
+            {'premium': '5.00', 'premium_now': 5.0},
+            TakeTerm.premium,
+          ),
+          ('bond', {'bond_size': '4.00'}, refused<TakeOrderChanged>()),
+          ('escrow', {'escrow_duration': 7200}, refused<TakeOrderChanged>()),
+          ('sats', {'satoshis_now': 110107}, TakeTerm.sats),
+          (
+            'no longer protected',
+            {'has_password': false},
+            refused<TakeOrderGone>(),
+          ),
         ]) {
           final (app, shown) = await readOne();
           app.coordinator.robotView.addAll(change);
-          expect(
-            await app.take.prepareUnlisted(shown),
-            label == 'no longer protected'
-                ? refused<TakeOrderGone>()
-                : refused<TakeOrderChanged>(),
-            reason: label,
-          );
+          final prepared = await app.take.prepareUnlisted(shown);
+          if (expected case final TakeTerm term) {
+            // The change is listed, exactly, for the dialog before the take: never taken without « Continue ».
+            expect(
+              prepared,
+              isA<Ok<PreparedTake, TakeRefusal>>().having(
+                (ok) => ok.value.changes.map((change) => change.term),
+                'changes',
+                [term],
+              ),
+              reason: label,
+            );
+          } else {
+            expect(prepared, expected, reason: label);
+          }
           expect(count(app, ScriptedRequest.take), 0, reason: label);
           expect(await app.allTrades(), isEmpty, reason: label);
         }
