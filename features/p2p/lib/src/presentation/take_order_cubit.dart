@@ -24,6 +24,7 @@ typedef PrepareTake =
       TakeAmount? amount,
       TakeProgress? onStep,
       RobotSlot? garageRobot,
+      double? shownTakerFee,
     });
 
 /// [TakeOrderUsecase.prepareUnlisted], which the locator gives the cubit (#245).
@@ -33,6 +34,7 @@ typedef PrepareUnlistedTake =
       TakeAmount? amount,
       TakeProgress? onStep,
       RobotSlot? garageRobot,
+      double? shownTakerFee,
     });
 
 /// [TakeOrderUsecase.confirm], which the locator gives the cubit.
@@ -280,6 +282,9 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
   /// The amount of the range the take is for, kept for a preparation made again.
   TakeAmount? _amount;
 
+  /// The taker fee the order page showed at « Take Order », `null` when it showed none, kept for a preparation made again (review of #319, C3).
+  double? _shownTakerFee;
+
   /// How many times a confirmation found its preparation gone since « Take Order »: the order is read again once, never in a loop with no gesture of the user.
   int _foundGone = 0;
 
@@ -335,11 +340,12 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
     Err() => true,
   };
 
-  /// Prepares the take of the order (« Take Order »), for [amount] when it has a range: the robot that will take it reads the order, the Bull wallet's price is compared with it, then [TakeReady] says what there is to read.
-  Future<void> take({TakeAmount? amount}) async {
+  /// Prepares the take of the order (« Take Order »), for [amount] when it has a range: the robot that will take it reads the order, the Bull wallet's price is compared with it, then [TakeReady] says what there is to read. [shownTakerFee] is the taker fee the page showed, `null` for none: a fee read otherwise is a change to read.
+  Future<void> take({TakeAmount? amount, double? shownTakerFee}) async {
     final current = state;
     if (isClosed || current is! TakeIdle || current.orderGone) return;
     _amount = amount;
+    _shownTakerFee = shownTakerFee;
     _foundGone = 0;
     await _read(previous: null, changed: false);
   }
@@ -513,6 +519,7 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
             amount: _amount,
             onStep: onStep,
             garageRobot: garageRobot,
+            shownTakerFee: _shownTakerFee,
           )
         : await _calls.prepare(
             order,
@@ -520,6 +527,7 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
             amount: _amount,
             onStep: onStep,
             garageRobot: garageRobot,
+            shownTakerFee: _shownTakerFee,
           );
     if (isClosed) {
       _stillWaiting?.cancel();

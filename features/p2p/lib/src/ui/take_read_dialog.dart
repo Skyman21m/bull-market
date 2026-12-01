@@ -17,7 +17,6 @@ import '../presentation/p2p_formats.dart';
 import '../presentation/take_order_cubit.dart';
 import 'widgets/detail_toggle.dart';
 import 'widgets/moved_tap_guard.dart';
-import 'widgets/offer_row.dart';
 import 'widgets/order_detail_row.dart';
 import 'widgets/price_check_lines.dart';
 import 'widgets/trade_button.dart';
@@ -75,7 +74,10 @@ class TakeReadDialog extends StatelessWidget {
     return await showDialog<bool>(
           context: context,
           barrierColor: colors.surface.withAlpha(100),
-          builder: (_) => Dialog(
+          // A tap beside the dialog is « Go back », once the dialog has been shown for a moment ([_InertAtFirst]).
+          barrierDismissible: false,
+          builder: (_) => _InertAtFirst(
+            child: Dialog(
             alignment: Alignment.topCenter,
             insetPadding: const EdgeInsets.fromLTRB(
               BullSpacing.md,
@@ -100,6 +102,7 @@ class TakeReadDialog extends StatelessWidget {
                 ),
               ),
             ),
+          ),
           ),
         ) ??
         false;
@@ -128,7 +131,17 @@ class TakeReadDialog extends StatelessWidget {
         shown == TakenPriceShown.nothing &&
         !state.changed;
     final reading = state.price is TakePriceReading;
+    final check = state.price.shownCheck;
     final parts = <Widget>[
+      // Nothing left to say once « Retry » brought a price within the threshold, the dialog opened for « Price not checked » alone: the gap to the Bull price, the line the lean cards show (#250), and « Continue » still waited for (review of #319, C2).
+      if (shown == TakenPriceShown.nothing &&
+          !state.changed &&
+          description == null &&
+          check is MakePriceCompared)
+        PriceCheckLines.gap(
+          key: priceAlert,
+          P2pFormats.of(context).gap(check.gapHundredths),
+        ),
       if (shown != TakenPriceShown.nothing)
         _TakePriceLines(
           key: priceAlert,
@@ -157,43 +170,98 @@ class TakeReadDialog extends StatelessWidget {
               )
             : OrderDescriptionRow(description),
     ];
-    return SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            container: true,
-            header: true,
-            child: WordFitText(
-              alone ? l10n.p2pOrderDescription : l10n.p2pTakeBeforeTitle,
-              style: styles.headlineLarge?.copyWith(color: colors.text),
+    // The content scrolls; « Go back » and « Continue » stay under it, always in view, as the reference's `DialogActions` (review of #319, C1).
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Flexible(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Semantics(
+                  container: true,
+                  header: true,
+                  child: WordFitText(
+                    alone ? l10n.p2pOrderDescription : l10n.p2pTakeBeforeTitle,
+                    style: styles.headlineLarge?.copyWith(color: colors.text),
+                  ),
+                ),
+                for (final part in parts) ...[
+                  const Gap(BullSpacing.md),
+                  part,
+                ],
+              ],
             ),
           ),
-          for (final part in parts) ...[const Gap(BullSpacing.md), part],
-          const Gap(BullSpacing.lg),
-          TradeButton(
-            label: l10n.p2pCommonGoBack,
-            outlined: true,
-            onPressed: () => Navigator.of(context).pop(false),
-          ),
-          const Gap(BullSpacing.sm),
-          // A new guard for each comparison shown: an alert that « Retry » brings starts the delay even where it moves nothing.
-          KeyedSubtree(
-            key: ObjectKey(state.price),
-            child: MovedTapGuard(
-              key: continueButton,
-              builder: (context, guard) => TradeButton(
-                label: l10n.p2pCommonContinue,
-                busy: reading,
-                onPressed: guard(() => Navigator.of(context).pop(true)),
-              ),
+        ),
+        const Gap(BullSpacing.lg),
+        TradeButton(
+          label: l10n.p2pCommonGoBack,
+          outlined: true,
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        const Gap(BullSpacing.sm),
+        // A new guard for each comparison shown: an alert that « Retry » brings starts the delay even where it moves nothing.
+        KeyedSubtree(
+          key: ObjectKey(state.price),
+          child: MovedTapGuard(
+            key: continueButton,
+            builder: (context, guard) => TradeButton(
+              label: l10n.p2pCommonContinue,
+              busy: reading,
+              onPressed: guard(() => Navigator.of(context).pop(true)),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
+}
+
+/// The dialog's barrier, inert for [MovedTapGuard.afterMove] once the dialog is shown, then « Go back » at a tap (review of #319, R6): a tap repeated as the dialog appears, aimed at « Take Order » under it, would otherwise close it and throw away a read the user waited for. « Go back » and a system back are unchanged.
+class _InertAtFirst extends StatefulWidget {
+  final Widget child;
+
+  const _InertAtFirst({required this.child});
+
+  @override
+  State<_InertAtFirst> createState() => _InertAtFirstState();
+}
+
+class _InertAtFirstState extends State<_InertAtFirst> {
+  late final Timer _inert;
+
+  @override
+  void initState() {
+    super.initState();
+    _inert = Timer(MovedTapGuard.afterMove, () {});
+  }
+
+  @override
+  void dispose() {
+    _inert.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      Positioned.fill(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: () {
+            if (_inert.isActive) return;
+            Navigator.of(context).pop(false);
+          },
+        ),
+      ),
+      widget.child,
+    ],
+  );
 }
 
 /// « The order changed. », in bold, then a row for each term changed: its label, its old value struck through, an arrow, its new value in the warning colour and bold, as the order page marked a changed row (#119).
@@ -264,7 +332,9 @@ class _Changes extends StatelessWidget {
           : l10n.p2pOrderYouSendLightning(OrderSentence.mark),
       estimateOfRead(prepared) ?? '-',
     );
-    final (String label, String before, String after) = switch (change) {
+    String methodsOf(PaymentMethods methods) =>
+        CoordinatorText.of(methods.text, maxCodePoints: CoordinatorText.line);
+    final (String label, String? before, String? after) = switch (change) {
       TakeChange(term: TakeTerm.premium) => (
         l10n.p2pBookColumnPremium,
         formats.premium(switch (change) {
@@ -288,13 +358,14 @@ class _Changes extends StatelessWidget {
             '-',
         satsSentence.value,
       ),
+      // The methods as they are compared, their text cleaned as every text of the maker is shown, never summed up: two lists that differ never read the same (review of #319, C1).
       TakeChange(term: TakeTerm.paymentMethods) => (
         bitcoin ? l10n.p2pOrderSwapDestination : l10n.p2pOrderAcceptedMethods,
-        OfferRow.paymentMethodsLine(switch (change) {
+        methodsOf(switch (change) {
           TakeChangedFromShown(:final shown) => shown.paymentMethods,
           TakeChangedFromRead(:final previous) => previous.order.paymentMethods,
-        }, l10n),
-        OfferRow.paymentMethodsLine(read.paymentMethods, l10n),
+        }),
+        methodsOf(read.paymentMethods),
       ),
       TakeChange(term: TakeTerm.amount) => (
         read.amount is RangeOrderAmount
@@ -337,6 +408,22 @@ class _Changes extends StatelessWidget {
         }),
         formats.fee(prepared.terms.takerFee),
       ),
+      // The new description is drawn under the changes; one taken away is shown struck through (review of #319, R2).
+      TakeChange(term: TakeTerm.description) => (
+        l10n.p2pOrderDescription,
+        switch ((change, prepared.description)) {
+          (TakeChangedFromRead(:final previous), null) =>
+            switch (previous.description) {
+              final words? => CoordinatorText.of(
+                words,
+                maxCodePoints: CoordinatorText.paragraph,
+              ),
+              null => null,
+            },
+          _ => null,
+        },
+        null,
+      ),
     };
     return _ChangeRow(label: label, before: before, after: after);
   }
@@ -345,8 +432,12 @@ class _Changes extends StatelessWidget {
 /// One term changed: its label, its old value struck through, an arrow, its new value marked; the values wrap under the label at a large text size.
 class _ChangeRow extends StatelessWidget {
   final String label;
-  final String before;
-  final String after;
+
+  /// The old value, struck through; `null` for none (a description given).
+  final String? before;
+
+  /// The new value, marked; `null` when it is drawn elsewhere (a description, under the changes).
+  final String? after;
 
   const _ChangeRow({
     required this.label,
@@ -360,6 +451,8 @@ class _ChangeRow extends StatelessWidget {
     final styles = Theme.of(context).textTheme;
     final l10n = P2pLocalizations.of(context);
     const figures = [FontFeature.tabularFigures()];
+    final before = this.before;
+    final after = this.after;
     return MergeSemantics(
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: BullSpacing.xxs),
@@ -373,38 +466,42 @@ class _ChangeRow extends StatelessWidget {
               ),
             ),
             const Gap(BullSpacing.xs),
-            Flexible(
+            // The values take the rest of the row, aligned to its end, as the mock-up lays them (functional review of #319, R2).
+            Expanded(
               flex: 2,
               child: Wrap(
                 alignment: WrapAlignment.end,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 spacing: BullSpacing.xxs,
                 children: [
-                  Text(
-                    before,
-                    style: styles.bodyMedium?.copyWith(
-                      color: colors.textMuted,
-                      decoration: TextDecoration.lineThrough,
-                      decorationColor: colors.textMuted,
-                      fontFeatures: figures,
+                  if (before != null)
+                    Text(
+                      before,
+                      style: styles.bodyMedium?.copyWith(
+                        color: colors.textMuted,
+                        decoration: TextDecoration.lineThrough,
+                        decorationColor: colors.textMuted,
+                        fontFeatures: figures,
+                      ),
                     ),
-                  ),
-                  ExcludeSemantics(
-                    child: Icon(
-                      Icons.arrow_forward,
-                      size: 16,
-                      color: colors.textMuted,
+                  if (before != null && after != null)
+                    ExcludeSemantics(
+                      child: Icon(
+                        Icons.arrow_forward,
+                        size: 16,
+                        color: colors.textMuted,
+                      ),
                     ),
-                  ),
-                  Text(
-                    after,
-                    semanticsLabel: l10n.p2pOrderNewValue(after),
-                    style: styles.bodyMedium?.copyWith(
-                      color: colors.warning,
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: figures,
+                  if (after != null)
+                    Text(
+                      after,
+                      semanticsLabel: l10n.p2pOrderNewValue(after),
+                      style: styles.bodyMedium?.copyWith(
+                        color: colors.warning,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: figures,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -510,6 +607,7 @@ class _TakePriceLinesState extends State<_TakePriceLines> {
             expanded: _open,
             child: DetailToggle(
               key: TakeReadDialog.priceDetailToggle,
+              centred: false,
               open: _open,
               onPressed: () => setState(() => _open = !_open),
             ),

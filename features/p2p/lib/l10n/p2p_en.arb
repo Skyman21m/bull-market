@@ -1433,7 +1433,7 @@
   },
   "p2pTakerBond": "Taker bond",
   "@p2pTakerBond": {
-    "description": "The official client's text (`frontend/static/locales/en.json` at commit ff1998c), with its French (`fr.json`). Label of the bond the take asks, among the order details once the robot that takes it read the order (#119)."
+    "description": "The official client's text (`frontend/static/locales/en.json` at commit ff1998c), with its French (`fr.json`). Label of the taker's bond in the trade summary at the end of a trade (`successful_panel.dart`); the order page no longer shows the bond before a take (#319)."
   },
   "p2pTakeFreshRobot": "A fresh robot for this order: {nickname}.",
   "@p2pTakeFreshRobot": {

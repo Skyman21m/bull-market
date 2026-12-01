@@ -2291,6 +2291,7 @@ class _PublicAgain extends StatelessWidget {
               TakeOrderSection(
                 order: public,
                 takerFee: info?.takerFee ?? 0,
+                shownTakerFee: info?.takerFee,
                 canTake: true,
                 onOpenGarage: onOpenGarage,
                 onTaken: onTaken,

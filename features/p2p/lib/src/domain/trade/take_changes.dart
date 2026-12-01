@@ -29,8 +29,11 @@ enum TakeTerm {
   /// The time the order expires, exactly: compared between two reads of the robot only, as the order page marked it before #319.
   expiry,
 
-  /// The taker fee of the terms, exactly: compared between two reads of the robot only, as the order page marked it before #319.
+  /// The taker fee of the terms, exactly: compared with the fee the order page showed, when it showed one, and between two reads of the robot (review of #319, C3).
   takerFee,
+
+  /// The maker's description, exactly: compared between two reads of the robot only, the order page showing none; a description changed, given or taken away always waits for « Continue » (review of #319, R2).
+  description,
 }
 
 /// A term whose value the take's read gives otherwise than what the user saw, and what the user saw of it: the order page ([TakeChangedFromShown]) or the robot's read shown before ([TakeChangedFromRead]).
@@ -93,12 +96,13 @@ abstract final class TakeChanges {
       fresh.isRange == shown.isRange &&
       (fresh.explicitSatoshis == null) == (shown.explicitSatoshis == null);
 
-  /// The terms of [read], whose terms are [terms], that differ from [shown], the order the page showed before « Take Order », in the order the dialog says them: the premium, the sats, the payment methods, the amount, the sats of an order priced in sats. [read] is [sameOrder] as [shown]; the expiry and the taker fee, never compared with the page before #319, are not compared here either.
+  /// The terms of [read], whose terms are [terms], that differ from [shown], the order the page showed before « Take Order », in the order the dialog says them: the premium, the sats, the payment methods, the amount, the sats of an order priced in sats, and the taker fee of [terms] when it is not [shownTakerFee], the fee the page showed (none compared when the page showed none: the fee's ceiling, `TakerFeeTooHigh`, still holds). [read] is [sameOrder] as [shown]; the expiry, never compared with the page before #319, is not compared here either, and the page shows no description.
   static List<TakeChange> ofFirstRead(
     PublicOrder shown,
     CoordinatorOrder read,
-    TradeTerms<TakenSide> terms,
-  ) => [
+    TradeTerms<TakenSide> terms, {
+    double? shownTakerFee,
+  }) => [
     for (final term in TakeTerm.values)
       if (switch (term) {
         TakeTerm.premium =>
@@ -110,7 +114,9 @@ abstract final class TakeChanges {
         TakeTerm.amount => read.amount != shown.amount,
         TakeTerm.explicitSatoshis =>
           read.explicitSatoshis != shown.explicitSatoshis,
-        TakeTerm.expiry || TakeTerm.takerFee => false,
+        TakeTerm.takerFee =>
+          shownTakerFee != null && terms.takerFee != shownTakerFee,
+        TakeTerm.expiry || TakeTerm.description => false,
       })
         TakeChangedFromShown(term, shown),
   ];
@@ -139,6 +145,7 @@ abstract final class TakeChanges {
         prepared.terms.explicitSatoshis != previous.terms.explicitSatoshis,
       TakeTerm.expiry => now.expiresAt != before.expiresAt,
       TakeTerm.takerFee => prepared.terms.takerFee != previous.terms.takerFee,
+      TakeTerm.description => prepared.description != previous.description,
     };
     return [
       for (final term in TakeTerm.values)

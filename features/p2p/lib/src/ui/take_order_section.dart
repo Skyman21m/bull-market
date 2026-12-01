@@ -40,6 +40,9 @@ class TakeOrderSection extends StatefulWidget {
 
   /// The taker fee the coordinator announces, 0 while it is not known, as the reference counts it (`info?.taker_fee ?? 0`).
   final double takerFee;
+
+  /// The taker fee the page shows, `null` while it shows none: the take lists a fee read otherwise (review of #319, C3).
+  final double? shownTakerFee;
   final bool canTake;
   final VoidCallback? onOpenGarage;
   final OnTaken onTaken;
@@ -51,6 +54,7 @@ class TakeOrderSection extends StatefulWidget {
     super.key,
     required this.order,
     required this.takerFee,
+    this.shownTakerFee,
     required this.canTake,
     required this.onOpenGarage,
     required this.onTaken,
@@ -130,7 +134,9 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
       } else {
         amount = null;
       }
-      unawaited(cubit.take(amount: amount));
+      unawaited(
+        cubit.take(amount: amount, shownTakerFee: widget.shownTakerFee),
+      );
     } finally {
       if (mounted) setState(() => _asking = false);
     }

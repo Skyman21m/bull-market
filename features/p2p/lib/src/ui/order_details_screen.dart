@@ -148,6 +148,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                     TakeOrderSection(
                       order: order,
                       takerFee: state.info?.takerFee ?? 0,
+                      shownTakerFee: state.info?.takerFee,
                       canTake: widget.canTake,
                       onOpenGarage: widget.onOpenGarage,
                       onTaken: widget.onTaken ?? (_, {freshRobot}) {},
