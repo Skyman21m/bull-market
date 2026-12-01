@@ -20,6 +20,7 @@ import 'package:secrets/secrets.dart' show Secrets;
 import 'package:secrets/testing.dart';
 
 import 'support/harness.dart';
+import 'support/take_steps.dart';
 import 'support/signed_bodies.dart';
 import 'support/trade_harness.dart' show HarnessKeys, TradeHarness, tradeKey;
 
@@ -222,13 +223,18 @@ final class _Journey {
     await settle(tester);
   }
 
-  /// « Take Order »: nothing to read (a protected order's description is hidden from a robot that takes no part in it), so « Store your garage key » at once, and « Done » (#319).
-  Future<void> take() async {
+  /// « Take Order », then « Done »: for a [protected] order nothing to read (its description is hidden from a robot that takes no part in it), so « Store your garage key » at once, no dialog (#319); otherwise through the dialog before the take when there is one.
+  Future<void> take({bool protected = true}) async {
     await tap(find.text(l10n.p2pTakeOrder));
-    await waitFor(find.text(l10n.p2pCommonDone));
-    await settle(tester);
-    // Nothing to read: no dialog before the take was ever shown (functional review of #319, R4).
-    expect(find.byType(TakeReadDialog), findsNothing);
+    if (protected) {
+      await waitFor(find.text(l10n.p2pCommonDone));
+      await settle(tester);
+      // Nothing to read: no dialog before the take was ever shown (functional review of #319, R4).
+      expect(find.byType(TakeReadDialog), findsNothing);
+    } else {
+      // A public order shows its description to the robot: the dialog before the take, then « Store your garage key ».
+      await passReadStep(tester, find.text(l10n.p2pCommonDone), advance: advance);
+    }
     await tap(find.text(l10n.p2pCommonDone));
     await settle(tester);
   }
@@ -343,7 +349,7 @@ void main() {
             expect(find.text(l10n.p2pMakePassword), findsNothing);
             expect(find.text(l10n.p2pTakeProtectedHidden), findsNothing);
             expect(find.text(l10n.p2pOrderNotAvailable), findsNothing);
-            await journey.take();
+            await journey.take(protected: false);
             await journey.waitFor(find.byType(TradeScreen));
             expect(journey.takes, ['{"action":"take","amount":0}']);
             await journey.tap(find.text(l10n.p2pNavOrder).last);
