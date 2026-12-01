@@ -46,7 +46,8 @@ Secret
 |   |   `-- mnemonic(wordCount:, index:, [language: Language.english]) -> List<String>
 |   |-- xpub(network:, scriptType:, [accountIndex: 0]) -> String
 |   |-- swapKey(network:) -> SwapMasterKey
-|   `-- garageKey(network:, index:) -> GarageKeyMaterial
+|   |-- garageKey(network:, index:) -> GarageKeyMaterial
+|   `-- wordsNoteKey(network:) -> WordsNoteKeyMaterial
 |-- sign
 |   |-- psbt(psbt, network:, scriptType:, [accountIndex: 0]) -> String
 |   `-- pset(pset, network:) -> String

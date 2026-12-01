@@ -3434,7 +3434,9 @@ final class DerivedGarageKeyAdapter {
               reason: name,
             );
           }
+          // Each root resolves the vault again.
         },
+        timeout: const Timeout(Duration(minutes: 3)),
       );
     });
   });
