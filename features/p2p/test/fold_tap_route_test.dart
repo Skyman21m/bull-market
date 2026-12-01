@@ -18,6 +18,7 @@ import 'package:p2p/src/domain/usecases/trade/make_order_usecase.dart';
 import 'package:p2p/src/p2p_router.dart';
 import 'package:p2p/src/ui/coordinator_details_dialog.dart'
     show CoordinatorBadge;
+import 'package:p2p/src/ui/order_details_screen.dart';
 import 'package:p2p/src/ui/take_read_dialog.dart';
 import 'package:p2p/src/ui/trade/pay_confirmation_card.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
@@ -536,12 +537,13 @@ final class _TakerCoordinators implements CoordinatorTransport {
   }
 }
 
-/// A buy order of the book, 100 USD at +3.5 %, taken by the user's gestures (the order tapped, « Take Order », « Done » of « Store your garage key », with « Continue » of the dialog before the take between them for [atContinue], #319): its trade screen at the taker's bond; the view at 390 × 490, the confirmation not yet opened.
+/// A buy order of the book, 100 USD at +3.5 %, taken by the user's gestures (the order tapped, « Take Order », « Done » of « Store your garage key », with « Continue » of the dialog before the take between them for [atContinue], #319, and [beforeTake] run just before « Take Order »): its trade screen at the taker's bond; the view at 390 × 490, the confirmation not yet opened.
 Future<_Confirmation> _taker(
   WidgetTester tester, {
   Locale locale = const Locale('en'),
   Future<void> Function(P2pLocalizations l10n, void Function(Duration) advance)?
   atContinue,
+  Future<void> Function()? beforeTake,
 }) async {
   await loadAppFont();
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -610,6 +612,21 @@ Future<_Confirmation> _taker(
   await tap(find.byType(OfferRow).first);
   await settle(tester);
   await waitFor(find.text(l10n.p2pTakeOrder));
+  // The view set as the test asks, before the read, so that the dialog appears at that size.
+  if (beforeTake != null) {
+    await beforeTake();
+    await tester.scrollUntilVisible(
+      find.text(l10n.p2pTakeOrder),
+      150,
+      scrollable: find
+          .descendant(
+            of: find.byType(OrderDetailsScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.pump();
+  }
   await tap(find.text(l10n.p2pTakeOrder));
   if (atContinue != null) {
     await atContinue(l10n, (by) => clock = clock.add(by));
@@ -1461,12 +1478,13 @@ void main() {
       (320.0, 640.0, 3.0),
     ]) {
       testWidgets(
-        '$width × $height, the text ×$scale: the dialog before the take shown, « Continue » tapped as it appears: ignored; tapped once the delay of its guard is over: it goes on (`armsWhenShown`)',
+        '$width × $height, the text ×$scale: the dialog before the take shown, « Continue » tapped as it appears: ignored, nothing goes on; tapped once the delay of its guard is over: « Store your garage key » (`armsWhenShown`)',
         (tester) async {
           await _taker(
             tester,
+            beforeTake: () =>
+                _size(tester, width: width, height: height, scale: scale),
             atContinue: (l10n, advance) async {
-              await _size(tester, width: width, height: height, scale: scale);
               final go = find.byKey(TakeReadDialog.continueButton);
               // From the frame « Continue » is shown, the dialog with it.
               var frames = 0;
@@ -1476,23 +1494,29 @@ void main() {
                 frames++;
                 if (frames > 4000) fail('no read');
               }
-              // A tap just as the dialog shows: ignored, the dialog stays. The dialog scrolls at the larger text: « Continue » brought into view first, which is no move.
-              await tester.pump(const Duration(milliseconds: 16));
+              // A tap just as the dialog shows: ignored, the dialog stays, nothing goes on. The dialog scrolls at the larger text: « Continue » brought into view first, which is no move.
               await tester.ensureVisible(go);
+              await tester.pump();
               await tester.tapAt(tester.getCenter(go));
-              await tester.pump(const Duration(milliseconds: 100));
-              final keptAtOnce = go.evaluate().isNotEmpty;
-              // Once the delay is over: it goes on, the dialog closed.
+              await tester.pump(const Duration(milliseconds: 16));
+              await tester.pump(const Duration(milliseconds: 300));
+              final keptAtOnce =
+                  go.evaluate().isNotEmpty &&
+                  find.text(l10n.p2pCommonDone).evaluate().isEmpty;
+              // Once the delay is over: it goes on, « Store your garage key » shown.
               await tester.pump(MovedTapGuard.afterMove);
-              if (go.evaluate().isNotEmpty) {
-                await tester.tapAt(tester.getCenter(go));
-              }
+              await tester.tapAt(tester.getCenter(go));
               await tester.pump(const Duration(milliseconds: 16));
               await tester.pump(const Duration(milliseconds: 400));
+              final wentOn = find
+                  .text(l10n.p2pCommonDone)
+                  .evaluate()
+                  .isNotEmpty;
               debugPrint(
-                'GESTURE continue $width × $height ×$scale: kept at once $keptAtOnce, gone after the delay ${go.evaluate().isEmpty}',
+                'GESTURE continue $width × $height ×$scale: kept at once $keptAtOnce, went on after the delay $wentOn',
               );
               expect(keptAtOnce, isTrue);
+              expect(wentOn, isTrue);
               expect(go, findsNothing);
               // Back to the size the rest of the take is played at.
               await _size(tester, height: 3200);
