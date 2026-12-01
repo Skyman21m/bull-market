@@ -27,7 +27,7 @@ import 'support/trade_harness.dart' show HarnessKeys, tradeKey;
 
 /// A tap repeated where « Take Order » stood while the order was read never takes « Continue » of the dialog before the take (security review of #319, C4), on the app's real composition (`P2pFeature().route` over `setUpP2pForTesting`), the coordinator scripted, never a real one.
 ///
-/// For each language, width (320, 360, 390), height (568, 640, 800) and text size (×1, ×2, ×3), 54 cases: « Take Order » of an order with a description (something to read), then a tap every 50 ms at the middle of where « Take Order » stood, for 2 s from the dialog's appearance. Each tap lands on the barrier, on the dialog's content or on « Go back » at the very bottom, never on « Continue »; no take is sent and « Store your garage key » never opens. Once the dialog is gone (the barrier, after its first moments, is « Go back »), the taps stop: what follows is the order page again.
+/// For each language, width (320, 360, 390), height (568, 640, 800) and text size (×1, ×2, ×3), 54 cases: « Take Order » of an order with a description (something to read), then a tap every 50 ms at the middle of where « Take Order » stood, for 2 s from the dialog's appearance. Each tap lands on the barrier, on the dialog's content or on « Go back » at the very bottom, never on « Continue »; no take is sent and « Store your garage key » never opens. On the barrier, after its inert moments, a tap is « Go back » and the next one, on « Take Order » again, reads anew and opens another dialog: each is checked as the first. Once no dialog is shown (« Go back » taken), the taps stop.
 const _net = RobosatsNetwork.testnet;
 
 /// The Bull wallet's price, the coordinator's without its premium: nothing to say of the price.
@@ -245,7 +245,10 @@ void main() {
                     .first,
               );
               final landings = <String>[];
+              // The reads shown, by the read each dialog was opened on: a tap on the barrier after its inert moments is « Go back », and the next one, on « Take Order » again, reads anew and opens another dialog (no take, a fresh robot each time).
+              final reads = <Object>{};
               for (var i = 0; i < 40 && dialog.evaluate().isNotEmpty; i++) {
+                reads.add(tester.widget<TakeReadDialog>(dialog).prepared);
                 landings.add(_landing(tester, at, l10n));
                 await tester.tapAt(at);
                 await pass(const Duration(milliseconds: 50));
@@ -256,7 +259,7 @@ void main() {
                 );
               }
               debugPrint(
-                'STORM ${locale.languageCode} $size: Take Order at $at, the dialog $surfaceRect: ${landings.toSet().join(', ')} (${landings.length} taps)${dialog.evaluate().isEmpty ? ', the dialog gone' : ''}',
+                'STORM ${locale.languageCode} $size: Take Order at $at, the dialog $surfaceRect: ${landings.toSet().join(', ')} (${landings.length} taps, ${reads.length} dialogs)${dialog.evaluate().isEmpty ? ', the dialog gone' : ''}',
               );
               expect(landings, isNot(contains('Continue')), reason: size);
               expect(takes(), 0, reason: size);
