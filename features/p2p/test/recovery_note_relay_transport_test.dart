@@ -303,7 +303,7 @@ void main() {
         expect(client.held, isTrue);
         expect(call.thrown, isNull);
         expect(call.errors, isEmpty);
-        final read = call.outcome!;
+        final read = call.outcome ?? fail('no outcome');
         expect(read.label, 'timedOut');
         expect(read.complete, isFalse);
         expect(read.events, isEmpty);

@@ -774,7 +774,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                           _AdvancedOptions(
                             onClear: fieldsLocked ? null : _clear,
                             advanced: _advanced,
-                            // Only while something is read: not when no coordinator can be chosen, whose limits are never read (#326); « No coordinator can be chosen right now. » and its « Retry » say why, at the coordinator's place.
+                            // Only while something is read: not when no coordinator can be chosen, whose limits are never read (#326).
                             loading:
                                 !state.coordinatorsLoaded ||
                                 state.formLimits is MakerFormLimitsLoading,
@@ -800,6 +800,8 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                                         .retryLimits(),
                                   )
                                 : null,
+                            // Closed because no coordinator can be chosen: said under it too (#326), the reason at the coordinator's place being out of sight on a small screen or at a large text; its « Retry » stays there alone. Gone while the coordinators are listed again.
+                            noHost: !fieldsLocked && !_advanced && state.noHost,
                           ),
                           const Gap(BullSpacing.md),
                           _Side(
@@ -998,7 +1000,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   }
 }
 
-/// The reference's first row (`MakerForm.tsx:674-723`): « Clear form » at the left, a bin with its tooltip, then « Enable advanced options » with its switch, a wait shown while the coordinators or the limits are being read, as the reference's spinner (`:714-718`), and not when no coordinator can be chosen (#326), where the reference's turns for ever; under it, when the limits could not be read, « The coordinator limits are not available. » and « Retry » (#321).
+/// The reference's first row (`MakerForm.tsx:674-723`): « Clear form » at the left, a bin with its tooltip, then « Enable advanced options » with its switch, a wait shown while the coordinators or the limits are being read, as the reference's spinner (`:714-718`), and not when no coordinator can be chosen (#326), where the reference's turns for ever; under it, « No coordinator can be chosen right now. » in that case (#326), and when the limits could not be read, « The coordinator limits are not available. » and « Retry » (#321).
 class _AdvancedOptions extends StatelessWidget {
   /// « Clear form »; `null` while the form is locked.
   final VoidCallback? onClear;
@@ -1011,12 +1013,16 @@ class _AdvancedOptions extends StatelessWidget {
   /// « Retry » of the chosen coordinator's limits, shown with the reason under the switch; `null` when the switch is not closed for limits that could not be read.
   final VoidCallback? onRetryLimits;
 
+  /// Whether the switch is closed because no coordinator can be chosen: the reason shown under it, without « Retry », which the coordinator's place offers (#326).
+  final bool noHost;
+
   const _AdvancedOptions({
     required this.onClear,
     required this.advanced,
     required this.loading,
     required this.onToggle,
     required this.onRetryLimits,
+    required this.noHost,
   });
 
   @override
@@ -1025,7 +1031,17 @@ class _AdvancedOptions extends StatelessWidget {
     final l10n = P2pLocalizations.of(context);
     final row = _row(context);
     final retry = onRetryLimits;
-    if (retry == null) return row;
+    if (retry == null) {
+      if (!noHost) return row;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          row,
+          // Not read out: the same line at the coordinator's place is, in the same frame, as under the switch for limits that could not be read (review of #321, C1).
+          _Line(l10n.p2pMakeNoHost, color: colors.warning),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

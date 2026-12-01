@@ -185,14 +185,18 @@ final class _Form {
   /// « Retry » of « No coordinator can be chosen right now. », the only one on the form then.
   Finder get noHostRetry => retry;
 
-  /// « No coordinator can be chosen right now. » and its « Retry » once each, at the coordinator's place, under « Premium over Market (%) * »; neither under the switch, nor the reason of the limits there.
-  void expectNoHostAtCoordinator() {
-    expect(noHostLine, findsOneWidget);
+  /// « No coordinator can be chosen right now. » twice: under the switch, without « Retry », and at the coordinator's place, under « Premium over Market (%) * », with its « Retry », the only one; the reason of the limits never under the switch. On a view tall enough for the whole form to be built.
+  void expectNoHostReasons() {
+    expect(noHostLine, findsNWidgets(2));
     expect(retry, findsOneWidget);
+    final switchBottom = tester.getBottomLeft(optionsSwitch).dy;
+    final underSwitch = tester.getTopLeft(noHostLine.first).dy;
+    expect(underSwitch, greaterThanOrEqualTo(switchBottom - 1));
+    expect(tester.getBottomLeft(noHostLine.first).dy, lessThan(sideTop));
     final premium = tester
         .getTopLeft(inForm(find.text('${l10n.p2pMakePremium} *')))
         .dy;
-    expect(tester.getTopLeft(noHostLine).dy, greaterThan(premium));
+    expect(tester.getTopLeft(noHostLine.last).dy, greaterThan(premium));
     expect(tester.getTopLeft(retry).dy, greaterThan(premium));
     for (var i = 0; i < reason.evaluate().length; i++) {
       expect(tester.getTopLeft(reason.at(i)).dy, greaterThan(sideTop));
@@ -637,7 +641,7 @@ void main() {
 
   group('no coordinator can be chosen (#326)', () {
     testWidgets(
-      'no spinner beside the closed switch, after a long time too; nothing under it; the reason and its « Retry » once, at the coordinator\'s place',
+      'no spinner beside the closed switch, after a long time too; the reason under it, and at the coordinator\'s place with its « Retry », the only one',
       (tester) async {
         final form = await _Form.open(tester, noHost: true);
         for (var minute = 0; minute <= 5; minute++) {
@@ -646,7 +650,7 @@ void main() {
           expect(form.optionsUsable, isFalse);
           expect(form.options.value, isFalse);
           expect(form.spinner, findsNothing);
-          form.expectNoHostAtCoordinator();
+          form.expectNoHostReasons();
           for (var i = 0; i < 6; i++) {
             await tester.pump(const Duration(seconds: 10));
           }
@@ -685,7 +689,7 @@ void main() {
     );
 
     testWidgets(
-      '« Retry » while still none can be chosen: the reason and « Retry » again, no spinner; a later « Retry » that finds one opens the switch',
+      '« Retry » while still none can be chosen: the reasons and « Retry » again, no spinner; a later « Retry » that finds one opens the switch',
       (tester) async {
         final form = await _Form.open(tester, noHost: true);
         await form.tap(form.noHostRetry);
@@ -693,7 +697,7 @@ void main() {
         expect(form.state.noHost, isTrue);
         expect(form.optionsUsable, isFalse);
         expect(form.spinner, findsNothing);
-        form.expectNoHostAtCoordinator();
+        form.expectNoHostReasons();
         expect(form.coordinators.limitsAsked, isEmpty);
 
         form.freeHosts();
@@ -721,7 +725,7 @@ void main() {
             expect(tester.takeException(), isNull);
             expect(form.optionsUsable, isFalse);
             expect(form.spinner, findsNothing);
-            form.expectNoHostAtCoordinator();
+            form.expectNoHostReasons();
             final size = tester.getSize(form.noHostRetry);
             expect(size.height, greaterThanOrEqualTo(44));
             expect(size.width, lessThanOrEqualTo(320));
@@ -736,5 +740,118 @@ void main() {
         );
       }
     }
+
+    // At the size of real phones, the form at its top (review of #326, C1, R1): the reason starts right under the switch's row, never after « Retry » or another field. At ×1 the greyed switch and the whole reason are seen without scrolling; at ×2, and at ×3 on a 390 × 844 phone, the switch and at least the first line of the reason. At ×3 on a 320 × 568 phone, the testnet banner and the title leave 268 points to the form (220 in French), which the switch's row, its label on many lines, fills: the reason starts right under it, one scroll away.
+    for (final (width, height) in const [(320.0, 568.0), (390.0, 844.0)]) {
+      for (final locale in const [Locale('en'), Locale('fr')]) {
+        for (final scale in const [1.0, 2.0, 3.0]) {
+          testWidgets(
+            'a phone of ${width.toInt()} × ${height.toInt()} points, the text at ×$scale, ${locale.languageCode}: the greyed switch and its reason under it seen without scrolling, no spinner, nothing overflows',
+            (tester) async {
+              final form = await _Form.open(
+                tester,
+                noHost: true,
+                width: width,
+                height: height,
+                scale: scale,
+                locale: locale,
+              );
+              expect(tester.takeException(), isNull);
+              await form.toTop();
+              expect(form.optionsUsable, isFalse);
+              expect(form.spinner, findsNothing);
+              final view = tester.getRect(
+                form.inForm(find.byType(Scrollable)).first,
+              );
+              final toggle = tester.getRect(form.optionsSwitch);
+              final label = tester.getRect(
+                form.inForm(find.text(form.l10n.p2pMakeEnableAdvanced)),
+              );
+              final line = tester.getRect(form.noHostLine.first);
+              final seen =
+                  'view $view, switch $toggle, label $label, reason $line';
+              // Right under the switch's row: its label or its switch, the taller.
+              final rowBottom = label.bottom > toggle.bottom
+                  ? label.bottom
+                  : toggle.bottom;
+              expect(
+                line.top,
+                greaterThanOrEqualTo(rowBottom - 1),
+                reason: seen,
+              );
+              expect(line.top, lessThanOrEqualTo(rowBottom + 8), reason: seen);
+              // Before « Buy or Sell Bitcoin? * », when that field is built at all.
+              final side = form.inForm(
+                find.text('${form.l10n.p2pMakeBuyOrSell} *'),
+              );
+              if (side.evaluate().isNotEmpty) {
+                expect(line.bottom, lessThan(form.sideTop), reason: seen);
+              }
+              if (scale < 3 || height > 600) {
+                expect(
+                  toggle.top,
+                  greaterThanOrEqualTo(view.top),
+                  reason: seen,
+                );
+                expect(
+                  toggle.bottom,
+                  lessThanOrEqualTo(view.bottom),
+                  reason: seen,
+                );
+                // Its first line of text at least, at 14 points by the text scale.
+                expect(
+                  line.top + 14 * scale * 1.5,
+                  lessThanOrEqualTo(view.bottom),
+                  reason: seen,
+                );
+              }
+              if (scale == 1) {
+                expect(
+                  line.bottom,
+                  lessThanOrEqualTo(view.bottom),
+                  reason: seen,
+                );
+              }
+              // No « Retry » under the switch: the only one is at the coordinator's place, further down, when built at all.
+              for (var i = 0; i < form.retry.evaluate().length; i++) {
+                expect(
+                  tester.getTopLeft(form.retry.at(i)).dy,
+                  greaterThan(line.bottom),
+                );
+              }
+              expect(tester.takeException(), isNull);
+            },
+          );
+        }
+      }
+    }
+
+    testWidgets(
+      'both reasons on the screen, the one under the switch not read out, the one at the coordinator\'s place read out: a screen reader says it once',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        final form = await _Form.open(tester, noHost: true, height: 844);
+        await form.toTop();
+        final view = tester.getRect(form.inForm(find.byType(Scrollable)).first);
+        expect(form.noHostLine, findsNWidgets(2));
+        for (var i = 0; i < 2; i++) {
+          expect(
+            tester.getRect(form.noHostLine.at(i)).bottom,
+            lessThanOrEqualTo(view.bottom),
+          );
+        }
+        final text = form.l10n.p2pMakeNoHost;
+        expect(
+          tester.getSemantics(form.noHostLine.first),
+          isSemantics(label: text, isLiveRegion: false),
+        );
+        expect(
+          tester.getSemantics(form.noHostLine.last),
+          isSemantics(label: text, isLiveRegion: true),
+        );
+        expect(tester.takeException(), isNull);
+        semantics.dispose();
+      },
+    );
   });
 }
