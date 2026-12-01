@@ -2038,7 +2038,7 @@ void main() {
           }
         }
 
-        // The take: « Take Order », the order read by the robot, « Continue » of the dialog before the take (« Price not verified », #319), « Done ».
+        // The take: « Take Order », the order read by the robot, « Continue » of the dialog before the take when there is one (#319), « Done ».
         await tester.tap(find.text(l10n.p2pNavOffers));
         await settle();
         final row = find.text('100 EUR', findRichText: true);
@@ -2048,11 +2048,21 @@ void main() {
         await tester.ensureVisible(find.text(l10n.p2pTakeOrder));
         await settle();
         await tester.tap(find.text(l10n.p2pTakeOrder));
-        await waitFor(find.text(l10n.p2pTakeBeforeTitle));
-        await tester.ensureVisible(find.text(l10n.p2pCommonContinue));
-        await tester.pump(const Duration(milliseconds: 700));
-        await settle();
-        await tester.tap(find.text(l10n.p2pCommonContinue));
+        // The dialog before the take when the comparison or the order says something (#319), else « Store your garage key » at once.
+        await waitFor(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is Text &&
+                (widget.data == l10n.p2pCommonContinue ||
+                    widget.data == l10n.p2pCommonDone),
+          ),
+        );
+        if (find.text(l10n.p2pCommonContinue).evaluate().isNotEmpty) {
+          await tester.ensureVisible(find.text(l10n.p2pCommonContinue));
+          await tester.pump(const Duration(milliseconds: 700));
+          await settle();
+          await tester.tap(find.text(l10n.p2pCommonContinue));
+        }
         await settle();
         await tester.tap(find.text(l10n.p2pCommonDone));
         await waitFor(find.text(l10n.p2pTradeTabContract));
