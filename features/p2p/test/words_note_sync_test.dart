@@ -245,9 +245,15 @@ void main() {
       jsonDecode(filters.single) as Map<String, Object?>,
   ];
 
+  /// The reading of [notes] on the network, started and waited for until it ended and recorded what it kept.
+  Future<void> readOnce(WordsNoteSync notes) async {
+    await notes.beforeNewTrade(network);
+    await notes.readingEnded(network);
+  }
+
   /// Lets every write started in the background end: the writes of a network run one after the other.
   Future<void> settle(WordsNoteSync notes) async {
-    await notes.beforeNewTrade(network);
+    await readOnce(notes);
     for (var i = 0; i < 20; i++) {
       await Future<void>.delayed(Duration.zero);
     }
@@ -312,7 +318,7 @@ void main() {
     test(
       'a later run reads with since = min(T, now) − 3 days, a week later in full again, and in full when T lies in the future',
       () async {
-        await sync().beforeNewTrade(network);
+        await readOnce(sync());
         expect(filtersRead(), hasLength(6));
         expect(
           filtersRead().every((filter) => !filter.containsKey('since')),
@@ -321,7 +327,7 @@ void main() {
         // A day later, a new run: since T − 3 days.
         relaysPlayed.reads.clear();
         now = at.add(const Duration(days: 1));
-        await sync().beforeNewTrade(network);
+        await readOnce(sync());
         final since =
             at.subtract(const Duration(days: 3)).millisecondsSinceEpoch ~/ 1000;
         expect(filtersRead(), everyElement(containsPair('since', since)));
@@ -329,12 +335,12 @@ void main() {
         // Seven days after the full reading: in full again.
         relaysPlayed.reads.clear();
         now = at.add(const Duration(days: 7));
-        await sync().beforeNewTrade(network);
+        await readOnce(sync());
         expect(filtersRead().first.containsKey('since'), isFalse);
         // The clock was ahead at that reading, now corrected: T lies in the future, read in full, and T comes back down.
         relaysPlayed.reads.clear();
         now = at.add(const Duration(days: 2));
-        await sync().beforeNewTrade(network);
+        await readOnce(sync());
         expect(filtersRead().first.containsKey('since'), isFalse);
         expect((await standingOn(database)).readAt, now);
       },
@@ -344,13 +350,13 @@ void main() {
       'a reading without a majority records no T: the next one is full again',
       () async {
         relaysPlayed.down.addAll(relays.take(3));
-        await sync().beforeNewTrade(network);
+        await readOnce(sync());
         expect((await standingOn(database)).readAt, isNull);
         relaysPlayed
           ..down.clear()
           ..reads.clear();
         now = at.add(const Duration(hours: 1));
-        await sync().beforeNewTrade(network);
+        await readOnce(sync());
         expect(filtersRead().first.containsKey('since'), isFalse);
         expect((await standingOn(database)).readAt, now);
       },
@@ -382,7 +388,7 @@ void main() {
           relays.skip(1).take(4),
           seed: 2,
         );
-        await sync().beforeNewTrade(network);
+        await readOnce(sync());
         expect((await standingOn(database)).keyIndex, 3);
         expect(await linksOn(database), hasLength(2));
         // A later run in which every relay gives only the old note: the number stays 3, the links stay.
@@ -398,7 +404,7 @@ void main() {
           seed: 3,
         );
         now = at.add(const Duration(hours: 1));
-        await sync().beforeNewTrade(network);
+        await readOnce(sync());
         expect((await standingOn(database)).keyIndex, 3);
         expect(await linksOn(database), hasLength(2));
         expect(activations.map((call) => call.$2), [3, 1]);
@@ -432,7 +438,7 @@ void main() {
           relays.skip(3),
           seed: 5,
         );
-        await sync().beforeNewTrade(network);
+        await readOnce(sync());
         final links = await linksOn(database);
         expect(
           links.map((link) => link.coordinator),
@@ -463,7 +469,7 @@ void main() {
               NostrRelayRead(events: flood, complete: true, label: 'answered');
         }
         final output = await captureKeyOutput(() async {
-          await sync().beforeNewTrade(network);
+          await readOnce(sync());
         });
         // Their events never reach the reader; the three others answered, no majority of six.
         expect(compute.wordsReadings, isEmpty);
@@ -484,9 +490,7 @@ void main() {
         final never = Completer<void>();
         compute.holdWordsReadings = never.future;
         final waited = Stopwatch()..start();
-        await sync(
-          relayReadLimit: const Duration(milliseconds: 300),
-        ).beforeNewTrade(network);
+        await readOnce(sync(relayReadLimit: const Duration(milliseconds: 300)));
         expect(waited.elapsed, lessThan(const Duration(seconds: 2)));
         expect((await standingOn(database)).readAt, isNull);
         expect((await standingOn(database)).keyIndex, isNull);
@@ -558,7 +562,7 @@ void main() {
           closedBecause: NostrRelayRefusalReason.authRequired,
         );
         final output = await captureKeyOutput(() async {
-          await sync().beforeNewTrade(network);
+          await readOnce(sync());
         });
         final copies = _copies(output);
         expect(

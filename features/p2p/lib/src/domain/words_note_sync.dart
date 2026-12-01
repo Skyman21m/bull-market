@@ -4,6 +4,7 @@ import 'dart:math' show max;
 
 import 'package:bull_logger/bull_logger.dart';
 import 'package:crypto/crypto.dart';
+import 'package:meta/meta.dart';
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart'
     show
@@ -49,7 +50,7 @@ const wordsNoteSinceMargin = Duration(days: 3);
 /// How old the last write accepted by a majority may be before the opening of the P2P tab writes the note again with nothing changed (decided on 2026-12-01, carried into #309): with a write every seven days at most, the note lives at least 19 days after the app was last opened, on relays that erase what is older than 28 days.
 const wordsNoteRewriteAfter = Duration(days: 7);
 
-/// The longest the events of one relay are read, in an isolate killed past it, within what is left of the reading's own deadline ([noteReadDeadline]): a relay that takes longer counts as one that did not answer. A hundred events of W with false signatures, the most a relay can send here, took about 2 seconds to refuse in the `bull-tools` container (`words_note_sync_test.dart`, « a relay that sends events of W with false signatures »); twenty seconds keeps a slow phone well inside.
+/// The longest the events of one relay are read, in an isolate killed past it, within what is left of the reading's own deadline ([noteReadDeadline]): a relay that takes longer counts as one that did not answer. A hundred events of W with true ids and false signatures, the most a relay can send here, took 1.2 seconds to refuse in the `bull-tools` container (a thousand, 11.6 seconds) (`words_note_sync_test.dart`, « a relay that sends events of W with false signatures »); twenty seconds keeps a slow phone well inside.
 const wordsNoteRelayReadLimit = Duration(seconds: 20);
 
 /// Keeps the note of the words on the coordinators' relays (#81, design note `docs/design/garage-key-from-the-words.md` § 4): one note per wallet and network, under the keys N, W and V drawn from the words, that says the last internal Garage Key and, for every robot of the wallet's keys, the coordinator its binding recorded and whether its trade is in progress.
@@ -141,6 +142,11 @@ final class WordsNoteSync {
     final reading = _readingOf(network, fresh: true);
     await reading.tradesGo.future.timeout(_newTradeWait, onTimeout: () {});
   }
+
+  /// Whether the last reading of [network] in this run reached a majority, once it ended; `null` when none started. For the tests: a new trade goes as soon as a majority answered, before what the reading kept is recorded.
+  @visibleForTesting
+  Future<bool>? readingEnded(RobosatsNetwork network) =>
+      _reads[network]?.ended.future.then((run) => run.majority);
 
   /// The reading of [network] in this run, started at the first call; with [fresh], one that ended more than [noteReadFreshness] ago is replaced by a new one started now.
   _Reading _readingOf(RobosatsNetwork network, {required bool fresh}) {
