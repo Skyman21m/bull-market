@@ -407,13 +407,14 @@ class _Changes extends StatelessWidget {
       TakeChange(term: TakeTerm.description) => (
         l10n.p2pOrderDescription,
         switch (change) {
-          TakeChangedFromRead(:final previous) => switch (previous.description) {
-            final words? => CoordinatorText.of(
-              words,
-              maxCodePoints: CoordinatorText.paragraph,
-            ),
-            null => null,
-          },
+          TakeChangedFromRead(:final previous) =>
+            switch (previous.description) {
+              final words? => CoordinatorText.of(
+                words,
+                maxCodePoints: CoordinatorText.paragraph,
+              ),
+              null => null,
+            },
           TakeChangedFromShown() => null,
         },
         null,

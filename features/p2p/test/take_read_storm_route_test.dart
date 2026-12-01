@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:p2p/generated/l10n/p2p_localizations.dart';
 import 'package:p2p/p2p.dart';
 import 'package:p2p/src/domain/garage_key_fingerprint.dart';
+import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/repositories/robot_binding_repository.dart';
 import 'package:p2p/src/ui/order_details_screen.dart';
@@ -22,7 +23,7 @@ import 'package:secrets/testing.dart';
 
 import 'support/harness.dart';
 import 'support/signed_bodies.dart';
-import 'support/trade_harness.dart' show HarnessKeys, TradeHarness, tradeKey;
+import 'support/trade_harness.dart' show HarnessKeys, tradeKey;
 
 /// A tap repeated where « Take Order » stood while the order was read never takes « Continue » of the dialog before the take (security review of #319, C4), on the app's real composition (`P2pFeature().route` over `setUpP2pForTesting`), the coordinator scripted, never a real one.
 ///
@@ -77,6 +78,23 @@ final class _Coordinators implements CoordinatorTransport {
   }
 }
 
+/// The first 24 usable robots of [tradeKey] on the network: each read of the test reserves a fresh one, and a read given up never gives it back.
+List<RobotIdentity> _robots() {
+  final key = NetworkGarageKey(_net, tradeKey);
+  final found = <RobotIdentity>[];
+  var from = 0;
+  while (found.length < 24) {
+    switch (key.firstUsableRobot(from)) {
+      case Ok(:final value):
+        found.add(value.identity);
+        from = value.accountIndex + 1;
+      case Err(:final failure):
+        throw StateError('$failure');
+    }
+  }
+  return found;
+}
+
 /// Where a tap at [at] lands while the dialog is shown.
 String _landing(WidgetTester tester, Offset at, P2pLocalizations l10n) {
   bool on(Finder finder) =>
@@ -90,7 +108,10 @@ String _landing(WidgetTester tester, Offset at, P2pLocalizations l10n) {
   );
   if (on(find.byKey(TakeReadDialog.continueButton))) return 'Continue';
   if (on(goBack)) return 'Go back';
-  if (on(find.byType(Dialog))) return 'content';
+  final frame = find
+      .ancestor(of: find.byType(TakeReadDialog), matching: find.byType(Dialog))
+      .first;
+  if (on(frame)) return 'content';
   return 'barrier';
 }
 
@@ -113,7 +134,7 @@ void main() {
             final coordinator =
                 ScriptedCoordinator(
                     network: _net,
-                    robots: TradeHarness.robotsOf(_net),
+                    robots: _robots(),
                     clock: () => clock,
                   )
                   ..currency = 1
