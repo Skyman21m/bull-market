@@ -259,7 +259,7 @@ void main() {
           row(alias: 'tem ple'),
           row(alias: 'tem"ple'),
           row(hashOf: 'f' * 64),
-          row(open: 2),
+          row(robot: 9, open: 2),
           "('signet', '2', 5, '$handle', 'temple', '$hash', 0, 0, NULL)",
         ]) {
           await expectLater(

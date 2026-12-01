@@ -61,7 +61,7 @@ const wordsNoteRelayReadLimit = Duration(seconds: 20);
 /// - **The wait of a new trade** ([beforeNewTrade]): the reading of this run, until it reached a majority or ended, within the same [newTradeNoteWait] as the RoboSats note ([notesBeforeNewTrade]), never in addition.
 /// - **The keys**: N, W and V are derived again for each reading and each write ([WordsNoteKeySource.keysOf]), held in local variables of that pass only, and handed to the isolate for its work; no field, state or log line holds them. Words that cannot give N (a passphrase, a secret without words, no default wallet, a keystore locked) leave the note absent: nothing is read or written, nothing waits, nothing is shown, and the RoboSats note goes on as before.
 /// - Nothing here retries in a tight loop, delays a trade more than [newTradeNoteWait], or makes one fail; nothing reaches the screens.
-/// - The log holds counts and fixed words only: never a key, W or V, a handle, a hash, an alias, a robot or an `x` reference.
+/// - The log holds counts and fixed words only, at the level the support log keeps (`fine`), so that a real trial can be followed in an export: never a key, W or V, a handle, a hash, an alias, a robot or an `x` reference.
 final class WordsNoteSync {
   final OwnSessionNostrRelayTransport _relays;
   final GarageNoteComputePort _compute;
@@ -169,12 +169,12 @@ final class WordsNoteSync {
       case Ok(:final value):
         keys = value;
       case Err():
-        log.info('P2P words note: no note key, not read');
+        log.fine('P2P words note: no note key, not read');
         return;
     }
     final clock = Stopwatch()..start();
     if (!await _torReady()) {
-      log.info('P2P words note: Tor not ready, not read');
+      log.fine('P2P words note: Tor not ready, not read');
       return;
     }
     clock.reset();
@@ -185,7 +185,7 @@ final class WordsNoteSync {
       case Ok(:final value):
         standing = value;
       case Err():
-        log.info('P2P words note: storage unreadable, not read');
+        log.fine('P2P words note: storage unreadable, not read');
         return;
     }
     final startedAt = _clock();
@@ -207,7 +207,7 @@ final class WordsNoteSync {
         refusals.update(word, (n) => n + count, ifAbsent: () => count);
       }
       if (read.silence case final word?) {
-        log.info('P2P words note read: a relay did not answer ($word)');
+        log.fine('P2P words note read: a relay did not answer ($word)');
       }
       if (!read.answered) return;
       answers++;
@@ -224,10 +224,10 @@ final class WordsNoteSync {
     if (majority) {
       if (await _notes.recordReading(network, at: startedAt, full: full)
           case Err()) {
-        log.info('P2P words note: reading not recorded');
+        log.fine('P2P words note: reading not recorded');
       }
     }
-    log.info(
+    log.fine(
       'P2P words note read: ${full ? 'full' : 'since'}, '
       '$answers of ${relays.length} relays answered, $events events, '
       '${notes.length} valid notes, refused ${_counts(refusals)}, '
@@ -250,16 +250,16 @@ final class WordsNoteSync {
     ];
     if (links.isNotEmpty) {
       if (await _notes.recordLinks(network, links) case Err()) {
-        log.info('P2P words note: links not recorded');
+        log.fine('P2P words note: links not recorded');
       }
     }
     if (merged == null) return (keyIndex: null, links: 0);
     if (await _notes.recordKeyIndex(network, merged.index) case Err()) {
-      log.info('P2P words note: key number not recorded');
+      log.fine('P2P words note: key number not recorded');
     }
     if (merged.index > 0) {
       if (await _activateUpTo(network, merged.index) case Err()) {
-        log.info('P2P words note: keys not activated');
+        log.fine('P2P words note: keys not activated');
       }
     }
     return (keyIndex: merged.index, links: merged.links.length);
@@ -344,7 +344,7 @@ final class WordsNoteSync {
       run = await reading.ended.future;
     }
     if (!run.majority) {
-      log.info('P2P words note: not written, no reading with a majority');
+      log.fine('P2P words note: not written, no reading with a majority');
       return;
     }
     final WordsNoteKeys keys;
@@ -352,16 +352,16 @@ final class WordsNoteSync {
       case Ok(:final value):
         keys = value;
       case Err():
-        log.info('P2P words note: no note key, not written');
+        log.fine('P2P words note: no note key, not written');
         return;
     }
     final content = await _contentOf(network);
     if (content == null) {
-      log.info('P2P words note: storage unreadable, not written');
+      log.fine('P2P words note: storage unreadable, not written');
       return;
     }
     if (!WordsNote.shouldWrite(content.content)) {
-      log.info('P2P words note: nothing a restore would lose, not written');
+      log.fine('P2P words note: nothing a restore would lose, not written');
       return;
     }
     final now = _clock();
@@ -374,17 +374,17 @@ final class WordsNoteSync {
       switch (await _notes.standingOf(network)) {
         case Ok(value: final standing)
             when !mustRewrite(standing, digest: digest, now: now):
-          log.info('P2P words note: unchanged, not written');
+          log.fine('P2P words note: unchanged, not written');
           return;
         case Ok():
           break;
         case Err():
-          log.info('P2P words note: storage unreadable, not written');
+          log.fine('P2P words note: storage unreadable, not written');
           return;
       }
     }
     if (!await _torReady()) {
-      log.info('P2P words note: Tor not ready, not written');
+      log.fine('P2P words note: Tor not ready, not written');
       return;
     }
     final relays = nostrRelaysOfNetwork(_federation, network);
@@ -398,14 +398,14 @@ final class WordsNoteSync {
       Err() => null,
     };
     if (note == null) {
-      log.info('P2P words note: not composed');
+      log.fine('P2P words note: not composed');
       return;
     }
     final outcomes = await Future.wait([
       for (final relay in relays) _relays.publishOnOwnSession(relay, note),
     ]);
     final accepted = outcomes.whereType<NostrRelayAccepted>().length;
-    log.info(
+    log.fine(
       'P2P words note written: tier ${note.layout.tier}, '
       '${note.layout.links.length} of ${content.links} links, '
       '${content.bindings} bindings, '
@@ -417,13 +417,13 @@ final class WordsNoteSync {
     ]) {
       final count = _refused(outcomes, reason);
       if (count > 0) {
-        log.info('P2P words note write: $count relays asked for $word');
+        log.fine('P2P words note write: $count relays asked for $word');
       }
     }
     if (accepted * 2 > relays.length) {
       if (await _notes.recordDeposit(network, at: now, digest: digest)
           case Err()) {
-        log.info('P2P words note: write not recorded');
+        log.fine('P2P words note: write not recorded');
       }
     }
   }
