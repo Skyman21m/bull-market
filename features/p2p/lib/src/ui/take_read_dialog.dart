@@ -36,13 +36,44 @@ class TakeReadDialog extends StatelessWidget {
   final double takerFee;
   final DateTime Function() now;
 
+  /// Where « Take Order » stood on the screen when the dialog opened, `null` when it was not laid out: « Continue » never takes a tap that touched down there ([continueTakes], security review of #319, C4).
+  final Rect? takeOrderAt;
+
   const TakeReadDialog({
     super.key,
     required this.prepared,
     required this.order,
     required this.takerFee,
     required this.now,
+    this.takeOrderAt,
   });
+
+  /// The smallest height of a target the app's buttons give, the band of « Continue » left outside where « Take Order » stood for the rule to hold ([continueTakes]).
+  static const double minTarget = kMinInteractiveDimension;
+
+  /// Whether « Continue », at [button] on the screen, takes a press whose finger touched down at [down] (`null` for a press with no touch: a screen reader's action, a key), « Take Order » having stood at [takeOrderAt] (security review of #319, C4).
+  ///
+  /// The rule is a place, never a time: a tap that touched down where « Take Order » stood is not taken, whatever the size of the screen and of the text, the language and the rhythm of the taps, since a finger that taps again where it pressed « Take Order » while the order is read has read nothing of the dialog. A press with no touch, from a screen reader or a key, is always taken: it is aimed at « Continue » itself.
+  /// No dead end: the rule holds only while « Continue » keeps, outside that place, a band of at least [minTarget] across its whole width; otherwise it does not hold at all in this dialog, and the place of the buttons (« Go back » at the very bottom) and the guard of « Continue » are what protect.
+  static bool continueTakes({
+    required Rect button,
+    required Rect? takeOrderAt,
+    required Offset? down,
+  }) {
+    if (takeOrderAt == null || down == null) return true;
+    if (!takeOrderAt.contains(down)) return true;
+    if (!button.overlaps(takeOrderAt)) return true;
+    // The bands of « Continue » left free above and under where « Take Order » stood, across its whole width.
+    final above = (takeOrderAt.top - button.top).clamp(0.0, button.height);
+    final under = (button.bottom - takeOrderAt.bottom).clamp(
+      0.0,
+      button.height,
+    );
+    final coversWidth =
+        takeOrderAt.left <= button.left && takeOrderAt.right >= button.right;
+    final free = coversWidth ? (above > under ? above : under) : button.height;
+    return free < minTarget;
+  }
 
   /// « Continue ».
   static const continueButton = ValueKey('take-read-continue');
@@ -68,6 +99,7 @@ class TakeReadDialog extends StatelessWidget {
     required PublicOrder order,
     required double takerFee,
     required DateTime Function() now,
+    Rect? takeOrderAt,
   }) async {
     final cubit = context.read<TakeOrderCubit>();
     final colors = context.bull;
@@ -99,6 +131,7 @@ class TakeReadDialog extends StatelessWidget {
                     order: order,
                     takerFee: takerFee,
                     now: now,
+                    takeOrderAt: takeOrderAt,
                   ),
                 ),
               ),
@@ -196,12 +229,15 @@ class TakeReadDialog extends StatelessWidget {
         // A new guard for each comparison shown: an alert that « Retry » brings starts the delay even where it moves nothing.
         KeyedSubtree(
           key: ObjectKey(state.price),
-          child: MovedTapGuard(
-            key: continueButton,
-            builder: (context, guard) => TradeButton(
-              label: l10n.p2pCommonContinue,
-              busy: reading,
-              onPressed: guard(() => Navigator.of(context).pop(true)),
+          child: _AwayFrom(
+            takeOrderAt: takeOrderAt,
+            builder: (context, away) => MovedTapGuard(
+              key: continueButton,
+              builder: (context, guard) => TradeButton(
+                label: l10n.p2pCommonContinue,
+                busy: reading,
+                onPressed: guard(away(() => Navigator.of(context).pop(true))),
+              ),
             ),
           ),
         ),
@@ -214,6 +250,54 @@ class TakeReadDialog extends StatelessWidget {
       ],
     );
   }
+}
+
+/// « Continue » kept from a tap that touched down where « Take Order » stood ([TakeReadDialog.continueTakes]): the last touch on the button is read as it lands, before the button sees its tap; a press with no touch (a screen reader's action, a key) has none, and is taken.
+class _AwayFrom extends StatefulWidget {
+  final Rect? takeOrderAt;
+  final Widget Function(
+    BuildContext context,
+    VoidCallback? Function(VoidCallback? onPressed) away,
+  )
+  builder;
+
+  const _AwayFrom({required this.takeOrderAt, required this.builder});
+
+  @override
+  State<_AwayFrom> createState() => _AwayFromState();
+}
+
+class _AwayFromState extends State<_AwayFrom> {
+  /// Where the finger touched down for the tap now ending, `null` when no touch is in progress.
+  Offset? _down;
+
+  VoidCallback? _away(VoidCallback? onPressed) => onPressed == null
+      ? null
+      : () {
+          final box = context.findRenderObject();
+          final down = _down;
+          _down = null;
+          if (box is RenderBox && box.attached && box.hasSize) {
+            final button = box.localToGlobal(Offset.zero) & box.size;
+            if (!TakeReadDialog.continueTakes(
+              button: button,
+              takeOrderAt: widget.takeOrderAt,
+              down: down,
+            )) {
+              return;
+            }
+          }
+          onPressed();
+        };
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: (event) => _down = event.position,
+    // The tap is decided after every listener has seen its end: the touch is forgotten once that is done, so that a later press with no touch is not taken for it.
+    onPointerUp: (_) => scheduleMicrotask(() => _down = null),
+    onPointerCancel: (_) => _down = null,
+    child: widget.builder(context, _away),
+  );
 }
 
 /// The dialog's barrier, inert for [MovedTapGuard.afterMove] once the dialog is shown, then « Go back » at a tap (review of #319, R6): a tap repeated as the dialog appears, aimed at « Take Order » under it, would otherwise close it and throw away a read the user waited for. « Go back » and a system back are unchanged.

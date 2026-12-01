@@ -77,6 +77,17 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
   /// Whether « Take Order » is being pressed (the vault read): a second press meanwhile opens nothing more.
   bool _asking = false;
 
+  /// « Take Order », whose place on the screen the dialog before the take is given (security review of #319, C4).
+  final _takeOrderKey = GlobalKey();
+
+  /// Where « Take Order » stands on the screen now, `null` when it is not laid out: where the user pressed it, and may press again while the order is read.
+  Rect? _takeOrderRect() =>
+      switch (_takeOrderKey.currentContext?.findRenderObject()) {
+        final RenderBox box when box.attached && box.hasSize =>
+          box.localToGlobal(Offset.zero) & box.size,
+        _ => null,
+      };
+
   @override
   void dispose() {
     _amount.dispose();
@@ -153,6 +164,7 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
         order: widget.order,
         takerFee: widget.takerFee,
         now: widget.now,
+        takeOrderAt: _takeOrderRect(),
       );
       if (!mounted || !_stillReady(cubit, prepared)) return;
       if (!go) {
@@ -227,6 +239,7 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
     ];
     // Busy from the press to the trade's screen, but while the read waits for the user, in the dialog or « Store your garage key »: disabled then.
     final Widget button = TradeButton(
+      key: _takeOrderKey,
       label: l10n.p2pTakeOrder,
       busy:
           state is TakePreparing ||
