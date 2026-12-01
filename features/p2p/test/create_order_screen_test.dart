@@ -425,10 +425,12 @@ void main() {
           form.refusing.add(coordinator.shortAlias);
         }
         await _show(tester, form);
+        // At the coordinator's place, with « Retry », and under « Enable advanced options » (#326).
         expect(
           find.text('No coordinator can be chosen right now.'),
-          findsOneWidget,
+          findsNWidgets(2),
         );
+        expect(find.text('Retry'), findsOneWidget);
         expect(find.text('Loading...'), findsNothing);
         await tester.tap(find.text('Buy'));
         await settle(tester);
