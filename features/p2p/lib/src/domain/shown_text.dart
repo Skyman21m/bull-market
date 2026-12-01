@@ -50,7 +50,8 @@ abstract final class ShownText {
   static String strict(String text) => _clean(text, inProse: false);
 
   /// Whether [text], shown as [prose], leaves no ink: only the spaces that draw nothing, the Braille blank, joiners and variation selectors once what is drawn as nothing is gone ([_blank], #323). A maker's description so made is nothing to read.
-  static bool showsNothing(String text) => prose(text).runes.every(_blank.contains);
+  static bool showsNothing(String text) =>
+      prose(text).runes.every(_blank.contains);
 
   /// [text] as prose shows it, `null` when it is `null` or draws nothing ([showsNothing]): what the take compares of a maker's description between two reads (#323).
   static String? shownOrNone(String? text) => switch (text) {

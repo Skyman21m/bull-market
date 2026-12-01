@@ -1459,11 +1459,9 @@ void main() {
             'Revo\u200Blut Wise',
           ]) {
             final other = await readAs(otherwise);
-            expect(
-              TakeChanges.afterRead(methods, other),
-              [TakeChangedFromRead(TakeTerm.paymentMethods, methods)],
-              reason: otherwise,
-            );
+            expect(TakeChanges.afterRead(methods, other), [
+              TakeChangedFromRead(TakeTerm.paymentMethods, methods),
+            ], reason: otherwise);
             expect(
               TakeChanges.ofFirstRead(page, other.order, other.terms),
               [TakeChangedFromShown(TakeTerm.paymentMethods, page)],
@@ -1471,7 +1469,9 @@ void main() {
             );
           }
           expect(
-            (await readAs('Revo\u00ADlut Wise')).order.paymentMethods.hasReversible,
+            (await readAs(
+              'Revo\u00ADlut Wise',
+            )).order.paymentMethods.hasReversible,
             isNot(methods.order.paymentMethods.hasReversible),
           );
           final words = await preparedTake(description: 'Revolut only.');
@@ -1494,7 +1494,8 @@ void main() {
       'payment methods and a description read again otherwise only by what is drawn as nothing: taken',
       () async {
         final (app, prepared) = await prepareOne();
-        app.coordinator.robotView['payment_method'] = 'Revolut\u200B Instant SEPA';
+        app.coordinator.robotView['payment_method'] =
+            'Revolut\u200B Instant SEPA';
         app.coordinator.description =
             'Revolut only,\u2060 no notes in the transfer.';
         expect(
@@ -1555,10 +1556,7 @@ void main() {
       final requests = app.coordinator.requests.length;
       app.take.goBack(prepared);
       expect(app.take.externalRobotOf(prepared), isNull);
-      expect(
-        await app.take.confirm(prepared),
-        refused<TakePreparationGone>(),
-      );
+      expect(await app.take.confirm(prepared), refused<TakePreparationGone>());
       expect(app.coordinator.requests, hasLength(requests));
       expect(count(app, take), 0);
       // Read again with the same robot: none made, none bound.
@@ -1580,7 +1578,10 @@ void main() {
       final shown = await app.shownOrder();
       // The page's premium 2 %; the read shown at 3.9 % (a factor of 1.0186 against the page: within the tolerance), then 5.8 % (1.0373 against the page, 1.0183 against the read shown).
       app.coordinator.robotView['premium_now'] = 3.9;
-      final first = switch (await app.take.prepare(shown, network: app.network)) {
+      final first = switch (await app.take.prepare(
+        shown,
+        network: app.network,
+      )) {
         Ok(:final value) => value,
         Err(:final failure) => fail('$failure'),
       };

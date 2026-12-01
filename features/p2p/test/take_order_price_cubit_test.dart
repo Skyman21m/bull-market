@@ -432,7 +432,14 @@ void main() {
       test(
         'a description drawn as nothing is none: invisible characters, alone or with spaces (#323)',
         () async {
-          for (final blank in const ['\u200B', '\u2060\u2060', '\u3164', '\u00A0\u200B \uFEFF', '\u200D\uFE0F', '\u2800']) {
+          for (final blank in const [
+            '\u200B',
+            '\u2060\u2060',
+            '\u3164',
+            '\u00A0\u200B \uFEFF',
+            '\u200D\uFE0F',
+            '\u2800',
+          ]) {
             take = _Take([Ok(await preparedTake(description: blank))]);
             cubit = build();
             await cubit.take();

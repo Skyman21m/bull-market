@@ -580,11 +580,11 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
         changes: switch (previous) {
           null => prepared.changes,
           // Said changed: never « The order changed. » alone when the sats moved from what was seen (functional review of PR 329, R1).
-          final before? when changed => TakeChanges.afterOrderChanged(
+          final before when changed => TakeChanges.afterOrderChanged(
             before,
             prepared,
           ),
-          final before? => TakeChanges.afterRead(before, prepared),
+          final before => TakeChanges.afterRead(before, prepared),
         },
         orderChanged: changed,
         price: price,
