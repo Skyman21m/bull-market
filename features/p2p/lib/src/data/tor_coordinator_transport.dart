@@ -688,6 +688,8 @@ final class TorCoordinatorTransport
     );
     deadline.watchSocket(socket);
     try {
+      // The deadline passed since `_upgradeRelay` checked it, its stopwatch running while microtasks only ran: `watchSocket` closed the websocket, so that nothing is written, and the read gives what a deadline passed a moment earlier gives (#327).
+      if (deadline.passed) return const NostrRelayRead.none('timedOut');
       for (final (index, filter) in filters.indexed) {
         socket.add('["REQ",${jsonEncode(ids[index])},${filter.toJson()}]');
       }
@@ -1070,6 +1072,10 @@ final class TorCoordinatorTransport
     );
     deadline.watchSocket(socket);
     try {
+      // As in the read above (#327): the deadline passed since `_upgradeRelay` checked it, the websocket is closed, and nothing is written.
+      if (deadline.passed) {
+        return const _RelayAnswered(NostrRelayTimedOut());
+      }
       for (final frame in message.relayMessages) {
         socket.add(frame);
       }
@@ -1980,7 +1986,7 @@ final class _Deadline {
     _socket?.close().ignore();
   }
 
-  /// The websocket of a relay's read or publication: closed when the deadline passes, at once when it has passed already, its result dropped as in [expire] (a declared exception to rule 11 of `AGENTS.md`, #316).
+  /// The websocket of a relay's read or publication: closed when the deadline passes, at once when it has passed already, its result dropped as in [expire] (a declared exception to rule 11 of `AGENTS.md`, #316). The read and the publication check [passed] again after it, before writing anything on the websocket, which is closed when it says so (#327).
   void watchSocket(WebSocket socket) {
     _socket = socket;
     if (passed) socket.close().ignore();

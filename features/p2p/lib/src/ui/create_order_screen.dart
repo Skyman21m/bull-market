@@ -774,9 +774,10 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                           _AdvancedOptions(
                             onClear: fieldsLocked ? null : _clear,
                             advanced: _advanced,
+                            // Only while something is read: not when no coordinator can be chosen, whose limits are never read (#326); « No coordinator can be chosen right now. » and its « Retry » say why, at the coordinator's place.
                             loading:
                                 !state.coordinatorsLoaded ||
-                                state.limits is MakerFormLimitsLoading,
+                                state.formLimits is MakerFormLimitsLoading,
                             // Opened only once the coordinator's limits are read, as the reference's switch (`MakerForm.tsx:710`); closed at any time.
                             onToggle:
                                 fieldsLocked ||
@@ -997,7 +998,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   }
 }
 
-/// The reference's first row (`MakerForm.tsx:674-723`): « Clear form » at the left, a bin with its tooltip, then « Enable advanced options » with its switch, a wait shown while the coordinators or the limits are being read, as the reference's spinner (`:714-718`); under it, when the limits could not be read, « The coordinator limits are not available. » and « Retry » (#321).
+/// The reference's first row (`MakerForm.tsx:674-723`): « Clear form » at the left, a bin with its tooltip, then « Enable advanced options » with its switch, a wait shown while the coordinators or the limits are being read, as the reference's spinner (`:714-718`), and not when no coordinator can be chosen (#326), where the reference's turns for ever; under it, when the limits could not be read, « The coordinator limits are not available. » and « Retry » (#321).
 class _AdvancedOptions extends StatelessWidget {
   /// « Clear form »; `null` while the form is locked.
   final VoidCallback? onClear;
