@@ -3635,7 +3635,7 @@ void main() {
       await take('7-long-320x568', find.text(l10n.p2pTakeOrderChangedRead));
       tester.view.physicalSize = const Size(720, 1280);
       coordinator.description = null;
-      // 0: nothing to read: « Take Order » busy while the price is read, then the bond.
+      // 0: nothing to read: the steps in place of « Take Order » while the price is read (#330), then the bond.
       wallet
         ..rate = P2pWalletRateRead(coordinatorPrice)
         ..rateHeld = Completer<void>();
@@ -3663,6 +3663,256 @@ void main() {
       await settle();
       await waitFor(find.text(l10n.p2pTradeTabContract));
       await capture('0-rien-a-lire-caution');
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(minutes: 1));
+    },
+  );
+
+  // The steps of a take while it runs, in place of « Take Order » (#330, decided on 2026-12-01, on mock-ups: the list of the steps), at the moments of the owner's mock-ups and with their names: dark, 360 × 640, in French, then 320 × 568 with the text ×2; over the real composition, the coordinator scripted, its requests held to stop the take at each step.
+  testWidgets(
+    'captures of the steps of the take in fr (#330)',
+    skip: directory == null,
+    timeout: const Timeout(Duration(minutes: 15)),
+    (tester) async {
+      const locale = Locale('fr');
+      final out = Directory(directory ?? '.')..createSync(recursive: true);
+      tester.view
+        ..physicalSize = const Size(720, 1280)
+        ..devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      Future<void> settle() async {
+        for (var i = 0; i < 10; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+      }
+
+      Future<void> capture(String name) async {
+        await settle();
+        await tester.runAsync(() async {
+          final boundary =
+              tester.renderObject(find.byKey(_frame)) as RenderRepaintBoundary;
+          final image = await boundary.toImage(pixelRatio: 2);
+          final png = await image.toByteData(format: ui.ImageByteFormat.png);
+          if (png == null) throw StateError('no PNG for $name');
+          File(
+            '${out.path}/take-steps-$name.png',
+          ).writeAsBytesSync(png.buffer.asUint8List());
+        });
+      }
+
+      Future<void> waitFor(Finder finder) async {
+        for (var i = 0; i < 1200 && finder.evaluate().isEmpty; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          );
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+        if (finder.evaluate().isEmpty) throw StateError('not shown: $finder');
+        await settle();
+      }
+
+      final l10n = lookupP2pLocalizations(locale);
+      final now = DateTime.utc(2026, 11, 14, 9);
+      final transport = _TradeTransport(now);
+      final wallet = _CaptureWallet(now);
+      FakeSecureStoragePlatform().install();
+      final locator = GetIt.asNewInstance();
+      final tor = StreamController<P2pTorState>.broadcast();
+      addTearDown(tor.close);
+      addTearDown(locator.reset);
+      addTearDown(wallet.close);
+      setUpP2pForTesting(
+        locator,
+        transport: transport,
+        torStates: () => tor.stream,
+        clock: () => now,
+        garageKeys: Secrets(scratchDirectory: () async => '.').garageKeys(),
+        bolt11Decoder: transport,
+        wallet: wallet,
+      );
+      await tester.pumpWidget(
+        _App(
+          locale: locale,
+          locator: locator,
+          network: RobosatsNetwork.mainnet,
+        ),
+      );
+      await settle();
+      // Key 0 of the public test phrase « abandon ×11 about » on mainnet, as the captures of the bond: never captured.
+      final key = switch (GarageKey.parse(_abandonMainnetKey0)) {
+        Ok(:final value) => value,
+        Err() => throw StateError('not a key'),
+      };
+      await tester.runAsync(
+        () => Secrets(scratchDirectory: () async => '.').garageKeys().import(
+          slot: GarageKeySlot.mainnet,
+          bytes: key.revealBytes(),
+        ),
+      );
+      await tester.tap(find.text(l10n.p2pNavGarage));
+      await settle();
+      final identities = [
+        for (var i = 0; i < 12; i++)
+          if (key.deriveIdentity(i) case Ok(:final value)) value,
+      ];
+      // The coordinator's price without its premium: 100 EUR for 106,900 sats at +2 %, the Bull wallet's the same.
+      const coordinatorPrice = 1e10 / 106900 / 1.02;
+      wallet.rate = P2pWalletRateRead(coordinatorPrice);
+      final coordinator =
+          ScriptedCoordinator(
+              network: RobosatsNetwork.mainnet,
+              robots: identities,
+              clock: () => now,
+            )
+            ..paymentMethod = 'Revolut'
+            ..description =
+                'Paiement Revolut uniquement, pas de compte pro. Réponse sous 15 min.';
+      transport.temple = coordinator;
+      tor.add(P2pTorState.ready);
+      await settle();
+      await tester.tap(find.text(l10n.p2pNavOffers));
+      await settle();
+
+      Finder pageList() => find
+          .byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          )
+          .first;
+      ScrollPosition position() =>
+          tester.state<ScrollableState>(pageList()).position;
+
+      /// The order of the book opened, its page scrolled to its end, as the user scrolls to « Take Order ».
+      Future<void> open() async {
+        final row = find.text('100 EUR', findRichText: true);
+        await waitFor(row);
+        await tester.tap(row);
+        await settle();
+        await waitFor(find.text(l10n.p2pTakeOrder));
+        for (var i = 0; i < 3; i++) {
+          position().jumpTo(position().maxScrollExtent);
+          await settle();
+        }
+      }
+
+      /// The row of the steps that runs, `null` for none.
+      int? running() {
+        for (var row = 0; row < 4; row++) {
+          if (find
+              .descendant(
+                of: find.byKey(ValueKey('take-step-row-$row')),
+                matching: find.byType(CircularProgressIndicator),
+              )
+              .evaluate()
+              .isNotEmpty) {
+            return row;
+          }
+        }
+        return null;
+      }
+
+      var gate = Completer<void>();
+      void hold() {
+        gate = Completer<void>();
+        coordinator.hold = gate.future;
+      }
+
+      Future<void> letGo() async {
+        final passing = gate;
+        hold();
+        passing.complete();
+        await settle();
+      }
+
+      Future<void> release() async {
+        coordinator.hold = null;
+        if (!gate.isCompleted) gate.complete();
+        await settle();
+      }
+
+      /// The requests let go until row [row] runs, with [text] when given.
+      Future<void> until(int row, {String? text}) async {
+        bool there() =>
+            running() == row &&
+            (text == null || find.text(text).evaluate().isNotEmpty);
+        for (var i = 0; i < 60 && !there(); i++) {
+          // A step on the device (the vault, the robot's key pair made in an isolate) is waited for; a request is let go.
+          if (i.isOdd) {
+            await letGo();
+          } else {
+            await settle();
+          }
+        }
+        if (!there()) throw StateError('row $row never ran');
+        await settle();
+      }
+
+      // 6: the robot built, on a phone of 320 × 568 with the text ×2; then the page left, the read abandoned.
+      tester.view.physicalSize = const Size(640, 1136);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      await settle();
+      await open();
+      hold();
+      await tester.tap(find.text(l10n.p2pTakeOrder));
+      await settle();
+      await until(1);
+      await capture('6-petit-ecran');
+      GoRouter.of(tester.element(find.text(l10n.p2pNavOrder).first)).pop();
+      await settle();
+      await release();
+      tester.view.physicalSize = const Size(720, 1280);
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      await settle();
+
+      // 1 to 4: the maker's description to read.
+      await open();
+      hold();
+      await tester.tap(find.text(l10n.p2pTakeOrder));
+      await settle();
+      await until(0);
+      await capture('1-debut');
+      await until(1);
+      await capture('2-robot');
+      await until(2);
+      await capture('2b-lecture');
+      // Over 30 seconds.
+      await tester.pump(const Duration(seconds: 31));
+      await capture('3-attente-longue');
+      await release();
+      await waitFor(find.text(l10n.p2pCommonContinue));
+      await tester.pump(const Duration(seconds: 1));
+      await capture('4-fin-a-lire');
+      // « Retour »: nothing sent, « Prendre l'ordre » back.
+      await tester.tap(find.text(l10n.p2pCommonGoBack).last);
+      await settle();
+
+      // 5: nothing to read, the robot kept: « Store your garage key » (the external Garage Key, #318), « Done », the order read again, then the take sent; 5b the bond's page.
+      coordinator.description = null;
+      for (var i = 0; i < 3; i++) {
+        position().jumpTo(position().maxScrollExtent);
+        await settle();
+      }
+      await tester.tap(find.text(l10n.p2pTakeOrder));
+      await waitFor(find.text(l10n.p2pCommonDone));
+      await capture('5a-rappel-cle');
+      hold();
+      await tester.tap(find.text(l10n.p2pCommonDone));
+      await settle();
+      await until(2, text: l10n.p2pTakeStepReadingOrderAgain);
+      await capture('5-relecture');
+      await until(3);
+      await capture('5-fin-envoi');
+      await release();
+      await waitFor(find.text(l10n.p2pTradeTabContract));
+      await tester.pump(const Duration(seconds: 1));
+      await capture('5b-caution');
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(minutes: 1));

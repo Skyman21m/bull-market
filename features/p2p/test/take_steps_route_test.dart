@@ -126,8 +126,7 @@ final class _Page {
       )
       .first;
 
-  ScrollPosition get position =>
-      tester.state<ScrollableState>(list).position;
+  ScrollPosition get position => tester.state<ScrollableState>(list).position;
 
   TakeOrderState get state => tester
       .element(find.byType(TakeOrderSection))
@@ -192,6 +191,12 @@ final class _Page {
       seen?.add(marks());
     }
     expect(step, at, reason: '$state');
+    await settled();
+  }
+
+  /// Two frames: the one that shows a change of the take, and the one that lays the page out where the card brought it, after that frame.
+  Future<void> settled() async {
+    await pass(const Duration(milliseconds: 50));
     await pass(const Duration(milliseconds: 50));
   }
 
@@ -332,14 +337,15 @@ const _read3 = [
 ];
 
 /// The text of row [row] of the steps.
-String _rowText(WidgetTester tester, int row) => tester
-    .widget<Text>(
-      find.descendant(
-        of: find.byKey(TakeStepsCard.rowKey(row)),
-        matching: find.byType(Text),
-      ),
-    )
-    .data ??
+String _rowText(WidgetTester tester, int row) =>
+    tester
+        .widget<Text>(
+          find.descendant(
+            of: find.byKey(TakeStepsCard.rowKey(row)),
+            matching: find.byType(Text),
+          ),
+        )
+        .data ??
     '';
 
 void main() {
@@ -368,6 +374,7 @@ void main() {
         expect(page.marks(), _running(2));
         // 3: over 30 s: « Still waiting », under the rows, in view.
         await page.pass(const Duration(seconds: 31));
+        await page.settled();
         final still = find.text(
           l10n.p2pRobotStillWaiting(page.coordinator.coordinator.longAlias),
         );
@@ -414,7 +421,9 @@ void main() {
         await page.until(TakeStep.readingOrder, seen: seen);
         expect(page.marks(), _running(2));
         expect(
-          seen.where((marks) => marks.length == 4 && marks[1] == TakeStepMark.running),
+          seen.where(
+            (marks) => marks.length == 4 && marks[1] == TakeStepMark.running,
+          ),
           isEmpty,
         );
         // « Store your garage key » (the external Garage Key, #318): the read waits for the user, the first three done.
@@ -463,6 +472,7 @@ void main() {
         await page.letGo();
       }
       expect(page.state, isA<TakePreparing>());
+      await page.settled();
       final said = find.descendant(
         of: page.steps,
         matching: find.text(l10n.p2pTakeOrderChangedRead),
@@ -529,6 +539,7 @@ void main() {
         expect(page.whole(page.steps), isTrue, reason: '$steps');
         await page.until(TakeStep.readingOrder);
         await page.pass(const Duration(seconds: 31));
+        await page.settled();
         expect(page.whole(page.steps), isTrue);
         // The user scrolls up to read the order: the page stays where the user put it as the steps go on.
         await tester.drag(page.list, const Offset(0, 300));
@@ -540,7 +551,10 @@ void main() {
         expect(page.position.pixels, left);
         Navigator.of(tester.element(find.byType(StoreTokenDialog))).pop(false);
         await settle(tester);
-        expect(page.takeOrder, findsOneWidget);
+        expect(
+          find.text(page.l10n.p2pTakeOrder, skipOffstage: false),
+          findsOneWidget,
+        );
         await page.close();
       },
     );
@@ -564,14 +578,29 @@ void main() {
             await page.until(step);
             final row = TakeStepRows.steps.indexOf(step);
             expect(page.marks(), _running(row));
-            // The step that runs in view; the start of the list may stand above it.
-            expect(
-              page.whole(find.byKey(TakeStepsCard.rowKey(row))),
-              isTrue,
-              reason: '$step',
-            );
+            // The step that runs in view, whole at ×2; the start of the list may stand above it. At ×3 one step's line can be taller than the view under the top bar (measured: 268 points of view, a line of 504 to 630): its start then stands at the top of the view.
+            final at = tester.getRect(find.byKey(TakeStepsCard.rowKey(row)));
+            final view = page.view();
+            final reason =
+                '$step: $at in $view, the steps ${tester.getRect(page.steps)}';
+            debugPrint('ROW ${locale.languageCode} ×$scale $reason');
+            if (scale == 2) {
+              expect(
+                page.whole(find.byKey(TakeStepsCard.rowKey(row))),
+                isTrue,
+                reason: reason,
+              );
+            } else {
+              expect(
+                at.top,
+                greaterThanOrEqualTo(view.top - 0.5),
+                reason: reason,
+              );
+              expect(at.top, lessThan(view.bottom), reason: reason);
+            }
           }
           await page.pass(const Duration(seconds: 31));
+          await page.settled();
           expect(tester.takeException(), isNull);
           for (final paragraph in tester.renderObjectList<RenderParagraph>(
             find.descendant(of: page.steps, matching: find.byType(RichText)),

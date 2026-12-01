@@ -1488,13 +1488,16 @@ void main() {
         'the dialog is given where « Take Order » stood when pressed and where the steps stood when it opened (#330); a press of « Continue » with no touch, a screen reader\'s action, is taken',
         (tester) async {
           final semantics = tester.ensureSemantics();
-          final take = _Take();
+          final take = _Take()..preparing = Completer();
           await _show(tester, await _order(), take: take);
           await _reveal(tester, _takeButton);
           final pressed = tester.getRect(
             find.ancestor(of: _takeButton, matching: find.byType(TradeButton)),
           );
           await tester.tap(_takeButton);
+          await settle(tester);
+          // The order read while the steps are shown, as over Tor.
+          take.preparing?.complete(Ok(_read));
           await settle(tester);
           final dialog = tester.widget<TakeReadDialog>(_dialog);
           final steps = tester.getRect(find.byType(TakeStepsCard));
