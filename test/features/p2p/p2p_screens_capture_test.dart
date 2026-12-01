@@ -3565,7 +3565,11 @@ void main() {
       }
 
       /// The order of the book opened, « Take Order », then [shown] once the take's read and its price are known.
-      Future<void> take(String name, Finder shown) async {
+      Future<void> take(
+        String name,
+        Finder shown, {
+        Future<void> Function()? then,
+      }) async {
         final row = find.text('100 EUR', findRichText: true);
         await waitFor(row);
         await tester.tap(row);
@@ -3574,6 +3578,7 @@ void main() {
         await tester.tap(find.text(l10n.p2pTakeOrder));
         await waitFor(shown);
         await capture(name);
+        await then?.call();
         // « Retour »: nothing taken; back to the book.
         await tester.tap(find.text(l10n.p2pCommonGoBack));
         await settle();
@@ -3603,7 +3608,33 @@ void main() {
       // 5: the price not checked.
       coordinator.description = null;
       wallet.rate = const P2pWalletRateUnavailable();
-      await take('5-taux-non-verifie', find.text(l10n.p2pTakePriceUnverified));
+      await take(
+        '5-taux-non-verifie',
+        find.text(l10n.p2pTakePriceUnverified),
+        // 6: « Réessayer », the Bull wallet's price read within the threshold: the gap to the Bull price, « Continuer » still waited for (review of #319, C2).
+        then: () async {
+          wallet.rate = P2pWalletRateRead(coordinatorPrice);
+          await tester.tap(find.text(l10n.p2pCommonRetry));
+          await waitFor(find.text(l10n.p2pPayoutBreakdownGap));
+          await capture('6-apres-reessayer');
+        },
+      );
+      // 7: on a phone of 320 × 568, the longest description, the price alert and three changes: « Retour » and « Continuer » in view at the opening (review of #319, C1).
+      tester.view.physicalSize = const Size(640, 1136);
+      coordinator
+        ..description = List.filled(
+          6,
+          'Virementbancaireinstantaneuniquement',
+        ).join(' ').padRight(240, 'x').substring(0, 240)
+        ..robotView.addAll({
+          'premium': '4.00',
+          'satoshis_now': 102624,
+          'payment_method': 'Revolut Wise',
+        });
+      wallet.rate = P2pWalletRateRead(coordinatorPrice / 1.12);
+      await take('7-long-320x568', find.text(l10n.p2pTakeOrderChangedRead));
+      tester.view.physicalSize = const Size(720, 1280);
+      coordinator.description = null;
       // 0: nothing to read: « Take Order » busy while the price is read, then the bond.
       wallet
         ..rate = P2pWalletRateRead(coordinatorPrice)

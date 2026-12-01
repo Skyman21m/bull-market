@@ -138,10 +138,7 @@ class TakeReadDialog extends StatelessWidget {
           !state.changed &&
           description == null &&
           check is MakePriceCompared)
-        PriceCheckLines.gap(
-          key: priceAlert,
-          P2pFormats.of(context).gap(check.gapHundredths),
-        ),
+        PriceCheckLines.gap(P2pFormats.of(context).gap(check.gapHundredths)),
       if (shown != TakenPriceShown.nothing)
         _TakePriceLines(
           key: priceAlert,

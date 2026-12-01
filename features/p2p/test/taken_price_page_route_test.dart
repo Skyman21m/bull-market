@@ -328,6 +328,21 @@ final class _Journey {
     }
   }
 
+  /// After « Retry » brought a price within the threshold to a dialog opened for « Price not checked » alone: no alert, only the gap to the Bull price, the dialog still waiting for « Continue » (review of #319, C2).
+  void expectGapOnly() {
+    expect(alert, findsNothing);
+    for (final text in [
+      l10n.p2pTakePriceAgainst,
+      l10n.p2pTakePriceFarBelow,
+      l10n.p2pTakePriceUnverified,
+      l10n.p2pPayoutBreakdownGapNotPriced,
+    ]) {
+      expect(find.text(text), findsNothing);
+    }
+    expect(find.byKey(PriceCheckLines.gapRow), findsOneWidget);
+    expect(dialog, findsOneWidget);
+  }
+
   /// The red alert's explanation, behind « Show details ».
   String get redDetail =>
       l10n.p2pTakePriceDetail(formats.threshold(TradeTolerances.walletRateGap));
@@ -685,7 +700,7 @@ void main() {
           await journey.tap(find.byKey(PriceCheckLines.retryButton));
           await settle(tester);
           expect(journey.wallet.ratesAsked, hasLength(2));
-          journey.expectNothing();
+          journey.expectGapOnly();
           await tester.pump(MovedTapGuard.afterMove);
           await journey.send();
           await journey.close();
@@ -885,7 +900,7 @@ void main() {
           expect(find.byType(StoreTokenDialog), findsNothing);
           held.complete();
           await settle(tester);
-          journey.expectNothing();
+          journey.expectGapOnly();
           expect(journey.dialog, findsOneWidget);
           expect(journey.takes, isEmpty);
           await tester.pump(MovedTapGuard.afterMove);
@@ -1165,12 +1180,17 @@ Future<void> _expectDetailReachable(
   final tester = journey.tester;
   await tester.ensureVisible(journey.toggle);
   await tester.pump();
-  expect(journey.toggle.hitTestable(), findsOneWidget, reason: reason);
-  await tester.tap(journey.toggle);
+  // The link itself, at the start of its line in the dialog (review of #319, R3): its button, not the middle of its line.
+  final link = find.descendant(
+    of: journey.toggle,
+    matching: find.byType(TextButton),
+  );
+  expect(link.hitTestable(), findsOneWidget, reason: reason);
+  await tester.tap(link);
   await tester.pump();
   journey.expectOpen(detail);
   _expectNothingCut(tester, journey.alert, '$reason, opened');
-  await journey.tap(journey.toggle);
+  await journey.tap(link);
   journey.expectFolded(detail);
   expect(find.byType(StoreTokenDialog), findsNothing, reason: reason);
 }
