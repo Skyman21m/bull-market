@@ -16,6 +16,7 @@ import 'package:socks5_proxy/socks_server.dart';
 import 'package:test/test.dart';
 
 import 'support/fakes.dart' show coordinator;
+import 'support/held_handshake.dart';
 import 'support/trade_orders.dart';
 
 /// The publication of a chat message on a Nostr relay through the Tor transport (#94), against a relay played on the loopback by `dart:io` and, once, through a real SOCKS5 proxy with the client factory of the app.
@@ -718,6 +719,60 @@ void main() {
         expect(watch.elapsed, lessThan(const Duration(seconds: 4)));
       },
     );
+
+    // The deadline passes at one of two steps of the websocket's handshake, the event loop held there by the client (#327): a moment before the transport checks it once the websocket connected, or between that check and the websocket being watched by the deadline, where only microtasks run. Both give what a deadline passed gives, its usual line in the support log, nothing sent, and never an `Error`, not even in the zone once the publication is answered.
+    for (final at in HandshakeHold.values) {
+      test(
+        'a deadline that passes ${at.name}: timed out, nothing sent, its usual log line, never an Error (#327)',
+        () async {
+          final fake = await relay(_RelayBehaviour.accept);
+          const deadline = Duration(milliseconds: 300);
+          final client = HeldHandshakeClient(
+            HttpClient(),
+            at: at,
+            hold: deadline + const Duration(milliseconds: 100),
+          );
+          final errors = <Object>[];
+          final lines = <String>[];
+          final print = debugPrint;
+          debugPrint = (String? line, {int? wrapWidth}) {
+            if (line != null) lines.add(line);
+          };
+          NostrRelayOutcome? outcome;
+          Object? thrown;
+          try {
+            await runZonedGuarded(() async {
+              try {
+                outcome = await transport(
+                  deadline: deadline,
+                  attemptTimeout: const Duration(seconds: 10),
+                  createHttpClient: (_) => client,
+                ).publish(fake.url, message, robot: us.sessionKey);
+              } on Object catch (error) {
+                thrown = error;
+              }
+              // The websocket closed, and a moment more for a late error.
+              await fake.closed.future.timeout(const Duration(seconds: 3));
+              await Future<void>.delayed(const Duration(milliseconds: 300));
+            }, (error, _) => errors.add(error));
+          } finally {
+            debugPrint = print;
+          }
+          expect(client.held, isTrue);
+          expect(thrown, isNull);
+          expect(errors, isEmpty);
+          expect(outcome, isA<NostrRelayTimedOut>());
+          expect(fake.received, isEmpty);
+          expect(
+            [
+              for (final line in lines)
+                if (line.contains('P2P Nostr')) line,
+            ],
+            [contains('P2P Nostr chat publication: timedOut')],
+          );
+        },
+      );
+    }
 
     for (final (name, target) in [
       ('another host', (int port) => 'http://localhost:$port/relay/'),

@@ -233,7 +233,7 @@ final class MakeOrderState {
   /// Whether the coordinators were drawn and none can be chosen (none listed, or each refuses first contacts in this run): the form says so, with « Retry », rather than « Loading... ».
   bool get noHost => coordinatorsLoaded && coordinator == null;
 
-  /// The limits the form judges with: unreadable when no coordinator can be chosen, so that the form says « The coordinator limits are not available. » rather than waiting.
+  /// The limits the form judges with: unreadable when no coordinator can be chosen, so that the form says « The coordinator limits are not available. » rather than waiting, and the wait beside « Enable advanced options » stops (#326).
   MakerFormLimits get formLimits =>
       noHost ? const MakerFormLimitsUnreadable() : limits;
 

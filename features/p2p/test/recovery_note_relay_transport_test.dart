@@ -6,10 +6,13 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:bull_tor/tor.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:p2p/src/data/tor_coordinator_transport.dart';
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart';
 import 'package:test/test.dart';
+
+import 'support/held_handshake.dart';
 
 /// The relay calls of the recovery note (#81) on a Tor session of their own, against a relay played on the loopback by `dart:io`: a read with one `REQ` per filter, its bounds (events, messages, bytes, time), its `CLOSE`, and a publication; each call on a session opened for it and closed after it.
 void main() {
@@ -47,12 +50,14 @@ void main() {
 
   TorCoordinatorTransport transport({
     Duration readDeadline = const Duration(seconds: 3),
+    Duration deadline = const Duration(seconds: 3),
     int? ownPlaces,
+    HttpClient Function()? client,
   }) {
     final transport = TorCoordinatorTransport.withSeams(
       openSession: openSession,
-      createHttpClient: (_) => HttpClient(),
-      deadline: const Duration(seconds: 3),
+      createHttpClient: (_) => client?.call() ?? HttpClient(),
+      deadline: deadline,
       attemptTimeout: const Duration(seconds: 2),
       acceptsHost: (host) => host == '127.0.0.1',
       readDeadline: readDeadline,
@@ -275,6 +280,67 @@ void main() {
     },
   );
 
+  // The deadline of a call passes at one of two steps of its websocket's handshake, the event loop held there by the client (#327): a moment before the transport checks it once the websocket connected, or between that check and the websocket being watched by the deadline, where only microtasks run. Both give what a deadline passed gives, its usual line in the support log, nothing sent, and never an `Error`.
+  for (final at in HandshakeHold.values) {
+    test(
+      'a read whose deadline passes ${at.name}: timed out, nothing sent, its usual log line, never an Error (#327)',
+      () async {
+        final fake = await relay(_Behaviour.answer)
+          ..events = [event];
+        const deadline = Duration(milliseconds: 300);
+        final client = HeldHandshakeClient(
+          HttpClient(),
+          at: at,
+          hold: deadline + const Duration(milliseconds: 100),
+        );
+        final call = await _guarded(
+          () => transport(
+            readDeadline: deadline,
+            client: () => client,
+          ).readOnOwnSession(fake.url, filters),
+          settled: () => closed.length == opened.length,
+        );
+        expect(client.held, isTrue);
+        expect(call.thrown, isNull);
+        expect(call.errors, isEmpty);
+        final read = call.outcome ?? fail('no outcome');
+        expect(read.label, 'timedOut');
+        expect(read.complete, isFalse);
+        expect(read.events, isEmpty);
+        expect(fake.received, isEmpty);
+        expect(call.nostrLines, [contains('P2P Nostr relay read: timedOut')]);
+      },
+    );
+
+    test(
+      'a publication on its own session whose deadline passes ${at.name}: timed out, nothing sent, its usual log line, never an Error (#327)',
+      () async {
+        final fake = await relay(_Behaviour.answer);
+        const deadline = Duration(milliseconds: 300);
+        final client = HeldHandshakeClient(
+          HttpClient(),
+          at: at,
+          hold: deadline + const Duration(milliseconds: 100),
+        );
+        final call = await _guarded(
+          () => transport(
+            deadline: deadline,
+            client: () => client,
+          ).publishOnOwnSession(fake.url, note),
+          settled: () => closed.length == opened.length,
+        );
+        expect(client.held, isTrue);
+        expect(call.thrown, isNull);
+        expect(call.errors, isEmpty);
+        expect(call.outcome, isA<NostrRelayTimedOut>());
+        expect(fake.received, isEmpty);
+        expect(call.nostrLines, [
+          contains('P2P Nostr note publication: timedOut'),
+        ]);
+      },
+    );
+  }
+
   test(
     'the suffix of a subscription id: the reference\'s lengths, from 1 to 11 characters, and its alphabet, the last character never 0, drawn anew at every call (#311)',
     () {
@@ -346,6 +412,46 @@ void main() {
       expect(seen.length, greaterThan(draws * 0.99));
       expect(sameAsLast, lessThan(10));
     },
+  );
+}
+
+/// [call] run in a zone of its own: what it gave or threw, the errors that reached the zone, and the lines of the support log on Nostr, once [settled] holds (its session closed) and a moment more has passed for a late error.
+Future<
+  ({T? outcome, Object? thrown, List<Object> errors, List<String> nostrLines})
+>
+_guarded<T>(
+  Future<T> Function() call, {
+  required bool Function() settled,
+}) async {
+  final errors = <Object>[];
+  final lines = <String>[];
+  final print = debugPrint;
+  debugPrint = (String? line, {int? wrapWidth}) {
+    if (line != null) lines.add(line);
+  };
+  T? outcome;
+  Object? thrown;
+  try {
+    await runZonedGuarded(() async {
+      try {
+        outcome = await call();
+      } on Object catch (error) {
+        thrown = error;
+      }
+      await _until(settled);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }, (error, _) => errors.add(error));
+  } finally {
+    debugPrint = print;
+  }
+  return (
+    outcome: outcome,
+    thrown: thrown,
+    errors: errors,
+    nostrLines: [
+      for (final line in lines)
+        if (line.contains('P2P Nostr')) line,
+    ],
   );
 }
 

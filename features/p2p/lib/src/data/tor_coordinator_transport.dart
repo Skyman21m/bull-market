@@ -688,6 +688,8 @@ final class TorCoordinatorTransport
     );
     deadline.watchSocket(socket);
     try {
+      // The deadline passed since `_upgradeRelay` checked it, its stopwatch running while microtasks only ran: no `REQ` is written on the websocket, which `watchSocket` closed (or the `finally` closes, the deadline passing between the two), a close frame being sent as when the deadline passes during the read; the read gives what a deadline passed a moment earlier gives, with its log line (#327).
+      if (deadline.passed) return const NostrRelayRead.none('timedOut');
       for (final (index, filter) in filters.indexed) {
         socket.add('["REQ",${jsonEncode(ids[index])},${filter.toJson()}]');
       }
@@ -892,7 +894,7 @@ final class TorCoordinatorTransport
       }
       if (closed()) return const NostrRelayFailed();
       if (deadline.passed) return const NostrRelayTimedOut();
-      // Given up since this publication picked it: the callback of a timer that retires the session can run between the pick above and this line (no microtask runs between two timers of one turn of the event loop), and its client is then closed, which `openUrl` answers with an [Error]. It is never used: another session is asked for, and this turn of the loop is no attempt (independent review of #222, B1).
+      // Given up since this publication picked it: the callback of a timer that retires the session can run between the pick above and this line, while this publication waits for the session's opening, and its client is then closed, which `openUrl` answers with an [Error]. It is never used: another session is asked for, and this turn of the loop is no attempt (independent review of #222, B1).
       if (route.isGivenUp) {
         attempt--;
         continue;
@@ -1070,6 +1072,10 @@ final class TorCoordinatorTransport
     );
     deadline.watchSocket(socket);
     try {
+      // As in the read above (#327): the deadline passed since `_upgradeRelay` checked it, no event is written, and the websocket is closed with a close frame, its close awaited in the `finally`, as when the deadline passes while the `OK`s are awaited.
+      if (deadline.passed) {
+        return const _RelayAnswered(NostrRelayTimedOut());
+      }
       for (final frame in message.relayMessages) {
         socket.add(frame);
       }
@@ -1980,7 +1986,7 @@ final class _Deadline {
     _socket?.close().ignore();
   }
 
-  /// The websocket of a relay's read or publication: closed when the deadline passes, at once when it has passed already, its result dropped as in [expire] (a declared exception to rule 11 of `AGENTS.md`, #316).
+  /// The websocket of a relay's read or publication: closed when the deadline passes, at once when it has passed already, its result dropped as in [expire] (a declared exception to rule 11 of `AGENTS.md`, #316). The read and the publication check [passed] again after it, before writing anything on the websocket, which is closed when it says so (#327).
   void watchSocket(WebSocket socket) {
     _socket = socket;
     if (passed) socket.close().ignore();
