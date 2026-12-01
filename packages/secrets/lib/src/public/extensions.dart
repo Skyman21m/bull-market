@@ -83,6 +83,12 @@ extension type const SecretDerivation._(Secret _secret) {
     required GarageKeySlot network,
     required int index,
   }) => _secret.garageKey(network: network, index: index);
+
+  /// The key of the P2P feature's note of the words, derived from the words. Returns key material. See [Secret.wordsNoteKey].
+  @useResult
+  Future<Result<WordsNoteKeyMaterial, SecretFailure>> wordsNoteKey({
+    required GarageKeySlot network,
+  }) => _secret.wordsNoteKey(network: network);
 }
 
 /// Public descriptors for a wallet, per chain.

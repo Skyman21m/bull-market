@@ -31,7 +31,7 @@ final class UnreadableSecret extends SecretEntry {
 ///
 /// Obtained from `Secrets` — `generate`, `import` or `fetch` — and holds no key material of its own: [info] describes the secret, and every operation asks the repository to run a closure on material that exists only for that call.
 ///
-/// **This class is the audit surface.** Implementations stay together here behind `@internal`; callers use only the grouped API, such as `secret.sign.psbt(…)`. Its extensions forward calls without handling material or errors. The five implementations that hand back material ([revealMnemonic], [bip85Hex], [bip85Mnemonic], [swapKey], [garageKey]) can be audited together.
+/// **This class is the audit surface.** Implementations stay together here behind `@internal`; callers use only the grouped API, such as `secret.sign.psbt(…)`. Its extensions forward calls without handling material or errors. The six implementations that hand back material ([revealMnemonic], [bip85Hex], [bip85Mnemonic], [swapKey], [garageKey], [wordsNoteKey]) can be audited together.
 ///
 /// Nothing here catches: the repository is the boundary that turns an exception into a [SecretFailure].
 ///
@@ -171,6 +171,19 @@ final class Secret extends SecretEntry {
       (m) => Deriver.garage.key(m, network: network, index: index),
     );
   }
+
+  /// The key of the note of the words of this secret for [network], N of the design note (`docs/design/garage-key-from-the-words.md` § 4). **Returns key material**: whoever holds it reads and writes that note, so learns where every robot of the wallet's Garage Keys trades and can make a device bind a robot to another coordinator, though it controls no robot and not the wallet.
+  ///
+  /// The first 32 bytes of the BIP85 entropy at `m/83696968'/82796679'/1'/{network}'`, network `0'` for mainnet and `1'` for testnet, a secp256k1 secret: a hard failure (an `Error`) in the case, below 2^-127, where they are zero or not below the curve's order, never another key. Derived on each call and stored nowhere. The path is frozen, see [GarageDeriver.noteKey].
+  ///
+  /// A secret with a passphrase is refused with `PassphraseUnsupportedFailure` and a seed-only secret with `MnemonicRequiredFailure`, as for [garageKey]. Nothing is logged.
+  @internal
+  Future<Result<WordsNoteKeyMaterial, SecretFailure>> wordsNoteKey({
+    required GarageKeySlot network,
+  }) => _repository.useMnemonic(
+    info,
+    (m) => Deriver.garage.noteKey(m, network: network),
+  );
 
   // --------------------------------------------------------------- signing
 

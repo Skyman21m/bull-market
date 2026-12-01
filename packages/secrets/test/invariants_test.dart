@@ -239,6 +239,8 @@ void main() {
       'Recoverbull',
       // the P2P feature's handle: its RoboSats Garage Keys, nothing else
       'GarageKeys', 'GarageKeySlot', 'GarageKeyMaterial',
+      // the key of the P2P feature's note of the words, derived from the words (#81)
+      'WordsNoteKeyMaterial',
       // sealed display: the only way words reach a screen, built via `secret.widgets`
       'MnemonicView', 'MnemonicChallenge', 'MnemonicTile', 'SecretWidgets',
       // what generate takes: a closed set, never an int
@@ -368,6 +370,31 @@ void main() {
       reason: 'only the package builds a GarageKeyMaterial',
     );
 
+    // The key of the note of the words (#81) leaves the same way, through `bytes` alone, and only the package builds one.
+    expect(
+      publicMembers(
+        'lib/src/domain/words_note_key_material.dart',
+        'WordsNoteKeyMaterial',
+      ),
+      {
+        'lengthInBytes': 'field',
+        'bytes': 'Uint8List',
+        'constructor new': 'constructor',
+        'toString': 'String',
+      },
+    );
+    expect(
+      read('lib/src/domain/words_note_key_material.dart'),
+      contains("String toString() => 'WordsNoteKeyMaterial(•••)';"),
+    );
+    expect(
+      RegExp(
+        r'@internal\s+factory WordsNoteKeyMaterial\(',
+      ).hasMatch(read('lib/src/domain/words_note_key_material.dart')),
+      isTrue,
+      reason: 'only the package builds a WordsNoteKeyMaterial',
+    );
+
     final handle = publicMembers('lib/src/public/secrets.dart', 'GarageKeys');
     expect(handle.keys.toSet(), {'create', 'import', 'read', 'delete'});
     for (final MapEntry(key: name, value: type) in handle.entries) {
@@ -446,6 +473,7 @@ void main() {
       'bip85Mnemonic': 'material',
       'swapKey': 'material',
       'garageKey': 'material',
+      'wordsNoteKey': 'material',
       // material: the stored secret itself, and `@internal` — only the
       // package's own sealed widgets may call it
       'revealMnemonic': 'material',
@@ -539,9 +567,10 @@ void main() {
         'bip85Mnemonic',
         'swapKey',
         'garageKey',
+        'wordsNoteKey',
         'revealMnemonic',
       ]),
-      reason: 'the five that hand back key material; README must match',
+      reason: 'the six that hand back key material; README must match',
     );
   });
 }

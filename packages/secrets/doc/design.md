@@ -81,7 +81,7 @@ m / 83696968' / 82796679' / 0' / {network}' / {index}'
 
 - `83696968'`, BIP85's own branch, where no wallet key lives.
 - `82796679'`, the application number: « ROBO » in ASCII decimal (82 79 66 79). It names what is derived, a RoboSats Garage Key, not the app.
-- `0'`, the purpose: a Garage Key in this layout. A later layout takes another purpose; `1'` is kept for a later key of the same application.
+- `0'`, the purpose: a Garage Key in this layout. A later layout takes another purpose; `1'` is the key of the note of the words (§ The key of the note of the words).
 - `{network}'`, `0'` for `GarageKeySlot.mainnet` and `1'` for `testnet`, the BIP44 coin types. A robot's token does not depend on the network, so without this step robot *i* of the testnet key would be the mainnet credential.
 - `{index}'`, `0'` for the first key and the next index for each new key, up to 0x7fffffff, a required argument checked before any keystore read.
 
@@ -95,9 +95,23 @@ A secret with a passphrase is refused with `PassphraseUnsupportedFailure`: defau
 
 One production class calls it (#81): `DerivedGarageKeyAdapter` of `lib/features/p2p_garage_key/derived_garage_key_adapter.dart`, on the default Bitcoin wallet's secret of the network's environment, which the shell builds under the same flag as the `GarageKeys` handle and hands to the P2P feature alone. The custody gate allows `SecretDerivation.garageKey` there, in the method `garageKey` of that class, in the one shape `<secret>.derive.garageKey(network:, index:)`, exactly once; refuses there any other member of the package (`secret.derive.bip85` first of all, whose `hex` gives 32 bytes of the same shape from another path); and refuses `Secret.garageKey`, `SecretDerivation.garageKey` elsewhere, and dynamic access to a member named `garageKey`, everywhere.
 
+## The key of the note of the words
+
+`secret.derive.wordsNoteKey(network:)` (`Secret.wordsNoteKey`, computed by `Deriver.garage.noteKey`) derives N, the key of the P2P feature's own Nostr note, which says the last internal Garage Key and, for every robot, the coordinator it is bound to (#81, design note `docs/design/garage-key-from-the-words.md` § 4). It is the first 32 bytes of the 64 bytes of BIP85 entropy at
+
+```
+m / 83696968' / 82796679' / 1' / {network}'
+```
+
+the same application as the Garage Keys, the purpose `1'`, the network `0'` or `1'` as above, and no index: one key per wallet and network, independent of every Garage Key (another hardened branch). It is a secp256k1 secret: when the 32 bytes are zero or not below the order of the curve (a chance below 2^-127) the deriver throws a `StateError`, a hard failure that leaves the boundary as an error, never another key. The path is checked as the Garage Key's (`m` and exactly four steps, each hardened and canonical, this branch, this application, the purpose `1'`, a network of `0'` or `1'`), and the path, the purpose and the truncation are frozen with the note's format. A passphrase is refused with `PassphraseUnsupportedFailure` and a seed-only secret with `MnemonicRequiredFailure`, for the reason of the Garage Key.
+
+The note's two other keys, W (which signs the wrap) and V (which receives it), are HMAC-SHA256 of N over two fixed labels, computed in `packages/robosats` (`WordsNoteKeys`), where N also signs the seal and encrypts to V: the package hands out N and nothing else. Its value is a `WordsNoteKeyMaterial`, which prints as `WordsNoteKeyMaterial(•••)` and leaves only through `bytes`. Whoever holds N reads and writes the note: it learns where every robot of the wallet trades and can make a device bind a robot to another coordinator, but controls no robot and not the wallet. `test/words_note_key_derivation_test.dart` pins N of both networks for « abandon ×11 about » through the real library.
+
+The custody gate allows `SecretDerivation.wordsNoteKey` in one place, the method `wordsNoteKey` of `DerivedGarageKeyAdapter`, in the one shape `<secret>.derive.wordsNoteKey(network:)`, at most once (no call yet: nothing reads or writes the note; the pull request that wires it makes it exactly one); refuses `Secret.wordsNoteKey` and `SecretDerivation.wordsNoteKey` elsewhere, `WordsNoteKeyMaterial.bytes` in every production file, and dynamic access to a member named `wordsNoteKey`.
+
 ## The exits
 
-The README's operation table is the full inventory — every output, whether it can spend, and what it reveals. Four derivation operations return key material, and none returns the stored mnemonic. Backup keys, database keys and stored Garage Keys are separate outputs in the same inventory; a stored Garage Key is random material the package keeps, not something derived from a secret (§ Garage Keys):
+The README's operation table is the full inventory — every output, whether it can spend, and what it reveals. Five derivation operations return key material, and none returns the stored mnemonic. Backup keys, database keys and stored Garage Keys are separate outputs in the same inventory; a stored Garage Key is random material the package keeps, not something derived from a secret (§ Garage Keys):
 
 | | |
 |---|---|
@@ -105,6 +119,7 @@ The README's operation table is the full inventory — every output, whether it 
 | `secret.derive.bip85.mnemonic(…)` | the same child as words |
 | `secret.derive.swapKey(network:)` | the swap-scoped credential boltz takes on every call |
 | `secret.derive.garageKey(network:, index:)` | a RoboSats Garage Key derived from the words (§ The derived Garage Key) |
+| `secret.derive.wordsNoteKey(network:)` | the key of the P2P feature's note of the words (§ The key of the note of the words) |
 
 ⚠️ **One library receives the stored words: bwk.** `secret.silentPayments.account(…)` opens the Silent Payments account inside the package, so the words never reach the app — but bwk-dart builds an account from a mnemonic only, and the account it returns holds the keys until it is disposed. It is a capability, not an exit to the host. A key-based bwk constructor (bwk-bitcoin/bwk#114) would let the package pass derived keys instead.
 
@@ -242,9 +257,9 @@ The boundary has structural checks in `test/invariants_test.dart` and `test/inte
 | property | what the test checks |
 |---|---|
 | every failure is built in the data layer | no `SecretFailure` is constructed outside `src/data/boundary.dart`, `src/data/secret_repository.dart`, `src/data/database_key_repository.dart` and `src/data/garage_key_repository.dart`; `public/` catches nothing |
-| a Garage Key never reaches a seed | `src/data/garage_key_repository.dart` imports nothing from `crypto/` and names no seed operation; `GarageKeyMaterial` exposes `bytes` alone, `GarageKeys` its four operations |
+| a Garage Key never reaches a seed | `src/data/garage_key_repository.dart` imports nothing from `crypto/` and names no seed operation; `GarageKeyMaterial` and `WordsNoteKeyMaterial` expose `bytes` alone, `GarageKeys` its four operations |
 | the grouped API adds nothing | `src/public/extensions.dart` contains no `await`, no collaborator, no statement body |
-| material leaves at five named methods | the set of `Secret` methods returning material is exactly `{revealMnemonic, bip85Hex, bip85Mnemonic, swapKey, garageKey}` — and `revealMnemonic` is `@internal` |
+| material leaves at six named methods | the set of `Secret` methods returning material is exactly `{revealMnemonic, bip85Hex, bip85Mnemonic, swapKey, garageKey, wordsNoteKey}` — and `revealMnemonic` is `@internal` |
 | the public surface is a literal list | the export graph is walked and compared name for name |
 | modules are fronted by their entry point | every cross-module import targets `<module>/<module>.dart` |
 | foreign dependencies stay in their module | bdk/lwk/boltz/bwk/recoverbull only under `crypto/`, the keystore only under `data/` and `testing/`, Flutter only under `widgets/`, `data/` and `testing/`, nothing foreign under `domain/` |
