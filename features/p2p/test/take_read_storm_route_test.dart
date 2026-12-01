@@ -27,7 +27,7 @@ import 'support/trade_harness.dart' show HarnessKeys, tradeKey;
 
 /// Taps repeated where « Take Order » stood while the order was read never take « Continue » of the dialog before the take (security reviews of #319, C4), on the app's real composition (`P2pFeature().route` over `setUpP2pForTesting`), the coordinator scripted, never a real one.
 ///
-/// « Take Order » of an order with a description (something to read), then taps where « Take Order » stood, from the dialog's appearance and for 2 s, every read given up and asked again by the same robot, made once (#324): at its middle, near its top edge, near its bottom edge and near its left edge (2 points inside), every 50 ms, every 800 ms and every second. No take is sent and « Store your garage key » (which « Continue » opens for this external Garage Key) never opens: « Continue » never takes a tap that touched down where « Take Order » stood (`TakeReadDialog.continueTakes`). On the barrier, after its inert moments, a tap is « Go back », and the next one, on « Take Order » again, reads anew and opens another dialog: each is checked as the first.
+/// « Take Order » of an order with a description (something to read), then taps where « Take Order » stood, from its press, while the order is read and the page scrolls under the finger to show the steps that stand in its place (#330), then from the dialog's appearance and for 2 s, every read given up and asked again by the same robot, made once (#324): at its middle, near its top edge, near its bottom edge and near its left edge (2 points inside), every 50 ms, every 800 ms and every second. No take is sent and « Store your garage key » (which « Continue » opens for this external Garage Key) never opens: « Continue » never takes a tap that touched down where « Take Order » was pressed (`TakeReadDialog.continueTakes`). On the barrier, after its inert moments, a tap is « Go back », and the next one, on « Take Order » again, reads anew and opens another dialog: each is checked as the first.
 ///
 /// The sizes: each language, width (320, 360, 390), height (568, 640, 800) and text size (×1, ×2, ×3), 54. Every place and rhythm on the tight ones (568 and 640 high at ×2 and ×3, where « Continue » can stand over « Take Order »); the middle every 50 ms and the top edge every 800 ms and every second on the others, to keep the file's time within the CI's.
 const _net = RobosatsNetwork.testnet;
@@ -186,14 +186,39 @@ final class _Page {
     return tester.getRect(takeOrder);
   }
 
-  /// « Take Order » pressed at [at], then the dialog shown.
-  Future<void> open(Offset at) async {
+  /// « Take Order » pressed at [at], then the dialog shown; with [storm], taps at [storm] every [every] ms from the press until the dialog shows, while the order is read and the page scrolls to show the steps (#330).
+  Future<void> open(Offset at, {Offset? storm, int every = 50}) async {
     await tester.tapAt(at);
     await tester.pump();
     for (var i = 0; i < 1200 && dialog.evaluate().isEmpty; i++) {
+      if (storm != null && i > 0 && (i * 50) % every == 0) {
+        await tester.tapAt(storm);
+      }
       await pass(const Duration(milliseconds: 50));
     }
     expect(dialog, findsOneWidget);
+  }
+
+  /// What the dialog was given, the place it keeps from taps, and « Continue », said for the measures (#330).
+  String place(Rect take) {
+    final shown = tester.widget<TakeReadDialog>(dialog.last);
+    final pressed = shown.takeOrderAt;
+    final steps = shown.stepsAt;
+    final go = find.byKey(TakeReadDialog.continueButton);
+    final button = go.evaluate().isEmpty ? null : tester.getRect(go.last);
+    final both = pressed != null && steps != null
+        ? pressed.expandToInclude(steps)
+        : null;
+    final kept = button == null
+        ? 'Continue not laid out'
+        : both != null &&
+              TakeReadDialog.leavesWayOut(button: button, place: both)
+        ? 'both kept'
+        : pressed != null &&
+              TakeReadDialog.leavesWayOut(button: button, place: pressed)
+        ? 'the press kept alone'
+        : 'no place kept';
+    return 'pressed $pressed, steps $steps, Continue $button: $kept';
   }
 
   /// Every dialog still open, or opened by a read the last taps started, given up by its « Go back »: back to the order page.
@@ -328,8 +353,25 @@ void main() {
                     '${locale.languageCode} $width × $height ×$scale, ${place.name} every $every ms';
                 final take = await page.size(width, height, scale);
                 final at = place.of(take);
-                await page.open(take.center);
+                await page.open(take.center, storm: at, every: every);
                 robots ??= page.robotRequests();
+                // The dialog is given where « Take Order » was pressed, whatever the page scrolled since.
+                final given =
+                    page.tester
+                        .widget<TakeReadDialog>(page.dialog.last)
+                        .takeOrderAt ??
+                    Rect.zero;
+                expect(
+                  (given.topLeft - take.topLeft).distance,
+                  lessThan(1),
+                  reason: size,
+                );
+                expect(
+                  (given.bottomRight - take.bottomRight).distance,
+                  lessThan(1),
+                  reason: size,
+                );
+                debugPrint('PLACE $size: ${page.place(take)}');
                 final landings = <String>{};
                 final reads = <Object>{};
                 // A tap at the dialog's appearance, then every [every] ms for 2 s, the screen read every 50 ms.

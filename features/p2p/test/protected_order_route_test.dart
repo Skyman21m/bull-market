@@ -13,6 +13,7 @@ import 'package:p2p/src/domain/repositories/robot_binding_repository.dart';
 import 'package:p2p/src/ui/unlisted_order_screen.dart';
 import 'package:p2p/src/ui/search_order_dialog.dart';
 import 'package:p2p/src/ui/take_read_dialog.dart';
+import 'package:p2p/src/ui/take_steps_card.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/testing.dart';
 import 'package:robosats/robosats.dart';
@@ -231,6 +232,10 @@ final class _Journey {
       await settle(tester);
       // Nothing to read: no dialog before the take was ever shown (functional review of #319, R4).
       expect(find.byType(TakeReadDialog), findsNothing);
+      // The steps in place of « Take Order » while « Store your garage key » waits, the order read (#330); « Password » above them, locked.
+      expect(find.byType(TakeStepsCard), findsOneWidget);
+      expect(find.text(l10n.p2pTakeOrder), findsNothing);
+      expect(tester.widget<TextField>(passwordField).enabled, isFalse);
     } else {
       // A public order shows its description to the robot: the dialog before the take, then « Store your garage key ».
       await passReadStep(

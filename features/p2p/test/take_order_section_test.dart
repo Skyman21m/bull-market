@@ -24,6 +24,7 @@ import 'package:p2p/src/presentation/take_order_cubit.dart';
 import 'package:p2p/src/ui/order_details_screen.dart';
 import 'package:p2p/src/ui/take_order_section.dart';
 import 'package:p2p/src/ui/take_read_dialog.dart';
+import 'package:p2p/src/ui/take_steps_card.dart';
 import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
 import 'package:p2p/src/ui/widgets/no_robot_dialog.dart';
 import 'package:p2p/src/ui/widgets/order_detail_row.dart';
@@ -241,13 +242,30 @@ Future<void> _tap(WidgetTester tester, Finder button) async {
 /// « Take Order »: the order read, then what there is to read, or the take.
 Future<void> _press(WidgetTester tester) => _tap(tester, _takeButton);
 
-/// « Continue » of the dialog, once its guard is over.
+/// « Continue » of the dialog, once its guard is over, tapped where a finger takes it: its middle, or the band it keeps outside the place kept from taps when that place covers its middle (#330).
 Future<void> _continue(WidgetTester tester) async {
   await tester.pump(MovedTapGuard.afterMove);
   await tester.ensureVisible(_continueButton);
   await tester.pump();
-  await tester.tap(_continueButton);
+  await tester.tapAt(_continueAim(tester));
   await settle(tester);
+}
+
+/// Where a finger lands on « Continue » to take it: its middle, else the highest point of its middle line that the place kept from taps leaves free.
+Offset _continueAim(WidgetTester tester) {
+  final button = tester.getRect(_continueButton);
+  final dialog = tester.widget<TakeReadDialog>(_dialog.last);
+  bool taken(Offset at) => TakeReadDialog.continueTakes(
+    button: button,
+    takeOrderAt: dialog.takeOrderAt,
+    stepsAt: dialog.stepsAt,
+    downs: [at],
+  );
+  if (taken(button.center)) return button.center;
+  for (var y = button.top + 2; y < button.bottom; y += 2) {
+    if (taken(Offset(button.center.dx, y))) return Offset(button.center.dx, y);
+  }
+  return button.center;
 }
 
 /// « Done » of « Store your garage key ».
@@ -274,6 +292,42 @@ List<String> _dialogTexts(WidgetTester tester) {
         ..removeWhere((text) => text.text.toPlainText().trim().isEmpty);
   return [for (final text in texts) text.text.toPlainText()];
 }
+
+/// What each row of the steps shows, as drawn (#330): empty when the steps are not shown.
+List<TakeStepMark> _marks(WidgetTester tester) {
+  if (find.byType(TakeStepsCard).evaluate().isEmpty) return const [];
+  bool holds(int row, Finder what) => find
+      .descendant(of: find.byKey(TakeStepsCard.rowKey(row)), matching: what)
+      .evaluate()
+      .isNotEmpty;
+  return [
+    for (var row = 0; row < TakeStepRows.steps.length; row++)
+      if (holds(row, find.byType(CircularProgressIndicator)))
+        TakeStepMark.running
+      else if (holds(row, find.byIcon(Icons.check_circle)))
+        TakeStepMark.done
+      else if (holds(row, find.byIcon(Icons.radio_button_unchecked)))
+        TakeStepMark.toCome,
+  ];
+}
+
+/// The rows before [row] done, [row] running, the others to come.
+List<TakeStepMark> _running(int row) => [
+  for (var at = 0; at < TakeStepRows.steps.length; at++)
+    at < row
+        ? TakeStepMark.done
+        : at == row
+        ? TakeStepMark.running
+        : TakeStepMark.toCome,
+];
+
+/// The rows while the read waits for the user: the first three done, none running.
+const _read3 = [
+  TakeStepMark.done,
+  TakeStepMark.done,
+  TakeStepMark.done,
+  TakeStepMark.toCome,
+];
 
 /// A read like [of] with [changes] found from the page.
 PreparedTake _withChanges(PreparedTake of, List<TakeChange> changes) =>
@@ -398,14 +452,24 @@ void main() {
     });
 
     testWidgets(
-      'the take sent: « Take Order » busy, never pressable, while the trade\'s screen opens',
+      'the take sent: the steps in place of « Take Order », never pressable, while the trade\'s screen opens (#330)',
       (tester) async {
         final take = _Take(prepared: [Ok(_readInternal)])
           ..confirming = Completer();
         await _show(tester, await _order(), take: take);
-        await _press(tester);
+        await _reveal(tester, _takeButton);
+        final at = tester.getCenter(_takeButton);
+        await tester.tap(_takeButton);
+        await settle(tester);
         expect(take.confirmed, hasLength(1));
-        await tester.tap(_takeButton, warnIfMissed: false);
+        expect(_takeButton, findsNothing);
+        // Nothing to read: confirmed at once, the robot reading the order again.
+        expect(_marks(tester), _running(2));
+        expect(
+          find.text('Your robot is reading the order again'),
+          findsOneWidget,
+        );
+        await tester.tapAt(at);
         await settle(tester);
         expect(take.amounts, [null]);
         take.confirming?.complete(
@@ -808,37 +872,57 @@ void main() {
   );
 
   testWidgets(
-    'while the order is read, « Take Order » busy, never pressed again',
+    'while the order is read, the steps in place of « Take Order », which is never pressed again; no bar under them (#330)',
     (tester) async {
       final take = _Take()..preparing = Completer();
       await _show(tester, await _order(), take: take);
-      await _press(tester);
-      // The bar of the step, under the button, with the bar of the order's time left.
-      expect(find.byType(LinearProgressIndicator), findsNWidgets(2));
-      await tester.tap(_takeButton, warnIfMissed: false);
+      await _reveal(tester, _takeButton);
+      final at = tester.getCenter(_takeButton);
+      await tester.tap(_takeButton);
       await settle(tester);
+      expect(_takeButton, findsNothing);
+      expect(_marks(tester), _running(0));
+      // Only the bar of the order's time left: the bar of the step is gone with the button.
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      for (var i = 0; i < 3; i++) {
+        await tester.tapAt(at);
+        await settle(tester);
+      }
       expect(take.amounts, hasLength(1));
       take.preparing?.complete(Ok(_read));
       await settle(tester);
+      // The read waits for the user, in the dialog: the first three steps done, none running.
+      expect(_dialog, findsOneWidget);
+      expect(_marks(tester), _read3);
     },
   );
 
-  testWidgets('a read that runs long says it still waits', (tester) async {
+  testWidgets('a read that runs long says it still waits, under the steps', (
+    tester,
+  ) async {
     final take = _Take()..preparing = Completer();
     await _show(tester, await _order(), take: take);
     await _reveal(tester, _takeButton);
     await tester.tap(_takeButton);
     await tester.pump(const Duration(seconds: 31));
+    final still = find.text(
+      'Still waiting for Temple of Sats. Tor can take a minute.',
+    );
     expect(
-      find.text('Still waiting for Temple of Sats. Tor can take a minute.'),
+      find.descendant(of: find.byType(TakeStepsCard), matching: still),
       findsOneWidget,
     );
+    expect(
+      tester.getTopLeft(still).dy,
+      greaterThan(tester.getBottomLeft(find.byKey(TakeStepsCard.rowKey(3))).dy),
+    );
+    expect(_marks(tester), _running(0));
     take.preparing?.complete(Ok(_read));
     await settle(tester);
   });
 
   testWidgets(
-    'the wait says the step that runs under the bar, and none that has not started; then the confirmation\'s',
+    'the steps: the one that runs spins, none that has not started is ticked; then the confirmation\'s (#330)',
     (tester) async {
       final steps = Completer<Result<PreparedTake, TakeRefusal>>();
       final take = _Take(prepared: [Ok(_readInternal)])
@@ -852,17 +936,33 @@ void main() {
         tester,
         find.text('Checking the order with Temple of Sats'),
       );
-      expect(find.text('Building your robot!'), findsNothing);
-      expect(find.text('Your robot is reading the order'), findsNothing);
+      // The four lines, in their order, the first running.
+      final lines = [
+        'Checking the order with Temple of Sats',
+        'Building your robot!',
+        'Your robot is reading the order',
+        'Taking the order with Temple of Sats',
+      ];
+      for (final (row, line) in lines.indexed) {
+        expect(
+          find.descendant(
+            of: find.byKey(TakeStepsCard.rowKey(row)),
+            matching: find.text(line),
+          ),
+          findsOneWidget,
+        );
+      }
+      expect(_marks(tester), _running(0));
       final confirming = Completer<Result<TakeOutcome, TakeRefusal>>();
       take
         ..confirming = confirming
         ..confirmingSteps = [TakeStep.readingOrderAgain, TakeStep.sendingTake];
       steps.complete(Ok(_readInternal));
       await settle(tester);
-      expect(find.text('Checking the order with Temple of Sats'), findsNothing);
-      await _reveal(tester, find.text('Taking the order with Temple of Sats'));
+      // The take sent: the read again done, said as the first read; the take runs.
+      expect(_marks(tester), _running(3));
       expect(find.text('Your robot is reading the order again'), findsNothing);
+      expect(find.text('Your robot is reading the order'), findsOneWidget);
       confirming.complete(Ok(TakeOutcomeUnknown(TradeScreenStatuses.record)));
       await settle(tester);
     },
@@ -902,6 +1002,34 @@ void main() {
         await _reveal(tester, line);
         expect(line, findsOneWidget);
         expect(tester.getSemantics(line), isSemantics(isLiveRegion: true));
+        // « Take Order » in progress, as the bar under the button said it.
+        expect(
+          tester.getSemantics(
+            find.descendant(
+              of: find.byType(TakeStepsCard),
+              matching: find.byType(CircularProgressIndicator),
+            ),
+          ),
+          isSemantics(
+            label: locale.languageCode == 'fr'
+                ? 'Prendre l\'ordre'
+                : 'Take Order',
+            isLiveRegion: true,
+          ),
+        );
+        // A step done or to come is never read out as running.
+        for (var row = 0; row < TakeStepRows.steps.length; row++) {
+          if (row == TakeStepRows.steps.indexOf(step)) continue;
+          final other = find.descendant(
+            of: find.byKey(TakeStepsCard.rowKey(row)),
+            matching: find.byType(Text),
+          );
+          expect(
+            tester.getSemantics(other),
+            isSemantics(isLiveRegion: false),
+            reason: 'row $row',
+          );
+        }
         // Nothing to read: no dialog left over the next page.
         take.preparing?.complete(Ok(_readInternal));
         await settle(tester);
@@ -1279,28 +1407,115 @@ void main() {
         },
       );
 
+      test(
+        'the steps (#330): a tap that touched down where they stood, or between them and where « Take Order » was pressed, is not taken while « Continue » keeps a way out',
+        () {
+          // « Take Order » pressed at the foot of the screen, the steps above it once the page scrolled, a gap between them.
+          const pressed = Rect.fromLTRB(16, 560, 304, 612);
+          const steps = Rect.fromLTRB(16, 400, 304, 520);
+          const button = Rect.fromLTRB(40, 330, 280, 540);
+          for (final (down, taken) in const [
+            // In the steps, in the gap, where « Take Order » was pressed: not taken.
+            (Offset(160, 450), false),
+            (Offset(160, 530), false),
+            // Above them, on « Continue »: taken.
+            (Offset(160, 360), true),
+          ]) {
+            expect(
+              TakeReadDialog.continueTakes(
+                button: button,
+                takeOrderAt: pressed,
+                stepsAt: steps,
+                downs: [down],
+              ),
+              taken,
+              reason: '$down',
+            );
+          }
+          // The steps alone, should the press not be known.
+          expect(
+            TakeReadDialog.continueTakes(
+              button: button,
+              takeOrderAt: null,
+              stepsAt: steps,
+              downs: const [Offset(160, 450)],
+            ),
+            isFalse,
+          );
+        },
+      );
+
+      test(
+        'the steps leaving « Continue » no way out: where « Take Order » was pressed is still kept, while it leaves one (#330)',
+        () {
+          const button = Rect.fromLTRB(40, 349, 280, 430);
+          // The steps over the whole of « Continue »; « Take Order » pressed over its lower part, 48 points left above.
+          const steps = Rect.fromLTRB(16, 300, 304, 600);
+          const pressed = Rect.fromLTRB(16, 397, 304, 449);
+          expect(
+            TakeReadDialog.continueTakes(
+              button: button,
+              takeOrderAt: pressed,
+              stepsAt: steps,
+              downs: const [Offset(160, 420)],
+            ),
+            isFalse,
+          );
+          // Above where it was pressed, in the steps: taken, the only way out.
+          expect(
+            TakeReadDialog.continueTakes(
+              button: button,
+              takeOrderAt: pressed,
+              stepsAt: steps,
+              downs: const [Offset(160, 360)],
+            ),
+            isTrue,
+          );
+          // Where « Take Order » was pressed leaves no way out either: no place kept.
+          expect(
+            TakeReadDialog.continueTakes(
+              button: button,
+              takeOrderAt: const Rect.fromLTRB(16, 389, 304, 600),
+              stepsAt: steps,
+              downs: const [Offset(160, 420)],
+            ),
+            isTrue,
+          );
+        },
+      );
+
       testWidgets(
-        'the dialog is given where « Take Order » stood; a press of « Continue » with no touch, a screen reader\'s action, is taken',
+        'the dialog is given where « Take Order » stood when pressed and where the steps stood when it opened (#330); a press of « Continue » with no touch, a screen reader\'s action, is taken',
         (tester) async {
           final semantics = tester.ensureSemantics();
           final take = _Take();
           await _show(tester, await _order(), take: take);
-          await _press(tester);
-          final dialog = tester.widget<TakeReadDialog>(_dialog);
-          expect(dialog.takeOrderAt, isNotNull);
+          await _reveal(tester, _takeButton);
           final pressed = tester.getRect(
             find.ancestor(of: _takeButton, matching: find.byType(TradeButton)),
           );
-          final given = dialog.takeOrderAt ?? Rect.zero;
-          // Where it stood when the dialog opened: the page may have settled by a fraction of a point since.
-          for (final (a, b) in [
-            (given.left, pressed.left),
-            (given.top, pressed.top),
-            (given.width, pressed.width),
-            (given.height, pressed.height),
-          ]) {
-            expect(a, moreOrLessEquals(b, epsilon: 1));
+          await tester.tap(_takeButton);
+          await settle(tester);
+          final dialog = tester.widget<TakeReadDialog>(_dialog);
+          final steps = tester.getRect(find.byType(TakeStepsCard));
+          void same(Rect? given, Rect stood) {
+            expect(given, isNotNull);
+            final at = given ?? Rect.zero;
+            // The page may have settled by a fraction of a point since.
+            for (final (a, b) in [
+              (at.left, stood.left),
+              (at.top, stood.top),
+              (at.width, stood.width),
+              (at.height, stood.height),
+            ]) {
+              expect(a, moreOrLessEquals(b, epsilon: 1));
+            }
           }
+
+          same(dialog.takeOrderAt, pressed);
+          same(dialog.stepsAt, steps);
+          // The steps taller than « Take Order », the page scrolled to show them: they stand elsewhere.
+          expect(steps.height, greaterThan(pressed.height));
           // A screen reader's action on « Continue »: no touch, taken.
           await tester.pump(MovedTapGuard.afterMove);
           tester.semantics.tap(find.semantics.byLabel('Continue'));

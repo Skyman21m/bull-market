@@ -18,6 +18,7 @@ import 'package:p2p/src/domain/trade/trade_tolerances.dart';
 import 'package:p2p/src/presentation/p2p_formats.dart';
 import 'package:p2p/src/presentation/take_order_cubit.dart';
 import 'package:p2p/src/ui/search_order_dialog.dart';
+import 'package:p2p/src/ui/take_order_section.dart';
 import 'package:p2p/src/ui/take_read_dialog.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/src/ui/unlisted_order_screen.dart';
@@ -565,7 +566,7 @@ void main() {
           expect(find.byType(StoreTokenDialog), findsNothing);
           expect(journey.takes, isEmpty);
           final cubit = BlocProvider.of<TakeOrderCubit>(
-            tester.element(find.text(journey.l10n.p2pTakeOrder)),
+            tester.element(find.byType(TakeOrderSection)),
           );
           expect(cubit.state, isA<TakePreparing>());
           held.complete();
@@ -1157,7 +1158,7 @@ void main() {
           expect(find.byType(TradeScreen), findsNothing);
           expect(
             BlocProvider.of<TakeOrderCubit>(
-              tester.element(find.text(journey.l10n.p2pTakeOrder)),
+              tester.element(find.byType(TakeOrderSection)),
             ).state,
             isA<TakeReady>().having((s) => s.changed, 'found changed', isTrue),
           );
