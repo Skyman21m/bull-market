@@ -302,6 +302,7 @@ void main() {
           '${locale.languageCode}, $width × $height, the text ×1, ×2, ×3: taps where « Take Order » stood never take « Continue »',
           (tester) async {
             final page = await _Page.start(tester, locale);
+            final taken = <String>[];
             for (final scale in const [1.0, 2.0, 3.0]) {
               final tight = height <= 640 && scale >= 2;
               final cases = tight
@@ -339,24 +340,36 @@ void main() {
                     await tester.tapAt(at);
                   }
                   await page.pass(const Duration(milliseconds: 50));
-                  expect(
-                    find.byType(StoreTokenDialog),
-                    findsNothing,
-                    reason: '$size: « Continue » taken at $t ms',
-                  );
+                  // « Continue » taken: « Store your garage key » open. Said, then given up, and the next case played: every case that fails is listed.
+                  if (find.byType(StoreTokenDialog).evaluate().isNotEmpty) {
+                    taken.add('$size: « Continue » taken at $t ms');
+                    await tester.tap(
+                      find
+                          .descendant(
+                            of: find.byType(StoreTokenDialog),
+                            matching: find.text(page.l10n.p2pCommonGoBack),
+                          )
+                          .last,
+                    );
+                    await settle(tester);
+                    break;
+                  }
                 }
                 debugPrint(
                   'STORM $size: Take Order $take, at $at: ${landings.join(', ')} (${reads.length} dialogs)',
                 );
                 expect(page.takes(), 0, reason: size);
                 await page.giveUp();
-                expect(find.byType(StoreTokenDialog), findsNothing);
                 expect(page.takes(), 0, reason: size);
                 tester.platformDispatcher.textScaleFactorTestValue = 1;
                 tester.view.physicalSize = const Size(390 * 3, 3200 * 3);
                 await settle(tester);
               }
             }
+            for (final line in taken) {
+              debugPrint('TAKEN $line');
+            }
+            expect(taken, isEmpty);
             await page.close();
           },
         );
