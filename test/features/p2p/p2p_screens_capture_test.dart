@@ -3221,7 +3221,7 @@ void main() {
         tor.add(P2pTorState.ready);
         await settle();
 
-        // The order of Temple of Sats, « Take Order », its read, « Continue »: the dialog.
+        // The order of Temple of Sats, « Take Order », its read, « Continue » of the dialog before the take (« Price not checked », #319): the dialog.
         await tester.tap(find.text(l10n.p2pNavOffers));
         await settle();
         final row = find.text('100 EUR', findRichText: true);
