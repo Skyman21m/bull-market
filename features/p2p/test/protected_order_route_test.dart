@@ -12,6 +12,7 @@ import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/repositories/robot_binding_repository.dart';
 import 'package:p2p/src/ui/unlisted_order_screen.dart';
 import 'package:p2p/src/ui/search_order_dialog.dart';
+import 'package:p2p/src/ui/take_read_dialog.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/testing.dart';
 import 'package:robosats/robosats.dart';
@@ -19,10 +20,11 @@ import 'package:secrets/secrets.dart' show Secrets;
 import 'package:secrets/testing.dart';
 
 import 'support/harness.dart';
+import 'support/take_steps.dart';
 import 'support/signed_bodies.dart';
 import 'support/trade_harness.dart' show HarnessKeys, TradeHarness, tradeKey;
 
-/// A password-protected order taken on the app's real composition (`P2pFeature().route` over `setUpP2pForTesting`) by the user's gestures (#245), in English and in French: « Search order » with its URL, the page its robot reads, « Password », « Take Order », « Continue », « Done »; a wrong password, then the right one.
+/// A password-protected order taken on the app's real composition (`P2pFeature().route` over `setUpP2pForTesting`) by the user's gestures (#245), in English and in French: « Search order » with its URL, the page its robot reads, « Password », « Take Order », « Done »; a wrong password, then the right one.
 ///
 /// The order's coordinator is played by [ScriptedCoordinator] (never a real one), which leaves the protected order out of its book, hides its description and place from a robot that takes no part, and refuses a wrong password with error 1045, as the reference does; the other coordinators' books are empty. The password is a test text, never anyone's. Nothing is paid.
 const _net = RobosatsNetwork.testnet;
@@ -221,12 +223,22 @@ final class _Journey {
     await settle(tester);
   }
 
-  /// « Take Order », the robot's read shown, « Continue » and « Done ».
-  Future<void> take() async {
+  /// « Take Order », then « Done »: for a [protected] order nothing to read (its description is hidden from a robot that takes no part in it), so « Store your garage key » at once, no dialog (#319); otherwise through the dialog before the take when there is one.
+  Future<void> take({bool protected = true}) async {
     await tap(find.text(l10n.p2pTakeOrder));
-    await waitFor(find.text(l10n.p2pTakerBond));
-    await tap(find.text(l10n.p2pCommonContinue));
-    await settle(tester);
+    if (protected) {
+      await waitFor(find.text(l10n.p2pCommonDone));
+      await settle(tester);
+      // Nothing to read: no dialog before the take was ever shown (functional review of #319, R4).
+      expect(find.byType(TakeReadDialog), findsNothing);
+    } else {
+      // A public order shows its description to the robot: the dialog before the take, then « Store your garage key ».
+      await passReadStep(
+        tester,
+        find.text(l10n.p2pCommonDone),
+        advance: advance,
+      );
+    }
     await tap(find.text(l10n.p2pCommonDone));
     await settle(tester);
   }
@@ -341,7 +353,7 @@ void main() {
             expect(find.text(l10n.p2pMakePassword), findsNothing);
             expect(find.text(l10n.p2pTakeProtectedHidden), findsNothing);
             expect(find.text(l10n.p2pOrderNotAvailable), findsNothing);
-            await journey.take();
+            await journey.take(protected: false);
             await journey.waitFor(find.byType(TradeScreen));
             expect(journey.takes, ['{"action":"take","amount":0}']);
             await journey.tap(find.text(l10n.p2pNavOrder).last);

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bull_ui/bull_ui.dart' show BullTheme;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -107,8 +108,15 @@ TakeOrderCubit _neverTaken(PublicOrder order) => TakeOrderCubit(
   order,
   RobosatsNetwork.mainnet,
   TakeCalls(
-    prepare: (shown, {required network, amount, onStep, garageRobot}) =>
-        throw StateError('not prepared'),
+    prepare:
+        (
+          shown, {
+          required network,
+          amount,
+          onStep,
+          garageRobot,
+          shownTakerFee,
+        }) => throw StateError('not prepared'),
     confirm: (prepared, {password, onStep}) => throw StateError('not taken'),
     abandon: (prepared) {},
     abandonOrder: (shown, {required network}) {},
@@ -143,6 +151,7 @@ Future<TradeCubit> _show(
   List<TradeRecord>? taken,
   DateTime Function()? now,
   TradeLastStored? lastStored,
+  String? freshRobot,
 }) async {
   tester.view
     ..physicalSize = size * 3
@@ -194,7 +203,10 @@ Future<TradeCubit> _show(
               payout: payout,
               moneyActionRunning: (_) => moneyActionRunning,
               takeCubitFor: takeCubitFor,
-              onTaken: taken?.add,
+              onTaken: taken == null
+                  ? null
+                  : (record, {freshRobot}) => taken.add(record),
+              freshRobot: freshRobot,
             ),
           ),
         ),
@@ -326,6 +338,41 @@ void main() {
   );
 
   group('status 3, the bond', () {
+    testWidgets(
+      'a take just made by a fresh robot: one discreet line at the taker bond\'s step, no alert (#251, #319)',
+      (tester) async {
+        // A fictional nickname, as on the owner's mock-up: never a real robot.
+        await _show(
+          tester,
+          watch: _Watch(),
+          state: _watched('bond'),
+          freshRobot: 'SilentOtter218',
+        );
+        final line = find.text('A fresh robot for this order: SilentOtter218.');
+        expect(line, findsOneWidget);
+        expect(
+          tester.getTopLeft(line).dy,
+          greaterThan(
+            tester
+                .getTopLeft(find.text('Lock 3,207 Sats to TAKE order (1/4)'))
+                .dy,
+          ),
+        );
+        expect(
+          tester.widget<Text>(line).style?.color,
+          Theme.of(tester.element(line)).extension<BullTheme>()?.textMuted,
+        );
+      },
+    );
+
+    testWidgets(
+      'without a fresh robot, or past the bond\'s step: no such line',
+      (tester) async {
+        await _show(tester, watch: _Watch(), state: _watched('bond'));
+        expect(find.textContaining('A fresh robot'), findsNothing);
+      },
+    );
+
     testWidgets('an order in bitcoin: « SWAPPING INTO Lightning »', (
       tester,
     ) async {
@@ -1020,6 +1067,7 @@ void main() {
                     amount,
                     onStep,
                     garageRobot,
+                    shownTakerFee,
                   }) async {
                     takes.add(shown);
                     return Ok(_prepared);
@@ -1041,12 +1089,9 @@ void main() {
         await tester.tap(find.text('Take Order'));
         await settle(tester);
         expect(takes.single.id, tradeOrderId);
-        // The order details show the robot's read, then « Continue » and « Done » of « Store your garage key » take it (#119).
-        expect(find.text('Read by your robot at 08:00:30'), findsOneWidget);
+        // Nothing to read (#319): « Store your garage key », whose « Done » takes it.
+        expect(find.text('Read by your robot at 08:00:30'), findsNothing);
         expect(taken, isEmpty);
-        await _reveal(tester, find.text('Continue'));
-        await tester.tap(find.text('Continue'));
-        await settle(tester);
         await tester.tap(find.text('Done'));
         await settle(tester);
         expect(taken, [_record]);
@@ -1113,6 +1158,7 @@ void main() {
                     amount,
                     onStep,
                     garageRobot,
+                    shownTakerFee,
                   }) async => Err(TakeOrderAlreadyTraded(_record)),
               confirm: (prepared, {password, onStep}) =>
                   throw StateError('not taken'),

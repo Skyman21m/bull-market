@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:p2p/p2p.dart';
 import 'package:p2p/src/domain/trade/make_price_check.dart';
+import 'package:p2p/src/domain/trade/take_changes.dart';
 import 'package:p2p/src/domain/trade/taken_price_check.dart';
 import 'package:p2p/src/domain/trade/trade_take.dart';
 import 'package:p2p/src/domain/trade/trade_terms.dart' show TradeRole;
@@ -12,7 +13,7 @@ import 'support/fakes.dart' show bookOrder, parseOrders;
 import 'support/prepared_takes.dart';
 import 'support/trade_screens.dart';
 
-/// The comparison of the read shown with the Bull wallet's price in `TakeOrderCubit` (#249, slice 4; design note `docs/design/phase-3-taken-order-price-check.md` § 8, point 4): read once the read is shown and never before, at most once per 3 minutes per currency, again at « Retry », awaited by « Continue », never checked again at the confirmation.
+/// The comparison of the read with the Bull wallet's price in `TakeOrderCubit` (#249, slice 4; design note `docs/design/phase-3-taken-order-price-check.md` § 8, point 4): read once the order is read and before the read is ready (#319), at most once per 3 minutes per currency, again at « Retry », which « Continue » waits for, never checked again at the confirmation; and what there is to read before the take.
 ///
 /// The read of the tests is the book's order 42 on temple, 100 EUR for 106,900 sats at +2 %: the coordinator's price without the premium is 1e10 / 106,900 / 1.02 = 91,711.15… EUR/BTC.
 void main() {
@@ -54,6 +55,9 @@ void main() {
       return built;
     }
 
+    /// What the dialog would say of the comparison, once the read is ready.
+    TakenPriceShown shown() => (cubit.state as TakeReady).priceShown;
+
     setUp(() {
       prices = _Prices();
       take = _Take([Ok(read)]);
@@ -62,12 +66,12 @@ void main() {
     });
 
     test(
-      'nothing is read when the page opens, nor before a read is shown',
+      'nothing is read when the page opens; the price is read once the order is read, before the read is ready: « Take Order » busy meanwhile (#319)',
       () async {
         await pumpEventQueue();
         expect(prices.asked, isEmpty);
-        expect(cubit.state.price, isA<TakePriceNone>());
         final preparing = take.preparing = Completer();
+        prices.held = Completer();
         unawaited(cubit.take());
         await pumpEventQueue();
         expect(cubit.state, isA<TakePreparing>());
@@ -75,11 +79,16 @@ void main() {
         preparing.complete(Ok(read));
         await pumpEventQueue();
         expect(prices.asked, hasLength(1));
+        // The verdict not known yet: still preparing, nothing ready to show or send.
+        expect(cubit.state, isA<TakePreparing>());
+        prices.held?.complete();
+        await pumpEventQueue();
+        expect(cubit.state, isA<TakeReady>());
       },
     );
 
     test(
-      'once the read is shown: the coordinator\'s price without the premium, of the terms, in their currency',
+      'once the order is read: the coordinator\'s price without the premium, of the terms, in their currency',
       () async {
         await cubit.take();
         final (currency, price) = prices.asked.single;
@@ -88,7 +97,7 @@ void main() {
         final state = cubit.state as TakeReady;
         expect(identical(state.prepared, read), isTrue);
         expect(state.price, isA<TakePriceChecked>());
-        expect(cubit.priceShown, TakenPriceShown.nothing);
+        expect(shown(), TakenPriceShown.nothing);
       },
     );
 
@@ -98,7 +107,7 @@ void main() {
         prices.rate = P2pWalletRateRead(91711.15 * 1.25);
         await cubit.take();
         expect(read.terms.role, TradeRole.buyer);
-        expect(cubit.priceShown, TakenPriceShown.farBelow);
+        expect(shown(), TakenPriceShown.farBelow);
       },
     );
 
@@ -110,16 +119,16 @@ void main() {
         cubit = build();
         await cubit.take();
         expect(prices.asked.single.$2, closeTo(1e10 / 106900 / 1.02, 1e-6));
-        expect(cubit.priceShown, TakenPriceShown.nothing);
+        expect(shown(), TakenPriceShown.nothing);
       },
     );
 
     test('no wallet\'s port lent: nothing compared, nothing read', () async {
       cubit = build(wallet: false);
       await cubit.take();
-      expect(cubit.state, isA<TakeReady>());
-      expect(cubit.state.price, isA<TakePriceNone>());
-      expect(cubit.priceShown, TakenPriceShown.nothing);
+      final state = cubit.state as TakeReady;
+      expect(state.price, isA<TakePriceNone>());
+      expect(shown(), TakenPriceShown.nothing);
     });
 
     test(
@@ -129,10 +138,10 @@ void main() {
         cubit = build();
         await cubit.take();
         expect(prices.asked, isEmpty);
-        expect(cubit.priceShown, TakenPriceShown.unverified);
+        expect(shown(), TakenPriceShown.unverified);
         await cubit.retryPrice();
         expect(prices.asked, isEmpty);
-        expect(cubit.priceShown, TakenPriceShown.unverified);
+        expect(shown(), TakenPriceShown.unverified);
       },
     );
 
@@ -144,7 +153,7 @@ void main() {
         clock = clock.add(const Duration(minutes: 2, seconds: 59));
         await cubit.take();
         expect(prices.asked, hasLength(1));
-        expect(cubit.state.price, isA<TakePriceChecked>());
+        expect((cubit.state as TakeReady).price, isA<TakePriceChecked>());
         cubit.back();
         clock = clock.add(const Duration(seconds: 1));
         await cubit.take();
@@ -162,7 +171,7 @@ void main() {
         take.prepared = [Ok(dearer)];
         await cubit.take();
         expect(prices.asked, hasLength(1));
-        expect(cubit.priceShown, TakenPriceShown.against);
+        expect(shown(), TakenPriceShown.against);
       },
     );
 
@@ -175,29 +184,33 @@ void main() {
     });
 
     test(
-      '« Retry » reads again at once, « Price not checked » still drawn meanwhile',
+      '« Retry » reads again at once, « Price not checked » still drawn meanwhile; the take is not sent while it reads',
       () async {
         prices.rate = const P2pWalletRateUnavailable();
         await cubit.take();
-        expect(cubit.priceShown, TakenPriceShown.unverified);
+        expect(shown(), TakenPriceShown.unverified);
         prices.rate = P2pWalletRateRead(91711);
         prices.held = Completer();
         unawaited(cubit.retryPrice());
         await pumpEventQueue();
         expect(prices.asked, hasLength(2));
-        expect(cubit.state.price, isA<TakePriceReading>());
-        expect(cubit.priceShown, TakenPriceShown.unverified);
-        // A second « Retry » meanwhile reads nothing more.
+        expect((cubit.state as TakeReady).price, isA<TakePriceReading>());
+        expect(shown(), TakenPriceShown.unverified);
+        // A second « Retry » meanwhile reads nothing more, and « Continue » sends nothing.
         await Future.wait([cubit.retryPrice(), pumpEventQueue()]);
+        await cubit.confirm();
         expect(prices.asked, hasLength(2));
+        expect(take.confirmed, isEmpty);
         prices.held?.complete();
         await pumpEventQueue();
-        expect(cubit.priceShown, TakenPriceShown.nothing);
+        expect(shown(), TakenPriceShown.nothing);
+        await cubit.confirm();
+        expect(take.confirmed, hasLength(1));
       },
     );
 
     test(
-      'a read that ends in an error (a bug, not a failure the service answers) is « Price not checked », the error reported to the zone with its stack: « Continue » no longer waits on it, « Retry » reads again (#270)',
+      'a read that ends in an error (a bug, not a failure the service answers) is « Price not checked », the error reported to the zone with its stack: « Take Order » no longer waits on it, « Retry » reads again (#270)',
       () async {
         final bug = StateError('a bug of the read');
         prices
@@ -211,15 +224,13 @@ void main() {
         );
         await pumpEventQueue();
         expect(reported, isEmpty);
-        expect(cubit.state.price, isA<TakePriceReading>());
-        var settled = false;
-        unawaited(cubit.priceSettled().then((_) => settled = true));
+        expect(cubit.state, isA<TakePreparing>());
         prices.held?.complete();
         await pumpEventQueue();
-        expect(settled, isTrue);
-        expect(cubit.state.price, isA<TakePriceChecked>());
-        expect(cubit.state.price.shownCheck, isA<MakePriceUnverified>());
-        expect(cubit.priceShown, TakenPriceShown.unverified);
+        final state = cubit.state as TakeReady;
+        expect(state.price, isA<TakePriceChecked>());
+        expect(state.price.shownCheck, isA<MakePriceUnverified>());
+        expect(shown(), TakenPriceShown.unverified);
         // Reported once, as thrown, with the stack of the read that threw.
         expect(reported, hasLength(1));
         expect(reported.single.$1, same(bug));
@@ -227,14 +238,12 @@ void main() {
           '${reported.single.$2}',
           contains('take_order_price_cubit_test.dart'),
         );
-        // Nothing runs any more: at once.
-        await cubit.priceSettled();
         prices
           ..error = null
           ..held = null;
         await cubit.retryPrice();
         expect(prices.asked, hasLength(2));
-        expect(cubit.priceShown, TakenPriceShown.nothing);
+        expect(shown(), TakenPriceShown.nothing);
       },
     );
 
@@ -248,41 +257,17 @@ void main() {
     );
 
     test(
-      '« Continue » waits for the read that runs ([priceSettled])',
+      'the page left while the price is read: what was prepared is abandoned, nothing ready, nothing sent; the read kept for the next comparison',
       () async {
         prices.held = Completer();
         unawaited(cubit.take());
         await pumpEventQueue();
-        expect(cubit.state.price, isA<TakePriceReading>());
-        var settled = false;
-        unawaited(cubit.priceSettled().then((_) => settled = true));
-        await pumpEventQueue();
-        expect(settled, isFalse);
+        expect(cubit.state, isA<TakePreparing>());
+        await cubit.close();
         prices.held?.complete();
         await pumpEventQueue();
-        expect(settled, isTrue);
-        expect(cubit.state.price, isA<TakePriceChecked>());
-        // Nothing runs: at once.
-        await cubit.priceSettled();
-      },
-    );
-
-    test(
-      'an answer for a read no longer shown is dropped, and kept for the next comparison',
-      () async {
-        prices.held = Completer();
-        unawaited(cubit.take());
-        await pumpEventQueue();
-        cubit.back();
-        prices.rate = P2pWalletRateRead(91711.15 * 1.25);
-        prices.held?.complete();
-        await pumpEventQueue();
-        expect(cubit.state, isA<TakeIdle>());
-        expect(cubit.state.price, isA<TakePriceNone>());
-        prices.held = null;
-        await cubit.take();
-        expect(prices.asked, hasLength(1));
-        expect(cubit.priceShown, TakenPriceShown.farBelow);
+        expect(take.abandoned, [read]);
+        expect(take.confirmed, isEmpty);
       },
     );
 
@@ -296,56 +281,195 @@ void main() {
         expect(prices.asked, hasLength(1));
         final sent = cubit.state as TakeSent;
         expect(identical(sent.prepared, read), isTrue);
-        expect(cubit.priceShown, TakenPriceShown.farBelow);
       },
     );
 
     test(
-      'the order changed at the confirmation: the new read compared anew, from the price already read',
+      'the order changed at the confirmation: the new read compared anew, from the price already read, said changed with its sats from the read shown',
       () async {
         final dearer = await preparedTake(changes: {'satoshis_now': 89083});
         take
           ..prepared = [Ok(read), Ok(dearer)]
           ..answer = () => const Err(TakeOrderChanged());
         await cubit.take();
-        expect(cubit.priceShown, TakenPriceShown.nothing);
+        expect(shown(), TakenPriceShown.nothing);
         await cubit.confirm();
         final state = cubit.state as TakeReady;
         expect(identical(state.prepared, dearer), isTrue);
         expect(state.changed, isTrue);
-        expect(cubit.priceShown, TakenPriceShown.against);
+        expect(state.orderChanged, isTrue);
+        expect(state.changes, [TakeChangedFromRead(TakeTerm.sats, read)]);
+        expect(state.somethingToRead, isTrue);
+        expect(shown(), TakenPriceShown.against);
         expect(prices.asked, hasLength(1));
       },
     );
 
     test(
-      'the preparation gone at the confirmation: the new read compared anew, from the price already read',
+      'the preparation gone at the confirmation: the new read compared anew, from the price already read; gone a second time, the take stops, said not made',
       () async {
         final dearer = await preparedTake(changes: {'satoshis_now': 89083});
         take
           ..prepared = [Ok(read), Ok(dearer)]
           ..answer = () => const Err(TakePreparationGone());
         await cubit.take();
-        expect(cubit.priceShown, TakenPriceShown.nothing);
+        expect(shown(), TakenPriceShown.nothing);
         await cubit.confirm();
         final state = cubit.state as TakeReady;
         expect(identical(state.prepared, dearer), isTrue);
         expect(state.price, isA<TakePriceChecked>());
-        expect(cubit.priceShown, TakenPriceShown.against);
+        expect(state.orderChanged, isFalse);
+        expect(state.changes.map((change) => change.term), [TakeTerm.sats]);
+        expect(shown(), TakenPriceShown.against);
         expect(prices.asked, hasLength(1));
+        take.answer = () => const Err(TakePreparationGone());
+        await cubit.confirm();
+        expect(
+          cubit.state,
+          isA<TakeIdle>().having(
+            (s) => s.problem,
+            'problem',
+            isA<TakeWasRefused>().having(
+              (p) => p.refusal,
+              'refusal',
+              isA<TakePreparationGone>(),
+            ),
+          ),
+        );
+        expect(take.confirmed, hasLength(2));
       },
     );
 
     test(
-      'a comparison never stops the take: « Continue » and « Done » send it, red or not checked',
+      'the preparation gone at the confirmation, read again with another description: said changed, and waited for (review of #319, R2, S8)',
+      () async {
+        final first = await preparedTake(description: 'Revolut only.');
+        final again = await preparedTake(description: 'Pay first.');
+        take
+          ..prepared = [Ok(first), Ok(again)]
+          ..answer = () => const Err(TakePreparationGone());
+        await cubit.take();
+        await cubit.confirm();
+        final state = cubit.state as TakeReady;
+        expect(identical(state.prepared, again), isTrue);
+        expect(state.orderChanged, isFalse);
+        expect(state.changes, [
+          TakeChangedFromRead(TakeTerm.description, first),
+        ]);
+        expect(state.somethingToRead, isTrue);
+        expect(take.confirmed, [first]);
+      },
+    );
+
+    test(
+      'the order changed at the confirmation by its description alone: the change listed, never an empty « The order changed. » (review of #319, R2, S9)',
+      () async {
+        final first = await preparedTake(description: 'Revolut only.');
+        final again = await preparedTake(description: 'Pay first.');
+        take
+          ..prepared = [Ok(first), Ok(again)]
+          ..answer = () => const Err(TakeOrderChanged());
+        await cubit.take();
+        await cubit.confirm();
+        final state = cubit.state as TakeReady;
+        expect(state.orderChanged, isTrue);
+        expect(state.changes, [
+          TakeChangedFromRead(TakeTerm.description, first),
+        ]);
+      },
+    );
+
+    test(
+      'the taker fee the page showed is handed to each preparation, a preparation made again included (review of #319, C3)',
+      () async {
+        take
+          ..prepared = [Ok(read), Ok(read)]
+          ..answer = () => const Err(TakePreparationGone());
+        await cubit.take(shownTakerFee: 0.00175);
+        await cubit.confirm();
+        expect(take.shownFees, [0.00175, 0.00175]);
+      },
+    );
+
+    test(
+      'a comparison never stops the take: « Continue » sends it, red or not checked',
       () async {
         prices.rate = const P2pWalletRateUnavailable();
         await cubit.take();
-        expect(cubit.priceShown, TakenPriceShown.unverified);
+        expect(shown(), TakenPriceShown.unverified);
         await cubit.confirm();
         expect(take.confirmed, hasLength(1));
       },
     );
+
+    group('what there is to read before the take (#319)', () {
+      test(
+        'nothing: no description, no change, the price within the threshold',
+        () async {
+          take = _Take([Ok(await preparedTake())]);
+          cubit = build();
+          await cubit.take();
+          expect((cubit.state as TakeReady).somethingToRead, isFalse);
+        },
+      );
+
+      test('the maker\'s description alone', () async {
+        take = _Take([Ok(await preparedTake(description: 'Revolut only.'))]);
+        cubit = build();
+        await cubit.take();
+        expect((cubit.state as TakeReady).description, 'Revolut only.');
+        expect((cubit.state as TakeReady).somethingToRead, isTrue);
+      });
+
+      test('a description of spaces only is none', () async {
+        take = _Take([Ok(await preparedTake(description: '   '))]);
+        cubit = build();
+        await cubit.take();
+        expect((cubit.state as TakeReady).description, isNull);
+        expect((cubit.state as TakeReady).somethingToRead, isFalse);
+      });
+
+      for (final (name, rate) in [
+        ('the red alert', P2pWalletRateRead(91711.15 * 1.25)),
+        ('« Price not checked »', const P2pWalletRateUnavailable()),
+        ('« not quoted »', const P2pWalletRateNotPriced()),
+      ]) {
+        test('$name alone', () async {
+          prices.rate = rate;
+          take = _Take([Ok(await preparedTake())]);
+          cubit = build();
+          await cubit.take();
+          expect((cubit.state as TakeReady).somethingToRead, isTrue);
+        });
+      }
+
+      test('a change found from the page alone', () async {
+        final changed = await preparedTake(
+          takeChanges: [TakeChangedFromShown(TakeTerm.premium, order)],
+        );
+        take = _Take([Ok(changed)]);
+        cubit = build();
+        await cubit.take();
+        final state = cubit.state as TakeReady;
+        expect(state.changes, changed.changes);
+        expect(state.somethingToRead, isTrue);
+      });
+
+      test(
+        'a price in the taker\'s favour, beyond the threshold, alone: nothing',
+        () async {
+          // A taker seller (a buy order), the coordinator's price 25 % above the Bull wallet's: fewer sats to lock.
+          prices.rate = P2pWalletRateRead(91711.15 / 1.25);
+          take = _Take([
+            Ok(await preparedTake(changes: {'type': 0})),
+          ]);
+          cubit = build();
+          await cubit.take();
+          expect(shown(), TakenPriceShown.nothing);
+          expect((cubit.state as TakeReady).somethingToRead, isFalse);
+        },
+      );
+    });
   });
 }
 
@@ -381,18 +505,29 @@ final class _Take {
   Completer<Result<PreparedTake, TakeRefusal>>? preparing;
   Result<TakeOutcome, TakeRefusal> Function()? answer;
   final List<PreparedTake> confirmed = [];
+  final List<PreparedTake> abandoned = [];
+  final List<double?> shownFees = [];
 
   _Take(this.prepared);
 
   TakeCalls get calls => TakeCalls(
-    prepare: (shown, {required network, amount, onStep, garageRobot}) async {
-      final waiting = preparing;
-      if (waiting != null) {
-        preparing = null;
-        return waiting.future;
-      }
-      return prepared.length > 1 ? prepared.removeAt(0) : prepared.single;
-    },
+    prepare:
+        (
+          shown, {
+          required network,
+          amount,
+          onStep,
+          garageRobot,
+          shownTakerFee,
+        }) async {
+          shownFees.add(shownTakerFee);
+          final waiting = preparing;
+          if (waiting != null) {
+            preparing = null;
+            return waiting.future;
+          }
+          return prepared.length > 1 ? prepared.removeAt(0) : prepared.single;
+        },
     confirm: (prepared, {password, onStep}) async {
       confirmed.add(prepared);
       final result =
@@ -401,7 +536,7 @@ final class _Take {
       answer = null;
       return result;
     },
-    abandon: (_) {},
+    abandon: abandoned.add,
     abandonOrder: (shown, {required network}) {},
   );
 }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:p2p/src/domain/p2p_failure.dart';
 import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/trade/active_trade.dart';
+import 'package:p2p/src/domain/trade/take_changes.dart';
 import 'package:p2p/src/domain/trade/trade_cancel.dart';
 import 'package:p2p/src/domain/trade/trade_status.dart';
 import 'package:p2p/src/domain/trade/trade_take.dart';
@@ -131,15 +132,23 @@ void main() {
         harness,
         await harness.shownOrder(),
         calls: TakeCalls(
-          prepare: (shown, {required network, amount, onStep, garageRobot}) {
-            prepares++;
-            return take.prepare(
-              shown,
-              network: network,
-              amount: amount,
-              onStep: onStep,
-            );
-          },
+          prepare:
+              (
+                shown, {
+                required network,
+                amount,
+                onStep,
+                garageRobot,
+                shownTakerFee,
+              }) {
+                prepares++;
+                return take.prepare(
+                  shown,
+                  network: network,
+                  amount: amount,
+                  onStep: onStep,
+                );
+              },
           confirm: (prepared, {password, onStep}) {
             confirms++;
             return take.confirm(prepared, onStep: onStep);
@@ -262,15 +271,15 @@ void main() {
 
         await cubit.confirm();
 
-        // While the order is read again, the read the user saw stays shown.
+        // While the order is read again, it is said changed.
         final rereads = states.whereType<TakePreparing>().toList();
         expect(rereads, isNotEmpty);
-        expect(rereads.map((s) => s.previous), everyElement(same(first)));
+        expect(rereads.map((s) => s.changed), everyElement(isTrue));
         expect(
           cubit.state,
           isA<TakeReady>()
               .having((s) => s.changed, 'changed', isTrue)
-              .having((s) => s.previous, 'previous', same(first)),
+              .having((s) => s.orderChanged, 'found changed', isTrue),
         );
         await listening.cancel();
         final again = _readOf(cubit);
@@ -304,23 +313,24 @@ void main() {
     );
 
     test(
-      'the order changed again at that new preparation: said, nothing taken, never confirmed by itself',
+      'the order changed again at that new preparation: said, with its sats from the read shown, nothing taken, never confirmed by itself (#319)',
       () async {
         final harness = await TradeHarness.start();
         final cubit = _takeCubit(harness, await harness.shownOrder());
         await cubit.take();
-        // 3 % more since the page: the read at confirmation, and the new preparation against the page, both refuse.
+        final first = _readOf(cubit);
+        // 3 % more since the page: the read at confirmation refuses, and the new preparation lists the sats changed.
         harness.coordinator.satoshisNow = 110107;
 
         await cubit.confirm();
 
         expect(
-          (cubit.state as TakeIdle).problem,
-          isA<TakeWasRefused>().having(
-            (p) => p.refusal,
-            'refusal',
-            isA<TakeOrderChanged>(),
-          ),
+          cubit.state,
+          isA<TakeReady>()
+              .having((s) => s.orderChanged, 'found changed', isTrue)
+              .having((s) => s.changes, 'changes', [
+                TakeChangedFromRead(TakeTerm.sats, first),
+              ]),
         );
         expect(_requestsOf(harness, ScriptedRequest.take), 0);
         await cubit.close();

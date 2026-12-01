@@ -15,8 +15,10 @@ import 'package:p2p/src/domain/repositories/robot_binding_repository.dart';
 import 'package:p2p/src/domain/usecases/trade/trade_garage_key_usecase.dart';
 import 'package:p2p/src/presentation/make_order_cubit.dart';
 import 'package:p2p/src/ui/create_order_screen.dart';
+import 'package:p2p/src/ui/take_read_dialog.dart';
 import 'package:p2p/src/ui/widgets/garage_key_clipboard.dart';
 import 'package:p2p/src/ui/widgets/garage_key_view.dart';
+import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
 import 'package:p2p/src/ui/widgets/offer_row.dart';
 import 'package:p2p/src/ui/widgets/store_token_dialog.dart';
 import 'package:p2p/testing.dart';
@@ -377,15 +379,22 @@ final class _App {
     await settle(tester);
   }
 
-  /// The order of the book tapped, « Take Order », the robot's read shown: « Continue » ready.
+  /// The order of the book tapped, « Take Order », the robot's read shown in the dialog before the take (its maker's description, #319): « Continue » ready, once its guard is over.
   Future<void> prepareTake() async {
+    temple?.description = 'Revolut only.';
     await waitFor(find.byType(OfferRow));
     await tap(find.byType(OfferRow).first);
     await settle(tester);
+    await takeAgain();
+  }
+
+  /// « Take Order » on the order's page, then the dialog's « Continue » ready.
+  Future<void> takeAgain() async {
     await waitFor(find.text('Take Order'));
     await tap(find.text('Take Order'));
-    await waitFor(find.text('Continue'));
+    await waitFor(find.byType(TakeReadDialog));
     await settle(tester);
+    await tester.pump(MovedTapGuard.afterMove);
   }
 }
 
@@ -421,7 +430,7 @@ void main() {
     );
 
     testWidgets(
-      'the take leaves at « Continue », once even when it is tapped twice',
+      'the take leaves at « Continue » of the dialog before the take, once even when it is tapped twice',
       (tester) async {
         final app = await _App.start(tester, _Key.internal, take: true);
         await app.prepareTake();
@@ -557,7 +566,7 @@ void main() {
     );
 
     testWidgets(
-      'before a take: the copy passed puts the key of the take\'s robot on the clipboard; « Go back » sends nothing; « Done » sends once',
+      'before a take: the copy passed puts the key of the take\'s robot on the clipboard; « Go back » sends nothing and abandons the read; « Done » sends once',
       (tester) async {
         final app = await _App.start(tester, _Key.external, take: true);
         await app.prepareTake();
@@ -573,11 +582,13 @@ void main() {
         expect(app.drawn().contains('robo1'), isFalse);
         expect(app.inDialog(find.text('Copied!')), findsOneWidget);
 
+        // « Go back » abandons the read (#319): nothing sent, « Take Order » again.
         await app.tap(app.inDialog(find.text('Go back')));
         await settle(tester);
         expect(app.dialog, findsNothing);
         expect(app.takes, 0);
 
+        await app.takeAgain();
         await app.tap(find.text('Continue'));
         await settle(tester);
         await app.tap(app.inDialog(find.text('Done')));

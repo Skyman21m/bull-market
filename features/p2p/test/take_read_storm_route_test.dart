@@ -1,0 +1,403 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
+import 'package:go_router/go_router.dart';
+import 'package:p2p/generated/l10n/p2p_localizations.dart';
+import 'package:p2p/p2p.dart';
+import 'package:p2p/src/domain/garage_key_fingerprint.dart';
+import 'package:p2p/src/domain/network_garage_key.dart';
+import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
+import 'package:p2p/src/domain/repositories/robot_binding_repository.dart';
+import 'package:p2p/src/ui/order_details_screen.dart';
+import 'package:p2p/src/ui/take_read_dialog.dart';
+import 'package:p2p/src/ui/widgets/offer_row.dart';
+import 'package:p2p/src/ui/widgets/store_token_dialog.dart';
+import 'package:p2p/src/ui/widgets/trade_button.dart';
+import 'package:p2p/testing.dart';
+import 'package:robosats/robosats.dart';
+import 'package:secrets/secrets.dart' show Secrets;
+import 'package:secrets/testing.dart';
+
+import 'support/harness.dart';
+import 'support/signed_bodies.dart';
+import 'support/trade_harness.dart' show HarnessKeys, tradeKey;
+
+/// Taps repeated where « Take Order » stood while the order was read never take « Continue » of the dialog before the take (security reviews of #319, C4), on the app's real composition (`P2pFeature().route` over `setUpP2pForTesting`), the coordinator scripted, never a real one.
+///
+/// « Take Order » of an order with a description (something to read), then taps where « Take Order » stood, from the dialog's appearance and for 2 s: at its middle, near its top edge, near its bottom edge and near its left edge (2 points inside), every 50 ms, every 800 ms and every second. No take is sent and « Store your garage key » (which « Continue » opens for this external Garage Key) never opens: « Continue » never takes a tap that touched down where « Take Order » stood (`TakeReadDialog.continueTakes`). On the barrier, after its inert moments, a tap is « Go back », and the next one, on « Take Order » again, reads anew and opens another dialog: each is checked as the first.
+///
+/// The sizes: each language, width (320, 360, 390), height (568, 640, 800) and text size (×1, ×2, ×3), 54. Every place and rhythm on the tight ones (568 and 640 high at ×2 and ×3, where « Continue » can stand over « Take Order »); the middle every 50 ms and the top edge every 800 ms and every second on the others, to keep the file's time within the CI's.
+const _net = RobosatsNetwork.testnet;
+
+/// The Bull wallet's price, the coordinator's without its premium: nothing to say of the price.
+const _bull = 71657.0;
+
+/// temple's requests to [temple]; the other coordinators' books empty and their `/api/info/` their own.
+final class _Coordinators implements CoordinatorTransport {
+  final ScriptedCoordinator temple;
+  final Map<String, ScriptedCoordinator> _others = {};
+
+  _Coordinators(this.temple);
+
+  @override
+  Future<Result<CoordinatorResponse, CoordinatorTransportFailure>> send(
+    CoordinatorRequest request,
+  ) async {
+    final alias = _aliasOf(request.url.host);
+    if (alias == temple.coordinator.shortAlias) return temple.send(request);
+    if (request.url.path.startsWith('/api/book')) {
+      return Ok(
+        CoordinatorResponse(
+          statusCode: 404,
+          headers: const {'content-type': 'application/json'},
+          body: utf8.encode(
+            jsonEncode({
+              'not_found': 'No orders found, be the first to make one',
+            }),
+          ),
+        ),
+      );
+    }
+    final other = _others[alias] ??= ScriptedCoordinator(
+      network: _net,
+      robots: const [],
+      clock: () => DateTime.utc(2026, 11, 20, 9),
+      alias: alias,
+    );
+    return other.send(request);
+  }
+
+  static String _aliasOf(String host) {
+    for (final coordinator in Federation.robosats.on(_net)) {
+      if (Uri.parse(coordinator.origins(_net).onion ?? '').host == host) {
+        return coordinator.shortAlias;
+      }
+    }
+    throw StateError('unknown host');
+  }
+}
+
+/// The first usable robots of [tradeKey] on the network, made once: each read of the test reserves a fresh one, and a read given up never gives it back.
+final List<RobotIdentity> _robots = () {
+  final key = NetworkGarageKey(_net, tradeKey);
+  final found = <RobotIdentity>[];
+  var from = 0;
+  while (found.length < 160) {
+    switch (key.firstUsableRobot(from)) {
+      case Ok(:final value):
+        found.add(value.identity);
+        from = value.accountIndex + 1;
+      case Err(:final failure):
+        throw StateError('$failure');
+    }
+  }
+  return found;
+}();
+
+/// Where a tap at [at] lands while a dialog is shown: the newest dialog, on top, while one closes and the next opens.
+String _landing(WidgetTester tester, Offset at, P2pLocalizations l10n) {
+  bool on(Finder finder) =>
+      finder.evaluate().isNotEmpty && tester.getRect(finder.last).contains(at);
+  final goBack = find.ancestor(
+    of: find.descendant(
+      of: find.byType(TakeReadDialog),
+      matching: find.text(l10n.p2pCommonGoBack),
+    ),
+    matching: find.byType(TradeButton),
+  );
+  if (on(find.byKey(TakeReadDialog.continueButton))) return 'Continue (kept)';
+  if (on(goBack)) return 'Go back';
+  final shown = find.byType(TakeReadDialog);
+  if (shown.evaluate().isNotEmpty &&
+      on(
+        find.ancestor(of: shown.last, matching: find.byType(Material)).first,
+      )) {
+    return 'content';
+  }
+  return 'barrier';
+}
+
+/// The order page of the app over a scripted coordinator, the order of the book opened, « Take Order » in view.
+final class _Page {
+  final WidgetTester tester;
+  final ScriptedCoordinator coordinator;
+  final P2pLocalizations l10n;
+  final void Function(Duration) advance;
+
+  _Page(this.tester, this.coordinator, this.l10n, this.advance);
+
+  Finder get dialog => find.byType(TakeReadDialog);
+
+  Finder get takeOrder => find
+      .ancestor(
+        of: find.text(l10n.p2pTakeOrder),
+        matching: find.byType(TradeButton),
+      )
+      .first;
+
+  Future<void> pass(Duration by) async {
+    advance(by);
+    await tester.pump(by);
+  }
+
+  Future<void> waitFor(Finder finder) async {
+    for (var i = 0; i < 240; i++) {
+      if (finder.evaluate().isNotEmpty) return;
+      await pass(const Duration(milliseconds: 250));
+    }
+    fail('never shown: $finder');
+  }
+
+  /// The takes the coordinator received.
+  int takes() => coordinator.requests
+      .where(
+        (request) =>
+            request.method == CoordinatorHttpMethod.post &&
+            request.url.path == '/api/order/',
+      )
+      .map((request) => unsignedBodyOf(request.body))
+      .where((body) => body.contains('"take"'))
+      .length;
+
+  /// The view at [width] × [height], the text ×[scale], « Take Order » brought into view: where it stands.
+  Future<Rect> size(double width, double height, double scale) async {
+    tester.view.physicalSize = Size(width * 3, height * 3);
+    tester.platformDispatcher.textScaleFactorTestValue = scale;
+    await tester.pump();
+    await tester.scrollUntilVisible(
+      find.text(l10n.p2pTakeOrder),
+      150,
+      scrollable: find
+          .descendant(
+            of: find.byType(OrderDetailsScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await settle(tester);
+    return tester.getRect(takeOrder);
+  }
+
+  /// « Take Order » pressed at [at], then the dialog shown.
+  Future<void> open(Offset at) async {
+    await tester.tapAt(at);
+    await tester.pump();
+    for (var i = 0; i < 1200 && dialog.evaluate().isEmpty; i++) {
+      await pass(const Duration(milliseconds: 50));
+    }
+    expect(dialog, findsOneWidget);
+  }
+
+  /// Every dialog still open, or opened by a read the last taps started, given up by its « Go back »: back to the order page.
+  Future<void> giveUp() async {
+    for (var i = 0; i < 20; i++) {
+      await pass(const Duration(milliseconds: 250));
+      if (dialog.evaluate().isEmpty) continue;
+      await pass(const Duration(milliseconds: 750));
+      final goBack = find.descendant(
+        of: dialog,
+        matching: find.text(l10n.p2pCommonGoBack),
+      );
+      if (goBack.evaluate().isEmpty) continue;
+      await tester.tap(goBack.last);
+    }
+    await settle(tester);
+  }
+
+  static Future<_Page> start(WidgetTester tester, Locale locale) async {
+    tester.view
+      ..physicalSize = const Size(390 * 3, 3200 * 3)
+      ..devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    FakeSecureStoragePlatform().install();
+    var clock = DateTime.utc(2026, 11, 20, 9);
+    final coordinator =
+        ScriptedCoordinator(network: _net, robots: _robots, clock: () => clock)
+          ..currency = 1
+          ..premium = 3.5
+          ..satoshisNow = 134834
+          ..price = double.parse((1e10 / 134834).toStringAsPrecision(5))
+          ..description = 'Revolut only, no notes in the transfer.';
+    final wallet = FakeP2pWalletPort(Ok(Sats.fromInt(5000000)))
+      ..rate = P2pWalletRateRead(_bull);
+    final locator = GetIt.asNewInstance();
+    addTearDown(locator.reset);
+    final tor = StreamController<P2pTorState>.broadcast();
+    addTearDown(tor.close);
+    setUpP2pForTesting(
+      locator,
+      transport: _Coordinators(coordinator),
+      torStates: () => tor.stream,
+      clock: () => clock,
+      garageKeys: Secrets(scratchDirectory: () async => '.').garageKeys(),
+      robotKeys: HarnessKeys(),
+      bolt11Decoder: coordinator.decoder,
+      wallet: wallet,
+    );
+    final router = GoRouter(
+      initialLocation: P2pFeature.path,
+      routes: [const P2pFeature().route(locator, network: (_) => _net)],
+    );
+    final fingerprint = switch (GarageKeyFingerprint.of(tradeKey)) {
+      Ok(:final value) => value,
+      Err(:final failure) => throw StateError('$failure'),
+    };
+    await tester.runAsync(
+      () async => (
+        await locator<GarageKeyRepository>().import(_net, tradeKey),
+        await locator<RobotBindingRepository>().recordGeneratedKey(
+          _net,
+          fingerprint,
+        ),
+      ),
+    );
+    await tester.pumpWidget(routerHarness(router, locale: locale));
+    tor.add(P2pTorState.ready);
+    await settle(tester);
+    await settle(tester);
+    final page = _Page(
+      tester,
+      coordinator,
+      lookupP2pLocalizations(locale),
+      (by) => clock = clock.add(by),
+    );
+    await page.waitFor(find.byType(OfferRow));
+    await tester.tap(find.byType(OfferRow).first);
+    await settle(tester);
+    await page.waitFor(page.takeOrder);
+    return page;
+  }
+
+  Future<void> close() async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 61));
+  }
+}
+
+/// Where a tap is aimed, in « Take Order » at [take]: its middle, or 2 points inside one of its edges.
+enum _Place {
+  middle,
+  top,
+  bottom,
+  left;
+
+  Offset of(Rect take) => switch (this) {
+    _Place.middle => take.center,
+    _Place.top => Offset(take.center.dx, take.top + 2),
+    _Place.bottom => Offset(take.center.dx, take.bottom - 2),
+    _Place.left => Offset(take.left + 2, take.center.dy),
+  };
+}
+
+void main() {
+  for (final locale in const [Locale('en'), Locale('fr')]) {
+    for (final width in const [320.0, 360.0, 390.0]) {
+      for (final height in const [568.0, 640.0, 800.0]) {
+        testWidgets(
+          '${locale.languageCode}, $width × $height, the text ×1, ×2, ×3: taps where « Take Order » stood never take « Continue »',
+          (tester) async {
+            final page = await _Page.start(tester, locale);
+            final taken = <String>[];
+            for (final scale in const [1.0, 2.0, 3.0]) {
+              final tight = height <= 640 && scale >= 2;
+              final cases = tight
+                  ? [
+                      for (final place in _Place.values)
+                        for (final every in const [50, 800, 1000])
+                          (place, every),
+                    ]
+                  : const [
+                      (_Place.middle, 50),
+                      (_Place.top, 800),
+                      (_Place.top, 1000),
+                    ];
+              for (final (place, every) in cases) {
+                final size =
+                    '${locale.languageCode} $width × $height ×$scale, ${place.name} every $every ms';
+                final take = await page.size(width, height, scale);
+                final at = place.of(take);
+                await page.open(take.center);
+                final landings = <String>{};
+                final reads = <Object>{};
+                // A tap at the dialog's appearance, then every [every] ms for 2 s, the screen read every 50 ms.
+                for (var t = 0; t <= 2000; t += 50) {
+                  for (final shown in page.tester.widgetList<TakeReadDialog>(
+                    page.dialog,
+                  )) {
+                    reads.add(shown.prepared);
+                  }
+                  if (t % every == 0) {
+                    if (page.dialog.evaluate().isNotEmpty) {
+                      landings.add(_landing(tester, at, page.l10n));
+                    } else {
+                      landings.add('the order page');
+                    }
+                    await tester.tapAt(at);
+                  }
+                  await page.pass(const Duration(milliseconds: 50));
+                  // « Continue » taken: « Store your garage key » open. Said, then given up, and the next case played: every case that fails is listed.
+                  if (find.byType(StoreTokenDialog).evaluate().isNotEmpty) {
+                    taken.add('$size: « Continue » taken at $t ms');
+                    // Its « Go back » may stand off this small screen: the reminder closed as « Go back » closes it.
+                    Navigator.of(
+                      tester.element(find.byType(StoreTokenDialog).last),
+                    ).pop(false);
+                    await settle(tester);
+                    break;
+                  }
+                }
+                debugPrint(
+                  'STORM $size: Take Order $take, at $at: ${landings.join(', ')} (${reads.length} dialogs)',
+                );
+                expect(page.takes(), 0, reason: size);
+                await page.giveUp();
+                expect(page.takes(), 0, reason: size);
+                tester.platformDispatcher.textScaleFactorTestValue = 1;
+                tester.view.physicalSize = const Size(390 * 3, 3200 * 3);
+                await settle(tester);
+              }
+            }
+            for (final line in taken) {
+              debugPrint('TAKEN $line');
+            }
+            expect(taken, isEmpty);
+            await page.close();
+          },
+        );
+      }
+    }
+  }
+
+  // Where « Continue » stood over « Take Order » (security review of #319, C4: French, 568 high, text ×3): it still goes on, once its guard's delay is over, at a tap outside where « Take Order » stood.
+  for (final width in const [320.0, 360.0, 390.0]) {
+    testWidgets(
+      'fr, $width × 568, the text ×3: « Continue » tapped outside where « Take Order » stood goes on',
+      (tester) async {
+        final page = await _Page.start(tester, const Locale('fr'));
+        final take = await page.size(width, 568, 3);
+        await page.open(take.center);
+        final go = find.byKey(TakeReadDialog.continueButton);
+        final button = tester.getRect(go);
+        debugPrint(
+          'OUTSIDE fr $width × 568 ×3: Take Order $take, Continue $button',
+        );
+        // A band of « Continue » above where « Take Order » stood.
+        expect(button.top + 4, lessThan(take.top));
+        await page.pass(const Duration(milliseconds: 800));
+        await tester.tapAt(Offset(button.center.dx, button.top + 4));
+        await page.pass(const Duration(milliseconds: 50));
+        await settle(tester);
+        expect(find.byType(StoreTokenDialog), findsOneWidget);
+        expect(page.takes(), 0);
+        await tester.tap(find.text(page.l10n.p2pCommonGoBack).last);
+        await settle(tester);
+        await page.close();
+      },
+    );
+  }
+}
