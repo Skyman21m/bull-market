@@ -13,6 +13,7 @@ import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/repositories/robot_binding_repository.dart';
 import 'package:p2p/src/ui/order_details_screen.dart';
 import 'package:p2p/src/ui/take_read_dialog.dart';
+import 'package:p2p/src/ui/take_steps_card.dart';
 import 'package:p2p/src/ui/widgets/offer_row.dart';
 import 'package:p2p/src/ui/widgets/store_token_dialog.dart';
 import 'package:p2p/src/ui/widgets/trade_button.dart';
@@ -187,15 +188,35 @@ final class _Page {
   }
 
   /// « Take Order » pressed at [at], then the dialog shown; with [storm], taps at [storm] every [every] ms from the press until the dialog shows, while the order is read and the page scrolls to show the steps (#330).
-  Future<void> open(Offset at, {Offset? storm, int every = 50}) async {
+  ///
+  /// With [storm], the coordinator's answers are held for [reading], as over Tor, so that the steps are shown and the page scrolls before the dialog opens.
+  Future<void> open(
+    Offset at, {
+    Offset? storm,
+    int every = 50,
+    Duration reading = const Duration(milliseconds: 1500),
+  }) async {
+    final held = Completer<void>();
+    if (storm != null) coordinator.hold = held.future;
     await tester.tapAt(at);
     await tester.pump();
     for (var i = 0; i < 1200 && dialog.evaluate().isEmpty; i++) {
       if (storm != null && i > 0 && (i * 50) % every == 0) {
         await tester.tapAt(storm);
       }
+      if (i * 50 == reading.inMilliseconds) {
+        // The steps shown in place of « Take Order », the page scrolled under the finger.
+        if (storm != null) {
+          expect(find.byType(TakeStepsCard), findsOneWidget);
+          expect(find.text(l10n.p2pTakeOrder), findsNothing);
+        }
+        coordinator.hold = null;
+        held.complete();
+      }
       await pass(const Duration(milliseconds: 50));
     }
+    if (!held.isCompleted) held.complete();
+    coordinator.hold = null;
     expect(dialog, findsOneWidget);
   }
 
