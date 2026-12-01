@@ -532,11 +532,11 @@ void main() {
       final text = form.l10n.p2pMakeWhyLimitsUnavailable;
       expect(
         tester.getSemantics(form.reason.first),
-        containsSemantics(label: text, isLiveRegion: false),
+        isSemantics(label: text, isLiveRegion: false),
       );
       expect(
         tester.getSemantics(form.reason.last),
-        containsSemantics(label: text, isLiveRegion: true),
+        isSemantics(label: text, isLiveRegion: true),
       );
       expect(tester.takeException(), isNull);
       semantics.dispose();
