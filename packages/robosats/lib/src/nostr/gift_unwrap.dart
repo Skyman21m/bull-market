@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:convert/convert.dart';
+import 'package:meta/meta.dart';
 import 'package:robosats/src/nostr/gift_wrap.dart';
 import 'package:robosats/src/nostr/nip44.dart';
 import 'package:robosats/src/nostr/nostr_event.dart';
@@ -41,6 +42,10 @@ abstract final class NostrGiftUnwrap {
     if (rumor == null || rumor['pubkey'] != seal['pubkey']) return null;
     return rumor;
   }
+
+  /// Whether [event], a signed event decoded from its JSON, passes `verifyEvent` of `nostr-tools`, as the seal must here: for a reader that checks a wrap's signature, which [unwrap] does not (the note of the words, design note `docs/design/garage-key-from-the-words.md` § 4).
+  @internal
+  static bool verifies(Map<String, Object?> event) => _verifies(event);
 
   /// The JSON object encrypted in [event]'s content from [event]'s `pubkey` to [recipient], or `null`.
   static Map<String, Object?>? _decryptedObject(

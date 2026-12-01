@@ -822,3 +822,53 @@ final class NostrChatNoRelay extends NostrChatFailure {
 final class NostrChatMessageTooLarge extends NostrChatFailure {
   const NostrChatMessageTooLarge();
 }
+
+/// Why an event a relay gave is not a note of the words (#81, design note `docs/design/garage-key-from-the-words.md` § 4, « Reading »): one type per check of the reader, in the order the checks run, so that a refusal says which check refused, and never a text that came from the relay.
+sealed class WordsNoteRefusal extends RobosatsFailure {
+  const WordsNoteRefusal();
+}
+
+/// Check 1: the event is longer than `WordsNote.maxEventLength` UTF-16 code units, and was not decoded.
+final class WordsNoteTooLong extends WordsNoteRefusal {
+  const WordsNoteTooLong();
+}
+
+/// Check 2: not a JSON object of kind 1059 whose `pubkey` is the wrap key W.
+final class WordsNoteNotAWrapOfW extends WordsNoteRefusal {
+  const WordsNoteNotAWrapOfW();
+}
+
+/// Check 3: the wrap's fields are not of the types NIP-01 asks for, its id is not the hash of its fields, or its BIP-340 signature by W does not verify.
+final class WordsNoteWrapSignature extends WordsNoteRefusal {
+  const WordsNoteWrapSignature();
+}
+
+/// Check 4: the wrap has no `p` tag, more than one, or one that does not name the recipient key V.
+final class WordsNoteWrapRecipient extends WordsNoteRefusal {
+  const WordsNoteWrapRecipient();
+}
+
+/// Check 5: the wrap's content does not decrypt with NIP-44 from W to V into a JSON object.
+final class WordsNoteWrapUndecryptable extends WordsNoteRefusal {
+  const WordsNoteWrapUndecryptable();
+}
+
+/// Check 6, first part: the seal is not of kind 13, has tags, or its `pubkey` is not the note key N; checked before its signature.
+final class WordsNoteSealNotOfN extends WordsNoteRefusal {
+  const WordsNoteSealNotOfN();
+}
+
+/// Check 6, second part: the seal's fields are not of the types NIP-01 asks for, its id is not the hash of its fields, or its BIP-340 signature by N does not verify.
+final class WordsNoteSealSignature extends WordsNoteRefusal {
+  const WordsNoteSealSignature();
+}
+
+/// Check 7, first part: the seal's content does not decrypt with NIP-44 from N to V into a JSON object.
+final class WordsNoteRumorUndecryptable extends WordsNoteRefusal {
+  const WordsNoteRumorUndecryptable();
+}
+
+/// Check 7, second part: the rumor's `pubkey` is not N, its kind is not 30078, a tag is not a list of strings, its first tag is not `['d','garage-key-index']`, or its first `index` tag is not a canonical decimal up to 2^31−1.
+final class WordsNoteRumorNotANote extends WordsNoteRefusal {
+  const WordsNoteRumorNotANote();
+}

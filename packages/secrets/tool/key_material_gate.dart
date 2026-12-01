@@ -100,6 +100,14 @@ Future<KeyMaterialReport> checkKeyMaterial(String rootPath) async {
         '$relative: $_adapterClass.garageKey#not one call of secret.derive.garageKey of the allowed shape',
       );
     }
+    // The adapter derives the key of the note of the words at most once, in the shape [_KeyMaterialVisitor.isNoteKeyCall] allows (#81, design note § 4): none until the note is wired, which makes it exactly one.
+    if (relative == _adapterPath &&
+        visitor.declaresAdapter &&
+        visitor.noteKeyCalls > 1) {
+      violations.add(
+        '$relative: $_adapterClass.wordsNoteKey#more than one call of secret.derive.wordsNoteKey',
+      );
+    }
     for (final target in directiveTargets(result.unit)) {
       final real = File(target).existsSync()
           ? File(target).resolveSymbolicLinksSync()
@@ -236,6 +244,9 @@ class _KeyMaterialVisitor extends RecursiveAstVisitor<void> {
   int derivationCalls = 0;
   bool declaresAdapter = false;
 
+  /// How many calls of `secret.derive.wordsNoteKey` of the allowed shape the unit makes (#81, see [checkKeyMaterial]).
+  int noteKeyCalls = 0;
+
   /// How many constructions of the adapter of the allowed shape the unit makes (#81, see [checkKeyMaterial]).
   int adapterConstructions = 0;
 
@@ -331,7 +342,19 @@ class _KeyMaterialVisitor extends RecursiveAstVisitor<void> {
   /// Whether [node] is the one call of `secret.derive.garageKey` the app makes (#81).
   ///
   /// In the method `garageKey` of the class [_adapterClass] of [_adapterPath], `<secret>.derive.garageKey(network: …, index: …)`, the getter `derive` being `SecretExtension.derive` of the vault, with these two named arguments and no other.
-  bool isDerivationCall(AstNode node) {
+  bool isDerivationCall(AstNode node) =>
+      _isAdapterCall(node, 'garageKey', {'network', 'index'});
+
+  /// Whether [node] is the one call of `secret.derive.wordsNoteKey`, the key of the note of the words, the app may make (#81, design note § 4).
+  ///
+  /// In the method `wordsNoteKey` of the class [_adapterClass] of [_adapterPath], `<secret>.derive.wordsNoteKey(network: …)`, the getter `derive` being `SecretExtension.derive` of the vault, with this one named argument and no other.
+  bool isNoteKeyCall(AstNode node) =>
+      _isAdapterCall(node, 'wordsNoteKey', {'network'});
+
+  /// Whether [node] calls a derivation of `SecretExtension.derive` in the method [member] of the adapter, with the named arguments [names] and no other.
+  ///
+  /// [member] must be an instance method of the adapter: not a static method, which any code could call on any secret without the instance only the composition builds, and not a getter, a setter or an operator (review of #335).
+  bool _isAdapterCall(AstNode node, String member, Set<String> names) {
     final call = node.parent;
     if (path != _adapterPath ||
         node is! SimpleIdentifier ||
@@ -352,16 +375,24 @@ class _KeyMaterialVisitor extends RecursiveAstVisitor<void> {
       return false;
     }
     final arguments = call.argumentList.arguments;
-    if (arguments.length != 2 ||
+    if (arguments.length != names.length ||
         !arguments.every((argument) => argument is NamedExpression) ||
         {
           for (final argument in arguments.cast<NamedExpression>())
             argument.name.label.name,
-        }.difference({'network', 'index'}).isNotEmpty) {
+        }.difference(names).isNotEmpty) {
       return false;
     }
     final (:owner, :function) = _enclosingDeclaration(node);
-    return owner == _adapterClass && function == 'garageKey';
+    final method = _outermostMethod(node);
+    return owner == _adapterClass &&
+        function == member &&
+        method != null &&
+        method.name.lexeme == member &&
+        !method.isStatic &&
+        !method.isGetter &&
+        !method.isSetter &&
+        !method.isOperator;
   }
 
   /// Whether the class [element] is the adapter of the derived Garage Key, in its file.
@@ -473,6 +504,12 @@ class _KeyMaterialVisitor extends RecursiveAstVisitor<void> {
         symbol.endsWith('#SecretDerivation.garageKey') &&
         isDerivationCall(node)) {
       derivationCalls++;
+      return;
+    }
+    if (symbol.startsWith('package:secrets/') &&
+        symbol.endsWith('#SecretDerivation.wordsNoteKey') &&
+        isNoteKeyCall(node)) {
+      noteKeyCalls++;
       return;
     }
     if (_isException(path, node, symbol)) return;
@@ -981,6 +1018,8 @@ const _unresolvedSensitiveMembers = {
   'revealBech32',
   'garageKeys',
   'garageKey',
+  // The key of the note of the words (#81).
+  'wordsNoteKey',
   // `GarageKeyMaterial.bytes`, reached without a static type. No production file reads a member named `bytes` dynamically today.
   'bytes',
   // `AppLocator.setupP2p`, called dynamically.
@@ -995,11 +1034,12 @@ const _adapterPath =
     'lib/features/p2p_garage_key/derived_garage_key_adapter.dart';
 const _adapterClass = 'DerivedGarageKeyAdapter';
 
-/// What the adapter may take from the vault besides the values of `GarageKeySlot`: the default wallet's secret, its `derive`, and `garageKey` (#81).
+/// What the adapter may take from the vault besides the values of `GarageKeySlot`: the default wallet's secret, its `derive`, `garageKey` and the key of the note of the words, `wordsNoteKey` (#81).
 const _adapterVaultMembers = {
   'Secrets.fetch',
   'SecretExtension.derive',
   'SecretDerivation.garageKey',
+  'SecretDerivation.wordsNoteKey',
 };
 
 /// The port through which the P2P feature receives the derived Garage Key, and the files that may name it (#81): the port itself, the feature's export of it, the facade that receives it, the locator that registers it, the test seam, the repository that reads its keys, and the shell's adapter.
@@ -1098,11 +1138,15 @@ String? materialSymbol(Element element) {
     // The bytes of a stored RoboSats Garage Key, and its two clear forms: whoever holds one controls every robot derived from it.
     // The handle that reads and writes Garage Keys is asked for by the composition root alone (see [_KeyMaterialVisitor.isHandleCall]).
     // The Garage Key derived from a secret's words (#81), as the flat operation and its grouped spelling: only the adapter of [_adapterPath] calls the grouped one, in the shape [_KeyMaterialVisitor.isDerivationCall] allows.
+    // The key of the note of the words (#81, design note § 4), as the flat operation and its grouped spelling, and its bytes: only the adapter calls the grouped one, in the shape [_KeyMaterialVisitor.isNoteKeyCall] allows, and no production file reads the bytes yet.
     _ when uri.startsWith('package:secrets/') =>
       symbol == 'GarageKeyMaterial.bytes' ||
           symbol == 'Secrets.garageKeys' ||
           symbol == 'Secret.garageKey' ||
-          symbol == 'SecretDerivation.garageKey',
+          symbol == 'SecretDerivation.garageKey' ||
+          symbol == 'WordsNoteKeyMaterial.bytes' ||
+          symbol == 'Secret.wordsNoteKey' ||
+          symbol == 'SecretDerivation.wordsNoteKey',
     _ when uri.startsWith('package:robosats/') =>
       owner == 'GarageKey' && {'revealBytes', 'revealBech32'}.contains(member),
     _ => false,
@@ -1425,6 +1469,15 @@ Map<String, Element> _namesThrough(
     if (current is ClassDeclaration) owner = current.namePart.typeName.lexeme;
   }
   return (owner: owner, function: function);
+}
+
+/// The outermost method declaration that holds [node], or `null`: the member of the class the call is written in (#335).
+MethodDeclaration? _outermostMethod(AstNode node) {
+  MethodDeclaration? method;
+  for (AstNode? current = node; current != null; current = current.parent) {
+    if (current is MethodDeclaration) method = current;
+  }
+  return method;
 }
 
 /// Whether [type] is or contains `GarageKeys` of `package:secrets`.

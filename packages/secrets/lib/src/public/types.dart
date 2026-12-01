@@ -34,4 +34,5 @@ export 'package:secrets/src/domain/domain.dart'
         TrashSecretFailure,
         UnsupportedNetworkFailure,
         UseSecretFailure,
-        VaultKey;
+        VaultKey,
+        WordsNoteKeyMaterial;
