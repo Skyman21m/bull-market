@@ -14,10 +14,7 @@ final class NewGarageKeyUsecase {
   /// `WordsNoteSync.keyActivated` (#81): told of each key activated here, so that the note of the words, which carries the highest key, is written in the background; `null` where nothing writes that note.
   final void Function(RobosatsNetwork network)? _activated;
 
-  const NewGarageKeyUsecase(
-    this._repository, {
-    void Function(RobosatsNetwork network)? activated,
-  }) : _activated = activated;
+  const NewGarageKeyUsecase(this._repository, {this._activated});
 
   /// Activates the key after [after], the highest key of [network] the screen showed, and gives its index.
   ///

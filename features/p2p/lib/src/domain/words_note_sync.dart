@@ -129,9 +129,8 @@ final class WordsNoteSync {
   }
 
   /// The coordinator confirmed the make or the take of [record]: the note of its network is written in the background, once a reading of this run reached a majority, before the bond is paid and without waiting for it.
-  void tradeConfirmed(TradeRecord record) => unawaited(
-    _guarded(_write(record.robot.network, whenChanged: false)),
-  );
+  void tradeConfirmed(TradeRecord record) =>
+      unawaited(_guarded(_write(record.robot.network, whenChanged: false)));
 
   /// « New internal Garage Key » activated a key on [network]: the note, which carries the highest key, is written in the background, once a reading of this run reached a majority.
   void keyActivated(RobosatsNetwork network) =>
@@ -274,11 +273,9 @@ final class WordsNoteSync {
     Stopwatch clock,
   ) async {
     try {
-      final read = await _relays.readOnOwnSession(
-        relay,
-        [filter],
-        maxEvents: wordsNoteReadLimit,
-      );
+      final read = await _relays.readOnOwnSession(relay, [
+        filter,
+      ], maxEvents: wordsNoteReadLimit);
       final count = read.events.length;
       // More than the filter asked: the events are not read, the relay did not answer.
       if (count > wordsNoteReadLimit) {
@@ -445,9 +442,12 @@ final class WordsNoteSync {
       await _notes.linksOf(network),
       await _notes.standingOf(network),
     )) {
-      case (Ok(value: final b), Ok(value: final a), Ok(value: final l), Ok(
-        value: final s,
-      )):
+      case (
+        Ok(value: final b),
+        Ok(value: final a),
+        Ok(value: final l),
+        Ok(value: final s),
+      ):
         bindings = b;
         activated = a;
         read = l;
@@ -570,27 +570,32 @@ final class WordsNoteSync {
   }
 
   /// The digest of what a note of [network] laid out as [layout] holds: the SHA-256 of its tags, under a label of its own; nothing the book does not already say (the links read, the bindings, the keys activated), and never a time.
-  static String digestOf(RobosatsNetwork network, WordsNoteLayout layout) => sha256
-      .convert(
-        utf8.encode(
-          jsonEncode([
-            'garage-key-index/deposit/v1',
-            network.name,
-            layout.tags,
-          ]),
-        ),
-      )
-      .toString();
+  static String digestOf(RobosatsNetwork network, WordsNoteLayout layout) =>
+      sha256
+          .convert(
+            utf8.encode(
+              jsonEncode([
+                'garage-key-index/deposit/v1',
+                network.name,
+                layout.tags,
+              ]),
+            ),
+          )
+          .toString();
 
-  static int _refused(List<NostrRelayOutcome> outcomes, NostrRelayRefusalReason reason) =>
-      outcomes
-          .whereType<NostrRelayRefused>()
-          .where((outcome) => outcome.reason == reason)
-          .length;
+  static int _refused(
+    List<NostrRelayOutcome> outcomes,
+    NostrRelayRefusalReason reason,
+  ) => outcomes
+      .whereType<NostrRelayRefused>()
+      .where((outcome) => outcome.reason == reason)
+      .length;
 
   static String _counts(Map<String, int> counts) => counts.isEmpty
       ? 'none'
-      : ([...counts.keys]..sort()).map((word) => '$word ${counts[word]}').join(', ');
+      : ([
+          ...counts.keys,
+        ]..sort()).map((word) => '$word ${counts[word]}').join(', ');
 
   /// [work], whose failure stays out of the trades and the screens: an [Error], a bug, is reported to the zone.
   static Future<void> _guarded(Future<void> work) => work.then(

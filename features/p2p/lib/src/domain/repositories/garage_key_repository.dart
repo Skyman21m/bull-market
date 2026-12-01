@@ -67,7 +67,10 @@ abstract interface class GarageKeyRepository {
   ///
   /// The note of the words (#81, design note `docs/design/garage-key-from-the-words.md` § 4): the largest key number a valid note gives becomes this device's, as after « New internal Garage Key », the keys up to it then in the Garage. The bound keeps a note at an absurd number (2^31−1, written by a bug or by whoever holds the note key) from asking two billion derivations: the next readings go on from there.
   @useResult
-  Future<Result<int, P2pFailure>> activateUpTo(RobosatsNetwork network, int index);
+  Future<Result<int, P2pFailure>> activateUpTo(
+    RobosatsNetwork network,
+    int index,
+  );
 
   /// Selects the internal Garage Key « Back to internal Garage Keys » returns to on [network]: the last internal one selected, else the highest, activating key 0 when none is; the words' refusal when they give none.
   @useResult

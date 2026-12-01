@@ -367,11 +367,16 @@ class _KeyMaterialVisitor extends RecursiveAstVisitor<void> {
   ///
   /// In the instance method `keysOf` of the class [_noteKeyReaderClass] of [_noteKeyReaderPath], `WordsNoteKeys.fromNoteKey(<material>.bytes)`, the constructor of `package:robosats`, the bytes its one argument: they go nowhere but into the keys of the note, and are kept in no variable.
   bool isNoteKeyBytesRead(AstNode node) {
-    final access = node.parent;
+    final Expression? access = switch (node.parent) {
+      final PrefixedIdentifier prefixed when prefixed.identifier == node =>
+        prefixed,
+      final PropertyAccess property when property.propertyName == node =>
+        property,
+      _ => null,
+    };
     if (path != _noteKeyReaderPath ||
         node is! SimpleIdentifier ||
-        !((access is PrefixedIdentifier && access.identifier == node) ||
-            (access is PropertyAccess && access.propertyName == node))) {
+        access == null) {
       return false;
     }
     final arguments = access.parent;
@@ -1112,7 +1117,8 @@ const _adapterVaultMembers = {
 };
 
 /// The one reader of the bytes of the key of the note of the words (#81): the method `keysOf` of this class of this file, in the shape [_KeyMaterialVisitor.isNoteKeyBytesRead] allows.
-const _noteKeyReaderPath = 'features/p2p/lib/src/data/words_note_key_reader.dart';
+const _noteKeyReaderPath =
+    'features/p2p/lib/src/data/words_note_key_reader.dart';
 const _noteKeyReaderClass = 'WordsNoteKeyReader';
 
 /// The port through which the P2P feature receives the derived Garage Key and the key of the note of the words, and the files that may name it (#81): the port itself, the feature's export of it, the facade that receives it, the locator that registers it, the test seam, the repository that reads its keys, the reader of the note key, and the shell's adapter.

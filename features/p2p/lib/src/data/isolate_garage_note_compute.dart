@@ -46,8 +46,7 @@ final class IsolateGarageNoteCompute implements GarageNoteComputePort {
   }) => _readApart(identities, events, limit);
 
   @override
-  Future<Result<WordsNoteRelayReading, RobotKeyComputeFailure>>
-  readWordsNotes(
+  Future<Result<WordsNoteRelayReading, RobotKeyComputeFailure>> readWordsNotes(
     WordsNoteKeys keys,
     List<String> events, {
     required Duration limit,

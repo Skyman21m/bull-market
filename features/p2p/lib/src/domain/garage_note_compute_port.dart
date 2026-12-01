@@ -56,8 +56,7 @@ abstract interface class GarageNoteComputePort {
   ///
   /// The work is stopped when it takes longer than [limit], which gives a [RobotKeyComputeFailure], as does work that could not be started: nothing was read (#81, security review of #335, R1: a relay that answers events of W with a false signature costs their verification, about 15 ms each).
   /// What crosses to the other isolate is the three keys of the note, for the time of the work.
-  Future<Result<WordsNoteRelayReading, RobotKeyComputeFailure>>
-  readWordsNotes(
+  Future<Result<WordsNoteRelayReading, RobotKeyComputeFailure>> readWordsNotes(
     WordsNoteKeys keys,
     List<String> events, {
     required Duration limit,
@@ -90,8 +89,11 @@ final class WordsNoteRelayReading {
     final notes = WordsNote.readAll(
       keys,
       events,
-      onRefusal: (refusal) =>
-          refusals.update(refusalWord(refusal), (n) => n + 1, ifAbsent: () => 1),
+      onRefusal: (refusal) => refusals.update(
+        refusalWord(refusal),
+        (n) => n + 1,
+        ifAbsent: () => 1,
+      ),
     );
     return WordsNoteRelayReading(notes, refusals);
   }

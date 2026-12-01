@@ -14,8 +14,7 @@ import 'package:p2p/src/domain/garage_key_fingerprint.dart';
 import 'package:p2p/src/domain/garage_note_compute_port.dart';
 import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/p2p_failure.dart';
-import 'package:p2p/src/domain/recovery_note_sync.dart'
-    show newTradeNoteWait;
+import 'package:p2p/src/domain/recovery_note_sync.dart' show newTradeNoteWait;
 import 'package:p2p/src/domain/repositories/words_note_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/trade_record.dart';
@@ -49,8 +48,10 @@ void main() {
   const recipientPublic =
       '74e8e212c27766e9daaf574c993f707a9104998702f6a00eaec3a15e858fd32d';
 
-  CoordinatorIdentity identityOf(int coordinator) =>
-      CoordinatorIdentity.of(Federation.robosats.coordinators[coordinator], network)!;
+  CoordinatorIdentity identityOf(int coordinator) => CoordinatorIdentity.of(
+    Federation.robosats.coordinators[coordinator],
+    network,
+  )!;
   WordsNoteCoordinator tagOf(int coordinator) {
     final identity = identityOf(coordinator);
     return WordsNoteCoordinator.ofIdentity(
@@ -105,7 +106,10 @@ void main() {
     final target = min(index, highest + 32);
     while (highest < target) {
       highest++;
-      expect(await book.activate(network, highest, internal(highest)), isA<Ok>());
+      expect(
+        await book.activate(network, highest, internal(highest)),
+        isA<Ok>(),
+      );
     }
     keys = switch (await book.activatedKeys(network)) {
       Ok(:final value) => value,
@@ -229,10 +233,11 @@ void main() {
         Ok(:final value) => value,
         Err(:final failure) => throw StateError('$failure'),
       };
-  Future<int> bindingsOn(P2pDatabase on) async => (await on
-          .customSelect('SELECT count(*) AS n FROM robot_bindings')
-          .getSingle())
-      .read<int>('n');
+  Future<int> bindingsOn(P2pDatabase on) async =>
+      (await on
+              .customSelect('SELECT count(*) AS n FROM robot_bindings')
+              .getSingle())
+          .read<int>('n');
 
   /// The filter each read sent, as a map.
   List<Map<String, Object?>> filtersRead() => [
@@ -273,17 +278,24 @@ void main() {
         await settle(notes);
         expect(relaysPlayed.reads.map((read) => read.$1), relays);
         expect(relaysPlayed.maxEventsAsked, everyElement(wordsNoteReadLimit));
-        expect(filtersRead(), everyElement({
-          'kinds': [1059],
-          'authors': [wrapPublic],
-          'limit': 100,
-        }));
+        expect(
+          filtersRead(),
+          everyElement({
+            'kinds': [1059],
+            'authors': [wrapPublic],
+            'limit': 100,
+          }),
+        );
         expect(compute.wordsReadings, [1, 1, 1, 1]);
         final links = await linksOn(database);
         expect(links, hasLength(3));
         expect(
           links.map((link) => (link.link.key, link.link.robot, link.link.open)),
-          containsAll([('0', 0, false), ('2', 5, true), ('x1df8c2da915a1a13', 3, false)]),
+          containsAll([
+            ('0', 0, false),
+            ('2', 5, true),
+            ('x1df8c2da915a1a13', 3, false),
+          ]),
         );
         expect(links.every((link) => link.coordinator != null), isTrue);
         final standing = await standingOn(database);
@@ -302,7 +314,10 @@ void main() {
       () async {
         await sync().beforeNewTrade(network);
         expect(filtersRead(), hasLength(6));
-        expect(filtersRead().every((filter) => !filter.containsKey('since')), isTrue);
+        expect(
+          filtersRead().every((filter) => !filter.containsKey('since')),
+          isTrue,
+        );
         // A day later, a new run: since T − 3 days.
         relaysPlayed.reads.clear();
         now = at.add(const Duration(days: 1));
@@ -419,7 +434,10 @@ void main() {
         );
         await sync().beforeNewTrade(network);
         final links = await linksOn(database);
-        expect(links.map((link) => link.coordinator), unorderedEquals([tagOf(0), forged]));
+        expect(
+          links.map((link) => link.coordinator),
+          unorderedEquals([tagOf(0), forged]),
+        );
       },
     );
 
@@ -478,16 +496,18 @@ void main() {
     test(
       'a relay that sends events of W with false signatures: a hundred are refused, counted by check, through the app\'s isolate, well inside the relay\'s limit',
       () async {
-        final note = jsonDecode(
-          eventOf(
-            WordsNote.compose(
-              keysOfWords(),
-              WordsNoteContent(index: 1),
-              now: at,
-              random: Random(6),
-            ),
-          ),
-        ) as Map<String, Object?>;
+        final note =
+            jsonDecode(
+                  eventOf(
+                    WordsNote.compose(
+                      keysOfWords(),
+                      WordsNoteContent(index: 1),
+                      now: at,
+                      random: Random(6),
+                    ),
+                  ),
+                )
+                as Map<String, Object?>;
         // Each event keeps its true id and has a false signature (its last byte changed), the costly case: the id passes, the signature is verified and fails.
         final signature = note['sig'] as String;
         final forged = [
@@ -495,7 +515,8 @@ void main() {
             if (i.toRadixString(16).padLeft(2, '0') != signature.substring(126))
               jsonEncode({
                 ...note,
-                'sig': '${signature.substring(0, 126)}${i.toRadixString(16).padLeft(2, '0')}',
+                'sig':
+                    '${signature.substring(0, 126)}${i.toRadixString(16).padLeft(2, '0')}',
               }),
         ].take(100).toList();
         final watch = Stopwatch()..start();
@@ -506,7 +527,8 @@ void main() {
         );
         watch.stop();
         expect(read, isA<Ok<WordsNoteRelayReading, RobotKeyComputeFailure>>());
-        final value = (read as Ok<WordsNoteRelayReading, RobotKeyComputeFailure>).value;
+        final value =
+            (read as Ok<WordsNoteRelayReading, RobotKeyComputeFailure>).value;
         expect(value.notes, isEmpty);
         expect(value.refusals, {'wrapSignature': 100});
         expect(watch.elapsed, lessThan(wordsNoteRelayReadLimit));
@@ -545,8 +567,9 @@ void main() {
           hasLength(2 * copies),
         );
         expect(
-          'P2P words note read: a relay did not answer (restricted)'
-              .allMatches(output),
+          'P2P words note read: a relay did not answer (restricted)'.allMatches(
+            output,
+          ),
           hasLength(copies),
         );
         expect(output, contains('3 of 6 relays answered'));
@@ -593,52 +616,54 @@ void main() {
         final note = published().first;
         expect(note.index, 1);
         expect(
-          note.links.map((link) => (link.key, link.robot, link.handle, link.open)),
+          note.links.map(
+            (link) => (link.key, link.robot, link.handle, link.open),
+          ),
           unorderedEquals([
             ('0', 0, tagOf(0).handle, false),
             ('1', 2, tagOf(1).handle, true),
             ('x1df8c2da915a1a13', 7, tagOf(2).handle, false),
           ]),
         );
-        expect(note.coordinators.values, unorderedEquals([tagOf(0), tagOf(1), tagOf(2)]));
+        expect(
+          note.coordinators.values,
+          unorderedEquals([tagOf(0), tagOf(1), tagOf(2)]),
+        );
         final standing = await standingOn(database);
         expect(standing.depositedAt, at);
         expect(standing.depositDigest, hasLength(64));
       },
     );
 
-    test(
-      'the opening writes only on change or past seven days',
-      () async {
-        await activate(database, 0);
-        await bind(database, internal(0), 0, 0);
-        var notes = sync();
-        notes.opened(network);
-        await settle(notes);
-        expect(relaysPlayed.published, hasLength(6));
-        // A new run the next day, nothing changed: nothing written.
-        relaysPlayed.published.clear();
-        now = at.add(const Duration(days: 1));
-        notes = sync();
-        notes.opened(network);
-        await settle(notes);
-        expect(relaysPlayed.published, isEmpty);
-        // A new binding: written.
-        await bind(database, internal(0), 1, 1);
-        now = at.add(const Duration(days: 2));
-        notes = sync();
-        notes.opened(network);
-        await settle(notes);
-        expect(relaysPlayed.published, hasLength(6));
-        // Seven days after that write, nothing changed: written again.
-        relaysPlayed.published.clear();
-        now = at.add(const Duration(days: 9));
-        notes = sync();
-        notes.opened(network);
-        await settle(notes);
-        expect(relaysPlayed.published, hasLength(6));
-      },
-    );
+    test('the opening writes only on change or past seven days', () async {
+      await activate(database, 0);
+      await bind(database, internal(0), 0, 0);
+      var notes = sync();
+      notes.opened(network);
+      await settle(notes);
+      expect(relaysPlayed.published, hasLength(6));
+      // A new run the next day, nothing changed: nothing written.
+      relaysPlayed.published.clear();
+      now = at.add(const Duration(days: 1));
+      notes = sync();
+      notes.opened(network);
+      await settle(notes);
+      expect(relaysPlayed.published, isEmpty);
+      // A new binding: written.
+      await bind(database, internal(0), 1, 1);
+      now = at.add(const Duration(days: 2));
+      notes = sync();
+      notes.opened(network);
+      await settle(notes);
+      expect(relaysPlayed.published, hasLength(6));
+      // Seven days after that write, nothing changed: written again.
+      relaysPlayed.published.clear();
+      now = at.add(const Duration(days: 9));
+      notes = sync();
+      notes.opened(network);
+      await settle(notes);
+      expect(relaysPlayed.published, hasLength(6));
+    });
 
     test(
       'nothing a restore would lose (no link, key 0): read, never written, on every path',
@@ -669,7 +694,9 @@ void main() {
         await settle(notes);
         expect(relaysPlayed.published, hasLength(6));
         expect(
-          published().first.links.where((link) => link.open).map((link) => link.robot),
+          published().first.links
+              .where((link) => link.open)
+              .map((link) => link.robot),
           [1],
         );
         // The same content again: a trade writes all the same.
@@ -685,18 +712,21 @@ void main() {
       },
     );
 
-    test('nothing is written without a reading of the run with a majority', () async {
-      await activate(database, 0);
-      await bind(database, internal(0), 0, 0);
-      relaysPlayed.down.addAll(relays.take(3));
-      final notes = sync();
-      notes.opened(network);
-      notes.tradeConfirmed(_recordOf(RobotSlot(network, internal(0), 0)));
-      notes.keyActivated(network);
-      await settle(notes);
-      expect(relaysPlayed.published, isEmpty);
-      expect(compute.wordsComposed, 0);
-    });
+    test(
+      'nothing is written without a reading of the run with a majority',
+      () async {
+        await activate(database, 0);
+        await bind(database, internal(0), 0, 0);
+        relaysPlayed.down.addAll(relays.take(3));
+        final notes = sync();
+        notes.opened(network);
+        notes.tradeConfirmed(_recordOf(RobotSlot(network, internal(0), 0)));
+        notes.keyActivated(network);
+        await settle(notes);
+        expect(relaysPlayed.published, isEmpty);
+        expect(compute.wordsComposed, 0);
+      },
+    );
 
     test(
       'a write more than ten minutes after the reading reads again first',
@@ -734,8 +764,16 @@ void main() {
           await settle(notes);
         });
         expect(output, contains('accepted by 3 of 6 relays'));
-        expect(output, contains('P2P words note write: 2 relays asked for an authentication'));
-        expect(output, contains('P2P words note write: 1 relays asked for a proof of work'));
+        expect(
+          output,
+          contains(
+            'P2P words note write: 2 relays asked for an authentication',
+          ),
+        );
+        expect(
+          output,
+          contains('P2P words note write: 1 relays asked for a proof of work'),
+        );
         expect((await standingOn(database)).depositedAt, isNull);
         relaysPlayed
           ..publicationAnswers.clear()
@@ -768,7 +806,10 @@ void main() {
         // The second device read the first one's link and wrote both, with its key 1.
         final last = published().last;
         expect(last.index, 1);
-        expect(last.links.map((link) => (link.key, link.robot)), unorderedEquals([('0', 0), ('1', 3)]));
+        expect(
+          last.links.map((link) => (link.key, link.robot)),
+          unorderedEquals([('0', 0), ('1', 3)]),
+        );
         // The first device, in a later run, reads both, and its own next note holds both and key 1.
         now = at.add(const Duration(hours: 1));
         relaysPlayed.published.clear();
@@ -778,7 +819,10 @@ void main() {
         expect((await standingOn(database)).keyIndex, 1);
         final converged = published().last;
         expect(converged.index, 1);
-        expect(converged.links.map((link) => (link.key, link.robot, link.open)), unorderedEquals([('0', 0, false), ('1', 3, true)]));
+        expect(
+          converged.links.map((link) => (link.key, link.robot, link.open)),
+          unorderedEquals([('0', 0, false), ('1', 3, true)]),
+        );
       },
     );
 
@@ -792,13 +836,10 @@ void main() {
         notes.opened(network);
         await settle(notes);
         // 32 keys activated at most in one reading; the note written carries the 40 read.
-        expect(
-          switch (await bookOf(database).activatedKeys(network)) {
-            Ok(:final value) => value.last.index,
-            Err() => -1,
-          },
-          32,
-        );
+        expect(switch (await bookOf(database).activatedKeys(network)) {
+          Ok(:final value) => value.last.index,
+          Err() => -1,
+        }, 32);
         expect(published().map((note) => note.index), everyElement(40));
       },
     );
@@ -854,10 +895,15 @@ void main() {
         final notes = sync();
         notes.opened(network);
         await settle(notes);
-        notes.tradeConfirmed(_recordOf(RobotSlot(network, internal(2), 418273645)));
+        notes.tradeConfirmed(
+          _recordOf(RobotSlot(network, internal(2), 418273645)),
+        );
         await settle(notes);
       });
-      expect(output, contains('P2P words note read: full, 6 of 6 relays answered'));
+      expect(
+        output,
+        contains('P2P words note read: full, 6 of 6 relays answered'),
+      );
       expect(output, contains('P2P words note written: tier 4096'));
       final forbidden = <String>[
         noteKeyHex,
@@ -885,7 +931,9 @@ void main() {
 
 /// How many times the output holds each log line: the logger prints each line it writes, in debug mode, and both reach the capture.
 int _copies(String output) {
-  final copies = RegExp('P2P words note read: (full|since), ').allMatches(output).length;
+  final copies = RegExp(
+    'P2P words note read: (full|since), ',
+  ).allMatches(output).length;
   expect(copies, greaterThan(0));
   return copies;
 }

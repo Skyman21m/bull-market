@@ -3559,7 +3559,11 @@ final class WordsNoteKeyReader {
         'the same read in another file, class or method, or in another shape, is refused',
         () async {
           for (final (name, source, path) in [
-            ('note_reader_elsewhere', reader, 'features/p2p/lib/src/data/x.dart'),
+            (
+              'note_reader_elsewhere',
+              reader,
+              'features/p2p/lib/src/data/x.dart',
+            ),
             (
               'note_reader_garage',
               reader,
@@ -3577,7 +3581,10 @@ final class WordsNoteKeyReader {
             ),
             (
               'note_reader_static',
-              reader.replaceAll('  WordsNoteKeys keysOf(', '  static WordsNoteKeys keysOf('),
+              reader.replaceAll(
+                '  WordsNoteKeys keysOf(',
+                '  static WordsNoteKeys keysOf(',
+              ),
               readerPath,
             ),
             (
@@ -3633,7 +3640,8 @@ final class WordsNoteKeyReader {
       test(
         'a file of the reader with exactly one read passes the whole check, with none or two it fails',
         () async {
-          const domain = 'features/p2p/lib/src/domain/words_note_key_source.dart';
+          const domain =
+              'features/p2p/lib/src/domain/words_note_key_source.dart';
           const port = 'features/p2p/lib/public/p2p_garage_key_port.dart';
           const full =
               '''
@@ -3684,8 +3692,9 @@ abstract interface class WordsNoteKeySource {
   Future<Result<WordsNoteKeys, P2pFailure>> keysOf(RobosatsNetwork network);
 }
 ''');
-            File('${root.path}/features/p2p/lib/src/domain/p2p_failure.dart')
-              .writeAsStringSync('''
+            File(
+              '${root.path}/features/p2p/lib/src/domain/p2p_failure.dart',
+            ).writeAsStringSync('''
 import 'package:primitives/primitives.dart';
 class P2pFailure extends Failure {
   const P2pFailure();
@@ -3710,7 +3719,10 @@ abstract interface class P2pGarageKeyPort {
             expect(counted, fails ? hasLength(1) : isEmpty, reason: name);
             if (!fails) {
               expect(
-                violations.where((violation) => violation.contains('#WordsNoteKeyMaterial.bytes')),
+                violations.where(
+                  (violation) =>
+                      violation.contains('#WordsNoteKeyMaterial.bytes'),
+                ),
                 isEmpty,
                 reason: name,
               );

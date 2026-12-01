@@ -124,13 +124,11 @@ final class FakeNoteRelays implements OwnSessionNostrRelayTransport {
       final limit = json['limit'] as int?;
       final chosen = [
         for (final event in events)
-          if (_fields(event) case (
-            final String author,
-            final int kind,
-            final int createdAt,
-          ) when authors.contains(author) &&
-              kinds.contains(kind) &&
-              (since == null || createdAt >= since))
+          if (_fields(event)
+              case (final String author, final int kind, final int createdAt)
+              when authors.contains(author) &&
+                  kinds.contains(kind) &&
+                  (since == null || createdAt >= since))
             (event, createdAt),
       ]..sort((a, b) => b.$2.compareTo(a.$2));
       given.addAll([
@@ -197,8 +195,7 @@ final class InlineNoteCompute implements GarageNoteComputePort {
   Future<void>? holdWordsReadings;
 
   @override
-  Future<Result<WordsNoteRelayReading, RobotKeyComputeFailure>>
-  readWordsNotes(
+  Future<Result<WordsNoteRelayReading, RobotKeyComputeFailure>> readWordsNotes(
     WordsNoteKeys keys,
     List<String> events, {
     required Duration limit,

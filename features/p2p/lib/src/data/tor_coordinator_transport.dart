@@ -712,13 +712,12 @@ final class TorCoordinatorTransport
       }
       final read = await done.future.timeout(
         deadline.left,
-        onTimeout: () =>
-            NostrRelayRead(
-              events: events,
-              complete: false,
-              label: 'timedOut',
-              closedBecause: closedBecause,
-            ),
+        onTimeout: () => NostrRelayRead(
+          events: events,
+          complete: false,
+          label: 'timedOut',
+          closedBecause: closedBecause,
+        ),
       );
       // The subscriptions are closed, as the reference does (`CLOSE`), on a socket still open.
       if (socket.readyState == WebSocket.open) {

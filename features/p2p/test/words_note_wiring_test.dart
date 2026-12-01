@@ -67,11 +67,10 @@ void main() {
 
       // The keys the Garage and the note need, derived for real before the fake clock runs; the note another installation wrote, held by both relays of testnet.
       await tester.runAsync(() async {
-        await words.precompute([
-          (_net, 0),
-          (_net, 1),
-          (_net, 2),
-        ], noteKeys: [_net]);
+        await words.precompute(
+          [(_net, 0), (_net, 1), (_net, 2)],
+          noteKeys: [_net],
+        );
         final material = switch (await words.wordsNoteKey(_net)) {
           Ok(:final value) => value,
           Err(:final failure) => throw StateError('$failure'),
@@ -84,7 +83,11 @@ void main() {
             links: [
               WordsNoteLink.internal(0, 0, tagOf(temple)),
               WordsNoteLink.internal(1, 3, tagOf(lake), open: true),
-              WordsNoteLink.external('1df8c2da915a1a13${'cd' * 24}', 4, tagOf(temple)),
+              WordsNoteLink.external(
+                '1df8c2da915a1a13${'cd' * 24}',
+                4,
+                tagOf(temple),
+              ),
             ],
           ),
           now: now.subtract(const Duration(days: 3)),
@@ -119,12 +122,11 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
         links = await _wait(
           tester,
-          () async => switch (await locator<WordsNoteRepository>().linksOf(
-            _net,
-          )) {
-            Ok(:final value) => value,
-            Err() => const <WordsNoteLinkRead>[],
-          },
+          () async =>
+              switch (await locator<WordsNoteRepository>().linksOf(_net)) {
+                Ok(:final value) => value,
+                Err() => const <WordsNoteLinkRead>[],
+              },
         );
       }
       expect(

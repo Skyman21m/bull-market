@@ -76,8 +76,14 @@ void main() {
         NostrRelayOk.parse('["OK","id",true,"auth-required: x"]')?.reason,
         NostrRelayRefusalReason.other,
       );
-      expect(NostrRelayOk.parse('["OK","id",false]')?.reason, NostrRelayRefusalReason.other);
-      expect(const NostrRelayRefused(), const NostrRelayRefused(NostrRelayRefusalReason.other));
+      expect(
+        NostrRelayOk.parse('["OK","id",false]')?.reason,
+        NostrRelayRefusalReason.other,
+      );
+      expect(
+        const NostrRelayRefused(),
+        const NostrRelayRefused(NostrRelayRefusalReason.other),
+      );
       expect(
         const NostrRelayRefused(NostrRelayRefusalReason.authRequired).label,
         'refused',

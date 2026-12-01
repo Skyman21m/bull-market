@@ -108,6 +108,48 @@ void main() {
     },
   );
 
+  test(
+    'the key of the note of the words is N of the design note, from the same wallet, per network (#81)',
+    () async {
+      final secret = await stored();
+      final wallets = _Wallets({Environment.mainnet: secret.id.hex});
+      final adapter = DerivedGarageKeyAdapter(secrets, () => wallets);
+      expect(switch (await adapter.wordsNoteKey(RobosatsNetwork.mainnet)) {
+        Ok(:final value) => hex.encode(value.bytes),
+        Err(:final failure) => throw StateError('${failure.reason}'),
+      }, '727734121e7914c7ed554b37e15e4f6bb0887c9a7a61f0b01756b066a3e958cd');
+      // No testnet wallet: refused, never another key.
+      expect(
+        await adapter.wordsNoteKey(RobosatsNetwork.testnet),
+        isA<Err<WordsNoteKeyMaterial, P2pGarageKeyRefusal>>().having(
+          (err) => err.failure.reason,
+          'reason',
+          P2pGarageKeyRefusalReason.noDefaultWallet,
+        ),
+      );
+      expect(wallets.asked, [Environment.mainnet, Environment.testnet]);
+    },
+  );
+
+  test(
+    'a passphrase leaves no note key: refused, as for the Garage Key',
+    () async {
+      final secret = await stored(passphrase: 'TREZOR');
+      final adapter = DerivedGarageKeyAdapter(
+        secrets,
+        () => _Wallets({Environment.mainnet: secret.id.hex}),
+      );
+      expect(
+        await adapter.wordsNoteKey(RobosatsNetwork.mainnet),
+        isA<Err<WordsNoteKeyMaterial, P2pGarageKeyRefusal>>().having(
+          (err) => err.failure.reason,
+          'reason',
+          P2pGarageKeyRefusalReason.passphrase,
+        ),
+      );
+    },
+  );
+
   test('a passphrase is refused, and nothing is drawn or stored', () async {
     final secret = await stored(passphrase: 'TREZOR');
     final adapter = DerivedGarageKeyAdapter(

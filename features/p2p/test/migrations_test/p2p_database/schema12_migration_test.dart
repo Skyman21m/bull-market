@@ -206,7 +206,7 @@ void main() {
           'robot_index = 6',
           "handle = '${'1' * 16}'",
           "coordinator_alias = 'lake'",
-          "coordinator_hash = '${handle}${'1' * 48}'",
+          "coordinator_hash = '$handle${'1' * 48}'",
         ]) {
           await expectLater(
             database.customStatement('UPDATE words_note_links SET $change'),
@@ -245,7 +245,7 @@ void main() {
       () async {
         final database = P2pDatabase.forTesting(NativeDatabase.memory());
         await database.customStatement(
-          'INSERT INTO words_note_links VALUES ${row()}, ${row(hashOf: '${handle}${'f' * 48}')}, ${row(alias: '', hashOf: '')}, ${row(key: 'x1df8c2da915a1a13')}',
+          'INSERT INTO words_note_links VALUES ${row()}, ${row(hashOf: '$handle${'f' * 48}')}, ${row(alias: '', hashOf: '')}, ${row(key: 'x1df8c2da915a1a13')}',
         );
         expect(await rowsOf(database, 'words_note_links'), hasLength(4));
         for (final bad in [
@@ -258,12 +258,14 @@ void main() {
           row(alias: '', hashOf: hash),
           row(alias: 'tem ple'),
           row(alias: 'tem"ple'),
-          row(hashOf: '${'f' * 64}'),
+          row(hashOf: 'f' * 64),
           row(open: 2),
           "('signet', '2', 5, '$handle', 'temple', '$hash', 0, 0, NULL)",
         ]) {
           await expectLater(
-            database.customStatement('INSERT INTO words_note_links VALUES $bad'),
+            database.customStatement(
+              'INSERT INTO words_note_links VALUES $bad',
+            ),
             throwsA(isA<Exception>()),
             reason: bad,
           );
@@ -327,7 +329,11 @@ void main() {
       await database.customStatement(
         "INSERT INTO derived_garage_keys VALUES ('mainnet', 1, '${'cd' * 32}', 6)",
       );
-      for (final insert in ['INSERT OR REPLACE INTO', 'REPLACE INTO', 'INSERT INTO']) {
+      for (final insert in [
+        'INSERT OR REPLACE INTO',
+        'REPLACE INTO',
+        'INSERT INTO',
+      ]) {
         await expectLater(
           database.customStatement(
             "$insert derived_garage_keys VALUES ('mainnet', 2, '$first', 7)",

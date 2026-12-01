@@ -250,12 +250,19 @@ void main() {
     'a publication refused says why from the prefix of the relay\'s message, never its text, and its log line stays « refused »',
     () async {
       for (final (message, reason) in [
-        ('auth-required: we only accept events from registered users', NostrRelayRefusalReason.authRequired),
-        ('pow: difficulty 8 is less than 20', NostrRelayRefusalReason.proofOfWork),
+        (
+          'auth-required: we only accept events from registered users',
+          NostrRelayRefusalReason.authRequired,
+        ),
+        (
+          'pow: difficulty 8 is less than 20',
+          NostrRelayRefusalReason.proofOfWork,
+        ),
         ('restricted: not allowed', NostrRelayRefusalReason.restricted),
         ('blocked: no', NostrRelayRefusalReason.other),
       ]) {
-        final fake = await relay(_Behaviour.answer)..refusal = message;
+        final fake = await relay(_Behaviour.answer)
+          ..refusal = message;
         final outcome = await transport().publishOnOwnSession(fake.url, note);
         expect(outcome, NostrRelayRefused(reason), reason: message);
         expect(outcome.label, 'refused');

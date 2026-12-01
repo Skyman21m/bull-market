@@ -33,7 +33,12 @@ import 'package:p2p/testing.dart';
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart';
 import 'package:secrets/secrets.dart'
-    show GarageKeyMaterial, GarageKeySlot, GarageKeys, Secrets;
+    show
+        GarageKeyMaterial,
+        GarageKeySlot,
+        GarageKeys,
+        Secrets,
+        WordsNoteKeyMaterial;
 import 'package:secrets/testing.dart';
 
 import 'support/fakes.dart' show FakeTransport;
@@ -1415,6 +1420,12 @@ final class _TwoKeys implements P2pGarageKeyPort {
   final GarageKeys _vault;
 
   const _TwoKeys(this._vault);
+
+  /// No note of the words: keys in slots have no words (#81).
+  @override
+  Future<Result<WordsNoteKeyMaterial, P2pGarageKeyRefusal>> wordsNoteKey(
+    RobosatsNetwork network,
+  ) async => const Err(P2pGarageKeyRefusal(P2pGarageKeyRefusalReason.noWords));
 
   @override
   Future<Result<GarageKeyMaterial, P2pGarageKeyRefusal>> garageKey(
