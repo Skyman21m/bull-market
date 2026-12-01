@@ -110,7 +110,10 @@ String _landing(WidgetTester tester, Offset at, P2pLocalizations l10n) {
   if (on(goBack)) return 'Go back';
   // The dialog's own surface, not the whole room `Dialog` lays it out in.
   final surface = find
-      .ancestor(of: find.byType(TakeReadDialog), matching: find.byType(Material))
+      .ancestor(
+        of: find.byType(TakeReadDialog),
+        matching: find.byType(Material),
+      )
       .first;
   if (on(surface)) return 'content';
   return 'barrier';

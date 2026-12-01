@@ -378,6 +378,10 @@ final class _Journey {
   /// « Show details » / « Hide details » of the alert.
   Finder get toggle => find.byKey(TakeReadDialog.priceDetailToggle);
 
+  /// The link itself, its button: at the start of its line in the dialog (review of #319, R3), so that a tap is aimed at it, not at the middle of the line (`toggle` spans the line).
+  Finder get link =>
+      find.descendant(of: toggle, matching: find.byType(TextButton));
+
   /// The alert's explanation [detail] folded: « Show details » in the alert's frame, under its lines, said folded to a screen reader; the explanation nowhere.
   void expectFolded(String detail) {
     expect(
@@ -438,7 +442,7 @@ final class _Journey {
       0,
       folded.length - ' | ${l10n.p2pDetailShow}'.length,
     );
-    await tap(toggle);
+    await tap(link);
     expectOpen(detail);
     expect(lines(), '$alertLines | ${l10n.p2pDetailHide} | $detail');
     expect(find.byType(StoreTokenDialog), findsNothing);
@@ -446,7 +450,7 @@ final class _Journey {
     await tap(continueButton);
     expect(find.byType(StoreTokenDialog), findsNothing);
     await tester.pump(MovedTapGuard.afterMove);
-    await tap(toggle);
+    await tap(link);
     expectFolded(detail);
     expect(lines(), folded);
     expect(find.byType(StoreTokenDialog), findsNothing);
@@ -749,7 +753,7 @@ void main() {
             await tester.pump(MovedTapGuard.afterMove);
             await journey.openAndFold(detail);
             // Opened again, then « Continue » once its guard is over: the take goes on, the detail still open.
-            await journey.tap(journey.toggle);
+            await journey.tap(journey.link);
             journey.expectOpen(detail);
             await tester.pump(MovedTapGuard.afterMove);
             await journey.send();
@@ -770,7 +774,7 @@ void main() {
           final l10n = journey.l10n;
           await journey.open(byUrl: false);
           await journey.prepare();
-          await journey.tap(journey.toggle);
+          await journey.tap(journey.link);
           journey.expectOpen(l10n.p2pTakePriceUnverifiedDetail);
           // The Bull wallet's price 20 % below the coordinator's: red for a buyer.
           journey.wallet.rate = P2pWalletRateRead(_bull / 1.2);
@@ -805,7 +809,7 @@ void main() {
           final l10n = journey.l10n;
           await journey.open(byUrl: false);
           await journey.prepare();
-          await journey.tap(journey.toggle);
+          await journey.tap(journey.link);
           journey.expectOpen(l10n.p2pTakePriceUnverifiedDetail);
           await journey.tap(find.byKey(PriceCheckLines.retryButton));
           await settle(tester);
@@ -1180,11 +1184,7 @@ Future<void> _expectDetailReachable(
   final tester = journey.tester;
   await tester.ensureVisible(journey.toggle);
   await tester.pump();
-  // The link itself, at the start of its line in the dialog (review of #319, R3): its button, not the middle of its line.
-  final link = find.descendant(
-    of: journey.toggle,
-    matching: find.byType(TextButton),
-  );
+  final link = journey.link;
   expect(link.hitTestable(), findsOneWidget, reason: reason);
   await tester.tap(link);
   await tester.pump();

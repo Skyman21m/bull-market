@@ -1355,7 +1355,11 @@ void main() {
         );
         await _press(tester);
         await tester.pump(MovedTapGuard.afterMove);
-        final toggle = find.byKey(TakeReadDialog.priceDetailToggle);
+        // The link itself, at the start of its line (review of #319, R3).
+        final toggle = find.descendant(
+          of: find.byKey(TakeReadDialog.priceDetailToggle),
+          matching: find.byType(TextButton),
+        );
         await tester.tap(toggle);
         await tester.pump();
         await tester.pump(MovedTapGuard.afterMove);
