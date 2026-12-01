@@ -1233,6 +1233,70 @@ void main() {
       },
     );
 
+    testWidgets(
+      'a description changed between two reads: the old one struck through on the row of the change, the new one under its own label (N1)',
+      (tester) async {
+        final other = await preparedTake(
+          description: 'Pay first.',
+          externalKey: false,
+        );
+        final take = _Take(prepared: [Ok(_read), Ok(other)])
+          ..answers = [const Err(TakeOrderChanged())];
+        await _show(tester, await _order(), take: take);
+        await _press(tester);
+        await _continue(tester);
+        await _done(tester);
+        final block = find.byKey(TakeReadDialog.changeBlock);
+        final old = tester.widget<Text>(
+          find.descendant(of: block, matching: find.text(_description)),
+        );
+        expect(old.style?.decoration, TextDecoration.lineThrough);
+        expect(
+          find.descendant(of: block, matching: find.text('Pay first.')),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(OrderDescriptionRow),
+            matching: find.text('Pay first.'),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'a description given between two reads, where there was none: no empty row, the new one under « The order changed. » (N1)',
+      (tester) async {
+        final given = await preparedTake(
+          description: 'Pay first.',
+          externalKey: false,
+        );
+        final take = _Take(prepared: [Ok(_readInternal), Ok(given)])
+          ..answers = [const Err(TakeOrderChanged())];
+        await _show(tester, await _order(), take: take);
+        await _press(tester);
+        expect(take.confirmed, [_readInternal]);
+        expect(_dialog, findsOneWidget);
+        final block = find.byKey(TakeReadDialog.changeBlock);
+        expect(
+          find.descendant(of: block, matching: find.text('Order description')),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(OrderDescriptionRow),
+            matching: find.text('Pay first.'),
+          ),
+          findsOneWidget,
+        );
+        expect(_dialogTexts(tester).take(2), [
+          'Before taking the order',
+          'The order changed.',
+        ]);
+      },
+    );
+
     for (final (width, height) in const [(320.0, 568.0), (320.0, 640.0)]) {
       for (final scale in const [1.0, 2.0, 3.0]) {
         testWidgets(
