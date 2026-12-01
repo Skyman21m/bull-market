@@ -100,8 +100,7 @@ final List<RobotIdentity> _robots = () {
 /// Where a tap at [at] lands while a dialog is shown: the newest dialog, on top, while one closes and the next opens.
 String _landing(WidgetTester tester, Offset at, P2pLocalizations l10n) {
   bool on(Finder finder) =>
-      finder.evaluate().isNotEmpty &&
-      tester.getRect(finder.last).contains(at);
+      finder.evaluate().isNotEmpty && tester.getRect(finder.last).contains(at);
   final goBack = find.ancestor(
     of: find.descendant(
       of: find.byType(TakeReadDialog),
@@ -375,7 +374,9 @@ void main() {
         await page.open(take.center);
         final go = find.byKey(TakeReadDialog.continueButton);
         final button = tester.getRect(go);
-        debugPrint('OUTSIDE fr $width × 568 ×3: Take Order $take, Continue $button');
+        debugPrint(
+          'OUTSIDE fr $width × 568 ×3: Take Order $take, Continue $button',
+        );
         // A band of « Continue » above where « Take Order » stood.
         expect(button.top + 4, lessThan(take.top));
         await page.pass(const Duration(milliseconds: 800));

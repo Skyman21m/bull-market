@@ -1113,114 +1113,121 @@ void main() {
     }
   });
 
-  group('« Continue » never takes a tap where « Take Order » stood (security review of #319, C4)', () {
-    const take = Rect.fromLTRB(16, 408, 304, 552);
-    const button = Rect.fromLTRB(40, 349, 280, 430);
+  group(
+    '« Continue » never takes a tap where « Take Order » stood (security review of #319, C4)',
+    () {
+      const take = Rect.fromLTRB(16, 408, 304, 552);
+      const button = Rect.fromLTRB(40, 349, 280, 430);
 
-    test('a tap that touched down where « Take Order » stood is not taken', () {
-      expect(
-        TakeReadDialog.continueTakes(
-          button: button,
-          takeOrderAt: take,
-          down: const Offset(160, 420),
-        ),
-        isFalse,
+      test(
+        'a tap that touched down where « Take Order » stood is not taken',
+        () {
+          expect(
+            TakeReadDialog.continueTakes(
+              button: button,
+              takeOrderAt: take,
+              down: const Offset(160, 420),
+            ),
+            isFalse,
+          );
+        },
       );
-    });
 
-    test('a tap on « Continue » outside that place is taken', () {
-      expect(
-        TakeReadDialog.continueTakes(
-          button: button,
-          takeOrderAt: take,
-          down: const Offset(160, 360),
-        ),
-        isTrue,
-      );
-    });
-
-    test(
-      'a press with no touch (a screen reader\'s action, a key) is always taken',
-      () {
+      test('a tap on « Continue » outside that place is taken', () {
         expect(
           TakeReadDialog.continueTakes(
             button: button,
             takeOrderAt: take,
-            down: null,
+            down: const Offset(160, 360),
           ),
           isTrue,
         );
-      },
-    );
+      });
 
-    test('« Take Order » not laid out: no place to keep from', () {
-      expect(
-        TakeReadDialog.continueTakes(
-          button: button,
-          takeOrderAt: null,
-          down: const Offset(160, 420),
-        ),
-        isTrue,
-      );
-    });
-
-    test(
-      'no dead end: when « Continue » keeps less than ${TakeReadDialog.minTarget} points outside that place across its width, the rule does not hold',
-      () {
-        // « Take Order » over the whole of « Continue », or over all but 40 points of it.
-        for (final over in const [
-          Rect.fromLTRB(0, 300, 320, 600),
-          Rect.fromLTRB(0, 389, 320, 600),
-        ]) {
+      test(
+        'a press with no touch (a screen reader\'s action, a key) is always taken',
+        () {
           expect(
             TakeReadDialog.continueTakes(
               button: button,
-              takeOrderAt: over,
-              down: const Offset(160, 420),
+              takeOrderAt: take,
+              down: null,
             ),
             isTrue,
-            reason: '$over',
           );
-        }
-        // 48 points left free above: the rule holds.
+        },
+      );
+
+      test('« Take Order » not laid out: no place to keep from', () {
         expect(
           TakeReadDialog.continueTakes(
             button: button,
-            takeOrderAt: const Rect.fromLTRB(0, 397, 320, 600),
+            takeOrderAt: null,
             down: const Offset(160, 420),
           ),
-          isFalse,
+          isTrue,
         );
-      },
-    );
+      });
 
-    testWidgets(
-      'the dialog is given where « Take Order » stood, and a tap there on « Continue » is not taken, a press with no touch is',
-      (tester) async {
-        final semantics = tester.ensureSemantics();
-        final take = _Take();
-        await _show(tester, await _order(), take: take);
-        await _press(tester);
-        final dialog = tester.widget<TakeReadDialog>(_dialog);
-        expect(dialog.takeOrderAt, isNotNull);
-        expect(
-          dialog.takeOrderAt,
-          tester.getRect(
-            find.ancestor(of: _takeButton, matching: find.byType(TradeButton)),
-          ),
-        );
-        // A screen reader's action on « Continue »: no touch, taken.
-        await tester.pump(MovedTapGuard.afterMove);
-        tester.semantics.tap(
-          find.descendant(of: _continueButton, matching: find.text('Continue')),
-        );
-        await settle(tester);
-        expect(_dialog, findsNothing);
-        expect(find.byType(StoreTokenDialog), findsOneWidget);
-        semantics.dispose();
-      },
-    );
-  });
+      test(
+        'no dead end: when « Continue » keeps less than ${TakeReadDialog.minTarget} points outside that place across its width, the rule does not hold',
+        () {
+          // « Take Order » over the whole of « Continue », or over all but 40 points of it.
+          for (final over in const [
+            Rect.fromLTRB(0, 300, 320, 600),
+            Rect.fromLTRB(0, 389, 320, 600),
+          ]) {
+            expect(
+              TakeReadDialog.continueTakes(
+                button: button,
+                takeOrderAt: over,
+                down: const Offset(160, 420),
+              ),
+              isTrue,
+              reason: '$over',
+            );
+          }
+          // 48 points left free above: the rule holds.
+          expect(
+            TakeReadDialog.continueTakes(
+              button: button,
+              takeOrderAt: const Rect.fromLTRB(0, 397, 320, 600),
+              down: const Offset(160, 420),
+            ),
+            isFalse,
+          );
+        },
+      );
+
+      testWidgets(
+        'the dialog is given where « Take Order » stood, and a tap there on « Continue » is not taken, a press with no touch is',
+        (tester) async {
+          final semantics = tester.ensureSemantics();
+          final take = _Take();
+          await _show(tester, await _order(), take: take);
+          await _press(tester);
+          final dialog = tester.widget<TakeReadDialog>(_dialog);
+          expect(dialog.takeOrderAt, isNotNull);
+          expect(
+            dialog.takeOrderAt,
+            tester.getRect(
+              find.ancestor(
+                of: _takeButton,
+                matching: find.byType(TradeButton),
+              ),
+            ),
+          );
+          // A screen reader's action on « Continue »: no touch, taken.
+          await tester.pump(MovedTapGuard.afterMove);
+          tester.semantics.tap(find.semantics.byLabel('Continue'));
+          await settle(tester);
+          expect(_dialog, findsNothing);
+          expect(find.byType(StoreTokenDialog), findsOneWidget);
+          semantics.dispose();
+        },
+      );
+    },
+  );
 
   group('the review of #319', () {
     /// The take's cubit over [calls], the Bull wallet's price read by [rate] for each read (« Retry » included), in turn; the last one stays.
