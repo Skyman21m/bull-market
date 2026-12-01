@@ -354,6 +354,7 @@ void main() {
           (tester) async {
             final page = await _Page.start(tester, locale);
             final taken = <String>[];
+            final misplaced = <String>[];
             // The robot of the first read, made once: every read given up keeps it for the next « Take Order » of the order (#324).
             int? robots;
             for (final scale in const [1.0, 2.0, 3.0]) {
@@ -376,22 +377,15 @@ void main() {
                 final at = place.of(take);
                 await page.open(take.center, storm: at, every: every);
                 robots ??= page.robotRequests();
-                // The dialog is given where « Take Order » was pressed, whatever the page scrolled since.
-                final given =
-                    page.tester
-                        .widget<TakeReadDialog>(page.dialog.last)
-                        .takeOrderAt ??
-                    Rect.zero;
-                expect(
-                  (given.topLeft - take.topLeft).distance,
-                  lessThan(1),
-                  reason: size,
-                );
-                expect(
-                  (given.bottomRight - take.bottomRight).distance,
-                  lessThan(1),
-                  reason: size,
-                );
+                // The dialog is given where « Take Order » was pressed, whatever the page scrolled since: checked once the storm is over, every case played.
+                final given = page.tester
+                    .widget<TakeReadDialog>(page.dialog.last)
+                    .takeOrderAt;
+                if (given == null ||
+                    (given.topLeft - take.topLeft).distance >= 1 ||
+                    (given.bottomRight - take.bottomRight).distance >= 1) {
+                  misplaced.add('$size: given $given for $take');
+                }
                 debugPrint('PLACE $size: ${page.place(take)}');
                 final landings = <String>{};
                 final reads = <Object>{};
@@ -437,6 +431,7 @@ void main() {
               debugPrint('TAKEN $line');
             }
             expect(taken, isEmpty);
+            expect(misplaced, isEmpty);
             // One robot for all these reads given up and asked again: none made after the first (#324).
             expect(robots, isNotNull);
             expect(page.robotRequests(), robots);
