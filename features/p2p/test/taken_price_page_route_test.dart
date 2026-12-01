@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:bull_ui/bull_ui.dart' show BullTheme;
+import 'package:bull_ui/bull_ui.dart' show BullSpacing, BullTheme;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -740,11 +740,11 @@ void main() {
                 ].join(' | '),
               );
             }
-            // The link is not against « Continue »: « Go back » stands between them.
+            // The link is not against « Continue »: at least the gap above the dialog's buttons stands between them (« Continue » above « Go back » since the security review of #319, C4; a tap after a move of either is ignored, `openAndFold`).
             expect(
               tester.getTopLeft(journey.continueButton).dy -
                   tester.getBottomLeft(journey.toggle).dy,
-              greaterThan(kMinInteractiveDimension),
+              greaterThanOrEqualTo(BullSpacing.lg),
             );
             await tester.pump(MovedTapGuard.afterMove);
             await journey.openAndFold(detail);

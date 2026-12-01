@@ -443,8 +443,8 @@ void main() {
         expect(_dialogTexts(tester), [
           'Order description',
           _description,
-          'Go back',
           'Continue',
+          'Go back',
         ]);
         expect(take.confirmed, isEmpty);
         await _continue(tester);
@@ -526,7 +526,8 @@ void main() {
           texts.indexOf('Order description'),
           greaterThan(texts.indexOf('You receive')),
         );
-        expect(texts.last, 'Continue');
+        // « Continue » above « Go back », at the very bottom (security review of #319, C4).
+        expect(texts.sublist(texts.length - 2), ['Continue', 'Go back']);
         // The old value struck through, the new one marked, as a changed row of the order page.
         final struck = tester.widgetList<Text>(
           find.descendant(

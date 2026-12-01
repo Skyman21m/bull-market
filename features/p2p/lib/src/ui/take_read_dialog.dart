@@ -22,9 +22,9 @@ import 'widgets/price_check_lines.dart';
 import 'widgets/trade_button.dart';
 import 'widgets/word_fit_text.dart';
 
-/// What the user reads before a take, when there is something to read (#319, decided on 2026-11-28, on mock-ups: form « C »): a dialog over the order page, in the shape of the reference's « Order description » (`components/Dialogs/OrderDescription.tsx` at commit ff1998c, opened by `OrderDetails/TakeButton.tsx:138-144` only when the order has a description), which shows only what is new, then « Go back » and « Continue ».
+/// What the user reads before a take, when there is something to read (#319, decided on 2026-11-28, on mock-ups: form « C »): a dialog over the order page, in the shape of the reference's « Order description » (`components/Dialogs/OrderDescription.tsx` at commit ff1998c, opened by `OrderDetails/TakeButton.tsx:138-144` only when the order has a description), which shows only what is new, then « Continue » and « Go back ».
 ///
-/// In this order: the comparison with the Bull wallet's price (#249: the red alert in two lines with its figures, « Price not checked » with « Retry », or the grey « not quoted » line; the explanation of an alert folded behind « Show details »), then « The order changed. » with each term changed, its old value struck through and its new one in the warning colour ([TakeChange]), then the maker's description, neutral. Its title is the reference's « Order description » when the description is alone, « Before taking the order » otherwise; the description alone is the reference's dialog, its words only.
+/// « Continue » above « Go back », which is at the very bottom (security review of #319, C4). In this order: the comparison with the Bull wallet's price (#249: the red alert in two lines with its figures, « Price not checked » with « Retry », or the grey « not quoted » line; the explanation of an alert folded behind « Show details »), then « The order changed. » with each term changed, its old value struck through and its new one in the warning colour ([TakeChange]), then the maker's description, neutral. Its title is the reference's « Order description » when the description is alone, « Before taking the order » otherwise; the description alone is the reference's dialog, its words only.
 ///
 /// « Continue » pops `true`; « Go back », a tap outside or a system back pops `false` (the page then abandons the read). « Continue » waits while « Retry » reads the Bull wallet's price, and a tap on it is ignored for a moment just after the dialog appears, a line moved it, or a new comparison came ([MovedTapGuard]): a line can still come after it opens, the answer of « Retry ». The dialog follows the take's state while it is open, and closes as gone back should the read it was opened on no longer be the one ready.
 class TakeReadDialog extends StatelessWidget {
@@ -192,12 +192,7 @@ class TakeReadDialog extends StatelessWidget {
           ),
         ),
         const Gap(BullSpacing.lg),
-        TradeButton(
-          label: l10n.p2pCommonGoBack,
-          outlined: true,
-          onPressed: () => Navigator.of(context).pop(false),
-        ),
-        const Gap(BullSpacing.sm),
+        // « Continue » above, « Go back » at the very bottom: on a short screen with a large text the bottom of the dialog stands where « Take Order » stood, and a tap repeated there while the order was read lands on the button that gives up, never on the one that accepts what it did not read (security review of #319, C4).
         // A new guard for each comparison shown: an alert that « Retry » brings starts the delay even where it moves nothing.
         KeyedSubtree(
           key: ObjectKey(state.price),
@@ -209,6 +204,12 @@ class TakeReadDialog extends StatelessWidget {
               onPressed: guard(() => Navigator.of(context).pop(true)),
             ),
           ),
+        ),
+        const Gap(BullSpacing.sm),
+        TradeButton(
+          label: l10n.p2pCommonGoBack,
+          outlined: true,
+          onPressed: () => Navigator.of(context).pop(false),
         ),
       ],
     );
@@ -402,23 +403,24 @@ class _Changes extends StatelessWidget {
         }),
         formats.fee(prepared.terms.takerFee),
       ),
-      // The new description is drawn under the changes; one taken away is shown struck through (review of #319, R2).
+      // The old description struck through, changed or taken away; the new one is drawn under the changes, under its own label (review of #319, R2, N1).
       TakeChange(term: TakeTerm.description) => (
         l10n.p2pOrderDescription,
-        switch ((change, prepared.description)) {
-          (TakeChangedFromRead(:final previous), null) =>
-            switch (previous.description) {
-              final words? => CoordinatorText.of(
-                words,
-                maxCodePoints: CoordinatorText.paragraph,
-              ),
-              null => null,
-            },
-          _ => null,
+        switch (change) {
+          TakeChangedFromRead(:final previous) => switch (previous.description) {
+            final words? => CoordinatorText.of(
+              words,
+              maxCodePoints: CoordinatorText.paragraph,
+            ),
+            null => null,
+          },
+          TakeChangedFromShown() => null,
         },
         null,
       ),
     };
+    // A description given where there was none: no row with nothing in it, the new one drawn under the changes is enough (review of #319, N1).
+    if (before == null && after == null) return const SizedBox.shrink();
     return _ChangeRow(label: label, before: before, after: after);
   }
 }
