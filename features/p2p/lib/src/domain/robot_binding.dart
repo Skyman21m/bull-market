@@ -263,7 +263,7 @@ final class RobotStanding {
 
   @override
   String toString() =>
-      'RobotStanding(${network.name}, ${binding ?? 'unbound'}, ${history.name}, $noteLinks)';
+      'RobotStanding(${network.name}, ${binding ?? 'unbound'}, ${history.name})';
 }
 
 /// What the links of the note of the words read on this device say of one robot of its keys (#81, design note `docs/design/garage-key-from-the-words.md` § 4, « What a link does on a device »), as `WordsNoteLinks.linksOf` decides it: whether a link binds it again, and why not.
