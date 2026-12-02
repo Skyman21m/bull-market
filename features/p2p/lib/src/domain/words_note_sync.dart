@@ -61,7 +61,7 @@ final wordsNotePassDeadline =
 ///
 /// - **Read** once per network and run of the app at the first showing of the P2P tab ([opened]), again before a new trade or a write when the last reading ended more than [noteReadFreshness] ago, never in a loop: `{"kinds":[1059],"authors":[W],"limit":100}` on every coordinator relay of the network, each on a Tor session of its own ([OwnSessionNostrRelayTransport.readOnOwnSession]), its events read apart in an isolate killed past [wordsNoteRelayReadLimit] ([GarageNoteComputePort.readWordsNotes]). A full reading when the device never read the network in full, when the time kept lies in the future, and once a week ([wordsNoteFullReadEvery]); otherwise `since` = min(T, now) − 3 days ([wordsNoteSinceMargin]), rounded down to the UTC day. The calls go through places of their own on the transport (`TorCoordinatorTransport.wordsNoteLane`), so that they never delay the RoboSats note's. A relay that sends more events than asked (the transport cuts at the 101st, `tooManyEvents`) did not answer, and nothing of it is read. A pass, reading or write, is bounded by [wordsNotePassDeadline].
 /// - **A majority**: a reading reaches it once a strict majority of the network's relays gave their whole answer (an `EOSE` within the bounds, no more events than asked) and their events were read in time. A relay that closes the read with `auth-required:` or `restricted:` did not answer, with a log line of its own; no NIP-42 authentication is made (#333).
-/// - **What a reading keeps**, whatever the majority, since a valid note is authentic: its links, each with the identity its note gave the handle ([WordsNoteRepository.recordLinks], never deleted); the largest key number ([WordsNoteRepository.recordKeyIndex]), the keys up to it activated in the Garage as « New key » activates them, without changing the key selected, at most [maxKeysActivatedAtOnce] at a time. No binding is written, no coordinator is asked anything from a link read: that is the next step.
+/// - **What a reading keeps**, whatever the majority, since a valid note is authentic: its links, each with the identity its note gave the handle ([WordsNoteRepository.recordLinks], never deleted), those of the relays that answered first recorded as soon as a strict majority answered, before a new trade waiting for the note goes on, so that their robots are in use for it; the largest key number ([WordsNoteRepository.recordKeyIndex]), the keys up to it activated in the Garage as « New key » activates them, without changing the key selected, at most [maxKeysActivatedAtOnce] at a time. Then what the links do ([_linksRead], `WordsNoteBindings.linksRead`, the second half of step 5): the robots of this device's keys bound again before any request, and those marked in progress read at their coordinator in the background.
 /// - **Written** only after a reading of this run that reached a majority, read again first when it ended more than [noteReadFreshness] ago: after each make and take the coordinator confirmed ([tradeConfirmed]), at each « New internal Garage Key » ([keyActivated]), and at the opening of the P2P tab ([opened]) only when the note has something a restore would lose ([WordsNote.shouldWrite]) and what it holds changed since the last write a majority accepted, or that write is more than [wordsNoteRewriteAfter] old; the first opening of the version that brings the note is such an opening, with no write recorded. It carries every binding of the network ([NoteBinding], open when the device holds the robot's trade record not closed), under the number of its internal key or the `x` reference of an external one, and every link read, open only when a note said so and this device has not itself seen the robot without an active order (a trade record of it closed here, or `closed_seen_at`); the key number is the highest of the keys activated and of the numbers read. On every coordinator relay, each publication on a session of its own; the writes of a network run one after the other.
 /// - **The wait of a new trade** ([beforeNewTrade]): the reading of this run, until it reached a majority or ended, within the same [newTradeNoteWait] as the RoboSats note ([notesBeforeNewTrade]), never in addition.
 /// - **The keys**: N, W and V are derived again for each reading and each write ([WordsNoteKeySource.keysOf]), held in local variables of that pass only, and handed to the isolate for its work; no field, state or log line holds them. Words that cannot give N (a passphrase, a secret without words, no default wallet, a keystore locked) leave the note absent: nothing is read or written, nothing waits, nothing is shown, and the RoboSats note goes on as before.
@@ -92,6 +92,9 @@ final class WordsNoteSync {
   )
   _activateUpTo;
 
+  /// `WordsNoteBindings.linksRead`: what the links kept do, after each reading; `null` where nothing binds from them.
+  final Future<void> Function(RobosatsNetwork network)? _linksRead;
+
   final Federation _federation;
   final DateTime Function() _clock;
   final Stream<P2pTorReport> Function()? _torReports;
@@ -118,6 +121,7 @@ final class WordsNoteSync {
     required this._bindings,
     required this._activated,
     required this._activateUpTo,
+    Future<void> Function(RobosatsNetwork network)? linksRead,
     required this._federation,
     required this._clock,
     this._torReports,
@@ -126,7 +130,8 @@ final class WordsNoteSync {
     this._newTradeWait = newTradeNoteWait,
     this._torWait = noteTorWait,
     Duration? passDeadline,
-  }) : _readDeadline = readDeadline ?? noteReadDeadline,
+  }) : _linksRead = linksRead,
+       _readDeadline = readDeadline ?? noteReadDeadline,
        _passDeadline = passDeadline ?? wordsNotePassDeadline;
 
   /// The P2P tab of [network] is shown: at the first time in this run, in the background, the note is read, then written when it has something a restore would lose and what it holds changed since the last write accepted, or that write is more than [wordsNoteRewriteAfter] old.
@@ -232,7 +237,8 @@ final class WordsNoteSync {
       answers++;
       if (settled || answers * 2 <= relays.length) return;
       settled = true;
-      // A strict majority answered in full: a new trade waiting for the note goes on; what the relays left give is still kept below.
+      // A strict majority answered in full: the links read so far are recorded first, so that a new trade waiting for the note never takes their robots (#81, design note § 4: a robot of a link is in use), then that trade goes on; what the relays left give is still kept below.
+      await _keepLinks(network, List.of(notes));
       reading.letTradesGo();
     }
 
@@ -241,6 +247,8 @@ final class WordsNoteSync {
     final majority = answers * 2 > relays.length;
     final merged = WordsNote.merge(notes);
     final kept = await _keep(network, notes, merged);
+    // What the links kept do, whatever the majority (a valid note is authentic): bindings written again before any request, robots marked in progress read in the background, never awaited beyond the writes of the book.
+    if (_linksRead case final linksRead?) await linksRead(network);
     if (majority) {
       if (await _notes.recordReading(network, at: startedAt, full: full)
           case Err()) {
@@ -258,22 +266,29 @@ final class WordsNoteSync {
     reading.end(majority: majority, at: _clock());
   }
 
-  /// What the valid [notes] of a reading give, kept whatever the majority since each is authentic: their links, each with the identity its own note gave the handle, and the largest key number, the keys up to it activated.
-  Future<({int? keyIndex, int links, int activated})> _keep(
+  /// The links of the valid [notes], each with the identity its own note gave the handle, recorded; a link recorded already is kept.
+  Future<void> _keepLinks(
     RobosatsNetwork network,
     List<WordsNoteReading> notes,
-    WordsNoteReading? merged,
   ) async {
     final links = [
       for (final note in notes)
         for (final link in note.links)
           WordsNoteLinkRead(link, note.coordinators[link.handle]),
     ];
-    if (links.isNotEmpty) {
-      if (await _notes.recordLinks(network, links) case Err()) {
-        log.fine('P2P words note: links not recorded');
-      }
+    if (links.isEmpty) return;
+    if (await _notes.recordLinks(network, links) case Err()) {
+      log.fine('P2P words note: links not recorded');
     }
+  }
+
+  /// What the valid [notes] of a reading give, kept whatever the majority since each is authentic: their links, each with the identity its own note gave the handle, and the largest key number, the keys up to it activated.
+  Future<({int? keyIndex, int links, int activated})> _keep(
+    RobosatsNetwork network,
+    List<WordsNoteReading> notes,
+    WordsNoteReading? merged,
+  ) async {
+    await _keepLinks(network, notes);
     if (merged == null) return (keyIndex: null, links: 0, activated: 0);
     if (await _notes.recordKeyIndex(network, merged.index) case Err()) {
       log.fine('P2P words note: key number not recorded');

@@ -4,25 +4,36 @@ import 'package:robosats/robosats.dart';
 import '../network_garage_key.dart';
 import '../p2p_failure.dart';
 import '../repositories/robot_binding_repository.dart';
+import '../repositories/words_note_repository.dart';
 import '../robot_binding.dart';
 import '../robot_on_coordinator_face.dart';
 import '../robot_request_limiter.dart';
+import '../words_note_bindings.dart';
 import 'fetch_robot_usecase.dart';
 
 /// Puts a robot of this device on the coordinator the user chose: its first contact, which creates it there when the coordinator does not know it, and binds it to that coordinator for good.
 ///
 /// It runs only on the user's explicit request: a robot is an account on a third-party server, which this client cannot delete.
 /// Both networks are accepted: the robot's network is that of its key's slot, which follows the wallet's (owner's decision of 2026-11-12); nothing here moves money.
+///
+/// A robot bound again from a note of the words (#81, design note § 4) never gets a first contact: its binding names the coordinator another installation sent it to, so a `RobotUnknown` there is recorded (the binding set aside) and answered as it is, and the robot is created nowhere; « Retry » on it reads it back again, at the user's request, from that coordinator only.
 final class PutRobotOnCoordinatorUsecase {
   final FetchRobotUsecase _fetch;
   final RobotBindingRepository _bindings;
   final RobotRequestLimiter _limiter;
 
-  const PutRobotOnCoordinatorUsecase(
+  /// The links of the note of the words read, where the shell lent the relays; `null` otherwise, and no link is read.
+  final WordsNoteRepository? _notes;
+  final DateTime Function() _clock;
+
+  PutRobotOnCoordinatorUsecase(
     this._fetch,
     this._bindings,
-    this._limiter,
-  );
+    this._limiter, {
+    WordsNoteRepository? notes,
+    DateTime Function()? clock,
+  }) : _notes = notes,
+       _clock = clock ?? DateTime.now;
 
   /// [robot] put on [coordinator], through the places of the coordinator in [RobotRequestLimiter], and what the coordinator then says of the robot.
   ///
@@ -61,14 +72,50 @@ final class PutRobotOnCoordinatorUsecase {
         if (binding.admits(identity) case Err(:final failure)) {
           return Err(failure);
         }
+        // The links that name the robot (#81): a database that cannot be read sends nothing.
+        RobotLinkBound? links;
+        if (_notes case final notes?) {
+          switch (await notes.linksNaming(robot.slot)) {
+            case Ok(:final value):
+              if (WordsNoteBindings.linksOf(
+                    value,
+                    bound: binding.coordinator,
+                    network: robot.network,
+                    federation: Federation.robosats,
+                  )
+                  case final RobotLinkBound bound) {
+                links = bound;
+              }
+            case Err(:final failure):
+              return Err(failure);
+          }
+        }
         final known = await requests.send(
           robot.network,
           coordinator,
           () => _fetch.execute(coordinator, RobotContact.readBack(robot)),
           isBusy: FetchRobotUsecase.answeredBusy,
         );
+        if ((_notes, links, known) case (
+          final notes?,
+          final links?,
+          Ok(value: Ok(value: final answer)),
+        )) {
+          await WordsNoteBindings.recordRead(
+            notes,
+            robot.slot,
+            binding.coordinator,
+            links,
+            answer,
+            at: _clock(),
+          );
+        }
         // Found by the read, with no first contact sent: this device put it there before, so it did not « already exist » for this call.
         if (!_isUnknown(known)) return _shown(known, (_) => false);
+        // Bound again from a note: the coordinator another installation sent it to does not know it, and it is created nowhere.
+        if (links != null && links.restored) {
+          return const Ok(Err(RobotUnknown()));
+        }
       }
       return await _firstContact(requests, robot, coordinator);
     } finally {

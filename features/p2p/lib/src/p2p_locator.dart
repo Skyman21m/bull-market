@@ -34,6 +34,7 @@ import 'domain/garage_opening.dart';
 import 'domain/meeting_point.dart';
 import 'domain/map_tiles.dart';
 import 'domain/p2p_clock.dart';
+import 'domain/p2p_failure.dart';
 import 'domain/p2p_shuffle.dart';
 import 'domain/p2p_waits.dart';
 import 'domain/recovery_note_sync.dart';
@@ -55,6 +56,7 @@ import 'domain/trade/trade_status.dart';
 import 'domain/trade/trade_take.dart';
 import 'domain/trade_record.dart';
 import 'domain/trade_robots.dart';
+import 'domain/words_note_bindings.dart';
 import 'domain/words_note_sync.dart';
 import 'domain/usecases/acknowledge_garage_key_history_usecase.dart';
 import 'domain/usecases/close_coordinator_sessions_usecase.dart';
@@ -254,6 +256,40 @@ final class P2pLocator {
       locator.registerLazySingleton<WordsNoteRepository>(
         () => WordsNoteRepositoryImpl(locator()),
       );
+      // What the links read do (#81, the second half of step 5): the robots of this device's keys bound again before any request, the second writer of `robot_bindings`, and those marked in progress read at their coordinator in the background, one at a time, each after a wait drawn at random. One for the feature: the robots it read in a run are its memory.
+      locator.registerLazySingleton<WordsNoteBindings>(() {
+        final waits = locator<P2pWaits>();
+        return WordsNoteBindings(
+          notes: locator(),
+          activated: GarageKeyBookRepositoryImpl(
+            locator(),
+            clock: clock,
+          ).activatedKeys,
+          external: (network) async =>
+              switch (await locator<GarageKeyRepository>().external(network)) {
+                Ok(value: final key) => switch (key.fingerprint) {
+                  Ok(:final value) => Ok(value),
+                  Err(:final failure) => Err(failure),
+                },
+                Err(failure: GarageKeyMissingFailure()) => const Ok(null),
+                Err(:final failure) => Err(failure),
+              },
+          bindings: locator<TradeRecordRepository>().noteBindingsOf,
+          robotOf: (slot) => locator<TradeRobots>().robotOfSlot(slot),
+          read: (robot, {owner}) => locator<ReadRobotOnCoordinatorUsecase>()
+              .execute(robot, owner: owner),
+          release: (robot, {required owner}) =>
+              locator<ReleaseRobotUsecase>().execute(robot, owner: owner),
+          federation: Federation.robosats,
+          clock: clock,
+          delay: (wait) {
+            final done = Completer<void>();
+            waits.start(wait, done.complete);
+            return done.future;
+          },
+          random: waits.random,
+        );
+      });
       locator.registerLazySingleton<WordsNoteSync>(
         () => WordsNoteSync(
           relays: (wordsNoteRelays ?? noteRelays)(),
@@ -266,6 +302,7 @@ final class P2pLocator {
             clock: clock,
           ).activatedKeys,
           activateUpTo: locator<GarageKeyRepository>().activateUpTo,
+          linksRead: locator<WordsNoteBindings>().linksRead,
           federation: Federation.robosats,
           clock: clock,
           torReports: locator.isRegistered<WatchP2pTorStateUsecase>()
@@ -296,8 +333,15 @@ final class P2pLocator {
       );
     });
     // A robot put on a coordinator, read back from it, and let go: their only caller is the Garage's robot panel, and nothing outside the feature reaches them.
+    // Both read the links of the note of the words that name the robot, where the relays were lent (#81): a binding bound again from a note and set aside is read no more of the app's own accord, and never gets a first contact.
     locator.registerFactory<PutRobotOnCoordinatorUsecase>(
-      () => PutRobotOnCoordinatorUsecase(locator(), locator(), locator()),
+      () => PutRobotOnCoordinatorUsecase(
+        locator(),
+        locator(),
+        locator(),
+        notes: locator.isRegistered<WordsNoteRepository>() ? locator() : null,
+        clock: clock,
+      ),
     );
     locator.registerFactory<ReadRobotOnCoordinatorUsecase>(
       () => ReadRobotOnCoordinatorUsecase(
@@ -305,6 +349,8 @@ final class P2pLocator {
         locator(),
         locator(),
         Federation.robosats,
+        notes: locator.isRegistered<WordsNoteRepository>() ? locator() : null,
+        clock: clock,
       ),
     );
     locator.registerFactory<ReleaseRobotUsecase>(
@@ -343,7 +389,11 @@ final class P2pLocator {
     );
     // The local reads and records of the Garage's robot panel: nothing outside the feature reaches them.
     locator.registerFactory<ReadRobotStandingUsecase>(
-      () => ReadRobotStandingUsecase(locator()),
+      () => ReadRobotStandingUsecase(
+        locator(),
+        // What the links of the note of the words say of the robot, where the relays were lent (#81).
+        notes: locator.isRegistered<WordsNoteRepository>() ? locator() : null,
+      ),
     );
     locator.registerFactory<AcknowledgeGarageKeyHistoryUsecase>(
       () => AcknowledgeGarageKeyHistoryUsecase(locator()),

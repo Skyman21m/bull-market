@@ -18,7 +18,7 @@ import '../trade_record.dart';
 /// Never call it inside a database transaction (`transaction(…)`): a reservation, a record or a change that answered success there is undone if the transaction rolls back, after its robot may have been sent to the coordinator, and a robot whose binding was undone could go to a second coordinator.
 /// Each method is one statement that commits on its own; `robot_bindings_architecture_test.dart` pins that nothing in the feature opens a transaction (drift gives no public way to tell, at run time, that a call runs inside one).
 abstract interface class TradeRecordRepository {
-  /// What a new trade on [network] may use of the key of [key]: its robot indexes already bound, on either network, or recorded with a trade, and the floor the key's recovery note gave, read on either network's relays (schema 11, #81). Where the key comes from does not matter (decided on 2026-11-26, #81).
+  /// What a new trade on [network] may use of the key of [key]: its robot indexes already bound, on either network, recorded with a trade, or named by a link of the note of the words read on either network (schema 12, #81: a robot of a link is in use, whether or not the link bound it again), and the floor the key's recovery note gave, read on either network's relays (schema 11, #81). Where the key comes from does not matter (decided on 2026-11-26, #81).
   ///
   /// It reads only, in one statement: a database that cannot be read, or a row this code never writes, is a [P2pStorageFailure].
   @useResult
@@ -45,7 +45,7 @@ abstract interface class TradeRecordRepository {
 
   /// Binds [robot] to [coordinator] for a new trade, in one statement, and gives the [TradeReservation] a pending take needs when this call bound it.
   ///
-  /// It writes the binding only when the robot's index has no binding, on either network, and no trade record, whatever the history of its key (decided on 2026-11-26, #81); the binding's provenance is `generated`, which marks a binding made for a new trade (or under a key drawn here).
+  /// It writes the binding only when the robot's index has no binding, on either network, no trade record and no link of the note of the words read that names it, whatever the history of its key (decided on 2026-11-26, #81); the binding's provenance is `generated`, which marks a binding made for a new trade (or under a key drawn here).
   /// `null`: nothing was written, because the robot was already bound or recorded; the caller reads [newTradeStandingOf] again and goes on to the next free index.
   /// So no other call, on this connection or another, gets a reservation of the same robot.
   /// [coordinator] must be on the robot's network, or it is a [RobotNotForNewTradeFailure] and nothing is written.

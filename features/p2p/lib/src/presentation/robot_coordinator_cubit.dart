@@ -191,13 +191,24 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
       if (isClosed) return;
       final binding = standing.binding;
       if (binding == null) {
-        emit(
-          RobotWithoutCoordinator(
-            needsAcknowledgement: standing.needsAcknowledgement,
-            tor: _tor,
-            lastAttempt: attempt,
-          ),
-        );
+        // What the links of the note of the words say of a robot they do not bind (#81, design note § 4): a coordinator changed or gone is shown as for a binding, one of the other network as for a binding there; any other link keeps « Select Host » disabled.
+        switch (standing.noteLinks) {
+          case RobotLinkCoordinatorChanged(:final alias, :final listed):
+            emit(RobotCoordinatorChanged(alias, listed));
+          case RobotLinkCoordinatorGone(:final alias):
+            emit(RobotCoordinatorChanged(alias, null));
+          case RobotLinkOnOtherNetwork(:final network):
+            emit(RobotOnOtherNetwork(network));
+          case final links:
+            emit(
+              RobotWithoutCoordinator(
+                needsAcknowledgement: standing.needsAcknowledgement,
+                tor: _tor,
+                lastAttempt: attempt,
+                namedByNote: links.named,
+              ),
+            );
+        }
         return;
       }
       if (standing.isBoundOnOtherNetwork) {
