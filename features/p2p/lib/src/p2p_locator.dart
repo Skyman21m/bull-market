@@ -184,6 +184,8 @@ final class P2pLocator {
         transport: () => locator<TorCoordinatorTransport>(),
         relays: () => locator<TorCoordinatorTransport>(),
         noteRelays: () => locator<TorCoordinatorTransport>(),
+        // The note of the words on places of its own, so that it never delays the RoboSats note's reads (#81).
+        wordsNoteRelays: () => locator<TorCoordinatorTransport>().wordsNoteLane,
         clock: DateTime.now,
       );
     }
@@ -207,6 +209,7 @@ final class P2pLocator {
     required CoordinatorTransport Function() transport,
     required NostrRelayTransport Function() relays,
     OwnSessionNostrRelayTransport Function()? noteRelays,
+    OwnSessionNostrRelayTransport Function()? wordsNoteRelays,
     required DateTime Function() clock,
   }) {
     // The vault's handle and the port of the keys of the words stay inside the repository: neither is registered in the container.
@@ -253,7 +256,7 @@ final class P2pLocator {
       );
       locator.registerLazySingleton<WordsNoteSync>(
         () => WordsNoteSync(
-          relays: noteRelays(),
+          relays: (wordsNoteRelays ?? noteRelays)(),
           compute: locator(),
           keys: WordsNoteKeyReader(derivedGarageKeys),
           notes: locator(),

@@ -341,6 +341,39 @@ void main() {
     },
   );
 
+  test(
+    'the note of the words has places of its own: six of its reads held open, the RoboSats note reads at once, and a seventh of the note of the words waits (#81)',
+    () async {
+      final held = await relay(_Behaviour.noEose);
+      final whole = await relay(_Behaviour.answer)..events = [event];
+      final calls = transport(readDeadline: const Duration(seconds: 3));
+      final lane = calls.wordsNoteLane;
+      final words = [
+        for (var i = 0; i < maxWordsNoteRelaySessions; i++)
+          lane.readOnOwnSession(held.url, [filters.first], maxEvents: 100),
+      ];
+      await _until(() => calls.wordsNoteSessionsForTesting.inUse == 6);
+      expect(calls.wordsNoteSessionsForTesting, (inUse: 6, waiting: 0));
+      // The RoboSats note does not wait for any of them.
+      final waited = Stopwatch()..start();
+      final recovery = await calls.readOnOwnSession(whole.url, filters);
+      expect(recovery.complete, isTrue);
+      expect(waited.elapsed, lessThan(const Duration(seconds: 1)));
+      // A seventh call of the note of the words waits for its own places only.
+      final seventh = lane.readOnOwnSession(held.url, [filters.first]);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(calls.wordsNoteSessionsForTesting, (inUse: 6, waiting: 1));
+      expect(calls.ownSessionsForTesting.waiting, 0);
+      for (final read in [...words, seventh]) {
+        expect((await read).complete, isFalse);
+      }
+      await _until(() => closed.length == opened.length);
+      expect(calls.wordsNoteSessionsForTesting, (inUse: 0, waiting: 0));
+      expect(maxWordsNoteRelaySessions, 6);
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
+
   // The deadline of a call passes at one of two steps of its websocket's handshake, the event loop held there by the client (#327): a moment before the transport checks it once the websocket connected, or between that check and the websocket being watched by the deadline, where only microtasks run. Both give what a deadline passed gives, its usual line in the support log, nothing sent, and never an `Error`.
   for (final at in HandshakeHold.values) {
     test(
