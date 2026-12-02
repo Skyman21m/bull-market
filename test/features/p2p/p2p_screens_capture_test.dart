@@ -2382,8 +2382,6 @@ void main() {
           await settle();
           await tester.pump(const Duration(minutes: 8));
           await settle();
-          await tor.close();
-          await tester.runAsync(locator.reset);
         },
       );
     }
