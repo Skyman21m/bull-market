@@ -704,8 +704,8 @@ void main() {
               width: 320,
               textScale: textScale,
             );
-            await app.write(_finished);
-            // The longest word of the ends, « Bond not paid » / « Caution non payée » (#273), on the newest line.
+            // The longest word of the ends, « Bond not paid » / « Caution non payée » (#273), on the fourth line from the top, so that the Garage opens on the same robot as before.
+            await app.write(_finished.sublist(0, 20));
             await app.write(
               const [
                 (
@@ -718,6 +718,8 @@ void main() {
               firstIndex: 40,
               bondNeverLocked: true,
             );
+            final notPaid = app.finished.first;
+            await app.write(_finished.sublist(20), firstIndex: 21);
             // Every layout error of the Garage, the robot navigator's included (it overflowed at 320 points from twice the text size before #273).
             final errors = <FlutterErrorDetails>[];
             final previous = FlutterError.onError;
@@ -738,7 +740,7 @@ void main() {
             expect(app.lines(), hasLength(20));
             expect(
               find.descendant(
-                of: app.line(app.finished.first),
+                of: app.line(notPaid),
                 matching: find.text(app.l10n.p2pHistoryBondNotPaid),
               ),
               findsOneWidget,
