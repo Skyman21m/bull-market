@@ -365,7 +365,7 @@ class _KeyMaterialVisitor extends RecursiveAstVisitor<void> {
 
   /// Whether [node] is the one read of `WordsNoteKeyMaterial.bytes`, the bytes of the key of the note of the words, the app may make (#81, design note § 4).
   ///
-  /// In the instance method `keysOf` of the class [_noteKeyReaderClass] of [_noteKeyReaderPath], `WordsNoteKeys.fromNoteKey(<material>.bytes)`, the constructor of `package:robosats`, the bytes its one argument: they go nowhere but into the keys of the note, and are kept in no variable.
+  /// In the instance method `keysOf` of the class [_noteKeyReaderClass] of [_noteKeyReaderPath], `WordsNoteKeys.fromNoteKey(<material>.bytes)`, the constructor declared in `package:robosats/src/words_note.dart` exactly ([isWordsNoteKeysLibrary]: a class of the same name elsewhere, in that package or not, does not pass), the bytes its one argument: they go nowhere but into the keys of the note, and are kept in no variable.
   bool isNoteKeyBytesRead(AstNode node) {
     final Expression? access = switch (node.parent) {
       final PrefixedIdentifier prefixed when prefixed.identifier == node =>
@@ -391,7 +391,7 @@ class _KeyMaterialVisitor extends RecursiveAstVisitor<void> {
     if (constructor == null ||
         constructor.name != 'fromNoteKey' ||
         constructor.enclosingElement?.name != 'WordsNoteKeys' ||
-        !constructor.library.uri.toString().startsWith('package:robosats/')) {
+        !isWordsNoteKeysLibrary(constructor.library.uri.toString())) {
       return false;
     }
     final (:owner, :function) = _enclosingDeclaration(node);
@@ -1115,6 +1115,9 @@ const _adapterVaultMembers = {
   'SecretDerivation.garageKey',
   'SecretDerivation.wordsNoteKey',
 };
+
+/// Whether [uri] is the library that declares the keys of the note of the words, `WordsNoteKeys` of `package:robosats/src/words_note.dart`, exactly (security review of the first half of step 5, R1): the one place the bytes of N may go.
+bool isWordsNoteKeysLibrary(String uri) => uri == _readerTypes['WordsNoteKeys'];
 
 /// The one reader of the bytes of the key of the note of the words (#81): the method `keysOf` of this class of this file, in the shape [_KeyMaterialVisitor.isNoteKeyBytesRead] allows.
 const _noteKeyReaderPath =

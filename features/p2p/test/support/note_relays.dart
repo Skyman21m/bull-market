@@ -67,6 +67,9 @@ final class FakeNoteRelays implements OwnSessionNostrRelayTransport {
   /// The bound of events each read asked, in order (`null` for the transport's own).
   final List<int?> maxEventsAsked = [];
 
+  /// The subscription label of each filter read, in order: what the relay sees of the client's name for its subscriptions.
+  final List<String> labels = [];
+
   /// The events of [relay].
   List<String> on(Uri relay) => stored.putIfAbsent(relay, () => []);
 
@@ -78,14 +81,16 @@ final class FakeNoteRelays implements OwnSessionNostrRelayTransport {
   }) async {
     reads.add((relay, [for (final filter in filters) filter.toJson()]));
     maxEventsAsked.add(maxEvents);
+    labels.addAll([for (final filter in filters) filter.subscriptionLabel]);
     if (down.contains(relay)) return const NostrRelayRead.none('unreachable');
     final answer = answers[relay];
     if (answer != null) return answer(on(relay), filters);
-    return NostrRelayRead(
-      events: matching(on(relay), filters),
-      complete: true,
-      label: 'answered',
-    );
+    final events = matching(on(relay), filters);
+    // As the transport does: past the bound asked, the read is cut at it, incomplete.
+    if (maxEvents != null && events.length > maxEvents) {
+      return cutAt(events, maxEvents);
+    }
+    return NostrRelayRead(events: events, complete: true, label: 'answered');
   }
 
   @override
@@ -102,6 +107,13 @@ final class FakeNoteRelays implements OwnSessionNostrRelayTransport {
     on(relay).add(event);
     return const NostrRelayAccepted();
   }
+
+  /// What the transport gives for a relay that sent more than [bound] events: the first [bound], the read incomplete, `tooManyEvents`.
+  static NostrRelayRead cutAt(List<String> events, int bound) => NostrRelayRead(
+    events: events.take(bound),
+    complete: false,
+    label: 'tooManyEvents',
+  );
 
   /// The events of [events] a relay gives for [filters], as NIP-01 reads a filter: for a filter with `#p`, those whose `p` tag names one of its identities; for a filter with `authors`, those of one of its authors, of its kinds, dated at or after its `since`, the newest first up to its `limit`.
   static List<String> matching(

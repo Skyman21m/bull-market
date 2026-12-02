@@ -181,10 +181,10 @@ void main() {
       String? hashOf,
       int open = 0,
     }) =>
-        "('mainnet', '$key', $robot, '$handle', '$alias', '${hashOf ?? hash}', $open, 0, NULL)";
+        "('mainnet', '$key', $robot, '$handle', '$alias', '${hashOf ?? hash}', $open, 0, NULL, NULL)";
 
     test(
-      'are never deleted, written once even by INSERT OR REPLACE, and never moved; a binding produced stays, a RobotUnknown is set once; open may change',
+      'are never deleted, written once even by INSERT OR REPLACE, and never moved; a binding produced stays, a RobotUnknown and a robot seen without an active order are set once; open may change',
       () async {
         final database = P2pDatabase.forTesting(NativeDatabase.memory());
         await database.customStatement(
@@ -215,12 +215,14 @@ void main() {
           );
         }
         await database.customStatement(
-          'UPDATE words_note_links SET open = 1, produced_binding = 1, robot_unknown_at = 7',
+          'UPDATE words_note_links SET open = 1, produced_binding = 1, robot_unknown_at = 7, closed_seen_at = 9',
         );
         for (final change in [
           'produced_binding = 0',
           'robot_unknown_at = NULL',
           'robot_unknown_at = 8',
+          'closed_seen_at = NULL',
+          'closed_seen_at = 10',
         ]) {
           await expectLater(
             database.customStatement('UPDATE words_note_links SET $change'),
@@ -234,7 +236,7 @@ void main() {
           throwsA(isA<Exception>()),
         );
         expect(await rowsOf(database, 'words_note_links'), [
-          "text:'mainnet' | text:'2' | integer:5 | text:'$handle' | text:'temple' | text:'$hash' | integer:0 | integer:1 | integer:7",
+          "text:'mainnet' | text:'2' | integer:5 | text:'$handle' | text:'temple' | text:'$hash' | integer:0 | integer:1 | integer:7 | integer:9",
         ]);
         await database.close();
       },
@@ -260,7 +262,8 @@ void main() {
           row(alias: 'tem"ple'),
           row(hashOf: 'f' * 64),
           row(robot: 9, open: 2),
-          "('signet', '2', 5, '$handle', 'temple', '$hash', 0, 0, NULL)",
+          "('signet', '2', 5, '$handle', 'temple', '$hash', 0, 0, NULL, NULL)",
+          "('mainnet', '2', 7, '$handle', 'temple', '$hash', 0, 0, NULL, -1)",
         ]) {
           await expectLater(
             database.customStatement(

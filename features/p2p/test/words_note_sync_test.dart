@@ -162,13 +162,14 @@ void main() {
     }
   }
 
-  /// Robot [robot] of the key of [key] bound to coordinator [coordinator] for a new trade, with a pending take when [open].
-  Future<void> bind(
+  /// Robot [robot] of the key of [key] bound to [identity], or to coordinator [coordinator] of the list, for a new trade, with a pending take when [open], which it gives.
+  Future<TradeRecord?> bind(
     P2pDatabase on,
     GarageKeyFingerprint key,
     int robot,
     int coordinator, {
     bool open = false,
+    CoordinatorIdentity? identity,
   }) async {
     expect(
       await RobotBindingRepositoryImpl(
@@ -179,22 +180,21 @@ void main() {
     );
     final reserved = await recordsOf(on).reserveForNewTrade(
       RobotSlot(network, key, robot),
-      identityOf(coordinator),
+      identity ?? identityOf(coordinator),
     );
     final reservation = switch (reserved) {
       Ok(value: final value?) => value,
       _ => throw StateError('not reserved'),
     };
-    if (open) {
-      expect(
-        await recordsOf(on).recordPendingTake(
-          reservation,
-          orderId: 1000 + robot,
-          role: TradeRole.buyer,
-        ),
-        isA<Ok>(),
-      );
-    }
+    if (!open) return null;
+    return switch (await recordsOf(on).recordPendingTake(
+      reservation,
+      orderId: 1000 + robot,
+      role: TradeRole.buyer,
+    )) {
+      Ok(:final value) => value,
+      Err(:final failure) => throw StateError('$failure'),
+    };
   }
 
   /// A note of [content] written by another device at [written], held by every relay of [among].
@@ -314,6 +314,9 @@ void main() {
         expect(standing.fullReadAt, at);
         // The keys up to the number read are activated, the selection untouched (the fake records the call).
         expect(activations, [(network, 2)]);
+        // The subscription label is the fixed word, the same for every wallet (security review, R7).
+        expect(relaysPlayed.labels, everyElement('notes'));
+        expect(WordsNoteFilter(wrapPublic).subscriptionLabel, 'notes');
         // No binding is written from a link.
         expect(await bindingsOn(database), 0);
       },
@@ -328,13 +331,21 @@ void main() {
           filtersRead().every((filter) => !filter.containsKey('since')),
           isTrue,
         );
-        // A day later, a new run: since T − 3 days.
+        // A day later, a new run: since T − 3 days, rounded down to the UTC day (T is at noon: the window starts at midnight).
         relaysPlayed.reads.clear();
         now = at.add(const Duration(days: 1));
         await readOnce(sync());
         final since =
-            at.subtract(const Duration(days: 3)).millisecondsSinceEpoch ~/ 1000;
+            DateTime.utc(2026, 11, 28).millisecondsSinceEpoch ~/ 1000;
+        expect(at.subtract(const Duration(days: 3)), DateTime.utc(2026, 11, 28, 12));
         expect(filtersRead(), everyElement(containsPair('since', since)));
+        expect(
+          WordsNoteSync.sinceOf(
+            DateTime.utc(2026, 12, 1, 0, 0, 1),
+            DateTime.utc(2026, 12, 2),
+          ),
+          DateTime.utc(2026, 11, 28).millisecondsSinceEpoch ~/ 1000,
+        );
         expect(filtersRead().first['limit'], 100);
         // Seven days after the full reading: in full again.
         relaysPlayed.reads.clear();
@@ -469,8 +480,9 @@ void main() {
             }),
         ];
         for (final relay in relays.take(3)) {
+          // What the real transport gives (`readOnOwnSession(maxEvents: 100)`): the first hundred, cut, `tooManyEvents`.
           relaysPlayed.answers[relay] = (_, _) async =>
-              NostrRelayRead(events: flood, complete: true, label: 'answered');
+              FakeNoteRelays.cutAt(flood, wordsNoteReadLimit);
         }
         final output = await captureKeyOutput(() async {
           await readOnce(sync());
@@ -853,6 +865,135 @@ void main() {
     );
   });
 
+  group('the open mark', () {
+    test(
+      'a trade closed on this device is never open in what it writes, though its own earlier note said open (design note § 4, « Merging »)',
+      () async {
+        await activate(database, 0);
+        final record =
+            await bind(database, internal(0), 0, 0, open: true) ??
+            (throw StateError('no record'));
+        final notes = sync();
+        notes.opened(network);
+        await settle(notes);
+        expect(published().last.links.single.open, isTrue);
+        // A later run reads its own note, open; the trade ends; the next note says it no more, nor nine days later.
+        now = at.add(const Duration(hours: 1));
+        final later = sync();
+        await readOnce(later);
+        expect((await linksOn(database)).single.link.open, isTrue);
+        expect(await recordsOf(database).closeTrade(record), isA<Ok>());
+        relaysPlayed.published.clear();
+        later.keyActivated(network);
+        await settle(later);
+        expect(published().map((note) => note.links.single.open), everyElement(isFalse));
+        now = at.add(const Duration(days: 9));
+        relaysPlayed.published.clear();
+        final nineDays = sync();
+        nineDays.opened(network);
+        await settle(nineDays);
+        expect(published(), isNotEmpty);
+        expect(published().map((note) => note.links.single.open), everyElement(isFalse));
+      },
+    );
+
+    test(
+      'a robot recorded seen without an active order (closed_seen_at) is not open in what this device writes, whatever the notes say',
+      () async {
+        await activate(database, 0);
+        await bind(database, internal(0), 0, 0);
+        holdNote(
+          WordsNoteContent(
+            index: 0,
+            coordinators: [tagOf(1)],
+            links: [WordsNoteLink.internal(0, 4, tagOf(1), open: true)],
+          ),
+          at,
+          relays,
+        );
+        final notes = sync();
+        await readOnce(notes);
+        // What the step that reads robots again will write; never this one.
+        await database.customStatement(
+          "UPDATE words_note_links SET closed_seen_at = 5 WHERE robot_index = 4",
+        );
+        expect((await linksOn(database)).where((link) => link.seenClosed), hasLength(1));
+        notes.keyActivated(network);
+        await settle(notes);
+        final robot4 = published().last.links.where((link) => link.robot == 4);
+        expect(robot4.single.open, isFalse);
+        // Read again open, the mark stays down.
+        now = at.add(const Duration(days: 8));
+        relaysPlayed.published.clear();
+        final again = sync();
+        again.keyActivated(network);
+        await settle(again);
+        expect(published().last.links.where((link) => link.robot == 4).single.open, isFalse);
+      },
+    );
+  });
+
+  group('a pass that never ends', () {
+    test(
+      'is ended past its deadline: the next trade pays no more waits, and a later pass starts',
+      () async {
+        final blocked = Completer<Result<WordsNoteKeys, P2pFailure>>();
+        noteKeys.answer = () => blocked.future;
+        WordsNoteSync bounded() => WordsNoteSync(
+          relays: relaysPlayed,
+          compute: compute,
+          keys: noteKeys,
+          notes: WordsNoteRepositoryImpl(database),
+          bindings: recordsOf(database).noteBindingsOf,
+          activated: bookOf(database).activatedKeys,
+          activateUpTo: activateOn(database),
+          federation: Federation.robosats,
+          clock: () => now,
+          readDeadline: const Duration(seconds: 5),
+          newTradeWait: const Duration(seconds: 3),
+          passDeadline: const Duration(milliseconds: 300),
+        );
+        final notes = bounded();
+        final first = Stopwatch()..start();
+        await notes.beforeNewTrade(network);
+        expect(first.elapsed, lessThan(const Duration(seconds: 2)));
+        expect(await notes.readingEnded(network), isFalse);
+        final second = Stopwatch()..start();
+        await notes.beforeNewTrade(network);
+        expect(second.elapsed, lessThan(const Duration(milliseconds: 200)));
+        expect(noteKeys.asked, 1);
+        // Past the freshness of ten minutes, a new pass starts.
+        noteKeys.answer = null;
+        now = at.add(const Duration(minutes: 11));
+        await readOnce(notes);
+        expect(noteKeys.asked, 2);
+        expect(relaysPlayed.reads, hasLength(6));
+        expect(wordsNotePassDeadline, const Duration(minutes: 7, seconds: 36));
+      },
+    );
+  });
+
+  test(
+    'a binding to a coordinator a later list no longer has is written with the identity it recorded',
+    () async {
+      await activate(database, 0);
+      final retired = CoordinatorIdentity(
+        network: network,
+        alias: 'retired',
+        onion: 'http://${'r' * 56}.onion',
+        nodeKeys: const ['02${'aa' * 32}'],
+        nostrKey: 'bb' * 32,
+      );
+      await bind(database, internal(0), 3, 0, identity: retired);
+      final notes = sync();
+      notes.opened(network);
+      await settle(notes);
+      final note = published().last;
+      expect(note.links.single.robot, 3);
+      expect(note.coordinators.values.single.alias, 'retired');
+    },
+  );
+
   group('the wait of a new trade', () {
     test('both notes are awaited at once, within one limit in all', () async {
       final limit = const Duration(milliseconds: 600);
@@ -889,7 +1030,7 @@ void main() {
   test(
     'the log holds counts and fixed words only: never N, W, V, a handle, a hash, an alias, a robot or an x reference',
     () async {
-      await activate(database, 2);
+      await activate(database, 0);
       await bind(database, internal(2), 418273645, 0, open: true);
       await bind(database, external, 523918274, 1);
       holdNote(
@@ -914,7 +1055,9 @@ void main() {
         output,
         contains('P2P words note read: full, 6 of 6 relays answered'),
       );
-      expect(output, contains('P2P words note written: tier 4096'));
+      expect(output, contains('P2P words note written (opening, never written): tier 4096'));
+      expect(output, contains('P2P words note written (trade): tier 4096'));
+      expect(output, contains('2 keys activated'));
       final forbidden = <String>[
         noteKeyHex,
         wrapPublic,
@@ -977,6 +1120,9 @@ final class _NoteKeys implements WordsNoteKeySource {
   bool refused = false;
   int asked = 0;
 
+  /// When set, answers in place of the derivation: a vault that never answers, say.
+  Future<Result<WordsNoteKeys, P2pFailure>> Function()? answer;
+
   _NoteKeys(this._derive);
 
   @override
@@ -984,6 +1130,7 @@ final class _NoteKeys implements WordsNoteKeySource {
     RobosatsNetwork network,
   ) async {
     asked++;
+    if (answer case final given?) return given();
     if (refused) return const Err(GarageKeyPassphraseFailure());
     return Ok(_derive());
   }

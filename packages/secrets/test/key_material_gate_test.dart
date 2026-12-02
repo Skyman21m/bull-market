@@ -3626,6 +3626,44 @@ final class WordsNoteKeyReader {
         },
       );
 
+      test(
+        'the keys must be those of package:robosats/src/words_note.dart exactly: a class of the same name elsewhere does not receive the bytes',
+        () async {
+          expect(
+            isWordsNoteKeysLibrary('package:robosats/src/words_note.dart'),
+            isTrue,
+          );
+          for (final uri in [
+            'package:robosats/src/other.dart',
+            'package:robosats/robosats.dart',
+            'package:robosats/src/words_note.dart.bak',
+            'package:p2p/src/words_note.dart',
+          ]) {
+            expect(isWordsNoteKeysLibrary(uri), isFalse, reason: uri);
+          }
+          // A homonym declared beside the reader: its constructor takes the bytes, refused.
+          final homonym = reader
+              .replaceAll(
+                "import 'package:robosats/robosats.dart' show WordsNoteKeys;\n",
+                '',
+              )
+              .replaceAll(
+                'final class WordsNoteKeyReader {',
+                'final class WordsNoteKeys {\n  WordsNoteKeys.fromNoteKey(List<int> bytes);\n}\nfinal class WordsNoteKeyReader {',
+              );
+          expect(
+            keyReads(
+              await inspect(
+                'note_reader_homonym',
+                homonym,
+                policyPath: readerPath,
+              ),
+            ),
+            contains(endsWith('#WordsNoteKeyMaterial.bytes')),
+          );
+        },
+      );
+
       test('the reader is a final class, refused otherwise', () async {
         expect(
           await inspect(
