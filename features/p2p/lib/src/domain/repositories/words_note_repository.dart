@@ -4,10 +4,13 @@ import 'package:robosats/robosats.dart'
     show RobosatsNetwork, WordsNoteCoordinator, WordsNoteLink;
 
 import '../p2p_failure.dart';
+import '../robot_binding.dart';
 
 /// What `p2p.sqlite` keeps of the note of the words on each network (schema 12, #81, design note `docs/design/garage-key-from-the-words.md` § 4): the links read, never deleted, and, per network, the times of the last readings that reached a majority, the highest key number read and the last write a majority accepted.
 ///
 /// Never a key, N, W, V or a note: links, numbers, times and one digest. The database's triggers (`words_notes.drift`) keep a link and a reading from being deleted, written twice or moved, and the key number read from going down, whatever statement writes.
+///
+/// A link names a robot of a key of this device when its key is the number of an internal Garage Key activated on the link's network whose fingerprint is that key's, or `x` and the first 16 characters of that key's fingerprint, whatever the key (an imported key may have become internal): [linksNaming], [restoreBinding], [recordRobotUnknown] and [recordSeenClosed] find a robot's links by that one rule, in SQL, as `WordsNoteBindings` does in memory.
 abstract interface class WordsNoteRepository {
   /// What this device read and wrote of the note on [network]; every field `null` before the first.
   @useResult
@@ -50,9 +53,92 @@ abstract interface class WordsNoteRepository {
   Future<Result<List<WordsNoteLinkRead>, P2pFailure>> linksOf(
     RobosatsNetwork network,
   );
+
+  /// Every link read, on both networks, one per row, with what this device recorded of it: for the step that binds robots again from the links (`WordsNoteBindings`).
+  @useResult
+  Future<Result<List<StoredWordsNoteLink>, P2pFailure>> allLinks();
+
+  /// The links read, on both networks, that name [robot]: by the number of an internal Garage Key activated with the robot's key fingerprint on the link's network, or by `x` and the first 16 characters of that fingerprint; empty when none does.
+  @useResult
+  Future<Result<List<StoredWordsNoteLink>, P2pFailure>> linksNaming(
+    RobotSlot robot,
+  );
+
+  /// Binds [robot] again to [coordinator], the identity of the link's tag [tag], when its index has no binding on either network: the third writer of `robot_bindings`, beside the bind of `FetchRobotUsecase` and the reservation of a new trade's robot, and only `WordsNoteBindings` calls it (design note § 4, « What a link does on a device »).
+  ///
+  /// The binding's provenance is `acknowledged`: the robot's credential went to that coordinator before, from another installation, so it may live elsewhere too, and a binding of that provenance never takes a pending take or make (`TradeRecordRepository.recordPendingTake`). It needs no history of the key, which a reinstall loses.
+  /// The links that name the robot with that tag are marked as producing it (`produced_binding`) first, by a statement that marks them only while the robot has no binding; then the binding is written.
+  /// `true` when this call wrote the binding; `false` when the index was bound already, to whatever coordinator, and nothing was written. [coordinator] must be on the robot's network, and [tag] its hash, or nothing is written and it is a [P2pStorageFailure].
+  /// It returns only once the binding is on disk; a crash between the two statements leaves marked links without a binding, which change nothing until the next pass writes it: never a binding bound again without its mark.
+  @useResult
+  Future<Result<bool, P2pFailure>> restoreBinding(
+    RobotSlot robot,
+    CoordinatorIdentity coordinator,
+    WordsNoteCoordinator tag, {
+    required DateTime at,
+  });
+
+  /// Records, once, that the coordinator of [tag] answered `RobotUnknown` for [robot], on the links that name the robot with that tag and produced its binding: the binding is set aside (no more automatic reads, never a first contact, never a new trade). A binding not produced by a link is not touched.
+  @useResult
+  Future<Result<void, P2pFailure>> recordRobotUnknown(
+    RobotSlot robot,
+    WordsNoteCoordinator tag, {
+    required DateTime at,
+  });
+
+  /// Records, once, that the coordinator of [tag] showed [robot] without an active order, on the links that name the robot with that tag: a note this device writes no longer says its trade is in progress.
+  @useResult
+  Future<Result<void, P2pFailure>> recordSeenClosed(
+    RobotSlot robot,
+    WordsNoteCoordinator tag, {
+    required DateTime at,
+  });
 }
 
-/// One link of a note of the words as this device read it: the link, the identity tag its note gave its handle, or `null` when that note gave none it could read (no tag, or two contents for one handle), and whether this device recorded the robot seen without an active order (`words_note_links.closed_seen_at`, which the step that reads robots again sets; never in this step).
+/// One row of the links read, with what this device recorded of it: the network whose note gave it, the link, the identity tag its note gave the handle (`null` when none it could read), and whether it produced a binding, saw a `RobotUnknown` from that binding's coordinator, and saw the robot without an active order.
+@immutable
+final class StoredWordsNoteLink {
+  final RobosatsNetwork network;
+  final WordsNoteLink link;
+  final WordsNoteCoordinator? coordinator;
+
+  /// `produced_binding`: the link bound its robot again on this device.
+  final bool restored;
+
+  /// `robot_unknown_at` is set: the coordinator of the binding it produced answered `RobotUnknown`.
+  final bool setAside;
+
+  /// `closed_seen_at` is set: this device saw the robot without an active order.
+  final bool seenClosed;
+
+  const StoredWordsNoteLink(
+    this.network,
+    this.link,
+    this.coordinator, {
+    this.restored = false,
+    this.setAside = false,
+    this.seenClosed = false,
+  });
+
+  @override
+  bool operator ==(Object other) =>
+      other is StoredWordsNoteLink &&
+      other.network == network &&
+      other.link == link &&
+      other.coordinator == coordinator &&
+      other.restored == restored &&
+      other.setAside == setAside &&
+      other.seenClosed == seenClosed;
+
+  @override
+  int get hashCode =>
+      Object.hash(network, link, coordinator, restored, setAside, seenClosed);
+
+  @override
+  String toString() => 'StoredWordsNoteLink(•••)';
+}
+
+/// One link of a note of the words as this device read it: the link, the identity tag its note gave its handle, or `null` when that note gave none it could read (no tag, or two contents for one handle), and whether this device recorded the robot seen without an active order (`words_note_links.closed_seen_at`, set by the robot use cases' read, [WordsNoteRepository.recordSeenClosed]).
 @immutable
 final class WordsNoteLinkRead {
   final WordsNoteLink link;

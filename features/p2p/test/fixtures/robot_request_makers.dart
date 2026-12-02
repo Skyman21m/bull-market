@@ -10,6 +10,7 @@ import 'package:p2p/src/domain/coordinator_sessions_port.dart';
 import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/repositories/robot_binding_repository.dart';
 import 'package:p2p/src/domain/repositories/trade_record_repository.dart';
+import 'package:p2p/src/domain/repositories/words_note_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/robot_key_compute_port.dart';
 import 'package:p2p/src/domain/trade/trade_cancel.dart';
@@ -169,6 +170,9 @@ final acknowledgeInVariable = [
 /// A robot reserved for a new trade elsewhere than in the robot layer, torn off (#85).
 Object reserveByTearOff(TradeRecordRepository records) =>
     records.reserveForNewTrade;
+
+/// A binding written again from a link of the note of the words elsewhere than in `WordsNoteBindings`, torn off (#81).
+Object restoreByTearOff(WordsNoteRepository notes) => notes.restoreBinding;
 
 /// A pending take, of origin `takenHere`, written through a local function elsewhere than in the take use case.
 Object pendingTakeInClosure(

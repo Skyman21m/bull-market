@@ -1553,7 +1553,7 @@ abstract class P2pLocalizations {
   /// **'This robot\'s name is already taken on {coordinator}, so it cannot be created there. Use the next robot.'**
   String p2pRobotNicknameTaken(String coordinator);
 
-  /// A robot bound to the coordinator, which says it does not know it. Not in the RoboSats texts (design note of #29, § 2.3). With « Retry », which makes a new first contact to that coordinator.
+  /// A robot bound to the coordinator, which says it does not know it. Not in the RoboSats texts (design note of #29, § 2.3). With « Retry », which makes a new first contact to that coordinator, except for a robot bound again from the note of the words or that a link of it places at another coordinator (#81), where « Retry » only reads it back there. Also shown, with no request, for a binding bound again from the note and set aside after that coordinator said it does not know the robot.
   ///
   /// In en, this message translates to:
   /// **'{coordinator} does not know this robot yet.'**
@@ -1625,7 +1625,7 @@ abstract class P2pLocalizations {
   /// **'This phone could not make or check the keys of this robot. Check its date and time, then try again.'**
   String get p2pRobotKeyComputeFailed;
 
-  /// A request refused because the robot is bound to another coordinator. Not in the RoboSats texts, nor in the design note of #29: the panel never offers it, and shows where the robot lives instead.
+  /// A request refused because the robot is bound to another coordinator. Not in the RoboSats texts, nor in the design note of #29. Also the panel's line for a robot that a link of the note of the words names without binding it (#81: a conflict, a coordinator without a valid identity, a binding still to be written), with no « Select Host ».
   ///
   /// In en, this message translates to:
   /// **'This robot lives on another coordinator. Nothing was sent.'**

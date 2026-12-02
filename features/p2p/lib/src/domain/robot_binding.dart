@@ -1,6 +1,7 @@
 import 'package:meta/meta.dart';
 import 'package:primitives/primitives.dart';
-import 'package:robosats/robosats.dart' show Coordinator, RobosatsNetwork;
+import 'package:robosats/robosats.dart'
+    show Coordinator, RobosatsNetwork, WordsNoteCoordinator;
 
 import 'garage_key_fingerprint.dart';
 import 'p2p_failure.dart';
@@ -221,11 +222,23 @@ final class RobotStanding {
   /// The history of the robot's key on [network].
   final GarageKeyHistory history;
 
+  /// What the links of the note of the words read say of the robot (#81): [RobotWithoutLink] when none names it.
+  final RobotNoteLinks noteLinks;
+
   const RobotStanding({
     required this.network,
     required this.binding,
     required this.history,
+    this.noteLinks = const RobotWithoutLink(),
   });
+
+  /// This standing with what the links read say of the robot.
+  RobotStanding withNoteLinks(RobotNoteLinks links) => RobotStanding(
+    network: network,
+    binding: binding,
+    history: history,
+    noteLinks: links,
+  );
 
   /// Whether the user must acknowledge the history of the robot's key before the robot can be bound: it has no binding, and its key is neither recorded as drawn here nor acknowledged on [network].
   bool get needsAcknowledgement =>
@@ -242,12 +255,171 @@ final class RobotStanding {
       other is RobotStanding &&
       other.network == network &&
       other.binding == binding &&
-      other.history == history;
+      other.history == history &&
+      other.noteLinks == noteLinks;
 
   @override
-  int get hashCode => Object.hash(network, binding, history);
+  int get hashCode => Object.hash(network, binding, history, noteLinks);
 
   @override
   String toString() =>
       'RobotStanding(${network.name}, ${binding ?? 'unbound'}, ${history.name})';
+}
+
+/// What the links of the note of the words read on this device say of one robot of its keys (#81, design note `docs/design/garage-key-from-the-words.md` § 4, « What a link does on a device »), as `WordsNoteLinks.linksOf` decides it: whether a link binds it again, and why not.
+///
+/// It holds no key, fingerprint or token: an alias, a coordinator as the federation list gives it, a network or an identity the list gave, and marks.
+sealed class RobotNoteLinks {
+  const RobotNoteLinks();
+
+  /// Whether a link names the robot, whatever it says: such a robot is in use, and no new trade ever takes it.
+  bool get named => true;
+
+  @override
+  String toString() => '$runtimeType';
+}
+
+/// No link read names the robot.
+final class RobotWithoutLink extends RobotNoteLinks {
+  const RobotWithoutLink();
+
+  @override
+  bool get named => false;
+
+  @override
+  bool operator ==(Object other) => other is RobotWithoutLink;
+
+  @override
+  int get hashCode => (RobotWithoutLink).hashCode;
+}
+
+/// The links of an unbound robot name it with two handles: no binding, and no read of the app's own accord.
+final class RobotLinksInConflict extends RobotNoteLinks {
+  const RobotLinksInConflict();
+
+  @override
+  bool operator ==(Object other) => other is RobotLinksInConflict;
+
+  @override
+  int get hashCode => (RobotLinksInConflict).hashCode;
+}
+
+/// The handle of the link of an unbound robot has no valid identity tag in a note that gave it, or two notes gave it two identities, so that it names nobody: no binding, and the robot is never looked up elsewhere.
+final class RobotLinkWithoutIdentity extends RobotNoteLinks {
+  const RobotLinkWithoutIdentity();
+
+  @override
+  bool operator ==(Object other) => other is RobotLinkWithoutIdentity;
+
+  @override
+  int get hashCode => (RobotLinkWithoutIdentity).hashCode;
+}
+
+/// The link of an unbound robot names an alias the embedded list no longer has, or that has no onion address on the link's network: no binding, and the robot is never looked up elsewhere.
+final class RobotLinkCoordinatorGone extends RobotNoteLinks {
+  /// The alias the link's tag gives.
+  final String alias;
+
+  const RobotLinkCoordinatorGone(this.alias);
+
+  @override
+  bool operator ==(Object other) =>
+      other is RobotLinkCoordinatorGone && other.alias == alias;
+
+  @override
+  int get hashCode => alias.hashCode;
+}
+
+/// The link of an unbound robot names an alias the embedded list now gives an identity of another full hash (another server, node or Nostr key): no binding, no automatic read; the robot is shown as on a device that kept its records, its coordinator « changed ».
+final class RobotLinkCoordinatorChanged extends RobotNoteLinks {
+  final String alias;
+
+  /// The coordinator of that alias as the list gives it now.
+  final Coordinator listed;
+
+  const RobotLinkCoordinatorChanged(this.alias, this.listed);
+
+  @override
+  bool operator ==(Object other) =>
+      other is RobotLinkCoordinatorChanged &&
+      other.alias == alias &&
+      other.listed.shortAlias == listed.shortAlias;
+
+  @override
+  int get hashCode => alias.hashCode;
+}
+
+/// The link of an unbound robot names a coordinator of the other network than its key's: no binding from this network's keys.
+final class RobotLinkOnOtherNetwork extends RobotNoteLinks {
+  /// The network of the coordinator the link names.
+  final RobosatsNetwork network;
+
+  const RobotLinkOnOtherNetwork(this.network);
+
+  @override
+  bool operator ==(Object other) =>
+      other is RobotLinkOnOtherNetwork && other.network == network;
+
+  @override
+  int get hashCode => network.hashCode;
+}
+
+/// The links of an unbound robot name one coordinator of the embedded list, with the very identity the binding recorded: the robot is bound again to [identity], before any request.
+final class RobotLinkToBind extends RobotNoteLinks {
+  final CoordinatorIdentity identity;
+
+  /// The tag of [identity] the links carry.
+  final WordsNoteCoordinator tag;
+
+  const RobotLinkToBind(this.identity, this.tag);
+
+  @override
+  bool operator ==(Object other) =>
+      other is RobotLinkToBind &&
+      other.identity == identity &&
+      other.tag == tag;
+
+  @override
+  int get hashCode => Object.hash(identity, tag);
+}
+
+/// The robot is bound, and links name it with the identity of its binding, or with another one ([others]): its binding stays what it is, as every binding does.
+final class RobotLinkBound extends RobotNoteLinks {
+  /// A link with the binding's identity produced the binding: it was bound again from a note.
+  final bool restored;
+
+  /// That binding's coordinator answered `RobotUnknown`: it is set aside, with no more automatic reads and never a first contact.
+  final bool setAside;
+
+  /// A link with the binding's identity says its trade is in progress.
+  final bool open;
+
+  /// This device saw the robot without an active order.
+  final bool seenClosed;
+
+  /// A link names the robot with another handle or identity than its binding's.
+  final bool others;
+
+  const RobotLinkBound({
+    required this.restored,
+    required this.setAside,
+    required this.open,
+    required this.seenClosed,
+    required this.others,
+  });
+
+  /// Whether the robot is read at its coordinator in the background: bound again from a note, marked in progress, not seen without an active order and not set aside.
+  bool get readInBackground => restored && open && !seenClosed && !setAside;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RobotLinkBound &&
+      other.restored == restored &&
+      other.setAside == setAside &&
+      other.open == open &&
+      other.seenClosed == seenClosed &&
+      other.others == others;
+
+  @override
+  int get hashCode => Object.hash(restored, setAside, open, seenClosed, others);
 }

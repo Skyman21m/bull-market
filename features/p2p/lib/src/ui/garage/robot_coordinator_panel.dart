@@ -231,6 +231,8 @@ class _WithoutCoordinator extends StatelessWidget {
     final l10n = P2pLocalizations.of(context);
     final attempt = state.lastAttempt;
     final acknowledgementFailure = state.acknowledgementFailure;
+    // A robot a link of the note of the words names lives on a coordinator already (#81): said with the text of a robot bound elsewhere, and no « Select Host ».
+    if (state.namedByNote) return _Line(l10n.p2pRobotBoundElsewhere);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

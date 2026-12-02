@@ -61,15 +61,19 @@ final class RobotWithoutCoordinator extends RobotCoordinatorState {
   /// Why the acknowledgement the user just gave could not be recorded, when it could not: nothing was recorded or sent, and « Select Host » asks it again.
   final P2pFailure? acknowledgementFailure;
 
+  /// Whether a link of the note of the words read names the robot without binding it (#81, design note § 4: a conflict, a handle without a valid identity, or a binding still to be written): the robot lives on a coordinator already, so the panel says so with the text of a robot bound elsewhere, offers no « Select Host », and it is sent nowhere from here.
+  final bool namedByNote;
+
   const RobotWithoutCoordinator({
     required this.needsAcknowledgement,
     required this.tor,
     this.lastAttempt,
     this.acknowledgementFailure,
+    this.namedByNote = false,
   });
 
-  /// Whether « Select Host » may be pressed now: Tor is ready; for a key whose history needs the acknowledgement, it asks that first.
-  bool get maySelectHost => tor == TorWait.ready;
+  /// Whether « Select Host » may be pressed now: Tor is ready, and no link of the note of the words names the robot; for a key whose history needs the acknowledgement, it asks that first.
+  bool get maySelectHost => tor == TorWait.ready && !namedByNote;
 
   /// Whether the robot may be given a coordinator now, from the sheet of « Select Host »: Tor is ready, and the key's history needs no acknowledgement.
   bool get mayChooseHost => maySelectHost && !needsAcknowledgement;
@@ -80,6 +84,7 @@ final class RobotWithoutCoordinator extends RobotCoordinatorState {
     tor: tor,
     lastAttempt: lastAttempt,
     acknowledgementFailure: acknowledgementFailure,
+    namedByNote: namedByNote,
   );
 
   /// This state with the acknowledgement refused by [failure]: still needed, nothing recorded.
@@ -89,6 +94,7 @@ final class RobotWithoutCoordinator extends RobotCoordinatorState {
         tor: tor,
         lastAttempt: lastAttempt,
         acknowledgementFailure: failure,
+        namedByNote: namedByNote,
       );
 }
 
