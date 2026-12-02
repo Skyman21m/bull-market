@@ -13,9 +13,12 @@ import 'package:p2p/src/data/p2p_database.dart';
 import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
+import 'package:p2p/src/domain/usecases/import_garage_key_usecase.dart';
 import 'package:p2p/src/presentation/garage_cubit.dart';
 import 'package:p2p/src/presentation/garage_state.dart';
+import 'package:p2p/src/presentation/robot_coordinator_cubit.dart';
 import 'package:p2p/src/ui/garage/garage_profile.dart';
+import 'package:p2p/src/ui/garage/robot_coordinator_panel.dart';
 import 'package:p2p/testing.dart';
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart';
@@ -327,6 +330,233 @@ void main() {
       expect(received().keys, unorderedEquals(['temple', 'lake']));
       expect(received()['temple'], everyElement('robot 0'));
       expect(received()['lake'], everyElement('robot 1'));
+      expect(robots.firstContacts, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 61));
+    },
+  );
+
+  testWidgets(
+    'the Garage opened at once, while the note is read: « Select Host » waits for the note and sends nothing to the coordinator chosen; the panel follows the binding; the external key imported after the reading is bound at once, with no relay read',
+    (tester) async {
+      tester.view
+        ..physicalSize = const Size(390 * 3, 2600 * 3)
+        ..devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(_privacyChannel, (call) async => true);
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(_privacyChannel, null),
+      );
+      FakeSecureStoragePlatform().install();
+      final now = DateTime.utc(2026, 12, 2, 12);
+      final words = TestWordsPort(noteKey: true);
+      final relays = FakeNoteRelays();
+      final noteRelays = nostrRelaysOfNetwork(Federation.robosats, _net);
+      Coordinator coordinator(String alias) =>
+          Federation.robosats.byAlias(alias) ?? (throw StateError(alias));
+      WordsNoteCoordinator tagOf(String alias) {
+        final identity =
+            CoordinatorIdentity.of(coordinator(alias), _net) ??
+            (throw StateError('a coordinator without an onion address'));
+        return WordsNoteCoordinator.ofIdentity(
+          network: _net,
+          alias: identity.alias,
+          onion: identity.onion,
+          nodeKeys: identity.nodeKeys,
+          nostrKey: identity.nostrKey,
+        );
+      }
+
+      // The external key: the public example « abandon ×11 about », key 0 of testnet, pasted into the mainnet slot after the reinstall (never a wallet's).
+      final externalKey = NetworkGarageKey(
+        _net,
+        switch (GarageKey.parse(abandonTestnet0)) {
+          Ok(:final value) => value,
+          Err(:final failure) => throw StateError('$failure'),
+        },
+      );
+      final externalFingerprint = switch (externalKey.fingerprint) {
+        Ok(:final value) => value,
+        Err(:final failure) => throw StateError('$failure'),
+      };
+      await tester.runAsync(() async {
+        await words.precompute([(_net, 0)], noteKeys: [_net]);
+        final material = switch (await words.wordsNoteKey(_net)) {
+          Ok(:final value) => value,
+          Err(:final failure) => throw StateError('$failure'),
+        };
+        final note = WordsNote.compose(
+          WordsNoteKeys.fromNoteKey(material.bytes),
+          WordsNoteContent(
+            index: 0,
+            coordinators: [tagOf('temple'), tagOf('bazaar')],
+            links: [
+              WordsNoteLink.internal(0, 0, tagOf('temple'), open: true),
+              WordsNoteLink.external(
+                externalFingerprint.hex,
+                3,
+                tagOf('bazaar'),
+              ),
+            ],
+          ),
+          now: now.subtract(const Duration(days: 2)),
+          random: Random(6),
+        );
+        for (final relay in noteRelays) {
+          relays.on(relay).add(eventOf(note));
+          // Over Tor, a relay answers after some seconds.
+          relays.answers[relay] = (stored, filters) async {
+            await Future<void>.delayed(const Duration(seconds: 15));
+            return NostrRelayRead(
+              events: FakeNoteRelays.matching(stored, filters),
+              complete: true,
+              label: 'answered',
+            );
+          };
+        }
+      });
+
+      final transport = _Coordinators();
+      final pairs = <RobotHashId, RobotPgpKey>{};
+      final vault = Secrets(scratchDirectory: () async => '.').garageKeys();
+      final locator = GetIt.asNewInstance();
+      addTearDown(locator.reset);
+      setUpP2pForTesting(
+        locator,
+        transport: transport,
+        torStates: () => Stream.value(P2pTorState.ready),
+        clock: () => now,
+        garageKeys: vault,
+        derivedGarageKeys: words,
+        robotKeys: PairsByRobot(pairs),
+        noteRelays: relays,
+        noteCompute: InlineNoteCompute(),
+      );
+      final database = locator<P2pDatabase>();
+      expect(
+        await _wait(tester, () => locator<GarageKeyRepository>().keyring(_net)),
+        isA<Ok<Object?, Failure>>(),
+      );
+      final key0 = switch (await _wait(
+        tester,
+        () => locator<GarageKeyRepository>().derived(_net, 0),
+      )) {
+        Ok(:final value) => value,
+        Err(:final failure) => throw StateError('$failure'),
+      };
+      NetworkRobot robotOf(NetworkGarageKey key, int index) =>
+          switch (key.firstUsableRobot(index)) {
+            Ok(:final value) when value.accountIndex == index => value,
+            _ => throw StateError('no robot $index'),
+          };
+      final inProgress = robotOf(key0, 0);
+      final ofExternal = robotOf(externalKey, 3);
+      final robots = FakeRobotCoordinators([
+        for (var i = 0; i < 4; i++) robotOf(key0, i).identity,
+        for (var i = 0; i < 4; i++) robotOf(externalKey, i).identity,
+      ]);
+      await tester.runAsync(() async {
+        for (final (robot, alias, fields) in [
+          (inProgress, 'temple', {'active_order_id': 4242}),
+          (ofExternal, 'bazaar', {'last_order_id': 99}),
+        ]) {
+          final pair = pairOf(robot.identity);
+          pairs[robot.identity.hashId] = pair;
+          robots.keepFor(robot.identity, alias, _net, pair);
+          robots.fields[robot.identity.sessionKey] = fields;
+        }
+      });
+      transport.robots = robots;
+      final byHost = {
+        for (final listed in Federation.robosats.on(_net))
+          FakeRobotCoordinators.hostOf(listed.shortAlias, _net):
+              listed.shortAlias,
+      };
+      Set<String> coordinatorsReached() => {
+        for (final (host, _) in transport.robotRequests) byHost[host] ?? host,
+      };
+      Future<List<(int, String)>> bindings() async => [
+        for (final row in await _wait(
+          tester,
+          () => database
+              .customSelect(
+                'SELECT robot_index, coordinator_alias FROM robot_bindings '
+                'ORDER BY coordinator_alias',
+              )
+              .get(),
+        ))
+          (row.read<int>('robot_index'), row.read<String>('coordinator_alias')),
+      ];
+      Future<void> pumpFor(Duration duration) async {
+        final steps = duration.inMilliseconds ~/ 100;
+        for (var i = 0; i < steps; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      // The tab, then the Garage at once: the relays have not answered yet.
+      final router = GoRouter(
+        initialLocation: P2pFeature.path,
+        routes: [const P2pFeature().route(locator, network: (_) => _net)],
+      );
+      await tester.pumpWidget(routerHarness(router));
+      await pumpFor(const Duration(seconds: 1));
+      await tester.tap(find.text('Garage'));
+      await pumpFor(const Duration(seconds: 3));
+      int shown() => switch (BlocProvider.of<GarageCubit>(
+        tester.element(find.byType(GarageProfile, skipOffstage: false)),
+      ).state) {
+        GarageWithKey(:final robot) => robot.index,
+        final other => throw StateError('$other'),
+      };
+      expect(shown(), 0);
+      // While the note is read, robot 0 says what the device knows: nothing yet.
+      expect(find.text('No coordinator knows this robot yet.'), findsOneWidget);
+      // « Select Host », lake, « Continue »: the put waits for the note.
+      final panel = BlocProvider.of<RobotCoordinatorCubit>(
+        tester.element(find.byType(RobotCoordinatorPanel)),
+      );
+      unawaited(panel.putOn(coordinator('lake')));
+      await pumpFor(const Duration(seconds: 2));
+      expect(find.text('Building your robot!'), findsOneWidget);
+      expect(transport.robotRequests, isEmpty);
+      // The relays answer at 15 s: robot 0 is temple's.
+      await pumpFor(const Duration(seconds: 14));
+      await pumpFor(const Duration(seconds: 2));
+      expect(await bindings(), [(0, 'temple')]);
+      expect(coordinatorsReached(), isNot(contains('lake')));
+      expect(robots.firstContacts, isEmpty);
+      // What the panel says then (printed for the report): that the robot lives at another coordinator, or, once the pass bound it and the panel read it there, its order.
+      final elsewhere = find
+          .text('This robot lives on another coordinator. Nothing was sent.')
+          .evaluate()
+          .isNotEmpty;
+      final active = find.text('Active order #4242').evaluate().isNotEmpty;
+      debugPrint('notemotsb2 panel after the note: elsewhere $elsewhere, active $active');
+      expect(elsewhere || active, isTrue);
+      expect(find.text('Building your robot!'), findsNothing);
+
+      // The external key imported after the reading, as after a reinstall: its robot 3 is bound at once to bazaar, no relay read again.
+      final reads = relays.reads.length;
+      expect(
+        await _wait(
+          tester,
+          () => locator<ImportGarageKeyUsecase>().execute(
+            _net,
+            text: abandonTestnet0,
+          ),
+        ),
+        isA<Ok<Object?, Failure>>(),
+      );
+      await pumpFor(const Duration(seconds: 2));
+      expect(await bindings(), [(3, 'bazaar'), (0, 'temple')]);
+      expect(relays.reads.length, reads);
+
+      // The background read of robot 0, at temple only; nothing ever reached lake or created a robot.
+      await pumpFor(const Duration(seconds: 45));
+      expect(coordinatorsReached(), {'temple'});
       expect(robots.firstContacts, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 61));

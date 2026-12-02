@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
@@ -10,6 +11,7 @@ import 'package:p2p/src/data/words_note_repository_impl.dart';
 import 'package:p2p/src/domain/garage_key_fingerprint.dart';
 import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/p2p_failure.dart';
+import 'package:p2p/src/domain/p2p_tor_state.dart';
 import 'package:p2p/src/domain/repositories/words_note_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/robot_request_limiter.dart';
@@ -30,6 +32,7 @@ import 'package:test/test.dart';
 
 import 'support/note_relays.dart';
 import 'support/robot_coordinators.dart';
+import 'support/words_note_device.dart';
 
 /// What the links of the note of the words do on a device (#81, design note `docs/design/garage-key-from-the-words.md` § 4, « What a link does on a device », the second half of step 5), on the feature's real database, repositories and robot use cases, against coordinators played in memory (`FakeRobotCoordinators`, never a real one) whose requests are counted per coordinator and robot: the four cases a link binds nothing in, the binding written again before any request, `RobotUnknown` and the binding set aside, a robot seen without an active order, keys the device has or not, two devices on the same words, and the robot of a link never taken by a new trade.
 ///
@@ -92,7 +95,7 @@ void main() {
 
   late FakeRobotCoordinators coordinators;
   late FakeNoteRelays relays;
-  final devices = <_Device>[];
+  final devices = <WordsNoteDevice>[];
 
   setUp(() {
     coordinators = FakeRobotCoordinators([
@@ -141,9 +144,15 @@ void main() {
     coordinators.fields[robot.identity.sessionKey] = fields;
   }
 
-  _Device device({Future<void> Function(Duration)? delay}) {
-    final made = _Device(
-      P2pDatabase.forTesting(NativeDatabase.memory()),
+  WordsNoteDevice device({
+    Future<void> Function(Duration)? delay,
+    Future<void> Function(RobosatsNetwork)? noteRead,
+    Stream<P2pTorReport> Function()? torReports,
+    P2pDatabase? database,
+    bool close = true,
+  }) {
+    final made = WordsNoteDevice(
+      database ?? P2pDatabase.forTesting(NativeDatabase.memory()),
       coordinators,
       relays,
       pairs,
@@ -152,10 +161,39 @@ void main() {
       internalKey: internalKey,
       externalKey: externalKey,
       delay: delay,
+      noteRead: noteRead,
+      torReports: torReports,
     );
-    devices.add(made);
+    if (close) devices.add(made);
     return made;
   }
+
+  Matcher refusedAsElsewhere() => isA<Err<Object?, P2pFailure>>().having(
+    (err) => err.failure,
+    'failure',
+    isA<RobotBoundToAnotherCoordinatorFailure>(),
+  );
+  Matcher answeredUnknown() =>
+      isA<Ok<Result<Object?, CoordinatorFailure>, P2pFailure>>().having(
+        (ok) => ok.value,
+        'answer',
+        isA<Err<Object?, CoordinatorFailure>>().having(
+          (err) => err.failure,
+          'failure',
+          isA<RobotUnknown>(),
+        ),
+      );
+
+  /// A note of [links] at the coordinators of [tags], as the first installation wrote it.
+  String noteOfLinks(List<WordsNoteLink> links, List<WordsNoteCoordinator> tags) =>
+      eventOf(
+        WordsNote.compose(
+          keysOfWords(),
+          WordsNoteContent(index: 0, coordinators: tags, links: links),
+          now: now.subtract(const Duration(days: 1)),
+          random: Random(links.length),
+        ),
+      );
 
   WordsNoteLinkRead linkRead(
     String key,
@@ -527,8 +565,269 @@ void main() {
       expect(received()['temple'] ?? const [], everyElement('i0'));
     },
   );
-}
 
+  group('the guards of the review of PR 342', () {
+    test(
+      '« Select Host » while the note is read waits for it, and sends nothing to the coordinator chosen when the note places the robot elsewhere (P6)',
+      () async {
+        final note = Completer<void>();
+        final phone = await device(noteRead: (_) => note.future).withInternalKey();
+        // The user's put of robot 0 at lake, while the note is still being read.
+        final put = phone.put.execute(robotAt(0), coordinator('lake'));
+        await pumpEventQueue();
+        expect(received(), isEmpty);
+        // The note arrives: robot 0 at temple, bound again.
+        await phone.recordLinks([linkRead('0', 0, tag('temple'), open: true)]);
+        await phone.bindings.linksRead(network);
+        note.complete();
+        expect(await put, refusedAsElsewhere());
+        expect(coordinators.firstContacts, isEmpty);
+        expect(received(), isEmpty);
+        expect(await phone.bindingRows(), [(0, 'temple', 'acknowledged')]);
+      },
+    );
+
+    test(
+      'a link recorded between the put\'s look at the links and the binding still stops the first contact: the statement that binds refuses it (U5)',
+      () async {
+        final phone = await device().withInternalKey();
+        expect(
+          await phone.bindingsRepository.recordGeneratedKey(network, internal),
+          isA<Ok<Object?, Failure>>(),
+        );
+        // A put that does not look at the links stands for the one whose look came before the link was recorded.
+        final blind = PutRobotOnCoordinatorUsecase(
+          phone.fetch,
+          phone.bindingsRepository,
+          phone.limiter,
+        );
+        await phone.recordLinks([
+          linkRead('0', 3, tag('temple')),
+          linkRead('0', 3, tag('lake')),
+        ]);
+        expect(
+          await blind.execute(robotAt(3), coordinator('lake')),
+          refusedAsElsewhere(),
+        );
+        expect(received(), isEmpty);
+        expect(await phone.bindingRows(), isEmpty);
+        // Robot 1, which no link names, goes: the guard is the links', not the put's.
+        expect(
+          await blind.execute(robotAt(1), coordinator('lake')),
+          isA<Ok<Object?, P2pFailure>>(),
+        );
+        expect(received(), {
+          'lake': ['i1'],
+        });
+      },
+    );
+
+    test(
+      'a robot bound here that a link places at another coordinator never gets a first contact: « Retry » reads it back only',
+      () async {
+        final phone = await device().withInternalKey();
+        // Reserved here at temple, its first request never sent; a note of another phone places it at lake, in progress.
+        await phone.reserve(robotAt(5), identityOf('temple'));
+        await phone.recordLinks([linkRead('0', 5, tag('lake'), open: true)]);
+        await phone.bindings.linksRead(network);
+        await phone.bindings.backgroundReads();
+        expect(
+          await phone.put.execute(robotAt(5), coordinator('temple')),
+          answeredUnknown(),
+        );
+        expect(coordinators.firstContacts, isEmpty);
+        expect(received(), {
+          'temple': ['i5'],
+        });
+      },
+    );
+
+    test(
+      'a link of the other network only, at a coordinator that changed: the put of the unbound robot is refused, nothing sent',
+      () async {
+        final phone = await device().withInternalKey();
+        final temple = CoordinatorIdentity.of(
+          coordinator('temple'),
+          RobosatsNetwork.testnet,
+        );
+        if (temple == null) fail('no testnet temple');
+        final changed = CoordinatorIdentity(
+          network: RobosatsNetwork.testnet,
+          alias: 'temple',
+          onion: 'http://${'b' * 56}.onion',
+          nodeKeys: temple.nodeKeys,
+          nostrKey: temple.nostrKey,
+        );
+        expect(
+          await phone.notes.recordLinks(RobosatsNetwork.testnet, [
+            linkRead('x${internal.hex.substring(0, 16)}', 6, tagOf(changed)),
+          ]),
+          isA<Ok<Object?, Failure>>(),
+        );
+        for (final alias in ['temple', 'lake']) {
+          expect(
+            await phone.put.execute(robotAt(6), coordinator(alias)),
+            refusedAsElsewhere(),
+          );
+        }
+        expect(received(), isEmpty);
+        expect(await phone.inUse(internal), contains(6));
+      },
+    );
+
+    test(
+      'a crash between the two writes of a binding bound again leaves no binding without its mark: after the restart, no first contact',
+      () async {
+        final crash = _CrashBetweenRestoreWrites();
+        final database = P2pDatabase.forTesting(
+          NativeDatabase.memory().interceptWith(crash),
+        );
+        final first = await device(database: database).withInternalKey();
+        await first.recordLinks([linkRead('0', 0, tag('temple'), open: true)]);
+        await first.bindings.linksRead(network);
+        expect(crash.crashed, isTrue);
+        // The restart: the same book, new objects, a new run.
+        final second = device(database: database, close: false);
+        await second.bindings.linksRead(network);
+        await second.bindings.backgroundReads();
+        expect(await second.bindingRows(), [(0, 'temple', 'acknowledged')]);
+        expect(
+          await second.put.execute(robotAt(0), coordinator('temple')),
+          answeredUnknown(),
+        );
+        expect(coordinators.firstContacts, isEmpty);
+        expect(received().keys, ['temple']);
+      },
+    );
+
+    test(
+      'a note that comes while the links of the majority are written is recorded before a new trade goes (U6)',
+      () async {
+        final phone = await device().withInternalKey();
+        final relaysOfNet = nostrRelaysOfNetwork(Federation.robosats, network);
+        final early = noteOfLinks([
+          WordsNoteLink.internal(0, 1, tag('lake')),
+        ], [tag('lake')]);
+        final late = noteOfLinks([
+          WordsNoteLink.internal(0, 0, tag('temple'), open: true),
+        ], [tag('temple')]);
+        final fifth = Completer<void>();
+        final last = Completer<void>();
+        for (final (i, relay) in relaysOfNet.indexed) {
+          relays.on(relay).add(i < 4 ? early : late);
+          if (i >= 4) {
+            relays.answers[relay] = (stored, filters) async {
+              await (i == 4 ? fifth.future : last.future);
+              return NostrRelayRead(
+                events: FakeNoteRelays.matching(stored, filters),
+                complete: true,
+                label: 'answered',
+              );
+            };
+          }
+        }
+        final gated = _GatedNotes(phone.notes);
+        final sync = WordsNoteSync(
+          relays: relays,
+          compute: InlineNoteCompute(),
+          keys: TestWordsNoteKeys(keysOfWords),
+          notes: gated,
+          bindings: phone.records.noteBindingsOf,
+          activated: phone.book.activatedKeys,
+          activateUpTo: (network, index) async => const Ok(0),
+          federation: Federation.robosats,
+          clock: () => now,
+          readDeadline: const Duration(seconds: 5),
+          relayReadLimit: const Duration(seconds: 2),
+          newTradeWait: const Duration(seconds: 5),
+        );
+        final trade = sync.beforeNewTrade(network);
+        // Four relays answered: the links of their notes are being written.
+        await gated.entered.future;
+        // The fifth relay's note comes meanwhile.
+        fifth.complete();
+        await pumpEventQueue();
+        gated.gate.complete();
+        await trade;
+        expect(await phone.inUse(internal), containsAll([0, 1]));
+        expect(await phone.reserved(robotAt(0), identityOf('lake')), isFalse);
+        last.complete();
+        await sync.readingEnded(network);
+      },
+    );
+
+    test(
+      'the external key imported after the note was read: its links act at once, with no relay read',
+      () async {
+        final phone = await device().withInternalKey();
+        phone.externalStored = false;
+        await phone.recordLinks([
+          linkRead('x${external.hex.substring(0, 16)}', 1, tag('bazaar')),
+        ]);
+        await phone.bindings.linksRead(network);
+        expect(await phone.bindingRows(), isEmpty);
+        phone.externalStored = true;
+        final pass = phone.bindings.passes.first;
+        phone.bindings.keysChanged(network);
+        expect(await pass, network);
+        expect(await phone.bindingRows(), [(1, 'bazaar', 'acknowledged')]);
+        expect(relays.reads, isEmpty);
+      },
+    );
+
+    test(
+      'Tor not ready: the bindings are written at once, and the background reads wait for Tor',
+      () async {
+        final tor = StreamController<P2pTorReport>.broadcast();
+        addTearDown(tor.close);
+        final phone = await device(torReports: () => tor.stream).withInternalKey();
+        keptBy(robotAt(2), 'temple', {'active_order_id': 88});
+        await phone.recordLinks([linkRead('0', 2, tag('temple'), open: true)]);
+        await phone.bindings.linksRead(network);
+        expect(await phone.bindingRows(), [(2, 'temple', 'acknowledged')]);
+        await pumpEventQueue();
+        tor.add(const P2pTorReport(P2pTorState.connecting));
+        await pumpEventQueue();
+        expect(received(), isEmpty);
+        tor.add(const P2pTorReport(P2pTorState.ready));
+        await phone.bindings.backgroundReads();
+        expect(received(), {
+          'temple': ['i2'],
+        });
+      },
+    );
+
+    test(
+      'Tor not ready when the note would be read: the links already kept act all the same, from the book alone',
+      () async {
+        final phone = await device().withInternalKey();
+        await phone.recordLinks([linkRead('0', 0, tag('temple'))]);
+        final sync = WordsNoteSync(
+          relays: relays,
+          compute: InlineNoteCompute(),
+          keys: TestWordsNoteKeys(keysOfWords),
+          notes: phone.notes,
+          bindings: phone.records.noteBindingsOf,
+          activated: phone.book.activatedKeys,
+          activateUpTo: (network, index) async => const Ok(0),
+          linksRead: phone.bindings.linksRead,
+          federation: Federation.robosats,
+          clock: () => now,
+          torReports: () => const Stream<P2pTorReport>.empty(),
+          readDeadline: const Duration(seconds: 5),
+          relayReadLimit: const Duration(seconds: 2),
+          newTradeWait: const Duration(seconds: 5),
+        );
+        final pass = phone.bindings.passes.first;
+        sync.opened(network);
+        await pass;
+        expect(relays.reads, isEmpty);
+        expect(await phone.bindingRows(), [(0, 'temple', 'acknowledged')]);
+        await sync.readingEnded(network);
+      },
+    );
+  });
+}
 /// The robots the note [event] links.
 Set<int> _robotsOf(String event, WordsNoteKeys keys) =>
     switch (WordsNote.read(keys, event)) {
@@ -536,231 +835,146 @@ Set<int> _robotsOf(String event, WordsNoteKeys keys) =>
       Err(:final failure) => throw StateError('$failure'),
     };
 
-/// One device: its book, its repositories, its robot use cases and what the links do, over coordinators and relays shared with the other devices of the test.
-final class _Device {
-  final P2pDatabase database;
-  final FakeRobotCoordinators coordinators;
-  final FakeNoteRelays relays;
-  final WordsNoteKeys Function() keys;
-  final DateTime Function() now;
-  final NetworkGarageKey internalKey;
-  final NetworkGarageKey externalKey;
-  final RobotRequestLimiter limiter = RobotRequestLimiter(
-    elapsed: () => Duration.zero,
-    delay: (_) => Future<void>.value(),
-    random: () => 0.5,
-  );
-  late final RobotBindingRepositoryImpl bindingsRepository;
-  late final TradeRecordRepositoryImpl records;
-  late final WordsNoteRepositoryImpl notes;
-  late final GarageKeyBookRepositoryImpl book;
-  late final ReadRobotOnCoordinatorUsecase read;
-  late final PutRobotOnCoordinatorUsecase put;
-  late final ReadRobotStandingUsecase standing;
-  late final WordsNoteBindings bindings;
-  final List<Future<void>> _waits = [];
 
-  _Device(
-    this.database,
-    this.coordinators,
-    this.relays,
-    Map<RobotHashId, RobotPgpKey> pairs,
-    this.keys, {
-    required this.now,
-    required this.internalKey,
-    required this.externalKey,
-    Future<void> Function(Duration)? delay,
-  }) {
-    bindingsRepository = RobotBindingRepositoryImpl(database, clock: now);
-    records = TradeRecordRepositoryImpl(database, clock: now);
-    notes = WordsNoteRepositoryImpl(database);
-    book = GarageKeyBookRepositoryImpl(database, clock: now);
-    final fetch = FetchRobotUsecase(
-      CoordinatorClient(coordinators, clock: now),
-      bindingsRepository,
-      PairsByRobot(pairs),
-    );
-    read = ReadRobotOnCoordinatorUsecase(
-      fetch,
-      bindingsRepository,
-      limiter,
-      Federation.robosats,
-      notes: notes,
-      clock: now,
-    );
-    put = PutRobotOnCoordinatorUsecase(
-      fetch,
-      bindingsRepository,
-      limiter,
-      notes: notes,
-      clock: now,
-    );
-    standing = ReadRobotStandingUsecase(bindingsRepository, notes: notes);
-    bindings = WordsNoteBindings(
-      notes: notes,
-      activated: book.activatedKeys,
-      external: (network) async => Ok(
-        network == RobosatsNetwork.mainnet ? _fingerprint(externalKey) : null,
-      ),
-      bindings: records.noteBindingsOf,
-      robotOf: (slot) async {
-        for (final key in [internalKey, externalKey]) {
-          if (_fingerprint(key) == slot.keyFingerprint) {
-            return key.firstUsableRobot(slot.accountIndex);
-          }
-        }
-        return const Err(TradeKeyMissingFailure());
-      },
-      read: read,
-      release: ReleaseRobotUsecase(
-        limiter,
-        CloseRobotSessionsUsecase(RecordingSessions()),
-      ),
-      federation: Federation.robosats,
-      clock: now,
-      delay: delay ?? (_) => Future<void>.value(),
-      random: () => 0,
-    );
-  }
+/// Throws at the second of the two writes of a binding bound again from a link (the mark of its links, and the binding), whichever comes second, once: a crash between them.
+final class _CrashBetweenRestoreWrites extends QueryInterceptor {
+  int _seen = 0;
+  bool crashed = false;
 
-  static GarageKeyFingerprint _fingerprint(NetworkGarageKey key) =>
-      switch (key.fingerprint) {
-        Ok(:final value) => value,
-        Err(:final failure) => throw StateError('$failure'),
-      };
+  bool _ofRestore(String statement) =>
+      statement.startsWith('UPDATE words_note_links SET produced_binding') ||
+      (statement.startsWith('INSERT INTO robot_bindings') &&
+          statement.contains("'acknowledged'"));
 
-  /// Internal Garage Key 0 activated with the fingerprint of [internalKey].
-  Future<_Device> withInternalKey() async {
-    expect(
-      await book.activate(
-        RobosatsNetwork.mainnet,
-        0,
-        _fingerprint(internalKey),
-      ),
-      isA<Ok<Object?, Failure>>(),
-    );
-    return this;
-  }
-
-  /// [robot] reserved for a new trade at [coordinator], with a pending take when [open].
-  Future<void> reserve(
-    NetworkRobot robot,
-    CoordinatorIdentity coordinator, {
-    bool open = false,
-  }) async {
-    final reservation = switch (await records.reserveForNewTrade(
-      robot.slot,
-      coordinator,
-    )) {
-      Ok(value: final value?) => value,
-      final other => throw StateError('not reserved: $other'),
-    };
-    if (!open) return;
-    expect(
-      await records.recordPendingTake(
-        reservation,
-        orderId: 1000 + robot.accountIndex,
-        role: TradeRole.buyer,
-      ),
-      isA<Ok<Object?, Failure>>(),
-    );
-  }
-
-  /// Whether a new trade's reservation of [robot] at [coordinator] binds it.
-  Future<bool> reserved(
-    NetworkRobot robot,
-    CoordinatorIdentity coordinator,
-  ) async =>
-      switch (await records.reserveForNewTrade(robot.slot, coordinator)) {
-        Ok(:final value) => value != null,
-        Err(:final failure) => throw StateError('$failure'),
-      };
-
-  Future<Set<int>> inUse(GarageKeyFingerprint key) async =>
-      switch (await records.newTradeStandingOf(RobosatsNetwork.mainnet, key)) {
-        Ok(:final value) => value.indexesInUse,
-        Err(:final failure) => throw StateError('$failure'),
-      };
-
-  Future<void> recordLinks(List<WordsNoteLinkRead> links) async => expect(
-    await notes.recordLinks(RobosatsNetwork.mainnet, links),
-    isA<Ok<Object?, Failure>>(),
-  );
-
-  Future<List<StoredWordsNoteLink>> links() async =>
-      switch (await notes.allLinks()) {
-        Ok(:final value) => value,
-        Err(:final failure) => throw StateError('$failure'),
-      };
-
-  Future<RobotNoteLinks> noteLinksOf(NetworkRobot robot) async =>
-      switch (await standing.execute(robot)) {
-        Ok(:final value) => value.noteLinks,
-        Err(:final failure) => throw StateError('$failure'),
-      };
-
-  /// The bindings of the book, by robot index: the coordinator's alias and the provenance.
-  Future<List<(int, String, String)>> bindingRows() async => [
-    for (final row
-        in await database
-            .customSelect(
-              'SELECT robot_index, coordinator_alias, provenance FROM robot_bindings '
-              'ORDER BY robot_index',
-            )
-            .get())
-      (
-        row.read<int>('robot_index'),
-        row.read<String>('coordinator_alias'),
-        row.read<String>('provenance'),
-      ),
-  ];
-
-  /// A new run of the app's note of the words on this device, its links acting.
-  WordsNoteSync sync() {
-    final sync = WordsNoteSync(
-      relays: relays,
-      compute: InlineNoteCompute(),
-      keys: _Keys(keys),
-      notes: notes,
-      bindings: records.noteBindingsOf,
-      activated: book.activatedKeys,
-      activateUpTo: (network, index) async => const Ok(0),
-      linksRead: (network) async {
-        await bindings.linksRead(network);
-        _waits.add(bindings.backgroundReads());
-      },
-      federation: Federation.robosats,
-      clock: now,
-      readDeadline: const Duration(seconds: 5),
-      relayReadLimit: const Duration(seconds: 2),
-      newTradeWait: const Duration(seconds: 5),
-    );
-    _last = sync;
-    return sync;
-  }
-
-  WordsNoteSync? _last;
-
-  /// The last run's reading and writes ended, and the background reads they started.
-  Future<void> settled() async {
-    final sync = _last;
-    if (sync != null) {
-      await sync.readingEnded(RobosatsNetwork.mainnet);
-      // The writes run after the reading, one after the other: their end is a reading that never starts again, so wait for their outcome on the relays.
-      await Future<void>.delayed(const Duration(milliseconds: 500));
+  void _check(String statement) {
+    if (crashed || !_ofRestore(statement)) return;
+    if (++_seen == 2) {
+      crashed = true;
+      throw Exception('a crash between the two writes');
     }
-    await Future.wait(_waits);
-    _waits.clear();
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _check(statement);
+    return super.runSelect(executor, statement, args);
+  }
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _check(statement);
+    return super.runUpdate(executor, statement, args);
+  }
+
+  @override
+  Future<int> runInsert(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _check(statement);
+    return super.runInsert(executor, statement, args);
+  }
+
+  @override
+  Future<void> runCustom(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _check(statement);
+    return super.runCustom(executor, statement, args);
   }
 }
 
-final class _Keys implements WordsNoteKeySource {
-  final WordsNoteKeys Function() _derive;
+/// The book of the note of the words whose first record of links waits for [gate], [entered] completed when it starts: the write of the links of the majority, held.
+final class _GatedNotes implements WordsNoteRepository {
+  final WordsNoteRepository _inner;
+  final Completer<void> entered = Completer<void>();
+  final Completer<void> gate = Completer<void>();
+  var _first = true;
 
-  _Keys(this._derive);
+  _GatedNotes(this._inner);
 
   @override
-  Future<Result<WordsNoteKeys, P2pFailure>> keysOf(
+  Future<Result<void, P2pFailure>> recordLinks(
     RobosatsNetwork network,
-  ) async => Ok(_derive());
+    Iterable<WordsNoteLinkRead> links,
+  ) async {
+    if (_first) {
+      _first = false;
+      entered.complete();
+      await gate.future;
+    }
+    return _inner.recordLinks(network, links);
+  }
+
+  @override
+  Future<Result<WordsNoteStanding, P2pFailure>> standingOf(
+    RobosatsNetwork network,
+  ) => _inner.standingOf(network);
+
+  @override
+  Future<Result<void, P2pFailure>> recordKeyIndex(
+    RobosatsNetwork network,
+    int index,
+  ) => _inner.recordKeyIndex(network, index);
+
+  @override
+  Future<Result<void, P2pFailure>> recordReading(
+    RobosatsNetwork network, {
+    required DateTime at,
+    required bool full,
+  }) => _inner.recordReading(network, at: at, full: full);
+
+  @override
+  Future<Result<void, P2pFailure>> recordDeposit(
+    RobosatsNetwork network, {
+    required DateTime at,
+    required String digest,
+  }) => _inner.recordDeposit(network, at: at, digest: digest);
+
+  @override
+  Future<Result<List<WordsNoteLinkRead>, P2pFailure>> linksOf(
+    RobosatsNetwork network,
+  ) => _inner.linksOf(network);
+
+  @override
+  Future<Result<List<StoredWordsNoteLink>, P2pFailure>> allLinks() =>
+      _inner.allLinks();
+
+  @override
+  Future<Result<List<StoredWordsNoteLink>, P2pFailure>> linksNaming(
+    RobotSlot robot,
+  ) => _inner.linksNaming(robot);
+
+  @override
+  Future<Result<bool, P2pFailure>> restoreBinding(
+    RobotSlot robot,
+    CoordinatorIdentity coordinator,
+    WordsNoteCoordinator tag, {
+    required DateTime at,
+  }) => _inner.restoreBinding(robot, coordinator, tag, at: at);
+
+  @override
+  Future<Result<void, P2pFailure>> recordRobotUnknown(
+    RobotSlot robot,
+    WordsNoteCoordinator tag, {
+    required DateTime at,
+  }) => _inner.recordRobotUnknown(robot, tag, at: at);
+
+  @override
+  Future<Result<void, P2pFailure>> recordSeenClosed(
+    RobotSlot robot,
+    WordsNoteCoordinator tag, {
+    required DateTime at,
+  }) => _inner.recordSeenClosed(robot, tag, at: at);
 }
