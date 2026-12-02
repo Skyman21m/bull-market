@@ -46,6 +46,7 @@ abstract interface class RobotBindingRepository {
   ///
   /// It returns only once the binding is on disk.
   /// Two calls for one robot and two coordinators, at once, from any number of connections, bind it to one coordinator only, and the other call fails.
+  /// A robot without a binding that a link of the note of the words read names (#81) is refused in the statement that would bind it, a [RobotBoundToAnotherCoordinatorFailure] with nothing written.
   /// A robot bound to another coordinator, a coordinator of the other network included, is a [RobotBoundToAnotherCoordinatorFailure], one bound to a coordinator whose onion address or keys changed since is a [RobotCoordinatorChangedFailure], and one without a binding whose key's history is unknown and not acknowledged is a [RobotHistoryUnknownFailure], with nothing written.
   @useResult
   Future<Result<void, P2pFailure>> bind(

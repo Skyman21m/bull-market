@@ -59,7 +59,7 @@ class RobotBindings extends Table {
   /// When the binding was written, in milliseconds since the epoch.
   IntColumn get boundAt => integer()();
 
-  /// The origin of the key on [network] when the robot was bound, copied from `garage_key_histories` by the statement that binds: `generated` or `acknowledged` (since schema 2); a reservation for a new trade writes `generated` whatever the key's history (since #81, decided on 2026-11-26).
+  /// The origin of the key on [network] when the robot was bound, copied from `garage_key_histories` by the statement that binds: `generated` or `acknowledged` (since schema 2); a reservation for a new trade writes `generated` whatever the key's history (since #81, decided on 2026-11-26), and a binding written again from a link of the note of the words writes `acknowledged` (#81, second half of step 5: the robot went to that coordinator before, from another installation).
   ///
   /// Its constraints are the column's own, so that schema 2 adds it to the table without rebuilding it; its default is for the bindings of schema 1, all made under a key drawn here.
   TextColumn get provenance => text().customConstraint(
@@ -728,10 +728,10 @@ class StoredGarageRecoveryNotes extends Table {
 /// - `robot_index`: the robot of that key, 0 to 2^31−1.
 /// - `handle`: the 16 hexadecimal characters the link carries, the start of its coordinator's hash.
 /// - `coordinator_alias` and `coordinator_hash`: the identity tag (`c`) the note gave that handle, its alias and the full SHA-256 of the identity the binding recorded; both empty when that note gave the handle no valid tag, or two different ones (the handle then names nobody). They are part of the key: two notes that give one handle two identities make two rows, so that the handle names nobody, as the reader of the package decides within one note.
-/// - `open`: whether a note said the robot's trade was in progress; set again by a note that says so, and cleared only by the step that reads the robot at its coordinator (not this one).
-/// - `produced_binding`: whether the link bound its robot again on this device; written 0 here, and only ever turned to 1 by the step that writes bindings from links.
-/// - `robot_unknown_at`: when the coordinator of a binding made from the link answered `RobotUnknown`, in milliseconds since the epoch; `NULL` here, set once by that later step.
-/// - `closed_seen_at`: when this device saw the robot without an active order (its coordinator read by the step that reads robots again), in milliseconds since the epoch; `NULL` here, set once, never cleared. A robot serves once: once seen closed, a note that still says `open` (the full weekly reading reads four weeks of copies, and `open` is set again by each) no longer makes the link open in what this device writes (design note § 4, « Merging »).
+/// - `open`: whether a note said the robot's trade was in progress; set again by a note that says so, and never cleared: once this device saw the robot without an active order (`closed_seen_at`), what it writes no longer says so.
+/// - `produced_binding`: whether the link bound its robot again on this device; written 0 by a reading, and only ever turned to 1 by the binding written again from it (`WordsNoteRepository.restoreBinding`).
+/// - `robot_unknown_at`: when the coordinator of a binding made from the link answered `RobotUnknown`, in milliseconds since the epoch; `NULL` at first, set once by the robot use cases' read (`WordsNoteRepository.recordRobotUnknown`): the binding is set aside.
+/// - `closed_seen_at`: when this device saw the robot without an active order (its coordinator read by the robot use cases, `WordsNoteRepository.recordSeenClosed`), in milliseconds since the epoch; `NULL` at first, set once, never cleared. A robot serves once: once seen closed, a note that still says `open` (the full weekly reading reads four weeks of copies, and `open` is set again by each) no longer makes the link open in what this device writes (design note § 4, « Merging »).
 ///
 /// The triggers of `words_notes.drift` refuse any delete, a second insert of a row (`INSERT OR REPLACE` included), a row moved to another link or identity, `produced_binding` turned back to 0, and `robot_unknown_at` or `closed_seen_at` changed once set.
 @DataClassName('WordsNoteLinkRow')

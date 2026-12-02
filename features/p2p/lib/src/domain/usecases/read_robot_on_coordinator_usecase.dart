@@ -4,27 +4,37 @@ import 'package:robosats/robosats.dart';
 import '../network_garage_key.dart';
 import '../p2p_failure.dart';
 import '../repositories/robot_binding_repository.dart';
+import '../repositories/words_note_repository.dart';
 import '../robot_binding.dart';
 import '../robot_on_coordinator_face.dart';
 import '../robot_request_limiter.dart';
+import '../words_note_links.dart';
 import 'fetch_robot_usecase.dart';
 
 /// Reads a robot of this device back from the coordinator it is bound to, as the Garage does each time it shows a bound robot: no key is sent, nothing is created, and nothing is stored.
 ///
 /// The coordinator is the one the robot's binding names, read from the feature's database: a screen never chooses it.
 /// Both networks are accepted: the robot's network is that of its key's slot, which follows the wallet's (owner's decision of 2026-11-12); nothing here moves money.
+///
+/// Where the note of the words is kept ([_notes], #81, design note § 4), the links that name the robot are read with its binding: a binding bound again from a note whose coordinator answered `RobotUnknown` is set aside, and is read no more (the call answers that `RobotUnknown` again, nothing sent); a `RobotUnknown` of such a binding sets it aside, and a robot shown without an active order is recorded as seen closed (`WordsNoteLinks.recordRead`).
 final class ReadRobotOnCoordinatorUsecase {
   final FetchRobotUsecase _fetch;
   final RobotBindingRepository _bindings;
   final RobotRequestLimiter _limiter;
   final Federation _federation;
 
-  const ReadRobotOnCoordinatorUsecase(
+  /// The links of the note of the words read, where the shell lent the relays; `null` otherwise, and no link is read.
+  final WordsNoteRepository? _notes;
+  final DateTime Function() _clock;
+
+  ReadRobotOnCoordinatorUsecase(
     this._fetch,
     this._bindings,
     this._limiter,
-    this._federation,
-  );
+    this._federation, {
+    this._notes,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
 
   /// [robot] read back from its coordinator with the short header, its key pair proven by its token, through the places of the coordinator in [RobotRequestLimiter].
   ///
@@ -79,7 +89,28 @@ final class ReadRobotOnCoordinatorUsecase {
           CoordinatorIdentity.of(coordinator, robot.network) == null) {
         return const Err(RobotCoordinatorChangedFailure());
       }
-      return switch (await requests.send(
+      // The links that name the robot (#81): a database that cannot be read sends nothing.
+      RobotLinkBound? links;
+      if (_notes case final notes?) {
+        switch (await notes.linksNaming(robot.slot)) {
+          case Ok(:final value):
+            if (WordsNoteLinks.linksOf(
+                  value,
+                  bound: binding.coordinator,
+                  network: robot.network,
+                  federation: _federation,
+                )
+                case final RobotLinkBound bound) {
+              links = bound;
+            }
+          case Err(:final failure):
+            return Err(failure);
+        }
+      }
+      // Bound again from a note and set aside by a `RobotUnknown` of its coordinator: never read again of the app's own accord, the answer recorded said again, nothing sent.
+      if (links != null && links.setAside) return const Ok(Err(RobotUnknown()));
+      final Result<Result<CoordinatorRobot, CoordinatorFailure>, P2pFailure>
+      read = switch (await requests.send(
         robot.network,
         coordinator,
         () => _fetch.execute(coordinator, RobotContact.readBack(robot)),
@@ -88,6 +119,21 @@ final class ReadRobotOnCoordinatorUsecase {
         Err(:final failure) || Ok(value: Err(:final failure)) => Err(failure),
         Ok(value: Ok(value: final answer)) => Ok(answer),
       };
+      if ((_notes, links, read) case (
+        final notes?,
+        final links?,
+        Ok(value: final answer),
+      )) {
+        await WordsNoteLinks.recordRead(
+          notes,
+          robot.slot,
+          binding.coordinator,
+          links,
+          answer,
+          at: _clock(),
+        );
+      }
+      return read;
     } finally {
       requests.close();
     }
