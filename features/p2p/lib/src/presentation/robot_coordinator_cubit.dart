@@ -3,11 +3,12 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart'
-    show Coordinator, CoordinatorFailure, RobosatsNetwork;
+    show Coordinator, CoordinatorFailure, RobosatsNetwork, RobotUnknown;
 
 import '../domain/network_garage_key.dart';
 import '../domain/p2p_failure.dart';
 import '../domain/p2p_tor_state.dart';
+import '../domain/recovery_note_sync.dart' show newTradeNoteWait;
 import '../domain/robot_binding.dart';
 import '../domain/robot_host.dart';
 import '../domain/robot_on_coordinator_face.dart';
@@ -53,6 +54,20 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   /// A pass ended while the panel was busy: where the robot stands is read again once it is done.
   bool _passMissed = false;
 
+  /// `WordsNoteSync.readingUnderway` (#345): the reading of the note of the words of a network while a new trade would still wait for it, or `null`; `null` where nothing reads the note.
+  final Future<void>? Function(RobosatsNetwork network)? _noteReading;
+
+  /// How long the panel says « Reading your robots' backup… » for one reading at most: the wait of a new trade for it.
+  final Duration _noteReadingWait;
+
+  /// The reading the panel last waited for, and whether that wait is over (the reading got as far as a new trade waits for, or [_noteReadingWait] passed): once over, the panel shows where the robot stands, even while that reading still runs.
+  Future<void>? _readingWaited;
+  bool _readingOver = false;
+  Timer? _readingTimer;
+
+  /// What the links of the note of the words said of the robot at the last read of where it stands, when it is bound (#345): a `RobotUnknown` of a binding bound again from a note, and a coordinator changed, are said with whether the note says the trade is in progress.
+  RobotLinkBound? _boundLinks;
+
   /// The panel says that a request is still waiting once it has run this long.
   static const stillWaitingAfter = Duration(seconds: 30);
 
@@ -78,6 +93,8 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
     this._acknowledge, {
     this._stillWaitingAfter = RobotCoordinatorCubit.stillWaitingAfter,
     this._notePasses,
+    this._noteReading,
+    this._noteReadingWait = newTradeNoteWait,
   }) : super(const RobotStandingReading());
 
   /// Follows Tor and reads where the robot stands: when the panel is shown.
@@ -97,7 +114,11 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
       _passMissed = true;
       return;
     }
-    if (state case RobotWithoutCoordinator() || RobotStandingReading()) {
+    if (state
+        case RobotWithoutCoordinator() ||
+            RobotStandingReading() ||
+            RobotReadingNote() ||
+            RobotNamedAtSeveral()) {
       unawaited(_settle());
     }
   }
@@ -147,6 +168,8 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   }
 
   /// « Retry » after a failure: the database read again, or the robot read back from the coordinator of its binding, or the robot put on that same coordinator again when it said it does not know the robot or refused its key as too recent (`PutRobotOnCoordinatorUsecase` reads a bound robot back first, and makes a first contact only when the coordinator does not know it).
+  ///
+  /// For a binding bound again from the note of the words whose coordinator does not know the robot (#345), only when the note says its trade is in progress: the put, which reads it back there and never makes a first contact for such a binding, shown as a read; ignored otherwise.
   Future<void> retry() async {
     if (isClosed || _working) return;
     switch (state) {
@@ -165,6 +188,11 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
           case RobotWayOut.none:
             return;
         }
+      case RobotOnCoordinator(
+        :final coordinator,
+        activity: RobotUnknownToNoteCoordinator(inProgress: true),
+      ):
+        await _firstContact(coordinator, shown: RobotContactKind.read);
       case _:
         return;
     }
@@ -212,15 +240,34 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
       }
       if (isClosed) return;
       final binding = standing.binding;
+      _boundLinks = switch (standing.noteLinks) {
+        final RobotLinkBound links when binding != null => links,
+        _ => null,
+      };
       if (binding == null) {
-        // What the links of the note of the words say of a robot they do not bind (#81, design note § 4): a coordinator changed or gone is shown as for a binding, one of the other network as for a binding there; any other link keeps « Select Host » disabled.
+        // What the links of the note of the words say of a robot they do not bind (#81, design note § 4): a coordinator changed or gone is shown as for a binding, with whether the note says its trade is in progress (#345), one of the other network as for a binding there; a conflict names its coordinators, from the note alone, and nothing is read (#345); any other link keeps « Select Host » disabled.
         switch (standing.noteLinks) {
-          case RobotLinkCoordinatorChanged(:final alias, :final listed):
-            emit(RobotCoordinatorChanged(alias, listed));
-          case RobotLinkCoordinatorGone(:final alias):
-            emit(RobotCoordinatorChanged(alias, null));
+          case RobotLinkCoordinatorChanged(
+            :final alias,
+            :final listed,
+            :final open,
+          ):
+            emit(RobotCoordinatorChanged(alias, listed, inProgress: open));
+          case RobotLinkCoordinatorGone(:final alias, :final open):
+            emit(RobotCoordinatorChanged(alias, null, inProgress: open));
           case RobotLinkOnOtherNetwork(:final network):
             emit(RobotOnOtherNetwork(network));
+          case RobotLinksInConflict(:final aliases) when aliases.length > 1:
+            final hosts = _listHosts.execute(_key.network);
+            emit(
+              RobotNamedAtSeveral([
+                for (final alias in aliases)
+                  RobotNamedCoordinator(alias, hosts.listed(alias)),
+              ]),
+            );
+          // Nothing on the device places the robot while the note is read: no « Select Host » until it got as far as a new trade waits for, 40 s at most.
+          case RobotWithoutLink() when _readsNote():
+            emit(const RobotReadingNote());
           case final links:
             emit(
               RobotWithoutCoordinator(
@@ -244,7 +291,7 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
             emit(
               RobotOnCoordinator(
                 coordinator,
-                RobotFailed(attempt.problem, kind: RobotContactKind.create),
+                _failed(attempt.problem, RobotContactKind.create),
               ),
             );
           } else if (_tor != TorWait.ready) {
@@ -255,7 +302,13 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
           }
         case Err():
           final alias = binding.coordinator.alias;
-          emit(RobotCoordinatorChanged(alias, hosts.listed(alias)));
+          emit(
+            RobotCoordinatorChanged(
+              alias,
+              hosts.listed(alias),
+              inProgress: _noteSaysInProgress,
+            ),
+          );
       }
     } finally {
       _working = false;
@@ -267,8 +320,56 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   void _afterMissedPass() {
     if (!_passMissed || isClosed) return;
     _passMissed = false;
-    if (state case RobotWithoutCoordinator()) unawaited(_settle());
+    if (state
+        case RobotWithoutCoordinator() ||
+            RobotReadingNote() ||
+            RobotNamedAtSeveral()) {
+      unawaited(_settle());
+    }
   }
+
+  /// Whether the note of the words of the robot's network is being read and the panel still waits for it (#345): a reading not waited for yet starts a wait of [_noteReadingWait] at most, after which, or once the reading got as far as a new trade waits for, the panel reads where the robot stands again.
+  bool _readsNote() {
+    final reading = _noteReading?.call(_key.network);
+    if (reading == null) return false;
+    if (!identical(reading, _readingWaited)) {
+      _readingWaited = reading;
+      _readingOver = false;
+      _readingTimer?.cancel();
+      void over() {
+        if (!identical(_readingWaited, reading) || _readingOver) return;
+        _readingOver = true;
+        _readingTimer?.cancel();
+        if (isClosed || state is! RobotReadingNote) return;
+        if (_working) {
+          _passMissed = true;
+        } else {
+          unawaited(_settle());
+        }
+      }
+
+      _readingTimer = Timer(_noteReadingWait, over);
+      unawaited(reading.then((_) => over(), onError: (Object _) => over()));
+    }
+    return !_readingOver;
+  }
+
+  /// Whether the note of the words says the trade of the robot, bound, is in progress at the coordinator of its binding, and this device has not seen it without an active order (#345).
+  bool get _noteSaysInProgress => switch (_boundLinks) {
+    final links? => links.open && !links.seenClosed,
+    null => false,
+  };
+
+  /// The failure [problem] of a request of [kind], as the panel shows it: a `RobotUnknown` from the coordinator of a binding bound again from the note of the words is [RobotUnknownToNoteCoordinator] (#345); any other, as before.
+  RobotActivity _failed(RobotRequestProblem problem, RobotContactKind kind) =>
+      switch ((problem, _boundLinks)) {
+        (
+          RobotRequestAnswered(failure: RobotUnknown()),
+          RobotLinkBound(restored: true),
+        ) =>
+          RobotUnknownToNoteCoordinator(inProgress: _noteSaysInProgress),
+        _ => RobotFailed(problem, kind: kind),
+      };
 
   /// The robot read back from [coordinator], the coordinator of its binding; [ReadRobotOnCoordinatorUsecase] reads the binding again and sends nothing to any other.
   Future<void> _readBack(Coordinator coordinator) async {
@@ -287,7 +388,11 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
       if (isClosed) return;
       emit(switch (result) {
         Err(failure: RobotCoordinatorChangedFailure()) =>
-          RobotCoordinatorChanged(coordinator.shortAlias, coordinator),
+          RobotCoordinatorChanged(
+            coordinator.shortAlias,
+            coordinator,
+            inProgress: _noteSaysInProgress,
+          ),
         Err(:final failure) => RobotOnCoordinator(
           coordinator,
           RobotFailed(
@@ -297,10 +402,7 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
         ),
         Ok(value: Err(:final failure)) => RobotOnCoordinator(
           coordinator,
-          RobotFailed(
-            RobotRequestAnswered(failure),
-            kind: RobotContactKind.read,
-          ),
+          _failed(RobotRequestAnswered(failure), RobotContactKind.read),
         ),
         Ok(value: Ok(value: final face)) => RobotOnCoordinator(
           coordinator,
@@ -313,12 +415,17 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   }
 
   /// The robot put on [coordinator] (`PutRobotOnCoordinatorUsecase`): the first contact of a robot without a binding, which binds it there before anything leaves, or, for a robot bound there, a read back and a first contact only if the coordinator does not know it; a failure is shown where the robot stands afterwards, read again on the device.
-  Future<void> _firstContact(Coordinator coordinator) async {
+  ///
+  /// [shown] is what the panel says meanwhile: « Building your robot! », or « Looking for orders! » for a binding bound again from the note of the words, which the put only reads back (#345).
+  Future<void> _firstContact(
+    Coordinator coordinator, {
+    RobotContactKind shown = RobotContactKind.create,
+  }) async {
     if (isClosed || _working) return;
     _working = true;
     final RobotRequestProblem problem;
     try {
-      _contacting(coordinator, RobotContactKind.create);
+      _contacting(coordinator, shown);
       final _Shown result = switch (_robot()) {
         Ok(value: final robot) => await _putOnCoordinator.execute(
           robot,
@@ -373,6 +480,7 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   @override
   Future<void> close() async {
     _stillWaiting?.cancel();
+    _readingTimer?.cancel();
     unawaited(_torReports?.cancel());
     _torReports = null;
     unawaited(_passes?.cancel());

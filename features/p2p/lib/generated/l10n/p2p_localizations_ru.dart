@@ -943,6 +943,54 @@ class P2pLocalizationsRu extends P2pLocalizations {
       'This robot lives on another coordinator. Nothing was sent.';
 
   @override
+  String get p2pRobotCoordinatorsTitle => 'Coordinators that know your robot:';
+
+  @override
+  String get p2pRobotReadingBackup => 'Reading your robots\' backup…';
+
+  @override
+  String get p2pRobotNothingSentLine => 'Nothing was sent.';
+
+  @override
+  String get p2pRobotChangedTitle => 'Address or keys changed';
+
+  @override
+  String get p2pRobotChangedDetail =>
+      'Until an app update has checked this change, use another robot.';
+
+  @override
+  String p2pRobotChangedInProgressTitle(String coordinator) {
+    return 'Trade in progress at $coordinator';
+  }
+
+  @override
+  String get p2pRobotChangedInProgressLine => 'It changed. Nothing was sent.';
+
+  @override
+  String p2pRobotChangedInProgressDetail(String coordinator) {
+    return '$coordinator changed its address or keys. Your backup shows a trade in progress with this robot. Bull Market will not follow it until an app update has checked this change. Contact $coordinator if the trade cannot wait. You can also follow it with the official RoboSats app, by pasting your Garage Key there.';
+  }
+
+  @override
+  String get p2pRobotUnknownTitle => 'Does not know this robot';
+
+  @override
+  String get p2pRobotUnknownLine => 'Your backup placed it there.';
+
+  @override
+  String get p2pRobotUnknownDetail =>
+      'Your backup may have the wrong coordinator. Bull Market will no longer read this robot there on its own. Use another robot.';
+
+  @override
+  String get p2pRobotUnknownInProgressLine =>
+      'Trade in progress according to your backup.';
+
+  @override
+  String p2pRobotUnknownInProgressDetail(String coordinator) {
+    return 'Your backup may have the wrong coordinator, or $coordinator lost this trade. Bull Market will no longer read this robot there on its own. Contact $coordinator if you think you have a trade there.';
+  }
+
+  @override
   String get p2pRobotRecordsUnreadable =>
       'Bull Market could not read its records on this device.';
 

@@ -17,10 +17,10 @@ abstract final class WordsNoteLinks {
   /// What the links read that name one robot say of it, for a robot of [network] bound to [bound] (or to none): the rule of « What a link does on a device » (design note § 4), in its order.
   ///
   /// - A bound robot keeps its binding: [RobotLinkBound], with whether a link of the binding's identity produced it, whether that binding was set aside by a `RobotUnknown`, whether such a link says in progress, whether the robot was seen without an active order, and whether a link names another identity.
-  /// - Two handles: [RobotLinksInConflict].
+  /// - Two handles: [RobotLinksInConflict], with the aliases their tags give.
   /// - One handle without a valid tag in a note that gave it, or with two tags (a handle two notes give two identities names nobody): [RobotLinkWithoutIdentity].
-  /// - An alias the embedded list does not have, or without an onion address on the link's network: [RobotLinkCoordinatorGone].
-  /// - An alias the list gives an identity of another full hash: [RobotLinkCoordinatorChanged].
+  /// - An alias the embedded list does not have, or without an onion address on the link's network: [RobotLinkCoordinatorGone], with whether a link says in progress.
+  /// - An alias the list gives an identity of another full hash: [RobotLinkCoordinatorChanged], with whether a link says in progress.
   /// - The very identity, of the other network than [network]: [RobotLinkOnOtherNetwork].
   /// - The very identity, on [network]: [RobotLinkToBind].
   static RobotNoteLinks linksOf(
@@ -46,13 +46,25 @@ abstract final class WordsNoteLinks {
       );
     }
     if ({for (final link in links) link.link.handle}.length > 1) {
-      return const RobotLinksInConflict();
+      // The aliases the panel names (#345), once each, in the order of the handles; the rule itself does not change.
+      final ordered = [...links]
+        ..sort((a, b) => a.link.handle.compareTo(b.link.handle));
+      return RobotLinksInConflict([
+        ...{
+          for (final link in ordered)
+            if (link.coordinator case final tag?) tag.alias,
+        },
+      ]);
     }
     final tags = {for (final link in links) link.coordinator};
     final tag = tags.length == 1 ? tags.single : null;
     if (tag == null) return const RobotLinkWithoutIdentity();
+    // Whether a link says the robot's trade is in progress, for a coordinator changed or gone (#345).
+    final open = links.any((link) => link.link.open);
     final coordinator = federation.byAlias(tag.alias);
-    if (coordinator == null) return RobotLinkCoordinatorGone(tag.alias);
+    if (coordinator == null) {
+      return RobotLinkCoordinatorGone(tag.alias, open: open);
+    }
     // The hash covers the network: the identity the list gives that alias on either network, compared in full.
     for (final each in RobosatsNetwork.values) {
       final identity = CoordinatorIdentity.of(coordinator, each);
@@ -66,8 +78,8 @@ abstract final class WordsNoteLinks {
       (link) => CoordinatorIdentity.of(coordinator, link.network) != null,
     );
     return onNetwork
-        ? RobotLinkCoordinatorChanged(tag.alias, coordinator)
-        : RobotLinkCoordinatorGone(tag.alias);
+        ? RobotLinkCoordinatorChanged(tag.alias, coordinator, open: open)
+        : RobotLinkCoordinatorGone(tag.alias, open: open);
   }
 
   /// The tag of [identity], as the note commits to it, or `null` for an alias the note cannot write (never one of the embedded list).

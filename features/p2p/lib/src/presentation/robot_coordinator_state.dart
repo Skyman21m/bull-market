@@ -47,6 +47,29 @@ final class RobotStandingUnreadable extends RobotCoordinatorState {
   const RobotStandingUnreadable(this.failure, {this.lastAttempt});
 }
 
+/// The note of the words of the robot's network is being read, and nothing on the device places the robot yet (#345, decided on 2026-12-02): « Reading your robots' backup… », a bar, and no « Select Host », until the reading reached a majority or ended, or 40 s passed (`newTradeNoteWait`), after which the panel shows where the robot stands.
+final class RobotReadingNote extends RobotCoordinatorState {
+  const RobotReadingNote();
+}
+
+/// A coordinator the note of the words names for a robot in conflict (#345): its alias as the note's tag gives it, and the coordinator of that alias as the federation list of the app gives it, when it has it.
+final class RobotNamedCoordinator {
+  final String alias;
+  final Coordinator? listed;
+
+  const RobotNamedCoordinator(this.alias, this.listed);
+
+  @override
+  String toString() => 'RobotNamedCoordinator($alias)';
+}
+
+/// The links of the note of the words name the robot, which has no binding, at several coordinators (#345, decided on 2026-12-02, display only): the panel lists them, from the note alone, under « Coordinators that know your robot: »; nothing is read or sent, and there is no button.
+final class RobotNamedAtSeveral extends RobotCoordinatorState {
+  final List<RobotNamedCoordinator> coordinators;
+
+  const RobotNamedAtSeveral(this.coordinators);
+}
+
 /// No coordinator received the robot from this device: « Select Host » may put it on one, on the user's request.
 final class RobotWithoutCoordinator extends RobotCoordinatorState {
   /// Whether the history of the robot's key must be acknowledged before the robot can go anywhere: « Select Host » asks it first, « Robots from elsewhere », once per key and network.
@@ -61,7 +84,7 @@ final class RobotWithoutCoordinator extends RobotCoordinatorState {
   /// Why the acknowledgement the user just gave could not be recorded, when it could not: nothing was recorded or sent, and « Select Host » asks it again.
   final P2pFailure? acknowledgementFailure;
 
-  /// Whether a link of the note of the words read names the robot without binding it (#81, design note § 4: a conflict, a handle without a valid identity, or a binding still to be written): the robot lives on a coordinator already, so the panel says so with the text of a robot bound elsewhere, offers no « Select Host », and it is sent nowhere from here.
+  /// Whether a link of the note of the words read names the robot without binding it (#81, design note § 4: a handle without a valid identity, or a binding still to be written; a conflict is [RobotNamedAtSeveral]): the robot lives on a coordinator already, so the panel says so with the text of a robot bound elsewhere, offers no « Select Host », and it is sent nowhere from here.
   final bool namedByNote;
 
   const RobotWithoutCoordinator({
@@ -127,7 +150,14 @@ final class RobotCoordinatorChanged extends RobotCoordinatorState {
   /// The coordinator of that alias as the list gives it now, when it still has it.
   final Coordinator? listed;
 
-  const RobotCoordinatorChanged(this.alias, this.listed);
+  /// Whether the note of the words says the robot's trade is in progress there (#345): the red alert, with « Details of {coordinator} » when the list still has it; the orange one otherwise.
+  final bool inProgress;
+
+  const RobotCoordinatorChanged(
+    this.alias,
+    this.listed, {
+    this.inProgress = false,
+  });
 }
 
 /// What the panel of a robot bound to a coordinator is doing.
@@ -152,6 +182,15 @@ enum RobotContactKind {
 
   /// A read back, which creates nothing: « Looking for orders! ».
   read,
+}
+
+/// The coordinator of a binding bound again from the note of the words answered that it does not know the robot (`RobotUnknown`, #345): the robot is no longer read there of the app's own accord. [inProgress] when the note says its trade is in progress: the red alert with « Retry », which reads it back there only, never a first contact; otherwise the orange alert, with no button.
+///
+/// The ordinary « does not know this robot yet » of a robot this device bound itself stays a [RobotFailed].
+final class RobotUnknownToNoteCoordinator extends RobotActivity {
+  final bool inProgress;
+
+  const RobotUnknownToNoteCoordinator({required this.inProgress});
 }
 
 /// A request is running: [kind] says which, and [slow] that it has run for a while, which the panel says.

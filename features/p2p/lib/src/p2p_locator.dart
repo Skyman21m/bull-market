@@ -453,6 +453,10 @@ final class P2pLocator {
         notePasses: locator.isRegistered<WordsNoteBindings>()
             ? locator<WordsNoteBindings>().passes
             : null,
+        // Whether the note of the words of the robot's network is being read, where the relays were lent (#345): a robot the device knows nothing of says « Reading your robots' backup… » meanwhile, 40 s at most.
+        noteReading: locator.isRegistered<WordsNoteSync>()
+            ? locator<WordsNoteSync>().readingUnderway
+            : null,
       ),
     );
     // One for the feature, so that a copied key is cleared even after the screen that copied it is gone.

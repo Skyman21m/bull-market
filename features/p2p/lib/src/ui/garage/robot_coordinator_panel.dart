@@ -17,7 +17,10 @@ import '../../presentation/p2p_failure_l10n.dart';
 import '../../presentation/p2p_formats.dart';
 import '../../presentation/robot_coordinator_cubit.dart';
 import '../../presentation/robot_coordinator_state.dart';
+import '../coordinator_details_dialog.dart';
+import '../widgets/amount_row.dart';
 import '../widgets/coordinator_avatar.dart';
+import '../widgets/detail_toggle.dart';
 import '../widgets/word_fit_text.dart';
 import 'robot_history_dialog.dart';
 import 'select_host_sheet.dart';
@@ -29,7 +32,15 @@ import 'send_robot_dialog.dart';
 /// In Troc a robot lives on one coordinator only, so the panel shows one: none yet, with « Select Host », the user's choice and never a requirement; or the coordinator of its binding, read back as soon as Tor is ready.
 /// A robot reaches a coordinator from here only through « Select Host », the choice and « Continue » on the confirmation; for a key of unknown history, « Select Host » first asks « Robots from elsewhere » ([RobotHistoryDialog]), once per key and network, which the reference has no need of since it sends every robot everywhere.
 /// The orders are plain text: Troc has no page for them yet.
+///
+/// After a reinstall, where the note of the words (« your robots' backup ») is read (#345, decided on 2026-12-02): « Reading your robots' backup… » and a bar, with no « Select Host », while it is read for a robot the device knows nothing of; the coordinators it names for a robot in conflict, under the reference's plural title, from the note alone, with nothing read; a coordinator changed, and one that does not know a robot the note placed there, in an alert of two lines whose explanation is behind « Show details », as on the order page (#270).
 class RobotCoordinatorPanel extends StatefulWidget {
+  /// The alert of a coordinator changed or that does not know the robot, its toggle, its explanation and the button « Details of {coordinator} » (#345).
+  static const noteAlert = ValueKey('robot-note-alert');
+  static const noteAlertToggle = ValueKey('robot-note-alert-toggle');
+  static const noteAlertDetail = ValueKey('robot-note-alert-detail');
+  static const coordinatorDetailsButton = ValueKey('robot-coordinator-details');
+
   /// The nickname of the robot shown, for the confirmation.
   final String nickname;
 
@@ -85,14 +96,19 @@ class _RobotCoordinatorPanelState extends State<RobotCoordinatorPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // A word never broken inside: with a large text on a narrow phone the longest word is shrunk to the line, never cut nor elided (follow-ups of #270, #273 and #283).
-          Semantics(
-            header: true,
-            child: WordFitText(
-              l10n.p2pRobotCoordinatorTitle,
-              style: text.bodyLarge?.copyWith(
-                color: colors.text,
-                fontWeight: FontWeight.w700,
+          // A word never broken inside: with a large text on a narrow phone the longest word is shrunk to the line, never cut nor elided (follow-ups of #270, #273 and #283). In the plural, the reference's own title, for the coordinators the note of the words names (#345).
+          BlocSelector<RobotCoordinatorCubit, RobotCoordinatorState, bool>(
+            selector: (state) => state is RobotNamedAtSeveral,
+            builder: (context, several) => Semantics(
+              header: true,
+              child: WordFitText(
+                several
+                    ? l10n.p2pRobotCoordinatorsTitle
+                    : l10n.p2pRobotCoordinatorTitle,
+                style: text.bodyLarge?.copyWith(
+                  color: colors.text,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ),
@@ -100,6 +116,10 @@ class _RobotCoordinatorPanelState extends State<RobotCoordinatorPanel> {
           BlocBuilder<RobotCoordinatorCubit, RobotCoordinatorState>(
             builder: (context, state) => switch (state) {
               RobotStandingReading() => const _Progress(),
+              RobotReadingNote() => const _ReadingNote(),
+              RobotNamedAtSeveral(:final coordinators) => _NamedAtSeveral(
+                coordinators: coordinators,
+              ),
               RobotStandingUnreadable(:final failure, :final lastAttempt) =>
                 switch (lastAttempt) {
                   // No request was made: nothing was sent.
@@ -151,10 +171,19 @@ class _RobotCoordinatorPanelState extends State<RobotCoordinatorPanel> {
               RobotOnOtherNetwork(:final network) => _Line(
                 l10n.p2pRobotOnOtherNetwork(network.name),
               ),
-              RobotCoordinatorChanged(:final alias, :final listed) => _Changed(
-                alias: alias,
-                listed: listed,
-              ),
+              RobotCoordinatorChanged(
+                :final alias,
+                :final listed,
+                :final inProgress,
+              ) =>
+                _Changed(
+                  alias: alias,
+                  listed: listed,
+                  inProgress: inProgress,
+                  network: widget.network,
+                  coordinatorDetails: widget.coordinatorDetails,
+                  closeWhen: _gone.future,
+                ),
             },
           ),
         ],
@@ -231,7 +260,7 @@ class _WithoutCoordinator extends StatelessWidget {
     final l10n = P2pLocalizations.of(context);
     final attempt = state.lastAttempt;
     final acknowledgementFailure = state.acknowledgementFailure;
-    // A robot a link of the note of the words names lives on a coordinator already (#81): said with the text of a robot bound elsewhere, and no « Select Host ».
+    // A robot a link of the note of the words names lives on a coordinator already (#81): said with the text of a robot bound elsewhere, and no « Select Host » (a conflict that names two coordinators lists them instead, #345).
     if (state.namedByNote) return _Line(l10n.p2pRobotBoundElsewhere);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -360,6 +389,26 @@ class _OnCoordinator extends StatelessWidget {
               },
             ),
           ],
+          // A binding bound again from the note of the words whose coordinator does not know the robot (#345): « Retry » only while the note says its trade is in progress, and it reads the robot there again, never a first contact.
+          RobotUnknownToNoteCoordinator(:final inProgress) => [
+            _NoteAlert(
+              key: ValueKey(('unknown', inProgress)),
+              label: l10n.p2pRobotUnknownTitle,
+              line: inProgress
+                  ? l10n.p2pRobotUnknownInProgressLine
+                  : l10n.p2pRobotUnknownLine,
+              detail: inProgress
+                  ? l10n.p2pRobotUnknownInProgressDetail(name)
+                  : l10n.p2pRobotUnknownDetail,
+              inProgress: inProgress,
+            ),
+            if (inProgress) ...[
+              const Gap(BullSpacing.sm),
+              _RetryButton(
+                onRetry: context.read<RobotCoordinatorCubit>().retry,
+              ),
+            ],
+          ],
           RobotFailed(:final problem, :final kind) => [
             _Failure(
               message: switch ((problem, kind)) {
@@ -487,15 +536,30 @@ class _Known extends StatelessWidget {
   }
 }
 
-/// The robot's coordinator changed its address or keys, or left the list: no request, no way out but another robot.
+/// The robot's coordinator changed its address or keys, or left the list: no request, no way out but another robot (#345, decided on 2026-12-02).
+///
+/// An alert in two lines whose explanation is behind « Show details »: orange, with no button, when the note of the words does not say the robot's trade is in progress there; red when it does, with « Details of {coordinator} », which opens the coordinator's dialog, when the list still has that coordinator.
 class _Changed extends StatelessWidget {
   final String alias;
   final Coordinator? listed;
+  final bool inProgress;
+  final RobosatsNetwork network;
+  final CoordinatorDetailsCubit Function(CoordinatorDetailsRequest request)
+  coordinatorDetails;
+  final Future<void> closeWhen;
 
-  const _Changed({required this.alias, required this.listed});
+  const _Changed({
+    required this.alias,
+    required this.listed,
+    required this.inProgress,
+    required this.network,
+    required this.coordinatorDetails,
+    required this.closeWhen,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.bull;
     final l10n = P2pLocalizations.of(context);
     final listed = this.listed;
     final name = listed == null
@@ -508,11 +572,163 @@ class _Changed extends StatelessWidget {
           _CoordinatorRow(coordinator: listed),
           const Gap(BullSpacing.sm),
         ],
-        BullInfoBar(
-          message: l10n.p2pRobotCoordinatorChanged(name),
-          tone: BullInfoTone.warning,
-          icon: Icons.warning_amber,
+        _NoteAlert(
+          key: ValueKey(('changed', inProgress)),
+          label: inProgress
+              ? l10n.p2pRobotChangedInProgressTitle(name)
+              : l10n.p2pRobotChangedTitle,
+          line: inProgress
+              ? l10n.p2pRobotChangedInProgressLine
+              : l10n.p2pRobotNothingSentLine,
+          detail: inProgress
+              ? l10n.p2pRobotChangedInProgressDetail(name)
+              : l10n.p2pRobotChangedDetail,
+          inProgress: inProgress,
         ),
+        if (inProgress && listed != null) ...[
+          const Gap(BullSpacing.sm),
+          BullButton.big(
+            key: RobotCoordinatorPanel.coordinatorDetailsButton,
+            label: l10n.p2pRobotHostDetails(name),
+            iconData: Icons.info_outline,
+            iconFirst: true,
+            onPressed: () => CoordinatorDetailsDialog.show(
+              context,
+              () => coordinatorDetails(
+                CoordinatorDetailsRequest(listed, network),
+              ),
+              closeWhen: closeWhen,
+            ),
+            outlined: true,
+            bgColor: colors.transparent,
+            textColor: colors.primary,
+            borderColor: colors.primary,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// While the note of the words is read, for a robot the device knows nothing of (#345): one grey line and a bar, no button.
+class _ReadingNote extends StatelessWidget {
+  const _ReadingNote();
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _Line(
+        P2pLocalizations.of(context).p2pRobotReadingBackup,
+        color: context.bull.textMuted,
+        live: true,
+      ),
+      const Gap(BullSpacing.xs),
+      const _Progress(),
+    ],
+  );
+}
+
+/// The coordinators the note of the words names for a robot without a binding (#345, display only): one row each, its image and its name, or the alias the note gives without an image when the list no longer has it; nothing under them, and no button.
+class _NamedAtSeveral extends StatelessWidget {
+  final List<RobotNamedCoordinator> coordinators;
+
+  const _NamedAtSeveral({required this.coordinators});
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final (i, named) in coordinators.indexed) ...[
+        if (i > 0) const Gap(BullSpacing.sm),
+        switch (named.listed) {
+          final listed? => _CoordinatorRow(coordinator: listed),
+          null => _AliasRow(alias: named.alias),
+        },
+      ],
+    ],
+  );
+}
+
+/// A coordinator the list of the app no longer has, by the alias the note of the words gives: its name only, where a listed coordinator has its image.
+class _AliasRow extends StatelessWidget {
+  final String alias;
+
+  const _AliasRow({required this.alias});
+
+  @override
+  Widget build(BuildContext context) => Text(
+    CoordinatorText.of(alias, maxCodePoints: CoordinatorText.name),
+    style: Theme.of(
+      context,
+    ).textTheme.headlineLarge?.copyWith(color: context.bull.text),
+  );
+}
+
+/// An alert of the panel in two lines, its explanation behind « Show details », as the alert of the order page (#270): red when the note of the words says the robot's trade is in progress, orange otherwise. A new alert arrives folded (its key changes with it), and the detail never opens by itself.
+class _NoteAlert extends StatefulWidget {
+  final String label;
+  final String line;
+  final String detail;
+  final bool inProgress;
+
+  const _NoteAlert({
+    super.key,
+    required this.label,
+    required this.line,
+    required this.detail,
+    required this.inProgress,
+  });
+
+  @override
+  State<_NoteAlert> createState() => _NoteAlertState();
+}
+
+class _NoteAlertState extends State<_NoteAlert> {
+  var _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.bull;
+    final text = Theme.of(context).textTheme;
+    final tone = widget.inProgress ? colors.error : colors.warning;
+    return Column(
+      key: RobotCoordinatorPanel.noteAlert,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AmountRow(
+          label: widget.label,
+          tone: widget.inProgress ? AmountRowTone.alert : AmountRowTone.warning,
+          icon: Icons.warning_amber_rounded,
+        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: BullSpacing.xxs / 2),
+          child: WordFitText(
+            widget.line,
+            style: text.bodyMedium?.copyWith(color: tone),
+          ),
+        ),
+        // One node for a screen reader, the button with its state: « Show details » folded, « Hide details » open.
+        MergeSemantics(
+          child: Semantics(
+            expanded: _open,
+            child: DetailToggle(
+              key: RobotCoordinatorPanel.noteAlertToggle,
+              centred: false,
+              open: _open,
+              onPressed: () => setState(() => _open = !_open),
+            ),
+          ),
+        ),
+        if (_open)
+          Semantics(
+            container: true,
+            child: WordFitText(
+              widget.detail,
+              key: RobotCoordinatorPanel.noteAlertDetail,
+              style: text.bodyMedium?.copyWith(color: colors.text),
+            ),
+          ),
       ],
     );
   }
@@ -563,6 +779,28 @@ class _TorLine extends StatelessWidget {
   }
 }
 
+/// « Retry », outlined in the primary colour.
+class _RetryButton extends StatelessWidget {
+  final VoidCallback onRetry;
+
+  const _RetryButton({required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.bull;
+    return BullButton.big(
+      label: P2pLocalizations.of(context).p2pCommonRetry,
+      iconData: Icons.refresh,
+      iconFirst: true,
+      onPressed: onRetry,
+      outlined: true,
+      bgColor: colors.transparent,
+      textColor: colors.primary,
+      borderColor: colors.primary,
+    );
+  }
+}
+
 /// Why the last request failed, and « Retry » when it helps.
 class _Failure extends StatelessWidget {
   final String message;
@@ -573,7 +811,6 @@ class _Failure extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.bull;
-    final l10n = P2pLocalizations.of(context);
     final onRetry = this.onRetry;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -581,16 +818,7 @@ class _Failure extends StatelessWidget {
         _Line(message, color: colors.error, live: true),
         if (onRetry != null) ...[
           const Gap(BullSpacing.sm),
-          BullButton.big(
-            label: l10n.p2pCommonRetry,
-            iconData: Icons.refresh,
-            iconFirst: true,
-            onPressed: onRetry,
-            outlined: true,
-            bgColor: colors.transparent,
-            textColor: colors.primary,
-            borderColor: colors.primary,
-          ),
+          _RetryButton(onRetry: onRetry),
         ],
       ],
     );

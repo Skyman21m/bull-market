@@ -1119,7 +1119,7 @@
   },
   "p2pRobotHostDetails": "Details of {coordinator}",
   "@p2pRobotHostDetails": {
-    "description": "Tooltip and screen reader label of the info button of a coordinator in the « Select Host » sheet, which opens the coordinator dialog. Not in the RoboSats texts, where the avatar opens it without a label. {coordinator} is the long alias of the coordinator.",
+    "description": "Tooltip and screen reader label of the info button of a coordinator in the « Select Host » sheet, which opens the coordinator dialog; since #345 also the button under the red alert p2pRobotChangedInProgressTitle of the Garage's robot panel, which opens the same dialog. Not in the RoboSats texts, where the avatar opens it without a label. {coordinator} is the long alias of the coordinator.",
     "placeholders": {
       "coordinator": {
         "type": "String"
@@ -1235,7 +1235,7 @@
   },
   "p2pRobotNotCreated": "{coordinator} does not know this robot yet.",
   "@p2pRobotNotCreated": {
-    "description": "A robot bound to the coordinator, which says it does not know it. Not in the RoboSats texts (design note of #29, § 2.3). With « Retry », which makes a new first contact to that coordinator, except for a robot bound again from the note of the words or that a link of it places at another coordinator (#81), where « Retry » only reads it back there. Also shown, with no request, for a binding bound again from the note and set aside after that coordinator said it does not know the robot.",
+    "description": "A robot bound to the coordinator, which says it does not know it. Not in the RoboSats texts (design note of #29, § 2.3). With « Retry », which makes a new first contact to that coordinator, except for a robot bound again from the note of the words or that a link of it places at another coordinator (#81), where « Retry » only reads it back there. A binding bound again from the note of the words whose coordinator says it does not know the robot is said with p2pRobotUnknownTitle instead (#345).",
     "placeholders": {
       "coordinator": {
         "type": "String"
@@ -1298,7 +1298,7 @@
   },
   "p2pRobotCoordinatorChanged": "{coordinator} changed its address or keys since this robot was sent to it. Nothing was sent. Until an update of the app has checked the change, use another robot.",
   "@p2pRobotCoordinatorChanged": {
-    "description": "A robot bound to a coordinator whose address or keys in the federation list of the app changed since. Not in the RoboSats texts (design note of #29, § 2.3). No button.",
+    "description": "A request refused because the robot is bound to a coordinator whose address or keys in the federation list of the app changed since. Not in the RoboSats texts (design note of #29, § 2.3). No button. The Garage's robot panel says it with p2pRobotChangedTitle or p2pRobotChangedInProgressTitle since #345.",
     "placeholders": {
       "coordinator": {
         "type": "String"
@@ -1333,7 +1333,77 @@
   },
   "p2pRobotBoundElsewhere": "This robot lives on another coordinator. Nothing was sent.",
   "@p2pRobotBoundElsewhere": {
-    "description": "A request refused because the robot is bound to another coordinator. Not in the RoboSats texts, nor in the design note of #29. Also the panel's line for a robot that a link of the note of the words names without binding it (#81: a conflict, a coordinator without a valid identity, a binding still to be written), with no « Select Host »."
+    "description": "A request refused because the robot is bound to another coordinator. Not in the RoboSats texts, nor in the design note of #29. Also the panel's line for a robot that a link of the note of the words names without binding it (#81: a coordinator without a valid identity, a binding still to be written, or a conflict whose tags name fewer than two aliases; a conflict naming two coordinators lists them under p2pRobotCoordinatorsTitle since #345), with no « Select Host »."
+  },
+  "p2pRobotCoordinatorsTitle": "Coordinators that know your robot:",
+  "@p2pRobotCoordinatorsTitle": {
+    "description": "Title of the panel under the robot navigator of the Garage profile for a robot without a binding that the note of the words (« your robots' backup ») places at several coordinators (#345, decided on 2026-12-02), above one line per coordinator it names. From the RoboSats texts: `components/Dialogs/Profile.tsx:171` and `frontend/static/locales/en.json:389` at commit babf62e; French from `frontend/static/locales/fr.json:389`."
+  },
+  "p2pRobotReadingBackup": "Reading your robots' backup…",
+  "@p2pRobotReadingBackup": {
+    "description": "Not in the RoboSats texts: the project's own, decided on 2026-12-02 on a mock-up (#345). Grey line of the Garage's robot panel, with a progress bar and no button, while the app reads the note of the words (« your robots' backup ») after a reinstall, for a robot the device knows nothing of yet; 40 s at most."
+  },
+  "p2pRobotNothingSentLine": "Nothing was sent.",
+  "@p2pRobotNothingSentLine": {
+    "description": "Not in the RoboSats texts: the project's own, decided on 2026-12-02 on a mock-up (#345). Second line of the orange alert of the Garage's robot panel « Address or keys changed », under the coordinator's row: the robot's coordinator changed its address or keys in the app's list, and nothing was sent to it."
+  },
+  "p2pRobotChangedTitle": "Address or keys changed",
+  "@p2pRobotChangedTitle": {
+    "description": "Not in the RoboSats texts: the project's own, decided on 2026-12-02 on a mock-up (#345). Bold first line of the orange alert of the Garage's robot panel, under the coordinator's row, when the robot's coordinator changed its address or keys in the app's list since the robot was sent to it, with no trade in progress according to the note of the words (« your backup »). No button."
+  },
+  "p2pRobotChangedDetail": "Until an app update has checked this change, use another robot.",
+  "@p2pRobotChangedDetail": {
+    "description": "Not in the RoboSats texts: the project's own, decided on 2026-12-02 on a mock-up (#345). The explanation of the orange alert « Address or keys changed », behind « Show details »: the end of the earlier sentence of p2pRobotCoordinatorChanged."
+  },
+  "p2pRobotChangedInProgressTitle": "Trade in progress at {coordinator}",
+  "@p2pRobotChangedInProgressTitle": {
+    "description": "Not in the RoboSats texts: the project's own, decided on 2026-12-02 on a mock-up (#345). Bold first line of the red alert of the Garage's robot panel when the robot's coordinator changed its address or keys in the app's list and the note of the words (« your backup ») says the robot's trade is in progress there. {coordinator} is the coordinator's long alias.",
+    "placeholders": {
+      "coordinator": {
+        "type": "String",
+        "example": "Temple of Sats"
+      }
+    }
+  },
+  "p2pRobotChangedInProgressLine": "It changed. Nothing was sent.",
+  "@p2pRobotChangedInProgressLine": {
+    "description": "Not in the RoboSats texts: the project's own, decided on 2026-12-02 on a mock-up (#345). Second line of the red alert p2pRobotChangedInProgressTitle: the coordinator changed, and nothing was sent to it."
+  },
+  "p2pRobotChangedInProgressDetail": "{coordinator} changed its address or keys. Your backup shows a trade in progress with this robot. Bull Market will not follow it until an app update has checked this change. Contact {coordinator} if the trade cannot wait. You can also follow it with the official RoboSats app, by pasting your Garage Key there.",
+  "@p2pRobotChangedInProgressDetail": {
+    "description": "Not in the RoboSats texts: the project's own, decided on 2026-12-02 on a mock-up (#345). The explanation of the red alert p2pRobotChangedInProgressTitle, behind « Show details », with the button « Details of {coordinator} » under the alert. Its last sentence is said in this detail only. {coordinator} is the coordinator's long alias.",
+    "placeholders": {
+      "coordinator": {
+        "type": "String",
+        "example": "Temple of Sats"
+      }
+    }
+  },
+  "p2pRobotUnknownTitle": "Does not know this robot",
+  "@p2pRobotUnknownTitle": {
+    "description": "Not in the RoboSats texts: the project's own, decided on 2026-12-02 on a mock-up (#345). Bold first line of the alert of the Garage's robot panel, under the coordinator's row, when the coordinator where the note of the words (« your backup ») placed the robot answered that it does not know it; the app no longer reads the robot there on its own. Orange with p2pRobotUnknownLine, red with p2pRobotUnknownInProgressLine."
+  },
+  "p2pRobotUnknownLine": "Your backup placed it there.",
+  "@p2pRobotUnknownLine": {
+    "description": "Not in the RoboSats texts: the project's own, decided on 2026-12-02 on a mock-up (#345). Second line of the orange alert p2pRobotUnknownTitle, with no trade in progress according to the note of the words. No button."
+  },
+  "p2pRobotUnknownDetail": "Your backup may have the wrong coordinator. Bull Market will no longer read this robot there on its own. Use another robot.",
+  "@p2pRobotUnknownDetail": {
+    "description": "Not in the RoboSats texts: the project's own, decided on 2026-12-02 on a mock-up (#345). The explanation of the orange alert p2pRobotUnknownTitle, behind « Show details »."
+  },
+  "p2pRobotUnknownInProgressLine": "Trade in progress according to your backup.",
+  "@p2pRobotUnknownInProgressLine": {
+    "description": "Not in the RoboSats texts: the project's own, decided on 2026-12-02 on a mock-up (#345). Second line of the red alert p2pRobotUnknownTitle, when the note of the words says the robot's trade is in progress at that coordinator; with « Retry », which reads the robot there again and never creates it."
+  },
+  "p2pRobotUnknownInProgressDetail": "Your backup may have the wrong coordinator, or {coordinator} lost this trade. Bull Market will no longer read this robot there on its own. Contact {coordinator} if you think you have a trade there.",
+  "@p2pRobotUnknownInProgressDetail": {
+    "description": "Not in the RoboSats texts: the project's own, decided on 2026-12-02 on a mock-up (#345). The explanation of the red alert p2pRobotUnknownTitle with p2pRobotUnknownInProgressLine, behind « Show details ». {coordinator} is the coordinator's long alias.",
+    "placeholders": {
+      "coordinator": {
+        "type": "String",
+        "example": "Temple of Sats"
+      }
+    }
   },
   "p2pRobotRecordsUnreadable": "Bull Market could not read its records on this device.",
   "@p2pRobotRecordsUnreadable": {
