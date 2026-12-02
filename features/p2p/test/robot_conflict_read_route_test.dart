@@ -897,10 +897,13 @@ void main() {
               _Scene._robotOf(scene.key0, 0).slot,
             ),
           );
-          expect(switch (links) {
-            Ok(:final value) => [for (final link in value) link.setAside],
-            Err(:final failure) => throw StateError('$failure'),
-          }, [false, false]);
+          expect(
+            switch (links) {
+              Ok(:final value) => [for (final link in value) link.setAside],
+              Err(:final failure) => throw StateError('$failure'),
+            },
+            [false, false],
+          );
           scene.expectTitle(plural: true);
           scene.expectBelow(l10n.p2pRobotUnknownTitle, temple);
           scene.expectBelow(l10n.p2pCommonRetry, l10n.p2pRobotUnknownTitle);

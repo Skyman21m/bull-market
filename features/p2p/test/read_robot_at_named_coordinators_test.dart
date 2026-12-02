@@ -531,7 +531,10 @@ void main() {
           ]);
           await phone.bindings.linksRead(network);
           expect(
-            {for (final link in await linksOf(phone)) link.coordinator?.alias: link.link.open},
+            {
+              for (final link in await linksOf(phone))
+                link.coordinator?.alias: link.link.open,
+            },
             {'temple': true, 'lake': false},
           );
           // « Retry »: lake now knows the robot; temple's kept « unknown » is not taken, it is read again, under the rule.

@@ -216,10 +216,7 @@ void main() {
         ),
       );
       // The same deadline: the coordinator's bond of that read.
-      expect(
-        cubit.takerBondOf(waiting(deadline)),
-        Sats.fromInt(bookBond),
-      );
+      expect(cubit.takerBondOf(waiting(deadline)), Sats.fromInt(bookBond));
       // Another deadline, a microsecond or a pre-take away: none.
       for (final other in [
         deadline?.add(const Duration(microseconds: 1)),
