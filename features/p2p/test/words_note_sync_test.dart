@@ -1017,7 +1017,10 @@ void main() {
         notes.keyActivated(network);
         await Future<void>.delayed(const Duration(milliseconds: 1500));
       });
-      expect(output, contains('P2P words note: write past its deadline, ended'));
+      expect(
+        output,
+        contains('P2P words note: write past its deadline, ended'),
+      );
       expect(relaysPlayed.published, isEmpty);
       expect(relaysPlayed.asked, isEmpty);
       expect(compute.wordsComposed, 0);

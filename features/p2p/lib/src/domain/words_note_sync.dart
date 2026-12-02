@@ -361,19 +361,17 @@ final class WordsNoteSync {
   /// The note of [network] written on every relay, after the write before it of the same network, whatever that one gave.
   Future<void> _write(RobosatsNetwork network, _WriteTrigger trigger) {
     final previous = _writes[network] ?? Future<void>.value();
-    final next = previous
-        .then<void>((_) {}, onError: (Object _) {})
-        .then((_) {
-          final pass = _WritePass();
-          return _writeNow(network, trigger, pass).timeout(
-            _passDeadline,
-            onTimeout: () {
-              // The pass goes on in the background until its next check, which ends it: it publishes and records nothing.
-              pass.abandoned = true;
-              log.fine('P2P words note: write past its deadline, ended');
-            },
-          );
-        });
+    final next = previous.then<void>((_) {}, onError: (Object _) {}).then((_) {
+      final pass = _WritePass();
+      return _writeNow(network, trigger, pass).timeout(
+        _passDeadline,
+        onTimeout: () {
+          // The pass goes on in the background until its next check, which ends it: it publishes and records nothing.
+          pass.abandoned = true;
+          log.fine('P2P words note: write past its deadline, ended');
+        },
+      );
+    });
     _writes[network] = next;
     return next;
   }
@@ -592,7 +590,9 @@ final class WordsNoteSync {
         links: links,
       ),
       // Counted as the note holds them: a link of a binding and the same link read count once.
-      links: {for (final link in links) (link.key, link.robot, link.handle)}.length,
+      links: {
+        for (final link in links) (link.key, link.robot, link.handle),
+      }.length,
       bindings: written,
     );
   }
