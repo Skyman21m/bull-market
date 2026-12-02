@@ -38,3 +38,10 @@ CREATE TRIGGER IF NOT EXISTS garage_notices_never_deleted BEFORE DELETE ON garag
 BEGIN
   SELECT RAISE(ABORT, 'a Garage notice is kept');
 END;
+
+-- A fingerprint is recorded once per network (schema 12, R-5 of #297): `INSERT OR REPLACE` of a fingerprint already recorded at another index would delete that row through the unique constraint, past `derived_garage_keys_never_deleted` (recursive triggers are off). A second insert of the same index stays for `derived_garage_keys_inserted_once`, which writes nothing.
+CREATE TRIGGER IF NOT EXISTS derived_garage_keys_fingerprint_once BEFORE INSERT ON derived_garage_keys
+WHEN EXISTS (SELECT 1 FROM derived_garage_keys WHERE network = NEW.network AND key_fingerprint = NEW.key_fingerprint AND key_index IS NOT NEW.key_index)
+BEGIN
+  SELECT RAISE(ABORT, 'a Garage Key fingerprint is recorded once');
+END;

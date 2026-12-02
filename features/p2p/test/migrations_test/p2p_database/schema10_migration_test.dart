@@ -89,6 +89,15 @@ void main() {
         file,
         setup: (raw) {
           for (final statement in [
+            'DROP TRIGGER words_note_links_never_deleted',
+            'DROP TRIGGER words_note_links_inserted_once',
+            'DROP TRIGGER words_note_links_forward',
+            'DROP TRIGGER words_note_readings_never_deleted',
+            'DROP TRIGGER words_note_readings_inserted_once',
+            'DROP TRIGGER words_note_readings_forward',
+            'DROP TRIGGER derived_garage_keys_fingerprint_once',
+            'DROP TABLE words_note_links',
+            'DROP TABLE words_note_readings',
             'DROP TRIGGER derived_garage_keys_never_deleted',
             'DROP TRIGGER derived_garage_keys_never_changed',
             'DROP TRIGGER derived_garage_keys_in_order',
@@ -152,6 +161,8 @@ void main() {
         'derived_garage_keys',
         'selected_garage_keys',
         'garage_recovery_notes',
+        'words_note_links',
+        'words_note_readings',
       ]) {
         expect(await rowsOf(migrated, table), isEmpty, reason: table);
       }
@@ -167,6 +178,8 @@ void main() {
           'garage_notices',
           'garage_recovery_notes',
           'selected_garage_keys',
+          'words_note_links',
+          'words_note_readings',
         ]..sort(),
       );
       final fresh = P2pDatabase.forTesting(NativeDatabase.memory());

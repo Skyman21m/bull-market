@@ -100,12 +100,20 @@ Future<KeyMaterialReport> checkKeyMaterial(String rootPath) async {
         '$relative: $_adapterClass.garageKey#not one call of secret.derive.garageKey of the allowed shape',
       );
     }
-    // The adapter derives the key of the note of the words at most once, in the shape [_KeyMaterialVisitor.isNoteKeyCall] allows (#81, design note § 4): none until the note is wired, which makes it exactly one.
+    // The adapter derives the key of the note of the words once, in the shape [_KeyMaterialVisitor.isNoteKeyCall] allows (#81, design note § 4): since the note is wired, a file that no longer calls it fails, as for the Garage Key.
     if (relative == _adapterPath &&
         visitor.declaresAdapter &&
-        visitor.noteKeyCalls > 1) {
+        visitor.noteKeyCalls != 1) {
       violations.add(
-        '$relative: $_adapterClass.wordsNoteKey#more than one call of secret.derive.wordsNoteKey',
+        '$relative: $_adapterClass.wordsNoteKey#not one call of secret.derive.wordsNoteKey of the allowed shape',
+      );
+    }
+    // The reader of the note key reads its bytes once, in the shape [_KeyMaterialVisitor.isNoteKeyBytesRead] allows (#81): a file of the reader that no longer reads them, or reads them twice, fails.
+    if (relative == _noteKeyReaderPath &&
+        visitor.declaresNoteKeyReader &&
+        visitor.noteKeyByteReads != 1) {
+      violations.add(
+        '$relative: $_noteKeyReaderClass.keysOf#not one read of WordsNoteKeyMaterial.bytes of the allowed shape',
       );
     }
     for (final target in directiveTargets(result.unit)) {
@@ -247,6 +255,10 @@ class _KeyMaterialVisitor extends RecursiveAstVisitor<void> {
   /// How many calls of `secret.derive.wordsNoteKey` of the allowed shape the unit makes (#81, see [checkKeyMaterial]).
   int noteKeyCalls = 0;
 
+  /// How many reads of `WordsNoteKeyMaterial.bytes` of the allowed shape the unit makes, and whether it declares the reader of the note key (#81, see [checkKeyMaterial]).
+  int noteKeyByteReads = 0;
+  bool declaresNoteKeyReader = false;
+
   /// How many constructions of the adapter of the allowed shape the unit makes (#81, see [checkKeyMaterial]).
   int adapterConstructions = 0;
 
@@ -350,6 +362,49 @@ class _KeyMaterialVisitor extends RecursiveAstVisitor<void> {
   /// In the method `wordsNoteKey` of the class [_adapterClass] of [_adapterPath], `<secret>.derive.wordsNoteKey(network: …)`, the getter `derive` being `SecretExtension.derive` of the vault, with this one named argument and no other.
   bool isNoteKeyCall(AstNode node) =>
       _isAdapterCall(node, 'wordsNoteKey', {'network'});
+
+  /// Whether [node] is the one read of `WordsNoteKeyMaterial.bytes`, the bytes of the key of the note of the words, the app may make (#81, design note § 4).
+  ///
+  /// In the instance method `keysOf` of the class [_noteKeyReaderClass] of [_noteKeyReaderPath], `WordsNoteKeys.fromNoteKey(<material>.bytes)`, the constructor declared in `package:robosats/src/words_note.dart` exactly ([isWordsNoteKeysLibrary]: a class of the same name elsewhere, in that package or not, does not pass), the bytes its one argument: they go nowhere but into the keys of the note, and are kept in no variable.
+  bool isNoteKeyBytesRead(AstNode node) {
+    final Expression? access = switch (node.parent) {
+      final PrefixedIdentifier prefixed when prefixed.identifier == node =>
+        prefixed,
+      final PropertyAccess property when property.propertyName == node =>
+        property,
+      _ => null,
+    };
+    if (path != _noteKeyReaderPath ||
+        node is! SimpleIdentifier ||
+        access == null) {
+      return false;
+    }
+    final arguments = access.parent;
+    final creation = arguments?.parent;
+    if (arguments is! ArgumentList ||
+        arguments.arguments.length != 1 ||
+        arguments.arguments.single != access ||
+        creation is! InstanceCreationExpression) {
+      return false;
+    }
+    final ExecutableElement? constructor = creation.constructorName.element;
+    if (constructor == null ||
+        constructor.name != 'fromNoteKey' ||
+        constructor.enclosingElement?.name != 'WordsNoteKeys' ||
+        !isWordsNoteKeysLibrary(constructor.library.uri.toString())) {
+      return false;
+    }
+    final (:owner, :function) = _enclosingDeclaration(node);
+    final method = _outermostMethod(node);
+    return owner == _noteKeyReaderClass &&
+        function == 'keysOf' &&
+        method != null &&
+        method.name.lexeme == 'keysOf' &&
+        !method.isStatic &&
+        !method.isGetter &&
+        !method.isSetter &&
+        !method.isOperator;
+  }
 
   /// Whether [node] calls a derivation of `SecretExtension.derive` in the method [member] of the adapter, with the named arguments [names] and no other.
   ///
@@ -512,6 +567,16 @@ class _KeyMaterialVisitor extends RecursiveAstVisitor<void> {
       noteKeyCalls++;
       return;
     }
+    // The bytes of the note key are read in one shape in one method of one class, and nowhere else: not even elsewhere in the reader (#81).
+    if (symbol.startsWith('package:secrets/') &&
+        symbol.endsWith('#WordsNoteKeyMaterial.bytes')) {
+      if (isNoteKeyBytesRead(node)) {
+        noteKeyByteReads++;
+      } else {
+        violations.add('$path: $symbol');
+      }
+      return;
+    }
     if (_isException(path, node, symbol)) return;
     violations.add('$path: $symbol');
   }
@@ -623,6 +688,15 @@ class _KeyMaterialVisitor extends RecursiveAstVisitor<void> {
     final element = node.declaredFragment?.element;
     if (name == 'AppLocator') declaresAppLocator = true;
     if (name == _adapterClass && path == _adapterPath) declaresAdapter = true;
+    if (name == _noteKeyReaderClass && path == _noteKeyReaderPath) {
+      declaresNoteKeyReader = true;
+    }
+    // The adapter and the reader of the note key are final classes (security review of #335, R8): a subclass could otherwise be built elsewhere, and carry the calls its class allows out of the one construction the composition makes.
+    if (((name == _adapterClass && path == _adapterPath) ||
+            (name == _noteKeyReaderClass && path == _noteKeyReaderPath)) &&
+        !(element is ClassElement && element.isFinal)) {
+      violations.add('$path: $name#not a final class');
+    }
     if (reader != null && name == reader.owner) {
       if (element == null) {
         violations.add('$path: $name#unresolved class');
@@ -1042,7 +1116,15 @@ const _adapterVaultMembers = {
   'SecretDerivation.wordsNoteKey',
 };
 
-/// The port through which the P2P feature receives the derived Garage Key, and the files that may name it (#81): the port itself, the feature's export of it, the facade that receives it, the locator that registers it, the test seam, the repository that reads its keys, and the shell's adapter.
+/// Whether [uri] is the library that declares the keys of the note of the words, `WordsNoteKeys` of `package:robosats/src/words_note.dart`, exactly (security review of the first half of step 5, R1): the one place the bytes of N may go.
+bool isWordsNoteKeysLibrary(String uri) => uri == _readerTypes['WordsNoteKeys'];
+
+/// The one reader of the bytes of the key of the note of the words (#81): the method `keysOf` of this class of this file, in the shape [_KeyMaterialVisitor.isNoteKeyBytesRead] allows.
+const _noteKeyReaderPath =
+    'features/p2p/lib/src/data/words_note_key_reader.dart';
+const _noteKeyReaderClass = 'WordsNoteKeyReader';
+
+/// The port through which the P2P feature receives the derived Garage Key and the key of the note of the words, and the files that may name it (#81): the port itself, the feature's export of it, the facade that receives it, the locator that registers it, the test seam, the repository that reads its keys, the reader of the note key, and the shell's adapter.
 const _derivationPortLibrary = 'package:p2p/public/p2p_garage_key_port.dart';
 const _derivationPortUsers = {
   'features/p2p/lib/public/p2p_garage_key_port.dart',
@@ -1051,6 +1133,7 @@ const _derivationPortUsers = {
   'features/p2p/lib/src/p2p_locator.dart',
   'features/p2p/lib/testing.dart',
   'features/p2p/lib/src/data/garage_key_repository_impl.dart',
+  _noteKeyReaderPath,
   _adapterPath,
 };
 
@@ -1138,7 +1221,7 @@ String? materialSymbol(Element element) {
     // The bytes of a stored RoboSats Garage Key, and its two clear forms: whoever holds one controls every robot derived from it.
     // The handle that reads and writes Garage Keys is asked for by the composition root alone (see [_KeyMaterialVisitor.isHandleCall]).
     // The Garage Key derived from a secret's words (#81), as the flat operation and its grouped spelling: only the adapter of [_adapterPath] calls the grouped one, in the shape [_KeyMaterialVisitor.isDerivationCall] allows.
-    // The key of the note of the words (#81, design note § 4), as the flat operation and its grouped spelling, and its bytes: only the adapter calls the grouped one, in the shape [_KeyMaterialVisitor.isNoteKeyCall] allows, and no production file reads the bytes yet.
+    // The key of the note of the words (#81, design note § 4), as the flat operation and its grouped spelling, and its bytes: only the adapter calls the grouped one, in the shape [_KeyMaterialVisitor.isNoteKeyCall] allows, and only the reader of the note key reads the bytes, in the shape [_KeyMaterialVisitor.isNoteKeyBytesRead] allows.
     _ when uri.startsWith('package:secrets/') =>
       symbol == 'GarageKeyMaterial.bytes' ||
           symbol == 'Secrets.garageKeys' ||
@@ -1190,6 +1273,9 @@ const _garageKeyReaders = {
           'Future<Result<NetworkGarageKey, P2pFailure>> Function(RobotSlot)',
       'activateNext':
           'Future<Result<int, P2pFailure>> Function(RobosatsNetwork, {required int after})',
+      // The keys of the words activated up to a number the note of the words gave, selecting none (#81).
+      'activateUpTo':
+          'Future<Result<int, P2pFailure>> Function(RobosatsNetwork, int)',
       'select':
           'Future<Result<void, P2pFailure>> Function(RobosatsNetwork, GarageKeySelection)',
       'exists': 'Future<Result<bool, P2pFailure>> Function(RobosatsNetwork)',
@@ -1198,6 +1284,18 @@ const _garageKeyReaders = {
       'import':
           'Future<Result<void, P2pFailure>> Function(RobosatsNetwork, GarageKey)',
       'delete': 'Future<Result<void, P2pFailure>> Function(RobosatsNetwork)',
+    },
+  ),
+  // The reader of the key of the note of the words (#81): the bytes of N become W, V and the keys object in one shape ([_KeyMaterialVisitor.isNoteKeyBytesRead]), and nothing else is read or kept.
+  _noteKeyReaderPath: (
+    owner: _noteKeyReaderClass,
+    members: {'WordsNoteKeyMaterial.bytes'},
+    declarations: {_noteKeyReaderClass},
+    supertypes: {'WordsNoteKeySource'},
+    surface: {
+      'new': 'WordsNoteKeyReader Function(P2pGarageKeyPort)',
+      'keysOf':
+          'Future<Result<WordsNoteKeys, P2pFailure>> Function(RobosatsNetwork)',
     },
   ),
   'features/p2p/lib/src/ui/widgets/garage_key_view.dart': (
@@ -1229,6 +1327,8 @@ const _readerTypes = {
   'GarageKeyBookRepository':
       'package:p2p/src/domain/repositories/garage_key_book_repository.dart',
   'P2pGarageKeyPort': 'package:p2p/public/p2p_garage_key_port.dart',
+  'WordsNoteKeySource': 'package:p2p/src/domain/words_note_key_source.dart',
+  'WordsNoteKeys': 'package:robosats/src/words_note.dart',
   'RobotSlot': 'package:p2p/src/domain/robot_binding.dart',
   'Future': 'dart:async',
   'Result': 'package:primitives/src/result.dart',
@@ -1380,14 +1480,20 @@ bool _isVaultDeclaration(Element element) =>
 /// `features/p2p/test/secrets_imports_test.dart` pins the names these files import; a declaration here may be used without being imported, as the repository uses `GarageKeyMaterial` through the result of a read.
 const _vaultUsers = {
   'features/p2p/lib/public/p2p_facade.dart': {'GarageKeys'},
-  // The port of the Garage Key derived from the words (#81), which hands the repository the material it reads.
-  'features/p2p/lib/public/p2p_garage_key_port.dart': {'GarageKeyMaterial'},
+  // The port of the Garage Key derived from the words (#81), which hands the repository the material it reads, and the reader of the note key the key of the note of the words.
+  'features/p2p/lib/public/p2p_garage_key_port.dart': {
+    'GarageKeyMaterial',
+    'WordsNoteKeyMaterial',
+  },
+  // The reader of the key of the note of the words (#81), which reads the bytes of the material the port hands it.
+  _noteKeyReaderPath: {'WordsNoteKeyMaterial'},
   'features/p2p/lib/src/p2p_locator.dart': {'GarageKeys'},
   // The test seam reads a key the test imported in a slot as key 0 of the words, for the tests of trades (#81).
   'features/p2p/lib/testing.dart': {
     'GarageKeyMaterial',
     'GarageKeySlot',
     'GarageKeys',
+    'WordsNoteKeyMaterial',
   },
   'features/p2p/lib/src/data/garage_key_repository_impl.dart': {
     'GarageKeyAlreadyExistsFailure',

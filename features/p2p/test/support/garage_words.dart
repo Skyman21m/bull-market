@@ -63,22 +63,69 @@ final class TestWordsPort implements P2pGarageKeyPort {
   List<String> words;
   P2pGarageKeyRefusalReason? refusal;
   final List<(RobosatsNetwork, int)> asked = [];
+
+  /// Whether the key of the note of the words is given (#81): off by default, so that the tests of the RoboSats note read and write that note alone; [refusal] refuses it too.
+  bool noteKey;
+
+  /// The networks whose note key was asked, in order.
+  final List<RobosatsNetwork> noteKeysAsked = [];
   final Secrets _secrets = Secrets(scratchDirectory: () async => '.');
   final Map<String, Secret> _imported = {};
 
   final Map<(String, RobosatsNetwork, int), GarageKeyMaterial> _derived = {};
 
-  TestWordsPort({this.words = abandonWords, this.refusal});
+  TestWordsPort({
+    this.words = abandonWords,
+    this.refusal,
+    this.noteKey = false,
+  });
 
-  /// Derives the keys of [keys] now, for a widget test, whose fake time does not run the vault's real work: call it in `tester.runAsync`; the keys are then given from memory.
-  Future<void> precompute(List<(RobosatsNetwork, int)> keys) async {
+  @override
+  Future<Result<WordsNoteKeyMaterial, P2pGarageKeyRefusal>> wordsNoteKey(
+    RobosatsNetwork network,
+  ) async {
+    noteKeysAsked.add(network);
+    if (refusal case final reason?) return Err(P2pGarageKeyRefusal(reason));
+    if (!noteKey) {
+      return const Err(P2pGarageKeyRefusal(P2pGarageKeyRefusalReason.noWords));
+    }
+    if (_noteKeys[(words.join(' '), network)] case final material?) {
+      return Ok(material);
+    }
+    final secret = _imported[words.join(' ')] ??= await _secretOf(words);
+    return switch (await secret.derive.wordsNoteKey(
+      network: switch (network) {
+        RobosatsNetwork.mainnet => GarageKeySlot.mainnet,
+        RobosatsNetwork.testnet => GarageKeySlot.testnet,
+      },
+    )) {
+      Ok(:final value) => Ok(value),
+      Err() => const Err(
+        P2pGarageKeyRefusal(P2pGarageKeyRefusalReason.unreadable),
+      ),
+    };
+  }
+
+  /// Derives the keys of [keys] now, and the note keys of [noteKeys], for a widget test, whose fake time does not run the vault's real work: call it in `tester.runAsync`; the keys are then given from memory.
+  Future<void> precompute(
+    List<(RobosatsNetwork, int)> keys, {
+    List<RobosatsNetwork> noteKeys = const [],
+  }) async {
     for (final (network, index) in keys) {
       if (await garageKey(network, index: index) case Ok(:final value)) {
         _derived[(words.join(' '), network, index)] = value;
       }
     }
+    for (final network in noteKeys) {
+      if (await wordsNoteKey(network) case Ok(:final value)) {
+        _noteKeys[(words.join(' '), network)] = value;
+      }
+    }
     asked.clear();
+    noteKeysAsked.clear();
   }
+
+  final Map<(String, RobosatsNetwork), WordsNoteKeyMaterial> _noteKeys = {};
 
   @override
   Future<Result<GarageKeyMaterial, P2pGarageKeyRefusal>> garageKey(
@@ -168,6 +215,12 @@ mixin KeysFromRead implements GarageKeyRepository {
   }) => throw UnimplementedError();
 
   @override
+  Future<Result<int, P2pFailure>> activateUpTo(
+    RobosatsNetwork network,
+    int index,
+  ) => throw UnimplementedError();
+
+  @override
   Future<Result<void, P2pFailure>> select(
     RobosatsNetwork network,
     GarageKeySelection selection,
@@ -220,6 +273,12 @@ final class SlotAsWordsPort implements P2pGarageKeyPort {
       ),
     };
   }
+
+  /// No note of the words: a key in a slot has no words (#81).
+  @override
+  Future<Result<WordsNoteKeyMaterial, P2pGarageKeyRefusal>> wordsNoteKey(
+    RobosatsNetwork network,
+  ) async => const Err(P2pGarageKeyRefusal(P2pGarageKeyRefusalReason.noWords));
 }
 
 /// A result that is `Ok` with [value] (`Ok` and `Err` have no equality of their own).

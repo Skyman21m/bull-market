@@ -95,6 +95,15 @@ void main() {
         file,
         setup: (raw) {
           for (final statement in [
+            'DROP TRIGGER words_note_links_never_deleted',
+            'DROP TRIGGER words_note_links_inserted_once',
+            'DROP TRIGGER words_note_links_forward',
+            'DROP TRIGGER words_note_readings_never_deleted',
+            'DROP TRIGGER words_note_readings_inserted_once',
+            'DROP TRIGGER words_note_readings_forward',
+            'DROP TRIGGER derived_garage_keys_fingerprint_once',
+            'DROP TABLE words_note_links',
+            'DROP TABLE words_note_readings',
             'DROP TRIGGER garage_recovery_notes_never_deleted',
             'DROP TRIGGER garage_recovery_notes_inserted_once',
             'DROP TRIGGER garage_recovery_notes_forward',
@@ -128,15 +137,27 @@ void main() {
       }
 
       final migrated = P2pDatabase.forTesting(NativeDatabase(file));
-      expect(await versionOf(migrated), 11);
+      expect(await versionOf(migrated), P2pDatabase.schema);
       await migrated.validateDatabaseSchema();
       for (final MapEntry(key: table, value: rows) in kept.entries) {
         expect(await rowsOf(migrated, table), rows, reason: table);
       }
-      expect(await rowsOf(migrated, 'garage_recovery_notes'), isEmpty);
+      for (final table in [
+        'garage_recovery_notes',
+        'words_note_links',
+        'words_note_readings',
+      ]) {
+        expect(await rowsOf(migrated, table), isEmpty, reason: table);
+      }
+      // Schema 12 (#81) comes right after this step, two tables more, no row written: `schema12_migration_test.dart` plays it.
       expect(
         await tablesOf(migrated),
-        [...kept.keys, 'garage_recovery_notes']..sort(),
+        [
+          ...kept.keys,
+          'garage_recovery_notes',
+          'words_note_links',
+          'words_note_readings',
+        ]..sort(),
       );
       final fresh = P2pDatabase.forTesting(NativeDatabase.memory());
       expect(await namesOf(migrated), await namesOf(fresh));
@@ -159,7 +180,7 @@ void main() {
         setup: (raw) => raw.execute('PRAGMA user_version = 10'),
       ),
     );
-    expect(await versionOf(again), 11);
+    expect(await versionOf(again), P2pDatabase.schema);
     for (final MapEntry(key: table, value: rows) in once.entries) {
       expect(await rowsOf(again, table), rows, reason: table);
     }

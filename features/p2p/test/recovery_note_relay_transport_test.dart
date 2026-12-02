@@ -207,7 +207,68 @@ void main() {
     final read = await transport().readOnOwnSession(fake.url, filters);
     expect(read.complete, isFalse);
     expect(read.label, 'closedByRelay');
+    // The prefix of the relay's message, as a fixed word (#81); the label of the log line stays.
+    expect(read.closedBecause, NostrRelayRefusalReason.authRequired);
   });
+
+  test(
+    'a read may lower the bound of events to what its filter asks (#81): exactly that many, whole; one more, cut; never above the transport\'s own',
+    () async {
+      final one = [filters.first];
+      final whole = await relay(_Behaviour.answer)
+        ..events = List.filled(100, event);
+      final read = await transport().readOnOwnSession(
+        whole.url,
+        one,
+        maxEvents: 100,
+      );
+      expect(read.complete, isTrue);
+      expect(read.events, hasLength(100));
+      final over = await relay(_Behaviour.answer)
+        ..events = List.filled(101, event);
+      final cut = await transport().readOnOwnSession(
+        over.url,
+        one,
+        maxEvents: 100,
+      );
+      expect(cut.complete, isFalse);
+      expect(cut.label, 'tooManyEvents');
+      expect(cut.events, hasLength(100));
+      final above = await relay(_Behaviour.answer)
+        ..events = List.filled(maxRelayReadEvents + 1, event);
+      final clamped = await transport().readOnOwnSession(
+        above.url,
+        one,
+        maxEvents: maxRelayReadEvents * 2,
+      );
+      expect(clamped.complete, isFalse);
+      expect(clamped.events, hasLength(maxRelayReadEvents));
+    },
+  );
+
+  test(
+    'a publication refused says why from the prefix of the relay\'s message, never its text, and its log line stays « refused »',
+    () async {
+      for (final (message, reason) in [
+        (
+          'auth-required: we only accept events from registered users',
+          NostrRelayRefusalReason.authRequired,
+        ),
+        (
+          'pow: difficulty 8 is less than 20',
+          NostrRelayRefusalReason.proofOfWork,
+        ),
+        ('restricted: not allowed', NostrRelayRefusalReason.restricted),
+        ('blocked: no', NostrRelayRefusalReason.other),
+      ]) {
+        final fake = await relay(_Behaviour.answer)
+          ..refusal = message;
+        final outcome = await transport().publishOnOwnSession(fake.url, note);
+        expect(outcome, NostrRelayRefused(reason), reason: message);
+        expect(outcome.label, 'refused');
+      }
+    },
+  );
 
   test(
     'messages of other subscriptions, notices, binary and over-long messages are ignored',
@@ -278,6 +339,40 @@ void main() {
       await _until(() => closed.length == opened.length);
       expect(calls.ownSessionsForTesting, (inUse: 0, waiting: 0, open: 0));
     },
+  );
+
+  test(
+    'the note of the words has places of its own: six of its reads held open, the RoboSats note reads at once, and a seventh of the note of the words waits (#81)',
+    () async {
+      final held = await relay(_Behaviour.noEose);
+      final whole = await relay(_Behaviour.answer)
+        ..events = [event];
+      final calls = transport(readDeadline: const Duration(seconds: 3));
+      final lane = calls.wordsNoteLane;
+      final words = [
+        for (var i = 0; i < maxWordsNoteRelaySessions; i++)
+          lane.readOnOwnSession(held.url, [filters.first], maxEvents: 100),
+      ];
+      await _until(() => calls.wordsNoteSessionsForTesting.inUse == 6);
+      expect(calls.wordsNoteSessionsForTesting, (inUse: 6, waiting: 0));
+      // The RoboSats note does not wait for any of them.
+      final waited = Stopwatch()..start();
+      final recovery = await calls.readOnOwnSession(whole.url, filters);
+      expect(recovery.complete, isTrue);
+      expect(waited.elapsed, lessThan(const Duration(seconds: 1)));
+      // A seventh call of the note of the words waits for its own places only.
+      final seventh = lane.readOnOwnSession(held.url, [filters.first]);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(calls.wordsNoteSessionsForTesting, (inUse: 6, waiting: 1));
+      expect(calls.ownSessionsForTesting.waiting, 0);
+      for (final read in [...words, seventh]) {
+        expect((await read).complete, isFalse);
+      }
+      await _until(() => closed.length == opened.length);
+      expect(calls.wordsNoteSessionsForTesting, (inUse: 0, waiting: 0));
+      expect(maxWordsNoteRelaySessions, 6);
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
   );
 
   // The deadline of a call passes at one of two steps of its websocket's handshake, the event loop held there by the client (#327): a moment before the transport checks it once the websocket connected, or between that check and the websocket being watched by the deadline, where only microtasks run. Both give what a deadline passed gives, its usual line in the support log, nothing sent, and never an `Error`.
@@ -480,6 +575,9 @@ final class _NoteRelay {
   final Completer<void> closed = Completer<void>();
   List<Object?> events = [];
 
+  /// When set, every event published is refused with this message.
+  String? refusal;
+
   _NoteRelay._(this._server, this._behaviour) {
     _server.listen(_serve);
   }
@@ -507,7 +605,7 @@ final class _NoteRelay {
         switch (message[0]) {
           case 'EVENT':
             final id = (message[1] as Map<String, Object?>)['id'];
-            socket.add(jsonEncode(['OK', id, true, '']));
+            socket.add(jsonEncode(['OK', id, refusal == null, refusal ?? '']));
           case 'REQ':
             final id = message[1] as String;
             void send(Object? event) =>

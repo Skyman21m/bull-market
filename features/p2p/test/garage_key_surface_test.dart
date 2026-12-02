@@ -36,6 +36,8 @@ void main() {
         'Future<Result<NetworkGarageKey, P2pFailure>> ofSlot(RobotSlot slot)',
     'activateNext':
         'Future<Result<int, P2pFailure>> activateNext(RobosatsNetwork network, {required int after})',
+    'activateUpTo':
+        'Future<Result<int, P2pFailure>> activateUpTo(RobosatsNetwork network, int index)',
     'select':
         'Future<Result<void, P2pFailure>> select(RobosatsNetwork network, GarageKeySelection selection)',
     'exists':

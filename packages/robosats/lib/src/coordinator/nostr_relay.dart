@@ -55,10 +55,35 @@ abstract interface class OwnSessionNostrRelayTransport {
     NostrRelayPublication message,
   );
 
+  /// [maxEvents], when given, lowers the transport's own bound of events for this read to what its filters ask (the note of the words asks `limit` 100, #81): one event more stops the read, incomplete, so that a relay that answers more than it was asked costs no more than that.
   Future<NostrRelayRead> readOnOwnSession(
     Uri relay,
-    List<NostrRelayFilter> filters,
-  );
+    List<NostrRelayFilter> filters, {
+    int? maxEvents,
+  });
+}
+
+/// Why a relay closed a subscription or refused an event, as the machine-readable prefix of its message says (NIP-01, `CLOSED` and `OK`): a fixed word, never the relay's text.
+enum NostrRelayRefusalReason {
+  /// `auth-required:`: the relay wants a NIP-42 authentication first, which the app does not do.
+  authRequired,
+
+  /// `restricted:`: the relay serves or accepts this only for some users.
+  restricted,
+
+  /// `pow:`: the relay wants a NIP-13 proof of work the event does not carry.
+  proofOfWork,
+
+  /// Any other message, or none.
+  other;
+
+  /// The reason the message [message] of a relay's `CLOSED` or `OK` gives.
+  static NostrRelayRefusalReason of(Object? message) => switch (message) {
+    final String text when text.startsWith('auth-required:') => authRequired,
+    final String text when text.startsWith('restricted:') => restricted,
+    final String text when text.startsWith('pow:') => proofOfWork,
+    _ => other,
+  };
 }
 
 /// What one relay answered to the filters of a read ([OwnSessionNostrRelayTransport.readOnOwnSession]).
@@ -73,14 +98,21 @@ final class NostrRelayRead {
   /// A fixed word for a log line: never a relay, an event or a filter.
   final String label;
 
+  /// Why the relay closed a subscription of the read (`CLOSED`), the first such reason; `null` when it closed none.
+  final NostrRelayRefusalReason? closedBecause;
+
   NostrRelayRead({
     required Iterable<String> events,
     required this.complete,
     required this.label,
+    this.closedBecause,
   }) : events = List.unmodifiable(events);
 
   /// No answer: the relay could not be reached, or the read failed before any event.
-  const NostrRelayRead.none(this.label) : events = const [], complete = false;
+  const NostrRelayRead.none(this.label)
+    : events = const [],
+      complete = false,
+      closedBecause = null;
 
   @override
   String toString() =>
@@ -102,11 +134,21 @@ final class NostrRelayAccepted extends NostrRelayOutcome {
   String get label => 'accepted';
 }
 
-/// The relay refused at least one event (`["OK", id, false, …]`); its reason is not kept.
+/// The relay refused at least one event (`["OK", id, false, …]`); of its message only the prefix's [reason] is kept.
 final class NostrRelayRefused extends NostrRelayOutcome {
-  const NostrRelayRefused();
+  /// Why the first event refused was, as the prefix of the relay's message says.
+  final NostrRelayRefusalReason reason;
+
+  const NostrRelayRefused([this.reason = NostrRelayRefusalReason.other]);
   @override
   String get label => 'refused';
+
+  @override
+  bool operator ==(Object other) =>
+      other is NostrRelayRefused && other.reason == reason;
+
+  @override
+  int get hashCode => reason.hashCode;
 }
 
 /// The relay could not be reached, or did not take the websocket.
@@ -143,7 +185,14 @@ final class NostrRelayOk {
   final String eventId;
   final bool accepted;
 
-  const NostrRelayOk(this.eventId, this.accepted);
+  /// Why the event was refused, as the prefix of the relay's message says; [NostrRelayRefusalReason.other] for an event accepted.
+  final NostrRelayRefusalReason reason;
+
+  const NostrRelayOk(
+    this.eventId,
+    this.accepted, [
+    this.reason = NostrRelayRefusalReason.other,
+  ]);
 
   /// The `OK` [frame] carries, or `null` for any other message of the relay (`NOTICE`, `CLOSED`, …) and for anything malformed.
   static NostrRelayOk? parse(String frame) {
@@ -160,7 +209,14 @@ final class NostrRelayOk {
         message[2] is! bool) {
       return null;
     }
-    return NostrRelayOk(message[1] as String, message[2] as bool);
+    final accepted = message[2] as bool;
+    return NostrRelayOk(
+      message[1] as String,
+      accepted,
+      accepted
+          ? NostrRelayRefusalReason.other
+          : NostrRelayRefusalReason.of(message.length > 3 ? message[3] : null),
+    );
   }
 }
 
