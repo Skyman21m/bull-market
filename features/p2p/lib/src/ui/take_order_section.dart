@@ -191,7 +191,6 @@ class _TakeOrderSectionState extends State<TakeOrderSection>
         takeOrderAt: _pressedAt,
         // The steps as they stand when the dialog opens, the frame shown being the read's last: « Take Order » itself, should they not be laid out.
         stepsAt: _rectOf(_stepsKey) ?? _rectOf(_takeOrderKey),
-        runningAt: TakeStepsCard.runningAt(_stepsKey),
       );
       if (!mounted || !_stillReady(cubit, prepared)) return;
       if (!go) {
