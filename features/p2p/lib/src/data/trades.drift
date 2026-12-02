@@ -43,3 +43,10 @@ WHEN EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = NEW.key_fingerprint AN
 BEGIN
   SELECT RAISE(IGNORE);
 END;
+
+-- The end a found order was recorded with (schema 13, #354) is written by its insert only: never set, changed nor cleared by an update, even one that closes an open record in the same statement.
+CREATE TRIGGER IF NOT EXISTS trades_found_end_once BEFORE UPDATE ON trades
+WHEN NEW.found_end IS NOT OLD.found_end
+BEGIN
+  SELECT RAISE(ABORT, 'the end of a found order is set once');
+END;
