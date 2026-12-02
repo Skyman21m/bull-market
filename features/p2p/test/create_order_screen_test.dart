@@ -2692,6 +2692,8 @@ void main() {
             find.text(lookupP2pLocalizations(locale).p2pMakeCreateOrder),
           );
           await settle(tester);
+          // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+          await tester.pump(MovedTapGuard.afterMove);
           await tester.tap(
             find.text(lookupP2pLocalizations(locale).p2pCommonDone),
           );
@@ -2710,6 +2712,8 @@ void main() {
             find.text(lookupP2pLocalizations(locale).p2pMakeCreateOrder),
           );
           await settle(tester);
+          // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+          await tester.pump(MovedTapGuard.afterMove);
           await tester.tap(
             find.text(lookupP2pLocalizations(locale).p2pCommonDone),
           );
