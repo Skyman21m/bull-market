@@ -3911,6 +3911,8 @@ void main() {
       await waitFor(find.text(l10n.p2pCommonDone));
       await capture('5a-rappel-cle');
       hold();
+      // « Done » once its guard is over (security review of PR 336, C1).
+      await tester.pump(const Duration(milliseconds: 700));
       await tester.tap(find.text(l10n.p2pCommonDone));
       await settle();
       await until(2, text: l10n.p2pTakeStepReadingOrderAgain);
