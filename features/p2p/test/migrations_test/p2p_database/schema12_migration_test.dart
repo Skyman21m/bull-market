@@ -103,6 +103,8 @@ void main() {
             'DROP TRIGGER derived_garage_keys_fingerprint_once',
             'DROP TRIGGER trade_trails_bond_never_locked',
             'ALTER TABLE trade_trails DROP COLUMN bond_never_locked',
+            'DROP TRIGGER trades_found_end_once',
+            'ALTER TABLE trades DROP COLUMN found_end',
             'DROP TABLE words_note_links',
             'DROP TABLE words_note_readings',
             'PRAGMA user_version = 11',
@@ -134,13 +136,14 @@ void main() {
       }
 
       final migrated = P2pDatabase.forTesting(NativeDatabase(file));
-      expect(await versionOf(migrated), 12);
+      // Stepped on to the current schema: the step from 12 to 13 (#354) adds one column to the trades, empty, checked in `schema13_migration_test.dart`.
+      expect(await versionOf(migrated), P2pDatabase.schema);
       await migrated.validateDatabaseSchema();
       for (final MapEntry(key: table, value: rows) in kept.entries) {
         expect(
           await rowsOf(migrated, table),
-          // The trails gain one column, empty (#273): every end of schema 11 reads « End unknown ».
-          table == 'trade_trails'
+          // The trails gain one column, empty (#273): every end of schema 11 reads « End unknown »; the trades gain the end of a found order (schema 13), empty.
+          table == 'trade_trails' || table == 'trades'
               ? [for (final row in rows) '$row | null:NULL']
               : rows,
           reason: table,
@@ -174,7 +177,7 @@ void main() {
         setup: (raw) => raw.execute('PRAGMA user_version = 11'),
       ),
     );
-    expect(await versionOf(again), 12);
+    expect(await versionOf(again), P2pDatabase.schema);
     for (final MapEntry(key: table, value: rows) in once.entries) {
       expect(await rowsOf(again, table), rows, reason: table);
     }
@@ -196,7 +199,7 @@ void main() {
       expect(await versionOf(halfway), 11);
       await halfway.close();
       final migrated = P2pDatabase.forTesting(NativeDatabase(file));
-      expect(await versionOf(migrated), 12);
+      expect(await versionOf(migrated), P2pDatabase.schema);
       await migrated.validateDatabaseSchema();
       final fresh = P2pDatabase.forTesting(NativeDatabase.memory());
       expect(await namesOf(migrated), await namesOf(fresh));

@@ -498,6 +498,11 @@ void main() {
           ).difference({_recoverTradeUseCase}),
           isEmpty,
         );
+        // A found order (#354) is recorded recovered and closed by the read of its sheet alone, at an end that leaves nothing due.
+        expect(
+          referring((r) => r == 'TradeRecordRepository.recordFoundOrder'),
+          {_recoverTradeUseCase},
+        );
         // A record of origin `madeHere` comes only from the make use case (#179), and its order id only from a read that shows its robot as the maker: only it writes, confirms or closes a pending make, or writes a make's terms (#176), as only the take writes a pending take.
         for (final member in [
           'TradeRecordRepository.recordPendingMake',
@@ -950,9 +955,11 @@ void main() {
         const cubit = 'lib/src/presentation/robot_coordinator_cubit.dart';
         // And the background reads of the robots bound again from a note and marked in progress (#81), which read each at the coordinator of its binding, through the same use case, and close its sessions after.
         const bindings = 'lib/src/domain/words_note_bindings.dart';
+        // And the read-only sheet of a found order (#354), which lets go of the calls of its sheet when it closes, through the use case that read its order.
         expect(referring((r) => r == 'ReleaseRobotUsecase.execute'), {
           cubit,
           bindings,
+          _recoverTradeUseCase,
         });
         // And the make (#179), which reads its robot back from the coordinator its binding names to resolve a make whose answer was lost: the robot's active or last order, through the same use case.
         expect(referring((r) => r == 'ReadRobotOnCoordinatorUsecase.execute'), {
@@ -2455,12 +2462,13 @@ class RobotCoordinatorCubit {
       final writes = trades.calls.where(
         (call) => call.startsWith('customWriteReturning('),
       );
-      expect(writes, hasLength(4));
+      expect(writes, hasLength(5));
       for (final (method, statement) in [
         ('reserveForNewTrade', '_reserveSql'),
         ('recordPendingTake', '_recordPendingTakeSql'),
         ('recordPendingMake', '_recordPendingMakeSql'),
         ('recordRecoveredTrade', '_recordRecoveredTradeSql'),
+        ('recordFoundOrder', '_recordFoundOrderSql'),
       ]) {
         expect(
           trades.callsByMethod[method]?.where(
@@ -2529,12 +2537,28 @@ class RobotCoordinatorCubit {
         'ON CONFLICT (key_fingerprint, robot_index) DO NOTHING '
         'RETURNING *',
       );
+      // A found order (#354) is `recovered`, confirmed and closed in the same statement with the end the coordinator showed, and needs what a recovered trade needs.
+      expect(
+        trades.constants['_recordFoundOrderSql'],
+        'INSERT INTO trades (network, key_fingerprint, robot_index, '
+        'coordinator_alias, coordinator_onion, order_id, role, origin, '
+        'taken_at, confirmed_at, closed_at, found_end) '
+        "SELECT network, key_fingerprint, robot_index, coordinator_alias, "
+        "coordinator_onion, ?, ?, 'recovered', ?, ?, ?, ? "
+        'FROM robot_bindings WHERE key_fingerprint = ? AND robot_index = ? '
+        'AND network = ? AND coordinator_alias = ? '
+        'AND coordinator_onion = ? AND coordinator_node_keys = ? '
+        'AND coordinator_nostr_key = ? '
+        'ON CONFLICT (key_fingerprint, robot_index) DO NOTHING '
+        'RETURNING *',
+      );
       final pinned = [
         for (final name in [
           '_reserveSql',
           '_recordPendingTakeSql',
           '_recordRecoveredTradeSql',
           '_recordPendingMakeSql',
+          '_recordFoundOrderSql',
         ])
           trades.constants[name] ?? fail('no $name'),
       ];
@@ -2553,7 +2577,11 @@ class RobotCoordinatorCubit {
       );
       expect(
         trades.strings.where((text) => text.contains("'recovered'")),
-        everyElement(predicate<String>((text) => pinned[2].contains(text))),
+        everyElement(
+          predicate<String>(
+            (text) => pinned[2].contains(text) || pinned[4].contains(text),
+          ),
+        ),
       );
       // `madeHere` is written by the pending make alone; the make's two changes and the pending makes' read only name it.
       final makes = [
@@ -2974,6 +3002,8 @@ const _watched = {
       'reserveForNewTrade',
       'recordPendingTake',
       'recordRecoveredTrade',
+      // The found order (#354): who records it.
+      'recordFoundOrder',
       'confirmTake',
       'closeTrade',
       // The pending make (#176): who writes it, confirms it with its order id, or closes it.
