@@ -66,7 +66,8 @@ class TakeOrderSection extends StatefulWidget {
   State<TakeOrderSection> createState() => _TakeOrderSectionState();
 }
 
-class _TakeOrderSectionState extends State<TakeOrderSection> {
+class _TakeOrderSectionState extends State<TakeOrderSection>
+    with AutomaticKeepAliveClientMixin {
   final _amount = TextEditingController();
 
   /// « Password » of a protected order (#245): its text lives here only.
@@ -93,13 +94,21 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
   /// Where « Take Order » stood on the screen when it was last pressed, `null` when it was not laid out: the place a finger that taps again while the order is read taps, the page scrolling under it to show the steps (#330).
   Rect? _pressedAt;
 
-  /// Where what [key] holds stands on the screen now, `null` when it is not laid out.
+  /// Where what [key] holds stands on the screen now, `null` when it is not laid out, or when it is kept alive out of the page's view (#337), where its list gives it no place: a rectangle that is not finite.
   static Rect? _rectOf(GlobalKey key) =>
       switch (key.currentContext?.findRenderObject()) {
-        final RenderBox box when box.attached && box.hasSize =>
-          box.localToGlobal(Offset.zero) & box.size,
+        final RenderBox box when box.attached && box.hasSize => switch (box
+                .localToGlobal(Offset.zero) &
+            box.size) {
+          final rect when rect.isFinite => rect,
+          _ => null,
+        },
         _ => null,
       };
+
+  /// The section lives as long as its page, whatever the page is scrolled to (#337): the order's page and the trade screen are lazy lists, which dispose of a child scrolled far out of view, and what listens to the take, where « Take Order » was pressed and the fields' text went with it. A [BlocListener] never replays a state it missed: a take sent while the page was at its top never opened its trade, a read that ended there opened no dialog, and a page scrolled there and back lost the place of the press.
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void dispose() {
@@ -182,6 +191,7 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
         takeOrderAt: _pressedAt,
         // The steps as they stand when the dialog opens, the frame shown being the read's last: « Take Order » itself, should they not be laid out.
         stepsAt: _rectOf(_stepsKey) ?? _rectOf(_takeOrderKey),
+        runningAt: TakeStepsCard.runningAt(_stepsKey),
       );
       if (!mounted || !_stillReady(cubit, prepared)) return;
       if (!go) {
@@ -245,6 +255,7 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final l10n = P2pLocalizations.of(context);
     final order = widget.order;
     final state = widget.canTake

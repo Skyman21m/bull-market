@@ -155,6 +155,21 @@ class TakeStepsCard extends StatefulWidget {
     _ => false,
   };
 
+  /// Where the row that runs stands on the screen now, in the card that [key] holds: `null` when none runs, when it is not laid out, or when the card is kept alive out of the page's view (#337).
+  static Rect? runningAt(GlobalKey key) => switch (key.currentState) {
+    final _TakeStepsCardState card => switch (card._runningKey.currentContext
+        ?.findRenderObject()) {
+      final RenderBox box when box.attached && box.hasSize => switch (box
+              .localToGlobal(Offset.zero) &
+          box.size) {
+        final rect when rect.isFinite => rect,
+        _ => null,
+      },
+      _ => null,
+    },
+    _ => null,
+  };
+
   @override
   State<TakeStepsCard> createState() => _TakeStepsCardState();
 }

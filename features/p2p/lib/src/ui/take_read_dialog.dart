@@ -44,6 +44,9 @@ class TakeReadDialog extends StatelessWidget {
   /// Where the steps of the take stood on the screen when the dialog opened, in place of « Take Order » (#330), `null` when they were not laid out: « Continue » does not take a tap that touched down there either, while it keeps a way out ([continueTakes]).
   final Rect? stepsAt;
 
+  /// Where the row of the steps that ran last stood on the screen when the dialog opened, `null` when none was laid out.
+  final Rect? runningAt;
+
   const TakeReadDialog({
     super.key,
     required this.prepared,
@@ -52,6 +55,7 @@ class TakeReadDialog extends StatelessWidget {
     required this.now,
     this.takeOrderAt,
     this.stepsAt,
+    this.runningAt,
   });
 
   /// The smallest height of a target the app's buttons give, the band of « Continue » left outside where « Take Order » stood for the rule to hold ([continueTakes]).
@@ -127,6 +131,7 @@ class TakeReadDialog extends StatelessWidget {
     required DateTime Function() now,
     Rect? takeOrderAt,
     Rect? stepsAt,
+    Rect? runningAt,
   }) async {
     final cubit = context.read<TakeOrderCubit>();
     final colors = context.bull;
@@ -160,6 +165,7 @@ class TakeReadDialog extends StatelessWidget {
                     now: now,
                     takeOrderAt: takeOrderAt,
                     stepsAt: stepsAt,
+                    runningAt: runningAt,
                   ),
                 ),
               ),
