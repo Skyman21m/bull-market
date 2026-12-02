@@ -289,6 +289,8 @@ final class _Journey {
       await tap(continueButton);
       await settle(tester);
     }
+    // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+    await tester.pump(MovedTapGuard.afterMove);
     await tap(find.text(l10n.p2pCommonDone));
     await settle(tester);
     await waitFor(find.byType(TradeScreen));
@@ -948,6 +950,8 @@ void main() {
           await journey.tap(journey.continueButton);
           await settle(tester);
           expect(find.byType(StoreTokenDialog), findsOneWidget);
+          // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+          await tester.pump(MovedTapGuard.afterMove);
           await journey.tap(find.text(l10n.p2pCommonDone));
           await journey.waitFor(find.byType(TradeScreen));
           expect(journey.takes, hasLength(1));
@@ -1150,6 +1154,8 @@ void main() {
           expect(find.byType(StoreTokenDialog), findsOneWidget);
           // The second cause: the robot's read at « Done » finds another description.
           journey.coordinator.description = 'Revolut only.';
+          // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+          await tester.pump(MovedTapGuard.afterMove);
           await journey.tap(find.text(journey.l10n.p2pCommonDone));
           await settle(tester);
           await journey.waitFor(find.text('Revolut only.'));

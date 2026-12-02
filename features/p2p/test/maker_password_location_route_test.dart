@@ -17,6 +17,7 @@ import 'package:p2p/src/ui/location_map_dialog.dart';
 import 'package:p2p/src/ui/widgets/map_tiles_controls.dart';
 import 'package:p2p/src/ui/widgets/trade_button.dart';
 import 'package:p2p/testing.dart';
+import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
 import 'package:robosats/robosats.dart';
 import 'package:secrets/secrets.dart' show Secrets;
 import 'package:secrets/testing.dart';
@@ -247,6 +248,8 @@ final class _Journey {
   Future<void> create() async {
     await tap(createButton);
     await settle(tester);
+    // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+    await tester.pump(MovedTapGuard.afterMove);
     await tap(find.text(l10n.p2pCommonDone));
     await waitFor(find.textContaining('PUBL'), seconds: 20);
   }

@@ -1097,6 +1097,8 @@ void main() {
         // Nothing to read (#319): « Store your garage key », whose « Done » takes it.
         expect(find.text('Read by your robot at 08:00:30'), findsNothing);
         expect(taken, isEmpty);
+        // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+        await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(find.text('Done'));
         await settle(tester);
         expect(taken, [_record]);

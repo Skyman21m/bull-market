@@ -195,6 +195,8 @@ final class _Run {
     await settle(tester);
     await tap(inForm(find.text('Create order')));
     await settle(tester);
+    // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+    await tester.pump(MovedTapGuard.afterMove);
     await tap(find.text('Done'));
     await waitFor(find.textContaining('PUBL'), seconds: 20);
   }
