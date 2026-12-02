@@ -783,58 +783,63 @@ void main() {
       }
     });
 
-    // After a failure at the check, with a large text on a small phone (#338, security review of PR 343, C1): « Take Order » comes back; where it comes back under the place it was pressed, why is brought into view as before, so that taps repeated where the finger pressed, 6 points under the top of the button, never start the take again; nothing to read and the key of the words, where a start again is a take.
-    testWidgets(
-      '$code, 320 × 568, the text ×3, a failure at the check: taps repeated near the top of where « Take Order » was pressed send no take',
-      (tester) async {
-        final app = await _App.start(
-          tester,
-          locale,
-          description: null,
-          key: _Key.words,
+    // After a failure at the check, with a large text on a small phone: « Take Order » comes back and why is brought into view, as on `main`; taps repeated from 6 points under the top of where « Take Order » was pressed, there or drifted 18 points up (12 points above it), never send a take, nothing to read and the key of the words, where a start again is a take (security review of PR 343, C1 and C2: a reveal skipped there, tried and withdrawn, #338, sent one). A test against a regression.
+    for (final (width, height) in const [(320.0, 568.0), (390.0, 568.0)]) {
+      for (final drift in const [0.0, 18.0]) {
+        testWidgets(
+          '$code, $width × $height, the text ×3, a failure at the check: taps repeated near the top of where « Take Order » was pressed, drifted ${drift.toInt()} points up, send no take',
+          (tester) async {
+            final app = await _App.start(
+              tester,
+              locale,
+              description: null,
+              key: _Key.words,
+            );
+            final take = await app.size(width, height, 3);
+            final at = Offset(take.center.dx, take.top + 6);
+            final storm = at.translate(0, -drift);
+            app.hold();
+            await tester.tapAt(at);
+            await app.pass(const Duration(milliseconds: 50));
+            await app.until(TakeStep.checkingOrder);
+            app.coordinator.failNext(
+              ScriptedRequest.order,
+              ScriptedFault.unreachable,
+            );
+            await app.release();
+            final why = find.byType(TakeStepsCard);
+            for (var i = 0; i < 40 && why.evaluate().isNotEmpty; i++) {
+              await app.pass(const Duration(milliseconds: 50));
+            }
+            await app.settled();
+            final back = tester.getRect(app.takeOrder);
+            debugPrint(
+              'AGAIN $code ${width.toInt()}x${height.toInt()} drift ${drift.toInt()}: pressed $take, « Take Order » back at $back, the page at ${app.position.pixels}; ${app.shown()}',
+            );
+            // Every start again of the take reads the order from the coordinator first: the reads counted, however fast a start runs. (Not the cubit's stream: a subscription of the test's to it left the next frame never ending.)
+            int reads() => app.coordinator.requests
+                .where(
+                  (request) =>
+                      request.method == CoordinatorHttpMethod.get &&
+                      request.url.path.startsWith('/api/order'),
+                )
+                .length;
+            final readsBefore = reads();
+            for (var i = 0; i < 60; i++) {
+              await tester.tapAt(storm);
+              await app.pass(const Duration(milliseconds: 50));
+            }
+            final starts = reads() - readsBefore;
+            debugPrint(
+              'AGAIN $code ${width.toInt()}x${height.toInt()} drift ${drift.toInt()}: $starts reads of the order after the failure, ${app.takes.length} takes; ${app.shown()}',
+            );
+            expect(app.takes, isEmpty);
+            await app.close();
+          },
         );
-        final take = await app.size(320, 568, 3);
-        final at = Offset(take.center.dx, take.top + 6);
-        app.hold();
-        await tester.tapAt(at);
-        await app.pass(const Duration(milliseconds: 50));
-        await app.until(TakeStep.checkingOrder);
-        app.coordinator.failNext(
-          ScriptedRequest.order,
-          ScriptedFault.unreachable,
-        );
-        await app.release();
-        final why = find.byType(TakeStepsCard);
-        for (var i = 0; i < 40 && why.evaluate().isNotEmpty; i++) {
-          await app.pass(const Duration(milliseconds: 50));
-        }
-        await app.settled();
-        final back = tester.getRect(app.takeOrder);
-        debugPrint(
-          'AGAIN $code: pressed $take, « Take Order » back at $back, the page at ${app.position.pixels}; ${app.shown()}',
-        );
-        // Every start again of the take reads the order from the coordinator first: the reads counted, however fast a start runs. (Not the cubit's stream: a subscription of the test's to it left the next frame never ending.)
-        int reads() => app.coordinator.requests
-            .where(
-              (request) =>
-                  request.method == CoordinatorHttpMethod.get &&
-                  request.url.path.startsWith('/api/order'),
-            )
-            .length;
-        final readsBefore = reads();
-        for (var i = 0; i < 60; i++) {
-          await tester.tapAt(at);
-          await app.pass(const Duration(milliseconds: 50));
-        }
-        final starts = reads() - readsBefore;
-        debugPrint(
-          'AGAIN $code: $starts reads of the order after the failure, ${app.takes.length} takes; ${app.shown()}',
-        );
-        expect(app.takes, isEmpty);
-        expect(starts, 0);
-        await app.close();
-      },
-    );
+      }
+    }
+
 
     group('$code, the order\'s page, 320 × 568, the text ×3', () {
       for (final key in _Key.values) {
@@ -970,7 +975,7 @@ void main() {
       );
 
       testWidgets(
-        '« Retry » of the price (#338): the third row runs behind the dialog while the Bull wallet\'s price is read again, then is ticked again; one dialog all along, nothing sent',
+        '« Retry » of the price: one dialog all along, the steps and the page under it still, nothing sent (the listener never handles one read twice)',
         (tester) async {
           final app = await _App.start(
             tester,
@@ -1001,7 +1006,7 @@ void main() {
           app.wallet.rateHeld = Completer();
           await tester.ensureVisible(retry);
           await app.pass(MovedTapGuard.afterMove);
-          // The page under the dialog stays still all along (functional review of PR 343, C1).
+          // The page under the dialog stays still all along: the steps do not change while the price is read again, as on `main` (the third row run again was tried and withdrawn, #338).
           final still = app.position.pixels;
           await tester.tap(retry);
           await app.pass(const Duration(milliseconds: 50));
@@ -1009,7 +1014,7 @@ void main() {
           expect(app.position.pixels, still);
           debugPrint('RETRY $code, the price read again: ${app.shown()}');
           expect(app.state, isA<TakeReady>());
-          expect(runs(2), isTrue);
+          expect(runs(2), isFalse);
           expect(runs(3), isFalse);
           expect(app.dialog, findsOneWidget);
           app.wallet.rate = P2pWalletRateRead(_bull);

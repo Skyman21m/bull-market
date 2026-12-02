@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:robosats/robosats.dart';
@@ -207,20 +206,10 @@ class _TakeOrderSectionState extends State<TakeOrderSection>
   }
 
   /// Why the last take did not happen brought into view: its end, if it is below the view, then its start, if it is above it; « Take Order » when no line is laid out.
-  ///
-  /// Not when the start of the line is in view and « Take Order », back, stands clear of where it was pressed (#338: brought in although its start was, it took « Take Order » above the view; measured at text ×3, 16 of 72 sizes). Where « Take Order » comes back under the place of the press (320 × 568, text ×3), the page is moved as before, so that a finger that taps again there never starts the take again unseen (security review of PR 343, C1).
   void _revealProblem() {
     if (!mounted) return;
     final shown = _problemKey.currentContext ?? _takeOrderKey.currentContext;
     if (shown == null) return;
-    final pressed = _pressedAt;
-    final back = _rectOf(_takeOrderKey);
-    if (_startInView(shown) &&
-        pressed != null &&
-        back != null &&
-        !back.overlaps(pressed)) {
-      return;
-    }
     unawaited(
       Scrollable.ensureVisible(
         shown,
@@ -233,38 +222,6 @@ class _TakeOrderSectionState extends State<TakeOrderSection>
         alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
       ),
     );
-  }
-
-  /// Whether the start of what [context] holds, its first line of text (the whole of it when it holds no text), stands whole in the view of the page that scrolls it.
-  static bool _startInView(BuildContext context) {
-    final box = context.findRenderObject();
-    final page = Scrollable.maybeOf(context)?.context.findRenderObject();
-    if (box is! RenderBox ||
-        page is! RenderBox ||
-        !box.attached ||
-        !box.hasSize ||
-        !page.attached ||
-        !page.hasSize) {
-      return false;
-    }
-    final top = box.localToGlobal(Offset.zero).dy;
-    final view = page.localToGlobal(Offset.zero) & page.size;
-    final line = _firstLineOf(box) ?? box.size.height;
-    return top.isFinite &&
-        top >= view.top - 0.5 &&
-        top + line <= view.bottom + 0.5;
-  }
-
-  /// The height of the first line of the first text under [box], `null` when it holds none.
-  static double? _firstLineOf(RenderObject box) {
-    if (box is RenderParagraph) {
-      return box.hasSize
-          ? box.getFullHeightForCaret(const TextPosition(offset: 0))
-          : null;
-    }
-    double? found;
-    box.visitChildren((child) => found ??= _firstLineOf(child));
-    return found;
   }
 
   /// Whether [prepared] is still the read ready to send.
