@@ -266,7 +266,7 @@ final class RobotStanding {
       'RobotStanding(${network.name}, ${binding ?? 'unbound'}, ${history.name}, $noteLinks)';
 }
 
-/// What the links of the note of the words read on this device say of one robot of its keys (#81, design note `docs/design/garage-key-from-the-words.md` § 4, « What a link does on a device »), as `WordsNoteBindings.linksOf` decides it: whether a link binds it again, and why not.
+/// What the links of the note of the words read on this device say of one robot of its keys (#81, design note `docs/design/garage-key-from-the-words.md` § 4, « What a link does on a device »), as `WordsNoteLinks.linksOf` decides it: whether a link binds it again, and why not.
 ///
 /// It holds no key, fingerprint or token: an alias, a coordinator as the federation list gives it, a network or an identity the list gave, and marks.
 sealed class RobotNoteLinks {

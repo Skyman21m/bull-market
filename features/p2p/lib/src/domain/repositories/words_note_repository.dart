@@ -64,7 +64,7 @@ abstract interface class WordsNoteRepository {
     RobotSlot robot,
   );
 
-  /// Binds [robot] again to [coordinator], the identity of the link's tag [tag], when its index has no binding on either network: the second writer of `robot_bindings` beside `FetchRobotUsecase`'s bind and the reservation of a new trade, and only `WordsNoteBindings` calls it (design note § 4, « What a link does on a device »).
+  /// Binds [robot] again to [coordinator], the identity of the link's tag [tag], when its index has no binding on either network: the third writer of `robot_bindings`, beside the bind of `FetchRobotUsecase` and the reservation of a new trade's robot, and only `WordsNoteBindings` calls it (design note § 4, « What a link does on a device »).
   ///
   /// The binding's provenance is `acknowledged`: the robot's credential went to that coordinator before, from another installation, so it may live elsewhere too, and a binding of that provenance never takes a pending take or make (`TradeRecordRepository.recordPendingTake`). It needs no history of the key, which a reinstall loses.
   /// Then, only when this call wrote the binding, the links that name the robot with that tag are marked as having produced it (`produced_binding`).

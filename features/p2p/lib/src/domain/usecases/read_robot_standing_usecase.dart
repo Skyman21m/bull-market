@@ -7,7 +7,7 @@ import '../p2p_failure.dart';
 import '../repositories/robot_binding_repository.dart';
 import '../repositories/words_note_repository.dart';
 import '../robot_binding.dart';
-import '../words_note_bindings.dart';
+import '../words_note_links.dart';
 
 /// Where a robot of this device stands, read from the feature's database only: the coordinator its index is bound to, with the provenance of that binding, or none, and the history of its key on the robot's network; where the note of the words is kept, what its links read say of the robot (#81, design note § 4).
 ///
@@ -27,7 +27,7 @@ final class ReadRobotStandingUsecase {
 
   /// The standing of [robot], on the network of the key it was derived from, which [robot] carries with the key's fingerprint and never gives apart.
   ///
-  /// The standing holds none of the robot's token, key or fingerprint; its [RobotStanding.noteLinks] is what `WordsNoteBindings.linksOf` decides from the links that name the robot.
+  /// The standing holds none of the robot's token, key or fingerprint; its [RobotStanding.noteLinks] is what `WordsNoteLinks.linksOf` decides from the links that name the robot.
   /// A database that cannot be read, the links included, is a [P2pStorageFailure].
   @useResult
   Future<Result<RobotStanding, P2pFailure>> execute(NetworkRobot robot) async {
@@ -39,7 +39,7 @@ final class ReadRobotStandingUsecase {
         return switch (await notes.linksNaming(robot.slot)) {
           Ok(value: final links) => Ok(
             value.withNoteLinks(
-              WordsNoteBindings.linksOf(
+              WordsNoteLinks.linksOf(
                 links,
                 bound: value.binding?.coordinator,
                 network: robot.network,

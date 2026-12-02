@@ -284,6 +284,7 @@ void main() {
             'closeByPort': {'CoordinatorSessionsPort.closeRobotSessions'},
             'firstContactOutsidePut': {'RobotContact.firstContact'},
             'reserveByTearOff': {'TradeRecordRepository.reserveForNewTrade'},
+            'restoreByTearOff': {'WordsNoteRepository.restoreBinding'},
             'pendingTakeInClosure': {'TradeRecordRepository.recordPendingTake'},
             'recoveredTradeInVariable': {
               'TradeRecordRepository.recordRecoveredTrade',
@@ -445,6 +446,19 @@ void main() {
       expect(referring((r) => r == 'RobotBindingRepository.bind'), {
         'lib/src/domain/usecases/fetch_robot_usecase.dart',
       });
+      // The bindings have three writers, each named: the bind of that use case, the reservation of a new trade's robot (below), and the binding written again from a link of the note of the words, which `WordsNoteBindings` alone asks for (#81, second half of step 5, design note § 4); any other file that names the member fails here.
+      expect(referring((r) => r == 'WordsNoteRepository.restoreBinding'), {
+        'lib/src/domain/words_note_bindings.dart',
+      });
+      // A binding bound again from a note set aside by a `RobotUnknown`, and a robot seen without an active order, are recorded by the rule the robot use cases share, from their own reads only.
+      expect(
+        referring(
+          (r) =>
+              r == 'WordsNoteRepository.recordRobotUnknown' ||
+              r == 'WordsNoteRepository.recordSeenClosed',
+        ),
+        {'lib/src/domain/words_note_links.dart'},
+      );
       expect(referring((r) => r == 'CoordinatorTransport.send'), isEmpty);
     });
 
@@ -919,11 +933,17 @@ void main() {
       () {
         // A robot reaches a coordinator from a screen only through the panel's cubit, which the user drives: « Select Host », then « Continue ».
         const cubit = 'lib/src/presentation/robot_coordinator_cubit.dart';
-        expect(referring((r) => r == 'ReleaseRobotUsecase.execute'), {cubit});
+        // And the background reads of the robots bound again from a note and marked in progress (#81), which read each at the coordinator of its binding, through the same use case, and close its sessions after.
+        const bindings = 'lib/src/domain/words_note_bindings.dart';
+        expect(referring((r) => r == 'ReleaseRobotUsecase.execute'), {
+          cubit,
+          bindings,
+        });
         // And the make (#179), which reads its robot back from the coordinator its binding names to resolve a make whose answer was lost: the robot's active or last order, through the same use case.
         expect(referring((r) => r == 'ReadRobotOnCoordinatorUsecase.execute'), {
           cubit,
           _makeOrderUseCase,
+          bindings,
         });
         // And the take (#87) and the make (#179), which put the fresh robot they reserved on the order's coordinator before their pending record: its first contact, through the same use case.
         expect(referring((r) => r == 'PutRobotOnCoordinatorUsecase.execute'), {
@@ -1812,17 +1832,47 @@ class RobotCoordinatorCubit {
       _drifted(File('lib/src/data/words_notes.drift').readAsStringSync()),
       '${_wordsNoteTriggers.join(';')};',
     );
-    // No file of the feature writes into the bindings from the note of the words (#81): its repository names no table but its own two.
+    // The repository of the note of the words writes the bindings by one statement, which binds a free index again from a link, `acknowledged`, and changes no binding (#81, second half of step 5); it names the keys of the words only to find the links of a robot, and never the trades.
     final wordsNotes =
         libraries['lib/src/data/words_note_repository_impl.dart'] ??
         fail('no repository of the note of the words');
+    final restore =
+        wordsNotes.constants['_restoreSql'] ?? fail('no _restoreSql');
+    final naming = wordsNotes.constants['_namingSql'] ?? fail('no _namingSql');
+    expect(
+      restore,
+      'INSERT INTO robot_bindings (network, key_fingerprint, robot_index, '
+      'coordinator_alias, coordinator_onion, coordinator_node_keys, '
+      'coordinator_nostr_key, bound_at, provenance) '
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'acknowledged') "
+      'ON CONFLICT (key_fingerprint, robot_index) DO NOTHING '
+      'RETURNING robot_index',
+    );
+    expect(
+      naming,
+      'robot_index = ?1 AND (key_ref = ?2 OR key_ref IN (SELECT '
+      'CAST(key_index AS TEXT) FROM derived_garage_keys '
+      'WHERE derived_garage_keys.network = words_note_links.network '
+      'AND derived_garage_keys.key_fingerprint = ?3))',
+    );
     expect(
       wordsNotes.strings.where(
-        (text) => RegExp(
-          r'\b(robot_bindings|trades|derived_garage_keys)\b',
-        ).hasMatch(text),
+        (text) =>
+            RegExp(r'\btrades\b').hasMatch(text) ||
+            (RegExp(
+                  r'\b(robot_bindings|derived_garage_keys)\b',
+                ).hasMatch(text) &&
+                !restore.contains(text) &&
+                !naming.contains(text) &&
+                !text.contains(naming)),
       ),
       isEmpty,
+    );
+    expect(
+      wordsNotes.calls.where(
+        (call) => call.startsWith('customWriteReturning('),
+      ),
+      [startsWith('customWriteReturning(_restoreSql,')],
     );
     // No other file holds SQL that writes either table of the pins, but the triggers as drift copies them.
     expect(
@@ -2260,7 +2310,7 @@ class RobotCoordinatorCubit {
           reason: method,
         );
       }
-      // The statements, as written: the reservation binds only a free index with no trade, of any key (decided on 2026-11-26, #81), as `generated`; a pending take is `takenHere` and needs a binding `generated` on the reservation's network to that coordinator; a recovered trade is `recovered`, confirmed at once, and needs a binding to that coordinator.
+      // The statements, as written: the reservation binds only a free index with no trade and no link of the note of the words read that names it (#81: a robot of a link is in use), of any key (decided on 2026-11-26, #81), as `generated`; a pending take is `takenHere` and needs a binding `generated` on the reservation's network to that coordinator; a recovered trade is `recovered`, confirmed at once, and needs a binding to that coordinator.
       expect(
         trades.constants['_reserveSql'],
         'INSERT INTO robot_bindings (network, key_fingerprint, robot_index, '
@@ -2269,6 +2319,10 @@ class RobotCoordinatorCubit {
         'SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? '
         'WHERE NOT EXISTS (SELECT 1 FROM trades '
         'WHERE key_fingerprint = ? AND robot_index = ?) '
+        'AND NOT EXISTS (SELECT 1 FROM words_note_links WHERE robot_index = ? '
+        'AND (key_ref = ? OR key_ref IN (SELECT CAST(key_index AS TEXT) '
+        'FROM derived_garage_keys WHERE derived_garage_keys.network = words_note_links.network '
+        'AND derived_garage_keys.key_fingerprint = ?))) '
         'ON CONFLICT (key_fingerprint, robot_index) DO NOTHING '
         'RETURNING robot_index',
       );
@@ -2365,7 +2419,7 @@ class RobotCoordinatorCubit {
           isNot(matches(RegExp(r'\binsert\b', caseSensitive: false))),
         ),
       );
-      // And no other file of the feature inserts into the bindings or the trades but the two repositories, and the step to schema 8's copy of the trades back.
+      // And no other file of the feature inserts into the bindings or the trades but the two repositories, the repository of the note of the words (a binding written again from a link, pinned above, #81), and the step to schema 8's copy of the trades back.
       expect(
         where(
           (facts) => facts.strings.any(
@@ -2381,6 +2435,7 @@ class RobotCoordinatorCubit {
         {
           'lib/src/data/robot_binding_repository_impl.dart',
           'lib/src/data/trade_record_repository_impl.dart',
+          'lib/src/data/words_note_repository_impl.dart',
         },
       );
     },
@@ -2635,6 +2690,11 @@ const _watched = {
     },
   ),
   // The trade records and the reservation of a robot for a new trade (#85): who may reserve a robot, write a record of each origin, or change one.
+  // The note of the words (#81, second half of step 5): who binds a robot again from a link, who sets such a binding aside, who records a robot seen closed.
+  'WordsNoteRepository': (
+    'package:p2p/',
+    {'restoreBinding', 'recordRobotUnknown', 'recordSeenClosed'},
+  ),
   'TradeRecordRepository': (
     'package:p2p/',
     {

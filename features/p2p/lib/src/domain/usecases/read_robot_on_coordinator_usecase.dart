@@ -8,7 +8,7 @@ import '../repositories/words_note_repository.dart';
 import '../robot_binding.dart';
 import '../robot_on_coordinator_face.dart';
 import '../robot_request_limiter.dart';
-import '../words_note_bindings.dart';
+import '../words_note_links.dart';
 import 'fetch_robot_usecase.dart';
 
 /// Reads a robot of this device back from the coordinator it is bound to, as the Garage does each time it shows a bound robot: no key is sent, nothing is created, and nothing is stored.
@@ -16,7 +16,7 @@ import 'fetch_robot_usecase.dart';
 /// The coordinator is the one the robot's binding names, read from the feature's database: a screen never chooses it.
 /// Both networks are accepted: the robot's network is that of its key's slot, which follows the wallet's (owner's decision of 2026-11-12); nothing here moves money.
 ///
-/// Where the note of the words is kept ([_notes], #81, design note § 4), the links that name the robot are read with its binding: a binding bound again from a note whose coordinator answered `RobotUnknown` is set aside, and is read no more (the call answers that `RobotUnknown` again, nothing sent); a `RobotUnknown` of such a binding sets it aside, and a robot shown without an active order is recorded as seen closed (`WordsNoteBindings.recordRead`).
+/// Where the note of the words is kept ([_notes], #81, design note § 4), the links that name the robot are read with its binding: a binding bound again from a note whose coordinator answered `RobotUnknown` is set aside, and is read no more (the call answers that `RobotUnknown` again, nothing sent); a `RobotUnknown` of such a binding sets it aside, and a robot shown without an active order is recorded as seen closed (`WordsNoteLinks.recordRead`).
 final class ReadRobotOnCoordinatorUsecase {
   final FetchRobotUsecase _fetch;
   final RobotBindingRepository _bindings;
@@ -94,7 +94,7 @@ final class ReadRobotOnCoordinatorUsecase {
       if (_notes case final notes?) {
         switch (await notes.linksNaming(robot.slot)) {
           case Ok(:final value):
-            if (WordsNoteBindings.linksOf(
+            if (WordsNoteLinks.linksOf(
                   value,
                   bound: binding.coordinator,
                   network: robot.network,
@@ -124,7 +124,7 @@ final class ReadRobotOnCoordinatorUsecase {
         final links?,
         Ok(value: final answer),
       )) {
-        await WordsNoteBindings.recordRead(
+        await WordsNoteLinks.recordRead(
           notes,
           robot.slot,
           binding.coordinator,

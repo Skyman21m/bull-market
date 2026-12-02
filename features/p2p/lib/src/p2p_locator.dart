@@ -276,10 +276,8 @@ final class P2pLocator {
               },
           bindings: locator<TradeRecordRepository>().noteBindingsOf,
           robotOf: (slot) => locator<TradeRobots>().robotOfSlot(slot),
-          read: (robot, {owner}) => locator<ReadRobotOnCoordinatorUsecase>()
-              .execute(robot, owner: owner),
-          release: (robot, {required owner}) =>
-              locator<ReleaseRobotUsecase>().execute(robot, owner: owner),
+          read: locator(),
+          release: locator(),
           federation: Federation.robosats,
           clock: clock,
           delay: (wait) {

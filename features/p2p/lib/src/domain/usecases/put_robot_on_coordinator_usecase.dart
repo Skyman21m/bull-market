@@ -8,7 +8,7 @@ import '../repositories/words_note_repository.dart';
 import '../robot_binding.dart';
 import '../robot_on_coordinator_face.dart';
 import '../robot_request_limiter.dart';
-import '../words_note_bindings.dart';
+import '../words_note_links.dart';
 import 'fetch_robot_usecase.dart';
 
 /// Puts a robot of this device on the coordinator the user chose: its first contact, which creates it there when the coordinator does not know it, and binds it to that coordinator for good.
@@ -76,7 +76,7 @@ final class PutRobotOnCoordinatorUsecase {
         if (_notes case final notes?) {
           switch (await notes.linksNaming(robot.slot)) {
             case Ok(:final value):
-              if (WordsNoteBindings.linksOf(
+              if (WordsNoteLinks.linksOf(
                     value,
                     bound: binding.coordinator,
                     network: robot.network,
@@ -100,7 +100,7 @@ final class PutRobotOnCoordinatorUsecase {
           final links?,
           Ok(value: Ok(value: final answer)),
         )) {
-          await WordsNoteBindings.recordRead(
+          await WordsNoteLinks.recordRead(
             notes,
             robot.slot,
             binding.coordinator,
