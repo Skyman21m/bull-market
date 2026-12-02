@@ -4205,6 +4205,177 @@ void main() {
       await tester.pump(const Duration(minutes: 1));
     },
   );
+
+  // The card above the book while a take waits for its bond (#346, decided on 2026-12-02, on mock-ups: the card « B »): dark, 360 × 640, then 320 × 568 with the text ×2, in English and in French; over the real composition, the coordinator scripted: a take with nothing to read, its trade screen left at its bond, back on the book. The clock stands still: the time left reads 3 min 10 s, the pre-take's 190 s.
+  for (final locale in const [Locale('en'), Locale('fr')]) {
+    final code = locale.languageCode;
+    testWidgets(
+      'captures of the card of a bond waiting above the book in $code (#346)',
+      skip: directory == null,
+      timeout: const Timeout(Duration(minutes: 10)),
+      (tester) async {
+        final out = Directory(directory ?? '.')..createSync(recursive: true);
+        tester.view
+          ..physicalSize = const Size(720, 1280)
+          ..devicePixelRatio = 2;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+        Future<void> settle() async {
+          for (var i = 0; i < 10; i++) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 20)),
+            );
+            await tester.pump(const Duration(milliseconds: 20));
+          }
+        }
+
+        Future<void> capture(String name) async {
+          await settle();
+          await tester.runAsync(() async {
+            final boundary =
+                tester.renderObject(find.byKey(_frame))
+                    as RenderRepaintBoundary;
+            final image = await boundary.toImage(pixelRatio: 2);
+            final png = await image.toByteData(format: ui.ImageByteFormat.png);
+            if (png == null) throw StateError('no PNG for $name');
+            File(
+              '${out.path}/bond-card-$code-$name.png',
+            ).writeAsBytesSync(png.buffer.asUint8List());
+          });
+        }
+
+        Future<void> waitFor(Finder finder) async {
+          for (var i = 0; i < 1200 && finder.evaluate().isEmpty; i++) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 50)),
+            );
+            await tester.pump(const Duration(milliseconds: 200));
+          }
+          if (finder.evaluate().isEmpty) throw StateError('not shown: $finder');
+          await settle();
+        }
+
+        final l10n = lookupP2pLocalizations(locale);
+        final now = DateTime.utc(2026, 11, 14, 9);
+        final transport = _TradeTransport(now);
+        final wallet = _CaptureWallet(now);
+        FakeSecureStoragePlatform().install();
+        final locator = GetIt.asNewInstance();
+        final tor = StreamController<P2pTorState>.broadcast();
+        addTearDown(tor.close);
+        addTearDown(locator.reset);
+        addTearDown(wallet.close);
+        setUpP2pForTesting(
+          locator,
+          transport: transport,
+          torStates: () => tor.stream,
+          clock: () => now,
+          garageKeys: Secrets(scratchDirectory: () async => '.').garageKeys(),
+          bolt11Decoder: transport,
+          wallet: wallet,
+        );
+        await tester.pumpWidget(
+          _App(
+            locale: locale,
+            locator: locator,
+            network: RobosatsNetwork.mainnet,
+          ),
+        );
+        await settle();
+        // Key 0 of the public test phrase « abandon ×11 about » on mainnet, as the captures of the bond: never captured.
+        final key = switch (GarageKey.parse(_abandonMainnetKey0)) {
+          Ok(:final value) => value,
+          Err() => throw StateError('not a key'),
+        };
+        await tester.runAsync(
+          () => Secrets(scratchDirectory: () async => '.').garageKeys().import(
+            slot: GarageKeySlot.mainnet,
+            bytes: key.revealBytes(),
+          ),
+        );
+        await tester.tap(find.text(l10n.p2pNavGarage));
+        await settle();
+        final identities = [
+          for (var i = 0; i < 12; i++)
+            if (key.deriveIdentity(i) case Ok(:final value)) value,
+        ];
+        // The coordinator's price without its premium: 100 EUR for 106,900 sats at +2 %, the Bull wallet's the same.
+        wallet.rate = P2pWalletRateRead(1e10 / 106900 / 1.02);
+        final coordinator = ScriptedCoordinator(
+          network: RobosatsNetwork.mainnet,
+          robots: identities,
+          clock: () => now,
+        )..paymentMethod = 'Revolut';
+        transport.temple = coordinator;
+        tor.add(P2pTorState.ready);
+        await settle();
+        await tester.tap(find.text(l10n.p2pNavOffers));
+        await settle();
+
+        // The order taken, nothing to read: « Store your garage key », « Done », the trade at its bond.
+        final row = find.text('100 EUR', findRichText: true);
+        await waitFor(row);
+        await tester.tap(row);
+        await settle();
+        await tester.scrollUntilVisible(
+          find.text(l10n.p2pTakeOrder),
+          200,
+          scrollable: find
+              .byWidgetPredicate(
+                (widget) =>
+                    widget is Scrollable &&
+                    widget.axisDirection == AxisDirection.down,
+              )
+              .first,
+        );
+        await settle();
+        await tester.tap(find.text(l10n.p2pTakeOrder));
+        await waitFor(find.text(l10n.p2pCommonDone));
+        // « Done » once its guard is over (security review of PR 336, C1).
+        await tester.pump(const Duration(milliseconds: 700));
+        await tester.tap(find.text(l10n.p2pCommonDone));
+        await waitFor(find.text(l10n.p2pTradeTabContract));
+        // The trade screen left, its bond waiting: the book and its card.
+        GoRouter.of(
+          tester.element(find.text(l10n.p2pTradeTabContract).first),
+        ).pop();
+        // The card, its title with the bond the trade screen showed (#346).
+        const card = ValueKey('p2p-bond-waiting-card');
+        await waitFor(find.byKey(card));
+        // The trade screen's way out over.
+        await tester.pump(const Duration(seconds: 1));
+        await capture('360x640');
+        tester.view.physicalSize = const Size(640, 1136);
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        await settle();
+        await capture('320x568-x2');
+        // The text ×3, with the app's fonts: what the card shows in its frame, measured.
+        tester.platformDispatcher.textScaleFactorTestValue = 3;
+        await settle();
+        await capture('320x568-x3');
+        final frame = tester.getRect(find.byKey(card));
+        final countdown = find.descendant(
+          of: find.byKey(card),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Text &&
+                RegExp(r'^\d+\s?h').hasMatch(widget.data ?? ''),
+          ),
+        );
+        final book = find.descendant(
+          of: find.byType(CustomScrollView),
+          matching: find.byType(Scrollable),
+        );
+        debugPrint(
+          'BOND CARD $code ×3: card $frame, countdown ${tester.getRect(countdown)}, book list ${book.evaluate().isEmpty ? 'none' : tester.getRect(book.first)}',
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(minutes: 1));
+      },
+    );
+  }
 }
 
 const _frame = ValueKey('p2p-capture-frame');

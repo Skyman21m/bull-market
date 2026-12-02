@@ -1010,6 +1010,8 @@ final class P2pLocator {
       (network, _) => ActiveTradesCubit(
         network,
         locator<ListActiveTradesUsecase>().execute,
+        // The bond of the card above the book (#346): the status this run stored, as the trade screen shows it again (#152).
+        lastStored: locator<WatchTradeUsecase>().lastStored,
       ),
     );
     // « Last order #N » of the Garage (#216): the last finished orders of the network, read from the device only.

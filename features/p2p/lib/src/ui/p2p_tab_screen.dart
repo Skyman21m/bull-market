@@ -1,15 +1,20 @@
 import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart';
 
 import '../../generated/l10n/p2p_localizations.dart';
 import '../domain/map_tiles.dart';
 import '../domain/p2p_shuffle.dart';
 import '../domain/tor_wait.dart';
+import '../domain/trade/active_trade.dart';
+import '../domain/trade_record.dart';
+import '../presentation/active_trades_cubit.dart';
 import '../presentation/book_cubit.dart';
 import '../presentation/book_state.dart';
 import '../presentation/coordinator_details_cubit.dart';
+import 'bond_waiting_card.dart';
 import 'book_view.dart';
 import 'tor_wait_view.dart';
 import 'widgets/testnet_banner.dart';
@@ -22,6 +27,7 @@ enum P2pDestination { offers, garage }
 /// « Offers » is the wait for Tor, then the book; « Create » opens the create form ([onCreate], #182), disabled where the feature cannot make an order; « Garage » is [garage], which needs no network and so is there while Tor connects.
 /// Without [garage], when the feature was set up without the vault's handle, « Garage » is disabled.
 /// With an active trade on the network ([onOpenTrades] set), the middle entry is « Order » instead of « Create », as the middle button of the official client's phone bar becomes the order of the robot that has one (`basic/NavBar/AppBar/index.tsx:54-73`): it opens the trade, and is not a destination of its own.
+/// Under the entries of « Offers », while a trade taken here waits for its bond ([activeTrades]), a red card says so and opens it ([BondWaitingCard], #346); it moves the book down, never covers it, and takes at most half the room under the entries.
 class P2pTabScreen extends StatelessWidget {
   final DateTime Function() now;
 
@@ -41,6 +47,15 @@ class P2pTabScreen extends StatelessWidget {
 
   /// Opens the active trade, or the list of them: set while the network has one.
   final VoidCallback? onOpenTrades;
+
+  /// The active trades of the network, for the card of a bond that waits ([BondWaitingCard], #346): `null` while they are read, when they cannot be read, or where the feature holds no trade, and then no card.
+  final ActiveTradesListed? activeTrades;
+
+  /// The bond a trade waits for, as its trade screen's title writes it, when this run of the app holds it: the title of the card of a bond that waits.
+  final Sats? Function(ActiveTrade trade)? takerBondOf;
+
+  /// Opens one trade, as « Order » opens it: the tap on the card of a bond that waits.
+  final ValueChanged<TradeRecord>? onOpenTrade;
 
   /// Opens the create form (#182): set where the feature can make an order and the network has no active trade nor pending make (« Create order » is then in the list « Order » opens).
   final VoidCallback? onCreate;
@@ -65,6 +80,9 @@ class P2pTabScreen extends StatelessWidget {
     required this.onDestination,
     required this.garage,
     this.onOpenTrades,
+    this.activeTrades,
+    this.takerBondOf,
+    this.onOpenTrade,
     this.onCreate,
     this.waitingForTrades = false,
     this.onOpenProtected,
@@ -77,6 +95,8 @@ class P2pTabScreen extends StatelessWidget {
     final network = context.select((BookCubit cubit) => cubit.state.network);
     final garage = this.garage;
     final showsGarage = destination == P2pDestination.garage && garage != null;
+    final activeTrades = this.activeTrades;
+    final onOpenTrade = this.onOpenTrade;
     return Material(
       color: colors.background,
       child: SafeArea(
@@ -96,44 +116,69 @@ class P2pTabScreen extends StatelessWidget {
                 onCreate: onCreate,
               ),
             ),
-            // The gap under the entries, which shows the wait of a tap on an order for the active trades' read (#207).
-            SizedBox(
-              height: BullSpacing.sm,
-              child: waitingForTrades
-                  ? Center(
-                      child: LinearProgressIndicator(
-                        key: waitingForTradesKey,
-                        color: colors.primary,
-                      ),
-                    )
-                  : null,
-            ),
+            // Under the entries: a bond that waits (#346), then the destination; the card moves the book down, and never takes more than half the room, a large text scrolling inside it, so that the book stays usable under it.
             Expanded(
-              child: showsGarage
-                  ? garage(context)
-                  : BlocBuilder<BookCubit, BookState>(
-                      buildWhen: (previous, current) =>
-                          previous.tor != current.tor ||
-                          previous.torPercent != current.torPercent,
-                      builder: (context, state) => switch (state.tor) {
-                        TorWait.ready => BookView(
+              child: LayoutBuilder(
+                builder: (context, room) => Column(
+                  children: [
+                    if (!showsGarage &&
+                        activeTrades != null &&
+                        onOpenTrade != null)
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: room.maxHeight / 2,
+                        ),
+                        child: BondWaitingCard(
+                          activeTrades: activeTrades,
                           now: now,
-                          onOpenOrder: onOpenOrder,
-                          onOpenProtected: onOpenProtected,
-                          coordinatorDetails: coordinatorDetails,
-                          openTiles: openTiles,
-                          onOpenGarage: garage == null
-                              ? null
-                              : () => onDestination(P2pDestination.garage),
+                          onOpen: onOpenTrade,
+                          takerBondOf: takerBondOf,
                         ),
-                        final tor => TorWaitView(
-                          tor: tor,
-                          percent: state.torPercent,
-                          shuffle: shuffle,
-                          onRetry: context.read<BookCubit>().retryTor,
-                        ),
-                      },
+                      ),
+                    // The gap under the entries, which shows the wait of a tap on an order for the active trades' read (#207).
+                    SizedBox(
+                      height: BullSpacing.sm,
+                      child: waitingForTrades
+                          ? Center(
+                              child: LinearProgressIndicator(
+                                key: waitingForTradesKey,
+                                color: colors.primary,
+                              ),
+                            )
+                          : null,
                     ),
+                    Expanded(
+                      child: showsGarage
+                          ? garage(context)
+                          : BlocBuilder<BookCubit, BookState>(
+                              buildWhen: (previous, current) =>
+                                  previous.tor != current.tor ||
+                                  previous.torPercent != current.torPercent,
+                              builder: (context, state) => switch (state.tor) {
+                                TorWait.ready => BookView(
+                                  now: now,
+                                  onOpenOrder: onOpenOrder,
+                                  onOpenProtected: onOpenProtected,
+                                  coordinatorDetails: coordinatorDetails,
+                                  openTiles: openTiles,
+                                  onOpenGarage: garage == null
+                                      ? null
+                                      : () => onDestination(
+                                          P2pDestination.garage,
+                                        ),
+                                ),
+                                final tor => TorWaitView(
+                                  tor: tor,
+                                  percent: state.torPercent,
+                                  shuffle: shuffle,
+                                  onRetry: context.read<BookCubit>().retryTor,
+                                ),
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ],
         ),
