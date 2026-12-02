@@ -710,15 +710,15 @@ void main() {
               'LEFT $code $what: frames with a dialog $dialogs, with « Store your garage key » $reminders, with a trade $trades; takes ${app.takes.length}; order page ${find.byType(OrderDetailsScreen).evaluate().length}, book ${find.byType(OfferRow).evaluate().length}',
             );
             expect(find.byType(OrderDetailsScreen), findsNothing);
-            expect(find.byType(OfferRow), findsWidgets);
             expect(dialogs, 0);
             expect(reminders, 0);
             expect(trades, 0);
             expect(app.takes, isEmpty);
-            // The robot forgotten with the page: the order taken again makes a robot anew.
+            // Back on the book; the robot forgotten with the page: the order taken again makes a robot anew.
             tester.platformDispatcher.textScaleFactorTestValue = 1;
             tester.view.physicalSize = const Size(390 * 3, 3200 * 3);
             await settle(tester);
+            expect(find.byType(OfferRow), findsWidgets);
             await tester.tap(find.byType(OfferRow).first);
             await settle(tester);
             await app.waitFor(find.text(app.l10n.p2pTakeOrder));
