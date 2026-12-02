@@ -580,7 +580,7 @@ final class WordsNoteSync {
       final same = identities.putIfAbsent(id, () => {});
       if (link.coordinator case final coordinator?) same.add(coordinator);
       if (link.link.open) open.add(id);
-      // Recorded by the step that reads robots again at their coordinator (`closed_seen_at`), never here.
+      // Recorded by the robot use cases when a read shows the robot without an active order (`closed_seen_at`, `WordsNoteLinks.recordRead`), never here.
       if (link.seenClosed) seenClosed.add((link.link.key, link.link.robot));
     }
     for (final MapEntry(key: id, value: same) in identities.entries) {

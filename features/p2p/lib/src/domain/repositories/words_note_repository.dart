@@ -138,7 +138,7 @@ final class StoredWordsNoteLink {
   String toString() => 'StoredWordsNoteLink(•••)';
 }
 
-/// One link of a note of the words as this device read it: the link, the identity tag its note gave its handle, or `null` when that note gave none it could read (no tag, or two contents for one handle), and whether this device recorded the robot seen without an active order (`words_note_links.closed_seen_at`, which the step that reads robots again sets; never in this step).
+/// One link of a note of the words as this device read it: the link, the identity tag its note gave its handle, or `null` when that note gave none it could read (no tag, or two contents for one handle), and whether this device recorded the robot seen without an active order (`words_note_links.closed_seen_at`, set by the robot use cases' read, [WordsNoteRepository.recordSeenClosed]).
 @immutable
 final class WordsNoteLinkRead {
   final WordsNoteLink link;
