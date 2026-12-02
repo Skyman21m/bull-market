@@ -206,6 +206,9 @@ final class InlineNoteCompute implements GarageNoteComputePort {
   /// While set, each reading of the note of the words waits for it: a relay's events that take long to read.
   Future<void>? holdWordsReadings;
 
+  /// While set, each composition of a note of the words waits for it: a slow isolate.
+  Future<void>? holdWordsCompose;
+
   @override
   Future<Result<WordsNoteRelayReading, RobotKeyComputeFailure>> readWordsNotes(
     WordsNoteKeys keys,
@@ -228,6 +231,7 @@ final class InlineNoteCompute implements GarageNoteComputePort {
     required DateTime now,
   }) async {
     wordsComposed++;
+    if (holdWordsCompose case final hold?) await hold;
     return Ok(WordsNote.compose(keys, content, now: now, random: Random(5)));
   }
 

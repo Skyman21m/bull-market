@@ -2127,7 +2127,6 @@ final class _CappedSocket extends StreamView<Uint8List> implements Socket {
   void setRawOption(RawSocketOption option) => _inner.setRawOption(option);
 }
 
-/// The Tor session and HTTP client of one relay call on a session of its own.
 /// The places of one kind of relay call on a session of its own: at most [capacity] at once, opening, open or closing; a call beyond waits, the first come first served, within its own deadline.
 final class _RelayPlaces {
   final int capacity;
@@ -2187,6 +2186,7 @@ final class _WordsNoteLane implements OwnSessionNostrRelayTransport {
   }) => _transport._readOwn(relay, filters, maxEvents, _transport._wordsPlaces);
 }
 
+/// The Tor session and HTTP client of one relay call on a session of its own.
 final class _OwnSession {
   final TorSession _session;
   final HttpClient _client;

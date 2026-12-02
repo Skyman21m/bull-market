@@ -53,7 +53,7 @@ const wordsNoteRewriteAfter = Duration(days: 7);
 /// The longest the events of one relay are read, in an isolate killed past it, within what is left of the reading's own deadline ([noteReadDeadline]): a relay that takes longer counts as one that did not answer. A hundred events of W with true ids and false signatures, the most a relay can send here, took 1.2 seconds to refuse in the `bull-tools` container (a thousand, 11.6 seconds) (`words_note_sync_test.dart`, « a relay that sends events of W with false signatures »); twenty seconds keeps a slow phone well inside.
 const wordsNoteRelayReadLimit = Duration(seconds: 20);
 
-/// The longest one pass of the synchronisation, a reading or a write, may take in all (security review, R4): the wait for Tor ([noteTorWait]), a reading of the relays ([noteReadDeadline]), and a minute more for the vault (the keys derived again) and the keys a reading activates (at most [maxKeysActivatedAtOnce] derivations). A pass still running then is ended as one that reached no majority, or wrote nothing: a vault or a store that never answers then holds back no new trade beyond this once, and the next pass may start (a reading after [noteReadFreshness], as any).
+/// The longest one pass of the synchronisation, a reading or a write, may take in all (security review, R4): the wait for Tor ([noteTorWait]), a reading of the relays ([noteReadDeadline]), and a minute more for the vault (the keys derived again) and the keys a reading activates (at most [maxKeysActivatedAtOnce] derivations). A pass still running then is ended as one that reached no majority, or wrote nothing: a vault or a store that never answers then holds back no new trade beyond this once, and the next pass may start (a reading after [noteReadFreshness], as any). A write abandoned so checks its flag after the keys, after its content, after the wait for Tor and before it publishes: when the vault answers late it publishes nothing, records nothing and drops its keys, and the next write of the network goes alone. A reading whose deadline passes while it activates keys, its relays already read, still records what it read (T when a majority answered, the keys up to the number read): that is true, and nothing more goes to a relay, since the write waiting for that reading saw it ended without a majority.
 final wordsNotePassDeadline =
     noteTorWait + noteReadDeadline + const Duration(minutes: 1);
 
@@ -363,18 +363,26 @@ final class WordsNoteSync {
     final previous = _writes[network] ?? Future<void>.value();
     final next = previous
         .then<void>((_) {}, onError: (Object _) {})
-        .then(
-          (_) => _writeNow(network, trigger).timeout(
+        .then((_) {
+          final pass = _WritePass();
+          return _writeNow(network, trigger, pass).timeout(
             _passDeadline,
-            onTimeout: () =>
-                log.fine('P2P words note: write past its deadline, ended'),
-          ),
-        );
+            onTimeout: () {
+              // The pass goes on in the background until its next check, which ends it: it publishes and records nothing.
+              pass.abandoned = true;
+              log.fine('P2P words note: write past its deadline, ended');
+            },
+          );
+        });
     _writes[network] = next;
     return next;
   }
 
-  Future<void> _writeNow(RobosatsNetwork network, _WriteTrigger trigger) async {
+  Future<void> _writeNow(
+    RobosatsNetwork network,
+    _WriteTrigger trigger,
+    _WritePass pass,
+  ) async {
     // Never without a reading of this run that reached a majority, read again first when it ended more than [noteReadFreshness] ago: a note written since by another device may hold more than this device knows.
     var reading = _readingOf(network, fresh: true);
     var run = await reading.ended.future;
@@ -386,6 +394,7 @@ final class WordsNoteSync {
       log.fine('P2P words note: not written, no reading with a majority');
       return;
     }
+    if (pass.abandoned) return;
     final WordsNoteKeys keys;
     switch (await _keys.keysOf(network)) {
       case Ok(:final value):
@@ -394,7 +403,9 @@ final class WordsNoteSync {
         log.fine('P2P words note: no note key, not written');
         return;
     }
+    if (pass.abandoned) return;
     final content = await _contentOf(network);
+    if (pass.abandoned) return;
     if (content == null) {
       log.fine('P2P words note: storage unreadable, not written');
       return;
@@ -429,6 +440,7 @@ final class WordsNoteSync {
       log.fine('P2P words note: Tor not ready, not written');
       return;
     }
+    if (pass.abandoned) return;
     final relays = nostrRelaysOfNetwork(_federation, network);
     if (relays.isEmpty) return;
     final note = switch (await _compute.composeWordsNote(
@@ -443,6 +455,8 @@ final class WordsNoteSync {
       log.fine('P2P words note: not composed');
       return;
     }
+    // Abandoned past its deadline: nothing is published.
+    if (pass.abandoned) return;
     final outcomes = await Future.wait([
       for (final relay in relays) _relays.publishOnOwnSession(relay, note),
     ]);
@@ -462,7 +476,7 @@ final class WordsNoteSync {
         log.fine('P2P words note write: $count relays asked for $word');
       }
     }
-    if (accepted * 2 > relays.length) {
+    if (accepted * 2 > relays.length && !pass.abandoned) {
       if (await _notes.recordDeposit(network, at: now, digest: digest)
           case Err()) {
         log.fine('P2P words note: write not recorded');
@@ -577,7 +591,8 @@ final class WordsNoteSync {
         coordinators: coordinators,
         links: links,
       ),
-      links: links.length,
+      // Counted as the note holds them: a link of a binding and the same link read count once.
+      links: {for (final link in links) (link.key, link.robot, link.handle)}.length,
       bindings: written,
     );
   }
@@ -763,6 +778,11 @@ final class _Reading {
       ended.complete((majority: majority, at: at));
     }
   }
+}
+
+/// One write of the note of the words: whether its deadline passed, which its checks read so that a pass abandoned publishes and records nothing.
+final class _WritePass {
+  bool abandoned = false;
 }
 
 /// What started a write of the note of the words, a fixed word for the log.

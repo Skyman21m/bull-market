@@ -988,6 +988,60 @@ void main() {
   });
 
   test(
+    'a write whose vault answers past its deadline publishes and records nothing, and the next write goes alone',
+    () async {
+      await activate(database, 0);
+      await bind(database, internal(0), 0, 0);
+      WordsNoteSync bounded() => WordsNoteSync(
+        relays: relaysPlayed,
+        compute: compute,
+        keys: noteKeys,
+        notes: WordsNoteRepositoryImpl(database),
+        bindings: recordsOf(database).noteBindingsOf,
+        activated: bookOf(database).activatedKeys,
+        activateUpTo: activateOn(database),
+        federation: Federation.robosats,
+        clock: () => now,
+        readDeadline: const Duration(seconds: 5),
+        newTradeWait: const Duration(seconds: 3),
+        passDeadline: const Duration(milliseconds: 300),
+      );
+      final notes = bounded();
+      await readOnce(notes);
+      // The reading has its keys at once; the write's come 900 ms later, past its deadline of 300 ms.
+      noteKeys.answer = () async {
+        await Future<void>.delayed(const Duration(milliseconds: 900));
+        return Ok(keysOfWords());
+      };
+      final output = await captureKeyOutput(() async {
+        notes.keyActivated(network);
+        await Future<void>.delayed(const Duration(milliseconds: 1500));
+      });
+      expect(output, contains('P2P words note: write past its deadline, ended'));
+      expect(relaysPlayed.published, isEmpty);
+      expect(relaysPlayed.asked, isEmpty);
+      expect(compute.wordsComposed, 0);
+      expect((await standingOn(database)).depositedAt, isNull);
+      // A write whose note is composed past its deadline (a slow isolate) does not publish it either: the flag is read again right before the publication.
+      noteKeys.answer = null;
+      compute.holdWordsCompose = Future<void>.delayed(
+        const Duration(milliseconds: 900),
+      );
+      notes.keyActivated(network);
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      expect(compute.wordsComposed, 1);
+      expect(relaysPlayed.asked, isEmpty);
+      expect((await standingOn(database)).depositedAt, isNull);
+      // The next write publishes alone: one note per relay.
+      compute.holdWordsCompose = null;
+      notes.keyActivated(network);
+      await settle(notes);
+      expect(relaysPlayed.published, hasLength(relays.length));
+      expect((await standingOn(database)).depositedAt, now);
+    },
+  );
+
+  test(
     'a binding to a coordinator a later list no longer has is written with the identity it recorded',
     () async {
       await activate(database, 0);
