@@ -549,6 +549,18 @@ void main() {
             'temple': ['short'],
             'lake': ['short'],
           });
+          // Two passes of the links while lake's line says its failure: shown again as it is, lake not read again but on « Retry » (security review of PR 353, R5).
+          for (var i = 0; i < 2; i++) {
+            await tester.runAsync(
+              () => scene.locator<WordsNoteBindings>().linksRead(_net),
+            );
+            await scene.pumpFor(const Duration(seconds: 1));
+          }
+          expect(scene.received(), {
+            'temple': ['short'],
+            'lake': ['short'],
+          });
+          expect(find.text(l10n.p2pCommonRetry), findsOneWidget);
           await tester.ensureVisible(find.text(l10n.p2pCommonRetry));
           await tester.tap(find.text(l10n.p2pCommonRetry));
           await scene.pumpFor(const Duration(seconds: 2));
