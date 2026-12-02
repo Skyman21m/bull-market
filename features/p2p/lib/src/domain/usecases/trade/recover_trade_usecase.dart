@@ -1,0 +1,188 @@
+import 'package:primitives/primitives.dart';
+import 'package:robosats/robosats.dart';
+
+import '../../found_order.dart';
+import '../../network_garage_key.dart';
+import '../../p2p_failure.dart';
+import '../../repositories/robot_binding_repository.dart';
+import '../../repositories/trade_record_repository.dart';
+import '../../repositories/words_note_repository.dart';
+import '../../robot_binding.dart';
+import '../../robot_request_limiter.dart';
+import '../../trade_record.dart';
+import '../../trade_robots.dart';
+import '../../words_note_links.dart';
+import '../release_robot_usecase.dart';
+import 'trade_reader.dart';
+
+/// The order of a robot found again (#354, step 6 of `docs/design/garage-key-from-the-words.md`, § 5 « The order of a robot opens »), read once for its read-only sheet, and recorded recovered and closed when it ended with nothing left due.
+///
+/// - The robot is derived from the Garage Key the vault holds for its network, as a trade's robot is (`TradeRobots.robotOfSlot`); the coordinator is the one of its binding, read from the feature's database before anything leaves, never one a screen gives: nothing is sent without a binding, on the other network, to a coordinator the list no longer gives that identity, nor for a binding the note of the words bound again and set aside after a `RobotUnknown` (that answer said again, as `ReadRobotOnCoordinatorUsecase` says it).
+/// - One `GET /api/order/` of the order the panel named, with the robot's short header (no key, never a first contact), through the robot's places ([RobotRequestLimiter]) under the caller's [RobotCallOwner], which [release] lets go when the sheet closes.
+/// - The answer must be the order asked (the package refuses another number) and the robot one of its participants; an order at an end that leaves nothing due (14, 5, 17, 18) is recorded recovered and closed, in one write ([TradeRecordRepository.recordFoundOrder]); 13, 15, a cancelled order (1043, which does not say the robot's side) and any other status are shown and never recorded.
+/// - It writes no terms, no trail, no payment, no payout: a found order never feeds a payment, and never lets the app believe it knows what the user accepted (design note § 7).
+///
+/// The only caller of [TradeRecordRepository.recordFoundOrder] (`robot_bindings_architecture_test.dart`).
+final class RecoverTradeUsecase {
+  final TradeRobots _robots;
+  final RobotBindingRepository _bindings;
+  final TradeRecordRepository _records;
+  final TradeReader _reader;
+  final RobotRequestLimiter _limiter;
+  final ReleaseRobotUsecase _release;
+  final Federation _federation;
+
+  /// The links of the note of the words read, where the shell lent the relays; `null` otherwise, and no link is read.
+  final WordsNoteRepository? _notes;
+
+  const RecoverTradeUsecase(
+    this._robots,
+    this._bindings,
+    this._records,
+    this._reader,
+    this._limiter,
+    this._release,
+    this._federation, {
+    this._notes,
+  });
+
+  /// The record this device holds of [robot]'s order [orderId], made or taken here or found again, `null` when it holds none: the Garage opens the trade screen of a record made or taken here, the sheet otherwise. It reads only.
+  Future<Result<TradeRecord?, P2pFailure>> heldRecordOf(
+    RobotSlot robot,
+    int orderId,
+  ) async {
+    final Result<List<TradeRecord>, P2pFailure> records;
+    try {
+      records = await _records.watchTrades(robot.network).first;
+    } on StateError {
+      return const Err(P2pStorageFailure());
+    }
+    return switch (records) {
+      Ok(:final value) => Ok(
+        value
+            .where(
+              (record) => record.robot == robot && record.orderId == orderId,
+            )
+            .firstOrNull,
+      ),
+      Err(:final failure) => Err(failure),
+    };
+  }
+
+  /// One read of order [orderId] by [robot] at the coordinator of its binding, and its record when it ended with nothing left due.
+  Future<FoundOrderRead> read(
+    RobotSlot robot,
+    int orderId, {
+    required RobotCallOwner owner,
+  }) async {
+    final NetworkRobot derived;
+    switch (await _robots.robotOfSlot(robot)) {
+      case Ok(:final value):
+        derived = value;
+      case Err(:final failure):
+        return FoundOrderRefused(failure);
+    }
+    // Opened before the binding is read, so that a release by [owner] during that read stops the request before it leaves.
+    final requests = _limiter.open(derived.identity.sessionKey, owner: owner);
+    try {
+      final RobotStanding standing;
+      switch (await _bindings.standingOf(robot)) {
+        case Ok(:final value):
+          standing = value;
+        case Err(:final failure):
+          return FoundOrderRefused(failure);
+      }
+      final binding = standing.binding;
+      if (binding == null) {
+        return const FoundOrderRefused(RobotNotBoundFailure());
+      }
+      if (standing.isBoundOnOtherNetwork) {
+        return const FoundOrderRefused(RobotBoundToAnotherCoordinatorFailure());
+      }
+      final coordinator = _federation.byAlias(binding.coordinator.alias);
+      final identity = coordinator == null
+          ? null
+          : CoordinatorIdentity.of(coordinator, robot.network);
+      if (coordinator == null || identity == null) {
+        return const FoundOrderRefused(RobotCoordinatorChangedFailure());
+      }
+      if (binding.admits(identity) case Err(:final failure)) {
+        return FoundOrderRefused(failure);
+      }
+      if (_notes case final notes?) {
+        switch (await notes.linksNaming(robot)) {
+          case Ok(:final value):
+            if (WordsNoteLinks.linksOf(
+                  value,
+                  bound: binding.coordinator,
+                  network: robot.network,
+                  federation: _federation,
+                )
+                case RobotLinkBound(setAside: true)) {
+              // Bound again from a note and set aside by a `RobotUnknown` of its coordinator: never read again of the app's own accord, the answer recorded said again, nothing sent.
+              return const FoundOrderNotRead(RobotUnknown());
+            }
+          case Err(:final failure):
+            return FoundOrderRefused(failure);
+        }
+      }
+      final Result<CoordinatorOrder, CoordinatorFailure> answer;
+      switch (await _reader.readOrderOf(
+        requests,
+        robot.network,
+        orderId,
+        derived,
+        coordinator,
+      )) {
+        case Ok(:final value):
+          answer = value;
+        case Err(:final failure):
+          return FoundOrderRefused(failure);
+      }
+      final CoordinatorOrder order;
+      switch (answer) {
+        case Ok(:final value):
+          order = value;
+        case Err(failure: OrderCancelled()):
+          return const FoundOrderShown(FoundOrderCancelled());
+        case Err(:final failure):
+          return FoundOrderNotRead(failure);
+      }
+      // The package refuses an answer about another number; checked again here, with the robot's part in it.
+      if (order.id != orderId || !order.isParticipant) {
+        return const FoundOrderNotParticipant();
+      }
+      final view = FoundOrderView.of(order);
+      if (view case FoundOrderAtEnd(:final end)) {
+        final role = switch (order.isBuyer) {
+          true => TradeRole.buyer,
+          false => TradeRole.seller,
+          null => null,
+        };
+        if (role == null) return FoundOrderShown(view);
+        return switch (await _records.recordFoundOrder(
+          robot,
+          identity,
+          orderId: orderId,
+          role: role,
+          end: end,
+        )) {
+          Ok(:final value) => FoundOrderShown(view, recorded: value),
+          // Recorded at an earlier opening, or held as a trade of this device: nothing more to write.
+          Err(failure: TradeAlreadyRecordedFailure()) => FoundOrderShown(view),
+          Err(:final failure) => FoundOrderShown(view, recordProblem: failure),
+        };
+      }
+      return FoundOrderShown(view);
+    } finally {
+      requests.close();
+    }
+  }
+
+  /// Lets go of [robot] when its sheet is gone: the requests of [owner] still waiting are dropped, and the robot's sessions closed once nothing else uses it ([ReleaseRobotUsecase]).
+  Future<void> release(RobotSlot robot, {required RobotCallOwner owner}) async {
+    if (await _robots.robotOfSlot(robot) case Ok(:final value)) {
+      await _release.execute(value, owner: owner);
+    }
+  }
+}

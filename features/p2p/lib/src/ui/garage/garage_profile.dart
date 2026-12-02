@@ -1,9 +1,12 @@
 import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:primitives/primitives.dart';
+import 'package:robosats/robosats.dart' show Coordinator;
 
 import '../../../generated/l10n/p2p_localizations.dart';
 import '../../domain/network_garage_key.dart';
+import '../../domain/robot_binding.dart' show RobotSlot;
 import '../../domain/trade_record.dart';
 import '../../presentation/coordinator_details_cubit.dart';
 import '../../presentation/garage_cubit.dart';
@@ -51,6 +54,14 @@ class GarageProfile extends StatefulWidget {
   /// Makes the cubit of the history of finished orders of the key shown, under the « Last order #N » lines (#253); `null`, and no history, where the feature holds no trades.
   final OrderHistoryCubit Function(NetworkGarageKey key)? orderHistory;
 
+  /// Opens the order that the coordinator of a robot's binding names as its last order, from « Last order #N » of the robot panel (#354): the trade screen of a record the device holds of it, its read-only sheet otherwise; `null` where the feature opens no order, and the panel's line stays text.
+  final Future<void> Function(
+    RobotSlot robot,
+    Coordinator coordinator,
+    int orderId,
+  )?
+  onOpenFoundOrder;
+
   const GarageProfile({
     super.key,
     required this.state,
@@ -60,6 +71,7 @@ class GarageProfile extends StatefulWidget {
     required this.coordinatorDetails,
     this.onOpenTrade,
     this.orderHistory,
+    this.onOpenFoundOrder,
   });
 
   @override
@@ -67,6 +79,22 @@ class GarageProfile extends StatefulWidget {
 }
 
 class _GarageProfileState extends State<GarageProfile> {
+  /// « Last order #N » of the panel of the robot shown (#354), opened through [GarageProfile.onOpenFoundOrder] for that robot; `null` where the Garage opens no order, or the key's fingerprint cannot be had.
+  Future<void> Function(Coordinator coordinator, int orderId)? _opensLastOrder(
+    GarageWithKey state,
+  ) {
+    final open = widget.onOpenFoundOrder;
+    if (open == null) return null;
+    return switch (state.key.fingerprint) {
+      Ok(value: final fingerprint) => (coordinator, orderId) => open(
+        RobotSlot(state.network, fingerprint, state.robot.index),
+        coordinator,
+        orderId,
+      ),
+      Err() => null,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.bull;
@@ -147,6 +175,7 @@ class _GarageProfileState extends State<GarageProfile> {
                       network: state.network,
                       coordinatorDetails: widget.coordinatorDetails,
                       ordersNotServed: state.ordersNotServed,
+                      onOpenLastOrder: _opensLastOrder(state),
                     )
                   // The orders the « Last order #N » lines open, so that the panel does not say them again (functional review of #220, R4).
                   : BlocBuilder<LastOrdersCubit, LastOrdersState>(
@@ -155,6 +184,7 @@ class _GarageProfileState extends State<GarageProfile> {
                         network: state.network,
                         coordinatorDetails: widget.coordinatorDetails,
                         ordersNotServed: state.ordersNotServed,
+                        onOpenLastOrder: _opensLastOrder(state),
                         lastOrdersShown: switch (last) {
                           LastOrdersListed(:final orders) => {
                             for (final record in orders)

@@ -1499,11 +1499,17 @@ abstract class P2pLocalizations {
   /// **'Active order #{orderId}'**
   String p2pRobotActiveOrder(String orderId);
 
-  /// RoboSats text (`basic/GaragePage/GarageKeyProfile.tsx:226`): « Last order #N » under the robot navigator of the Garage, the last finished order made here or trade taken here, from the records, which a tap opens (#216); the robot panel no longer says it as plain text (functional review of #220, R4). {orderId} is the number of the order.
+  /// RoboSats text (`basic/GaragePage/GarageKeyProfile.tsx:226`): « Last order #N » under the robot navigator of the Garage, the last finished order made here or trade taken here, from the records, which a tap opens (#216); in the robot panel, for any other last order its coordinator names of a bound robot, a red text link with a chevron, as the reference's button, which opens the read-only sheet of the order (#354, decided on 2026-12-02). {orderId} is the number of the order.
   ///
   /// In en, this message translates to:
   /// **'Last order #{orderId}'**
   String p2pRobotLastOrder(String orderId);
+
+  /// Not in the RoboSats texts: the project's own (#354, decided on 2026-12-02 on mock-ups): the title of the read-only sheet of the order of a robot found again after a reinstall, opened from « Last order #N » of the Garage's robot panel or from its line in the history. {orderId} is the number of the order.
+  ///
+  /// In en, this message translates to:
+  /// **'Order #{orderId}'**
+  String p2pFoundOrderTitle(String orderId);
 
   /// The coordinator knows no order of the robot. RoboSats text (`basic/GaragePage/GarageKeyProfile.tsx`); its French says « commande », the glossary says « ordre ».
   ///
@@ -6641,6 +6647,12 @@ abstract class P2pLocalizations {
   /// In en, this message translates to:
   /// **'{side} · {origin} · {day}'**
   String p2pHistoryFacts(String side, String origin, String day);
+
+  /// Not in the RoboSats texts: the project's own (#354, decided on 2026-12-02 on mock-ups): the second line, in grey, of an order of the history that this device found again after a reinstall and recorded when its sheet was opened: p2pHistorySell or p2pHistoryBuy, then « recovered », with no day (the device knows neither whether the order was made or taken, nor when it ended). {side} is p2pHistoryBuy or p2pHistorySell.
+  ///
+  /// In en, this message translates to:
+  /// **'{side} · recovered'**
+  String p2pHistoryRecoveredFacts(String side);
 
   /// Not in the RoboSats texts: the project's own (#253, an addition of Bull Market: the reference has no history; the words of the mock-up the owner validated on 2026-11-25; the English is composed on the model of the French): the third line of an order of the history, in grey, which the owner decided on 2026-11-25 each line has: its robot, « Robot #N » as the account navigator writes it, then its nickname; « Robot #N » alone when the Garage Key shown does not give the nickname. {robot} is « Robot #N », {nickname} the robot's nickname.
   ///

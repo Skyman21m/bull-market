@@ -1,5 +1,6 @@
 import 'package:meta/meta.dart';
 
+import 'found_order.dart';
 import 'garage_key_fingerprint.dart';
 import 'trade/trade_edges.dart';
 import 'trade_record.dart';
@@ -79,17 +80,27 @@ final class ClosedTrade {
   /// What that trail recorded of the bond at a taker's end out of the order (schema 12, #273): `true` when the bond never locked, `false` when it may have, `null` when the trail does not say (another position, no trail read back, or an end reached before schema 12 kept it).
   final bool? bondNeverLocked;
 
-  const ClosedTrade(this.record, this.lastPosition, {this.bondNeverLocked});
+  /// The end the coordinator showed when a found order was recorded (schema 13, #354): only for a record of origin `recovered` written closed with it, `null` otherwise.
+  final FoundEnd? foundEnd;
+
+  const ClosedTrade(
+    this.record,
+    this.lastPosition, {
+    this.bondNeverLocked,
+    this.foundEnd,
+  });
 
   @override
   bool operator ==(Object other) =>
       other is ClosedTrade &&
       other.record == record &&
       other.lastPosition == lastPosition &&
-      other.bondNeverLocked == bondNeverLocked;
+      other.bondNeverLocked == bondNeverLocked &&
+      other.foundEnd == foundEnd;
 
   @override
-  int get hashCode => Object.hash(record, lastPosition, bondNeverLocked);
+  int get hashCode =>
+      Object.hash(record, lastPosition, bondNeverLocked, foundEnd);
 
   /// Its type only: never the order's number, its coordinator or its robot (design note § 6).
   @override
@@ -127,24 +138,33 @@ abstract final class OrderHistory {
   /// How many lines the history shows when it opens, and how many more « See more » adds.
   static const int page = 10;
 
-  /// Of [closed], the finished orders of every key of the network, or of the key of [key] when it is given, the newest end first (since #81 the Garage's history covers every key, its lines saying each one's key): each record closed after its order was confirmed, made here or taken here, as the « Last order #N » lines take them (`ListLastOrdersUsecase.lastOrdersOf`); a take or a make that never happened (never confirmed) is no order, and a trade recovered from a pasted key is neither made nor taken here.
+  /// Of [closed], the finished orders of every key of the network, or of the key of [key] when it is given, the newest end first (since #81 the Garage's history covers every key, its lines saying each one's key): each record closed after its order was confirmed, made here or taken here, as the « Last order #N » lines take them (`ListLastOrdersUsecase.lastOrdersOf`), and since #354 each found order recorded recovered and closed, with the end the coordinator showed then ([ClosedTrade.foundEnd]); a take or a make that never happened (never confirmed) is no order.
   ///
+  /// A found order's end is its recorded end (it has no trail); a recovered record without one ends as its trail says, « End unknown » without a trail.
+  /// Its time is the time it was recorded, which orders the lines only: the history says no day for it (decided on 2026-12-02).
   /// Equal ends are ordered by the higher order number, then the higher robot index, so that the order of the lines never depends on the order of the rows.
   static List<FinishedOrder> of(
     Iterable<ClosedTrade> closed, [
     GarageKeyFingerprint? key,
   ]) {
     final orders = <FinishedOrder>[
-      for (final ClosedTrade(:record, :lastPosition, :bondNeverLocked)
+      for (final ClosedTrade(
+            :record,
+            :lastPosition,
+            :bondNeverLocked,
+            :foundEnd,
+          )
           in closed)
-        if ((record.closedAt, record.confirmedAt) case (final endedAt?, _?)
-            when (key == null || record.robot.keyFingerprint == key) &&
-                record.origin != TradeOrigin.recovered)
-          FinishedOrder._(
-            record,
-            OrderEnd.of(lastPosition, bondNeverLocked: bondNeverLocked),
-            endedAt,
-          ),
+        if ((record.closedAt, record.confirmedAt) case (
+          final endedAt?,
+          _?,
+        ) when key == null || record.robot.keyFingerprint == key)
+          FinishedOrder._(record, switch ((record.origin, foundEnd)) {
+            (TradeOrigin.recovered, final found?) => OrderEnd.of(
+              found.position,
+            ),
+            _ => OrderEnd.of(lastPosition, bondNeverLocked: bondNeverLocked),
+          }, endedAt),
     ];
     orders.sort((a, b) {
       final byEnd = b.endedAt.compareTo(a.endedAt);

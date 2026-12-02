@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:robosats/robosats.dart' show Coordinator;
 import 'package:screen_privacy/screen_privacy.dart';
 
 import '../../../generated/l10n/p2p_localizations.dart';
 import '../../domain/network_garage_key.dart';
 import '../../domain/p2p_failure.dart';
+import '../../domain/robot_binding.dart' show RobotSlot;
 import '../../domain/trade_record.dart';
 import '../../presentation/coordinator_details_cubit.dart';
 import '../../presentation/garage_cubit.dart';
@@ -45,6 +47,14 @@ class GarageView extends StatefulWidget {
   /// Makes the cubit of the history of finished orders of a Garage Key, under « Last order #N » on the profile (#253); `null` where the feature holds no trades, and the profile shows no history.
   final OrderHistoryCubit Function(NetworkGarageKey key)? orderHistory;
 
+  /// Opens the order that the coordinator of a robot's binding names as its last order, from « Last order #N » of the robot panel (#354): the trade screen of a record the device holds of it, its read-only sheet otherwise; `null` where the feature opens no order, and the panel's line stays text.
+  final Future<void> Function(
+    RobotSlot robot,
+    Coordinator coordinator,
+    int orderId,
+  )?
+  onOpenFoundOrder;
+
   const GarageView({
     super.key,
     required this.clipboard,
@@ -53,6 +63,7 @@ class GarageView extends StatefulWidget {
     required this.coordinatorDetails,
     this.onOpenTrade,
     this.orderHistory,
+    this.onOpenFoundOrder,
   });
 
   @override
@@ -100,6 +111,7 @@ class _GarageViewState extends State<GarageView> with PrivacyScreen {
             coordinatorDetails: widget.coordinatorDetails,
             onOpenTrade: widget.onOpenTrade,
             orderHistory: widget.orderHistory,
+            onOpenFoundOrder: widget.onOpenFoundOrder,
           ),
           GarageWorking() => Center(
             child: CircularProgressIndicator(color: context.bull.primary),

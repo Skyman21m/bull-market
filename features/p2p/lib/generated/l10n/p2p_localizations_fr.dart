@@ -855,6 +855,11 @@ class P2pLocalizationsFr extends P2pLocalizations {
   }
 
   @override
+  String p2pFoundOrderTitle(String orderId) {
+    return 'Ordre #$orderId';
+  }
+
+  @override
   String get p2pRobotNoOrders => 'Aucun ordre existant trouvé';
 
   @override
@@ -4333,6 +4338,11 @@ class P2pLocalizationsFr extends P2pLocalizations {
   @override
   String p2pHistoryFacts(String side, String origin, String day) {
     return '$side · $origin · $day';
+  }
+
+  @override
+  String p2pHistoryRecoveredFacts(String side) {
+    return '$side · retrouvé';
   }
 
   @override
