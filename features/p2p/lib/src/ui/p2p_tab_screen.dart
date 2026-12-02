@@ -115,7 +115,9 @@ class P2pTabScreen extends StatelessWidget {
               child: LayoutBuilder(
                 builder: (context, room) => Column(
                   children: [
-                    if (!showsGarage && activeTrades != null && onOpenTrade != null)
+                    if (!showsGarage &&
+                        activeTrades != null &&
+                        onOpenTrade != null)
                       ConstrainedBox(
                         constraints: BoxConstraints(
                           maxHeight: room.maxHeight / 2,
