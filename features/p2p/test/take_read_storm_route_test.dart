@@ -168,21 +168,24 @@ final class _Page {
       .where((request) => request.url.path == '/api/robot/')
       .length;
 
-  /// The view at [width] × [height], the text ×[scale], « Take Order » brought into view: where it stands.
+  /// The view at [width] × [height], the text ×[scale], the page scrolled to its end, where « Take Order » is: where it stands.
+  ///
+  /// By the page's own position, not `scrollUntilVisible`: « Take Order » is kept alive out of view once the view shrinks (#337), and its last place in the list, from before the text grew, makes a finder see it on the screen while it is not.
   Future<Rect> size(double width, double height, double scale) async {
     tester.view.physicalSize = Size(width * 3, height * 3);
     tester.platformDispatcher.textScaleFactorTestValue = scale;
     await tester.pump();
-    await tester.scrollUntilVisible(
-      find.text(l10n.p2pTakeOrder),
-      150,
-      scrollable: find
-          .descendant(
-            of: find.byType(OrderDetailsScreen),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
+    final list = find
+        .descendant(
+          of: find.byType(OrderDetailsScreen),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    for (var i = 0; i < 3; i++) {
+      final position = tester.state<ScrollableState>(list).position;
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pump();
+    }
     await settle(tester);
     return tester.getRect(takeOrder);
   }
