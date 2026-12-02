@@ -10,7 +10,7 @@ import 'generated/schema_v11.dart' as v11;
 import 'generated/schema_v8.dart' as v8;
 import 'schema8_rows.dart';
 
-/// The step from schema 11 to schema 12 of `p2p.sqlite` (#81, design note `docs/design/garage-key-from-the-words.md` § 4 and § 9, step 5): two new tables, the links of the note of the words read and what was read and written per network, their triggers, and the trigger R-5 of #297 on the keys of the words; no row of schema 11 copied, changed or deleted, and no row written.
+/// The step from schema 11 to schema 12 of `p2p.sqlite` (#81, design note `docs/design/garage-key-from-the-words.md` § 4 and § 9, step 5): two new tables, the links of the note of the words read and what was read and written per network, their triggers, and the trigger R-5 of #297 on the keys of the words; and (#273, completed before any build of schema 12 was given out) the column of the trails that says whether a take's bond never locked, added empty, with its trigger. No row of schema 11 copied, changed or deleted, and no row written.
 ///
 /// The file of schema 11 holds a row in each of its fourteen tables: the file of `schema8_rows.dart`, stepped by the app's own steps, with a key of the words activated and selected and a recovery note read, then made a file of schema 11 as an APK of schema 11 leaves it. Every row is compared before and after, value and storage class.
 void main() {
@@ -101,6 +101,8 @@ void main() {
             'DROP TRIGGER words_note_readings_inserted_once',
             'DROP TRIGGER words_note_readings_forward',
             'DROP TRIGGER derived_garage_keys_fingerprint_once',
+            'DROP TRIGGER trade_trails_bond_never_locked',
+            'ALTER TABLE trade_trails DROP COLUMN bond_never_locked',
             'DROP TABLE words_note_links',
             'DROP TABLE words_note_readings',
             'PRAGMA user_version = 11',
@@ -135,8 +137,14 @@ void main() {
       expect(await versionOf(migrated), 12);
       await migrated.validateDatabaseSchema();
       for (final MapEntry(key: table, value: rows) in kept.entries) {
-        expect(await rowsOf(migrated, table), rows, reason: table);
+        expect(
+          await rowsOf(migrated, table),
+          // The trails gain one column, empty (#273): every end of schema 11 reads « End unknown ».
+          table == 'trade_trails' ? [for (final row in rows) '$row | null:NULL'] : rows,
+          reason: table,
+        );
       }
+      expect(kept['trade_trails'], isNotEmpty);
       expect(await rowsOf(migrated, 'words_note_links'), isEmpty);
       expect(await rowsOf(migrated, 'words_note_readings'), isEmpty);
       expect(
@@ -170,6 +178,30 @@ void main() {
     }
     await again.close();
   });
+
+  test(
+    'a step that stopped after the column of the trails was added, before its trigger, adds nothing twice and makes the trigger (#273)',
+    () async {
+      final file = await schema11File();
+      final halfway = v11.DatabaseAtV11(
+        NativeDatabase(
+          file,
+          setup: (raw) => raw.execute(
+            "ALTER TABLE trade_trails ADD COLUMN bond_never_locked INTEGER NULL CHECK (bond_never_locked IS NULL OR (typeof(bond_never_locked) = 'integer' AND bond_never_locked IN (0, 1) AND position IN ('publicAgain', 'notAvailable')))",
+          ),
+        ),
+      );
+      expect(await versionOf(halfway), 11);
+      await halfway.close();
+      final migrated = P2pDatabase.forTesting(NativeDatabase(file));
+      expect(await versionOf(migrated), 12);
+      await migrated.validateDatabaseSchema();
+      final fresh = P2pDatabase.forTesting(NativeDatabase.memory());
+      expect(await namesOf(migrated), await namesOf(fresh));
+      await fresh.close();
+      await migrated.close();
+    },
+  );
 
   group('the links read', () {
     final hash = 'ab12${'0' * 60}';

@@ -153,8 +153,12 @@ final class _App {
 
   RobotSlot robot(int index) => RobotSlot(_net, fingerprint, index);
 
-  /// Writes [seeds], a day apart, the newest end last, robots from [firstIndex] on.
-  Future<void> write(List<_Seed> seeds, {int firstIndex = 1}) => wait(() async {
+  /// Writes [seeds], a day apart, the newest end last, robots from [firstIndex] on, a take's trail saying [bondNeverLocked] (#273).
+  Future<void> write(
+    List<_Seed> seeds, {
+    int firstIndex = 1,
+    bool? bondNeverLocked,
+  }) => wait(() async {
     for (final (i, seed) in seeds.indexed) {
       now = now.add(const Duration(days: 1));
       final index = firstIndex + i;
@@ -175,6 +179,7 @@ final class _App {
                 alias: seed.alias,
                 role: seed.role,
                 position: seed.position,
+                bondNeverLocked: bondNeverLocked,
               ),
       );
     }
@@ -700,6 +705,15 @@ void main() {
               textScale: textScale,
             );
             await app.write(_finished);
+            // The longest word of the ends, « Bond not paid » / « Caution non payée » (#273), on the newest line.
+            await app.write(const [
+              (
+                made: false,
+                alias: 'temple',
+                role: TradeRole.buyer,
+                position: 'publicAgain',
+              ),
+            ], firstIndex: 40, bondNeverLocked: true);
             // Every layout error of the Garage, the robot navigator's included (it overflowed at 320 points from twice the text size before #273).
             final errors = <FlutterErrorDetails>[];
             final previous = FlutterError.onError;
@@ -718,6 +732,13 @@ void main() {
             expect([for (final error in errors) '$error'], isEmpty);
             expect(tester.takeException(), isNull);
             expect(app.lines(), hasLength(20));
+            expect(
+              find.descendant(
+                of: app.line(app.finished.first),
+                matching: find.text(app.l10n.p2pHistoryBondNotPaid),
+              ),
+              findsOneWidget,
+            );
             _expectNoWordBroken(tester, '$language ×$textScale');
             // « Robot #N » drawn whole, on one line, between the two arrows.
             final label = tester.getRect(
