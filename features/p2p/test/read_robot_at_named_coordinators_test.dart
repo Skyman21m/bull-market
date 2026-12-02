@@ -18,7 +18,7 @@ import 'support/note_relays.dart';
 import 'support/robot_coordinators.dart';
 import 'support/words_note_device.dart';
 
-/// The read of a robot the note of the words places at two coordinators, at each of them, without a binding (#349, decided on 2026-12-02), on the feature's real database, repositories and use cases, against coordinators played in memory (never real ones) whose requests are counted per coordinator and header: one read with the short header per coordinator the list gives with the very identity of the note, none with the long header, none to any other coordinator, none for an identity the list does not give; the four outcomes (one knows it, both, neither, one silent), a pair not proven, a bound robot, and a crash between the links set aside and the binding.
+/// The read of a robot the note of the words places at two coordinators, at each of them, without a binding (#349, decided on 2026-12-02), on the feature's real database, repositories and use cases, against coordinators played in memory (never real ones) whose requests are counted per coordinator and header: one read with the short header per coordinator the list gives with the very identity of the note, none with the long header, none to any other coordinator, none for an identity the list does not give; the four outcomes (one knows it, both, neither, one silent), a pair not proven, a coordinator that does not know the robot where the note says its trade is in progress (that answer read, or kept from before a pass of the note marked its link open), a bound robot, and a crash between the links set aside and the binding.
 ///
 /// Keys: fixed test bytes standing for internal Garage Key 0 of the words, never a wallet's.
 void main() {

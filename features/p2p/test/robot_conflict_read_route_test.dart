@@ -35,7 +35,7 @@ import 'support/robot_coordinators.dart';
 
 /// A robot the note of the words places at two coordinators, read at each of them without a binding (#349, decided on 2026-12-02), on the app's real composition: `P2pFeature().route` over `setUpP2pForTesting`, relays and coordinators played in memory (never real ones), the keys of the public test phrase « abandon ×11 about » derived by the real package, in English and in French.
 ///
-/// The four outcomes (one coordinator knows the robot, both, neither, one silent), a pair not proven, names the list does not give with that very identity, and a robot in conflict that the Garage does not show; the robot requests counted per coordinator and per header, the bindings and the robots a new trade never takes checked in each.
+/// The four outcomes (one coordinator knows the robot, both, neither, one silent), a pair not proven, names the list does not give with that very identity, a coordinator that does not know the robot where the note says its trade is in progress (that answer read during the display, or kept from before a pass of the note marked its link open), and a robot in conflict that the Garage does not show; the robot requests counted per coordinator and per header, the bindings and the robots a new trade never takes checked in each.
 const _net = RobosatsNetwork.mainnet;
 
 /// The `no_screenshot` plugin behind the Garage's `PrivacyScreen`.
