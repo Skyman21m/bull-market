@@ -65,7 +65,7 @@ final wordsNotePassDeadline =
 /// - **Written** only after a reading of this run that reached a majority, read again first when it ended more than [noteReadFreshness] ago: after each make and take the coordinator confirmed ([tradeConfirmed]), at each « New internal Garage Key » ([keyActivated]), and at the opening of the P2P tab ([opened]) only when the note has something a restore would lose ([WordsNote.shouldWrite]) and what it holds changed since the last write a majority accepted, or that write is more than [wordsNoteRewriteAfter] old; the first opening of the version that brings the note is such an opening, with no write recorded. It carries every binding of the network ([NoteBinding], open when the device holds the robot's trade record not closed), under the number of its internal key or the `x` reference of an external one, and every link read, open only when a note said so and this device has not itself seen the robot without an active order (a trade record of it closed here, or `closed_seen_at`); the key number is the highest of the keys activated and of the numbers read. On every coordinator relay, each publication on a session of its own; the writes of a network run one after the other.
 /// - **The wait of a new trade** ([beforeNewTrade]): the reading of this run, until it reached a majority or ended, within the same [newTradeNoteWait] as the RoboSats note ([notesBeforeNewTrade]), never in addition.
 /// - **The keys**: N, W and V are derived again for each reading and each write ([WordsNoteKeySource.keysOf]), held in local variables of that pass only, and handed to the isolate for its work; no field, state or log line holds them. Words that cannot give N (a passphrase, a secret without words, no default wallet, a keystore locked) leave the note absent: nothing is read or written, nothing waits, nothing is shown, and the RoboSats note goes on as before.
-/// - Nothing here retries in a tight loop, delays a trade more than [newTradeNoteWait], or makes one fail; nothing reaches the screens.
+/// - Nothing here retries in a tight loop, delays a trade more than [newTradeNoteWait], or makes one fail; nothing reaches the screens but whether a reading runs ([readingUnderway], #345), which the Garage's robot panel reads.
 /// - The log holds counts and fixed words only, at the level the support log keeps (`fine`), so that a real trial can be followed in an export: never a key, W or V, a handle, a hash, an alias, a robot or an `x` reference.
 final class WordsNoteSync {
   final OwnSessionNostrRelayTransport _relays;
@@ -156,6 +156,15 @@ final class WordsNoteSync {
   Future<void> beforeNewTrade(RobosatsNetwork network) async {
     final reading = _readingOf(network, fresh: true);
     await reading.tradesGo.future.timeout(_newTradeWait, onTimeout: () {});
+  }
+
+  /// The reading of [network] of this run while a new trade would still wait for it: a future that completes, never with an error, once a strict majority of the relays answered in full and their links were recorded, or once the reading ended (its deadline included); `null` when no reading of [network] started in this run, or the last one got that far.
+  ///
+  /// Read only: it starts no reading and changes nothing. The Garage's robot panel alone reads it (#345, `RobotCoordinatorCubit(noteReading:)`), to say « Reading your robots' backup… » for a robot the device knows nothing of, and bounds its wait by [newTradeNoteWait] itself.
+  Future<void>? readingUnderway(RobosatsNetwork network) {
+    final reading = _reads[network];
+    if (reading == null || reading.tradesGo.isCompleted) return null;
+    return reading.tradesGo.future;
   }
 
   /// Whether the last reading of [network] in this run reached a majority, once it ended; `null` when none started. For the tests: a new trade goes as soon as a majority answered, before what the reading kept is recorded.

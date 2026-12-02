@@ -295,13 +295,48 @@ final class RobotWithoutLink extends RobotNoteLinks {
 
 /// The links of an unbound robot name it with two handles: no binding, and no read of the app's own accord.
 final class RobotLinksInConflict extends RobotNoteLinks {
-  const RobotLinksInConflict();
+  /// The coordinators the links' identity tags name, once per alias, in the order of their handles (#345: the panel names them, from the note alone); a handle without a valid tag names none.
+  final List<RobotNamedIdentity> coordinators;
+
+  const RobotLinksInConflict(this.coordinators);
+
+  /// The aliases of [coordinators], in their order.
+  List<String> get aliases => [for (final each in coordinators) each.alias];
 
   @override
-  bool operator ==(Object other) => other is RobotLinksInConflict;
+  bool operator ==(Object other) {
+    if (other is! RobotLinksInConflict ||
+        other.coordinators.length != coordinators.length) {
+      return false;
+    }
+    for (var i = 0; i < coordinators.length; i++) {
+      if (other.coordinators[i] != coordinators[i]) return false;
+    }
+    return true;
+  }
 
   @override
-  int get hashCode => (RobotLinksInConflict).hashCode;
+  int get hashCode => Object.hashAll(coordinators);
+}
+
+/// A coordinator a tag of the note of the words names, for a robot in conflict (#345): the alias the tag gives, and the coordinator of the embedded list only when the list gives that alias, on the robot's network, the very identity of the tag, compared by its full SHA-256 (security review of PR 350, R2); an alias the list does not have, or whose identity there is another one (changed, or written wrong), has none, and is shown as the note gives it.
+final class RobotNamedIdentity {
+  final String alias;
+  final Coordinator? verified;
+
+  const RobotNamedIdentity(this.alias, this.verified);
+
+  @override
+  bool operator ==(Object other) =>
+      other is RobotNamedIdentity &&
+      other.alias == alias &&
+      other.verified?.shortAlias == verified?.shortAlias;
+
+  @override
+  int get hashCode => Object.hash(alias, verified?.shortAlias);
+
+  @override
+  String toString() => 'RobotNamedIdentity($alias, ${verified != null})';
 }
 
 /// The handle of the link of an unbound robot has no valid identity tag in a note that gave it, or two notes gave it two identities, so that it names nobody: no binding, and the robot is never looked up elsewhere.
@@ -320,14 +355,19 @@ final class RobotLinkCoordinatorGone extends RobotNoteLinks {
   /// The alias the link's tag gives.
   final String alias;
 
-  const RobotLinkCoordinatorGone(this.alias);
+  /// A link says the robot's trade is in progress (#345).
+  final bool open;
+
+  const RobotLinkCoordinatorGone(this.alias, {this.open = false});
 
   @override
   bool operator ==(Object other) =>
-      other is RobotLinkCoordinatorGone && other.alias == alias;
+      other is RobotLinkCoordinatorGone &&
+      other.alias == alias &&
+      other.open == open;
 
   @override
-  int get hashCode => alias.hashCode;
+  int get hashCode => Object.hash(alias, open);
 }
 
 /// The link of an unbound robot names an alias the embedded list now gives an identity of another full hash (another server, node or Nostr key): no binding, no automatic read; the robot is shown as on a device that kept its records, its coordinator « changed ».
@@ -337,16 +377,24 @@ final class RobotLinkCoordinatorChanged extends RobotNoteLinks {
   /// The coordinator of that alias as the list gives it now.
   final Coordinator listed;
 
-  const RobotLinkCoordinatorChanged(this.alias, this.listed);
+  /// A link says the robot's trade is in progress (#345).
+  final bool open;
+
+  const RobotLinkCoordinatorChanged(
+    this.alias,
+    this.listed, {
+    this.open = false,
+  });
 
   @override
   bool operator ==(Object other) =>
       other is RobotLinkCoordinatorChanged &&
       other.alias == alias &&
-      other.listed.shortAlias == listed.shortAlias;
+      other.listed.shortAlias == listed.shortAlias &&
+      other.open == open;
 
   @override
-  int get hashCode => alias.hashCode;
+  int get hashCode => Object.hash(alias, open);
 }
 
 /// The link of an unbound robot names a coordinator of the other network than its key's: no binding from this network's keys.

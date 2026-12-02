@@ -2110,6 +2110,283 @@ void main() {
     );
   }
 
+  // The robot panel after a restore from the note of the words (#345, decided on 2026-12-02), on testnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), the note's relays quiet until the end and links recorded as a reading records them (test values): robot 0 while the note is read, then a robot the note places at two coordinators, a coordinator changed without and with a trade in progress, a coordinator that does not know the robot without and with a trade in progress, each detail open. In each language, on a phone of 360 × 640 points, then of 320 × 568 points with the text twice as large. Nothing is read of a real relay or coordinator; the coordinators of the test answer that they do not know any robot.
+  for (final locale in const [Locale('fr'), Locale('en')]) {
+    for (final (size, scale, label) in const [
+      (Size(720, 1280), 1.0, '360x640'),
+      (Size(640, 1136), 2.0, '320x568-texte-x2'),
+    ]) {
+      testWidgets(
+        'captures of the robot panel after a restore in ${locale.languageCode}, $label',
+        skip: directory == null,
+        timeout: const Timeout(Duration(minutes: 8)),
+        (tester) async {
+          final out = Directory(directory ?? '.')..createSync(recursive: true);
+          tester.view
+            ..physicalSize = size
+            ..devicePixelRatio = 2;
+          addTearDown(tester.view.reset);
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final messenger =
+              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+          messenger.setMockMethodCallHandler(
+            _privacyChannel,
+            (call) async => true,
+          );
+          addTearDown(
+            () => messenger.setMockMethodCallHandler(_privacyChannel, null),
+          );
+
+          Future<void> capture(String name) async {
+            await tester.pump(const Duration(milliseconds: 50));
+            await tester.runAsync(() async {
+              final boundary =
+                  tester.renderObject(find.byKey(_frame))
+                      as RenderRepaintBoundary;
+              final image = await boundary.toImage(pixelRatio: 2);
+              final png = await image.toByteData(
+                format: ui.ImageByteFormat.png,
+              );
+              if (png == null) throw StateError('no PNG for $name');
+              File(
+                '${out.path}/${locale.languageCode}-$label-restauration-$name.png',
+              ).writeAsBytesSync(png.buffer.asUint8List());
+            });
+          }
+
+          Future<void> settle() async {
+            for (var i = 0; i < 10; i++) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 20)),
+              );
+              await tester.pump(const Duration(milliseconds: 20));
+            }
+            await tester.pump(const Duration(seconds: 1));
+          }
+
+          Finder needed(Finder finder, String what) {
+            if (finder.evaluate().isEmpty) throw StateError('not shown: $what');
+            return finder;
+          }
+
+          /// Scrolls [finder] to a fifth of the screen's height, under the tabs.
+          Future<void> show(Finder finder, {double alignment = 0.2}) async {
+            await Scrollable.ensureVisible(
+              tester.element(finder),
+              alignment: alignment,
+            );
+            await settle();
+          }
+
+          final l10n = lookupP2pLocalizations(locale);
+          FakeSecureStoragePlatform().install();
+          final secrets = Secrets(scratchDirectory: () async => '.');
+          final imported = await tester.runAsync(
+            () => secrets.import(words: _abandonWords),
+          );
+          final fingerprint = switch (imported) {
+            Ok(:final value) => value.id.hex,
+            _ => throw StateError('the test words were not stored'),
+          };
+          final key0 = switch (GarageKey.parse(_abandonTestnetKey0)) {
+            Ok(:final value) => value,
+            Err() => throw StateError('not a key'),
+          };
+          final robots = _Robots([
+            for (var i = 0; i < 8; i++)
+              switch (key0.deriveIdentity(i)) {
+                Ok(:final value) => value,
+                Err() => throw StateError('no robot $i'),
+              },
+          ]);
+          final relays = QuietNoteRelaysForTesting();
+          final locator = GetIt.asNewInstance();
+          final tor = StreamController<P2pTorState>.broadcast();
+          addTearDown(tor.close);
+          addTearDown(locator.reset);
+          // Registered last, so run first: whatever happened, the reads still waiting end before the composition goes.
+          addTearDown(relays.answer);
+          setUpP2pForTesting(
+            locator,
+            transport: _RecordedTransport(
+              RobosatsNetwork.testnet,
+              robots: robots,
+            ),
+            torStates: () => tor.stream,
+            clock: () => _now,
+            garageKeys: secrets.garageKeys(),
+            derivedGarageKeys: DerivedGarageKeyAdapter(
+              secrets,
+              () => _DefaultWallet(fingerprint),
+            ),
+            noteRelays: relays,
+          );
+          await tester.pumpWidget(
+            _App(
+              locale: locale,
+              locator: locator,
+              network: RobosatsNetwork.testnet,
+            ),
+          );
+          tor.add(P2pTorState.ready);
+          await settle();
+          await tester.tap(find.text(l10n.p2pNavGarage));
+          await settle();
+          tor.add(P2pTorState.ready);
+          await settle();
+          // The vault's empty slot of the external Garage Key settles with its whole budget.
+          await tester.pump(const Duration(seconds: 6));
+          await settle();
+
+          // 1: robot 0, which nothing on the device places yet, while the note is read.
+          needed(find.text(l10n.p2pRobotReadingBackup), 'reading');
+          await show(find.text(l10n.p2pRobotCoordinatorTitle));
+          await capture('1-lecture');
+
+          // The links of the note, as a reading records them: robot 1 at two coordinators, robots 2 and 3 at lake under another onion, robots 4 and 5 at temple, which does not know them; 3 and 5 in progress.
+          await tester.runAsync(
+            () => recordWordsNoteLinksForTesting(
+              locator,
+              RobosatsNetwork.testnet,
+              const [
+                (
+                  key: 0,
+                  robot: 1,
+                  alias: 'temple',
+                  changedOnion: null,
+                  open: false,
+                ),
+                (
+                  key: 0,
+                  robot: 1,
+                  alias: 'lake',
+                  changedOnion: null,
+                  open: false,
+                ),
+                (
+                  key: 0,
+                  robot: 2,
+                  alias: 'lake',
+                  changedOnion:
+                      'http://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion',
+                  open: false,
+                ),
+                (
+                  key: 0,
+                  robot: 3,
+                  alias: 'lake',
+                  changedOnion:
+                      'http://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion',
+                  open: true,
+                ),
+                (
+                  key: 0,
+                  robot: 4,
+                  alias: 'temple',
+                  changedOnion: null,
+                  open: false,
+                ),
+                (
+                  key: 0,
+                  robot: 5,
+                  alias: 'temple',
+                  changedOnion: null,
+                  open: true,
+                ),
+              ],
+            ),
+          );
+          await settle();
+
+          Future<void> nextRobot() async {
+            final next = find.byTooltip(l10n.p2pGarageNextAccount);
+            await tester.ensureVisible(next);
+            await settle();
+            await tester.tap(next);
+            await settle();
+            tor.add(P2pTorState.ready);
+            await settle();
+            await settle();
+          }
+
+          /// The alert of the robot shown, its panel's title under the tabs, then its detail open, then, when it goes past the screen, scrolled to its end ([last], the button under it, when it has one).
+          Future<void> alertAndDetail(
+            String name,
+            String detail, {
+            String? last,
+          }) async {
+            final title = find.text(l10n.p2pRobotCoordinatorTitle);
+            final toggle = needed(find.text(l10n.p2pDetailShow), name);
+            await show(title);
+            await capture(name);
+            await tester.ensureVisible(toggle);
+            await settle();
+            await tester.tap(toggle);
+            await settle();
+            await show(title);
+            await capture('$name-detail');
+            final end = needed(find.text(last ?? detail), '$name, detail');
+            final bottom = tester.getBottomLeft(end).dy;
+            if (bottom > tester.view.physicalSize.height / 2 - 80) {
+              await show(end, alignment: 0.8);
+              await capture('$name-detail-suite');
+            }
+          }
+
+          // 2: robot 1, at two coordinators.
+          await nextRobot();
+          await show(
+            needed(find.text(l10n.p2pRobotCoordinatorsTitle), 'conflict'),
+          );
+          await capture('2-conflit');
+          final lakeRow = find.text(
+            Federation.robosats.byAlias('lake')?.longAlias ?? 'lake',
+          );
+          if (tester.getBottomLeft(lakeRow).dy >
+              tester.view.physicalSize.height / 2 - 80) {
+            await show(lakeRow, alignment: 0.8);
+            await capture('2-conflit-suite');
+          }
+
+          final lake = Federation.robosats.byAlias('lake')?.longAlias ?? 'lake';
+          // 3: robots 2 and 3, lake changed.
+          await nextRobot();
+          await alertAndDetail(
+            '3-change-sans-echange',
+            l10n.p2pRobotChangedDetail,
+          );
+          await nextRobot();
+          await alertAndDetail(
+            '3-change-echange-en-cours',
+            l10n.p2pRobotChangedInProgressDetail(lake),
+            last: l10n.p2pRobotHostDetails(lake),
+          );
+          // 4: robots 4 and 5, temple does not know them.
+          await nextRobot();
+          await alertAndDetail(
+            '4-inconnu-sans-echange',
+            l10n.p2pRobotUnknownDetail,
+          );
+          await nextRobot();
+          await alertAndDetail(
+            '4-inconnu-echange-en-cours',
+            l10n.p2pRobotUnknownInProgressDetail('Temple of Sats'),
+            last: l10n.p2pCommonRetry,
+          );
+
+          // The note answered, the app gone, and the passes of the notes past their deadline (7 min 36 s), so that no timer of theirs is left.
+          relays.answer();
+          await settle();
+          await tester.pumpWidget(const SizedBox.shrink());
+          await settle();
+          await tester.pump(const Duration(minutes: 8));
+          await settle();
+        },
+      );
+    }
+  }
+
   // The take and the trade screen (#88), on mainnet, the whole path of the app: a Garage Key drawn in the Garage (so recorded as drawn here, which a take needs), the book, the order details with « Take Order », « Store your garage key », the take for a fresh robot of the key, then each panel as the coordinator moves the order on.
   // Temple of Sats is the `ScriptedCoordinator` of the test seam, which plays the reference backend with invoices made by the tests; the other coordinators answer an empty book, but Lake, whose book holds one range order of the test for the amount field. Nothing leaves the test, no money moves, and the key, drawn in memory, is never captured.
   for (final locale in const [Locale('fr'), Locale('en')]) {

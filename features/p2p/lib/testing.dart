@@ -75,6 +75,12 @@ export 'src/testing/scripted_coordinator.dart'
 // A coordinator that the maker tests make orders on (#179): the make, the maker's reads and cancel, the robot's orders, as the reference backend answers them, over no network.
 export 'src/testing/scripted_maker_coordinator.dart'
     show ScriptedMadeOrder, ScriptedMakerCoordinator, ScriptedMakerRequest;
+// Quiet relays of the notes and links of the note of the words recorded as a reading records them, for the captures of the robot panel after a restore (#345): test values, never a relay.
+export 'src/testing/words_note_testing.dart'
+    show
+        QuietNoteRelaysForTesting,
+        WordsNoteLinkForTesting,
+        recordWordsNoteLinksForTesting;
 export 'src/domain/p2p_tor_state.dart' show P2pTorReport, P2pTorState;
 // The coordinator images and their pinned sources, which the app's tests load through the app's own asset bundle.
 export 'src/ui/widgets/coordinator_images.dart'

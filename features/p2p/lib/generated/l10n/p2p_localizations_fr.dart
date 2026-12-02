@@ -954,6 +954,56 @@ class P2pLocalizationsFr extends P2pLocalizations {
       'Ce robot vit chez un autre coordinateur. Rien n’a été envoyé.';
 
   @override
+  String get p2pRobotCoordinatorsTitle =>
+      'Coordinateurs qui connaissent votre robot :';
+
+  @override
+  String get p2pRobotReadingBackup => 'Lecture de la sauvegarde de vos robots…';
+
+  @override
+  String get p2pRobotNothingSentLine => 'Rien n’a été envoyé.';
+
+  @override
+  String get p2pRobotChangedTitle => 'Adresse ou clés changées';
+
+  @override
+  String get p2pRobotChangedDetail =>
+      'Tant qu’une mise à jour de l’application n’a pas vérifié ce changement, utilisez un autre robot.';
+
+  @override
+  String p2pRobotChangedInProgressTitle(String coordinator) {
+    return 'Échange en cours chez $coordinator';
+  }
+
+  @override
+  String get p2pRobotChangedInProgressLine =>
+      'Il a changé. Rien n’a été envoyé.';
+
+  @override
+  String p2pRobotChangedInProgressDetail(String coordinator) {
+    return '$coordinator a changé d’adresse ou de clés. Votre sauvegarde indique un échange en cours avec ce robot. Bull Market ne le suivra pas tant qu’une mise à jour de l’application n’a pas vérifié ce changement. Contactez $coordinator si l’échange ne peut pas attendre. Vous pouvez aussi le suivre avec l’application officielle RoboSats, en y collant votre clé de garage.';
+  }
+
+  @override
+  String get p2pRobotUnknownTitle => 'Ne connaît pas ce robot';
+
+  @override
+  String get p2pRobotUnknownLine => 'Votre sauvegarde le plaçait chez lui.';
+
+  @override
+  String get p2pRobotUnknownDetail =>
+      'Votre sauvegarde s’est peut-être trompée de coordinateur. Bull Market ne lira plus ce robot chez lui de lui-même. Utilisez un autre robot.';
+
+  @override
+  String get p2pRobotUnknownInProgressLine =>
+      'Échange en cours selon votre sauvegarde.';
+
+  @override
+  String p2pRobotUnknownInProgressDetail(String coordinator) {
+    return 'Votre sauvegarde s’est peut-être trompée de coordinateur, ou $coordinator a perdu cet échange. Bull Market ne lira plus ce robot chez lui de lui-même. Contactez $coordinator si vous pensez y avoir un échange.';
+  }
+
+  @override
   String get p2pRobotRecordsUnreadable =>
       'Bull Market n’a pas pu lire ses enregistrements sur cet appareil.';
 
