@@ -90,9 +90,8 @@ class ActiveTradesCubit extends Cubit<ActiveTradesState> {
   final ActiveTradeLastStored? _lastStored;
   StreamSubscription<Result<List<ActiveTrade>, P2pFailure>>? _subscription;
 
-  ActiveTradesCubit(this.network, this._list, {ActiveTradeLastStored? lastStored})
-    : _lastStored = lastStored,
-      super(const ActiveTradesLoading());
+  ActiveTradesCubit(this.network, this._list, {this._lastStored})
+    : super(const ActiveTradesLoading());
 
   /// The bond [trade] waits for, as its trade screen's title writes it (« Lock {amountSats} Sats to TAKE order », `TradeContract.titleSats`, the coordinator's `bond_satoshis` of the read kept), for the card above the book (#346): from the status this run of the app stored for the trade ([ActiveTradeLastStored]), in memory only, nothing read or sent. Only a status marked stored, waiting for the taker bond, of the read whose deadline the stored trail holds ([ActiveTrade.takerBondDeadline]); `null` otherwise, as after a restart of the app, which forgets it: the database keeps no amount of a bond. Never an estimate.
   Sats? takerBondOf(ActiveTrade trade) {

@@ -6833,6 +6833,12 @@ abstract class P2pLocalizations {
   /// In en, this message translates to:
   /// **'{activeOrder} · {coordinator}'**
   String p2pBookBondWaitingOrder(String activeOrder, String coordinator);
+
+  /// The title of the red card above the book while a trade taken on this device waits for its bond (#346), when the app no longer holds the bond's amount (after a restart of the app: the amount is kept in memory only); with the amount, the card's title is the bond screen's « Lock {amountSats} Sats to TAKE order » (p2pTradeTitleLockBond). For now the RoboSats words « Taker bond » (p2pTakerBond, `frontend/static/locales/en.json` at commit ff1998c), with their French; a key of its own so that the card's text can change alone.
+  ///
+  /// In en, this message translates to:
+  /// **'Taker bond'**
+  String get p2pBookBondWaitingTitle;
 }
 
 class _P2pLocalizationsDelegate

@@ -109,7 +109,8 @@ class _BondWaitingCardState extends State<BondWaitingCard> {
     final title = bond == null
         ? l10n.p2pBookBondWaitingTitle
         : l10n.p2pTradeTitleLockBond(formats.sats(bond.value.toInt()));
-    final countdown = formats.countdown(left);
+    // One unbroken line, as the trade screen's: its spaces non-breaking, so that a large text shrinks it to the line rather than breaking it over several (`WordFitText`).
+    final countdown = formats.countdown(left).replaceAll(' ', '\u00a0');
     final where = l10n.p2pBookBondWaitingOrder(
       l10n.p2pRobotActiveOrder('${record.orderId}'),
       name,
@@ -142,86 +143,90 @@ class _BondWaitingCardState extends State<BondWaitingCard> {
               controller: _scroll,
               thumbVisibility: true,
               child: SingleChildScrollView(
-              controller: _scroll,
-              child: InkWell(
-                onTap: () => widget.onOpen(record),
-                child: Padding(
-                  padding: const EdgeInsets.all(BullSpacing.sm),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.timer_outlined,
-                        color: colors.error,
-                        size: BondWaitingCard._iconSize,
-                      ),
-                      const Gap(BullSpacing.xs),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            LayoutBuilder(
-                              builder: (context, constraints) {
-                                // The time left on the right of the title, as on the mock-up, while it takes at most half the line; above it with a large text, where it would leave the title no room: the time is what presses, seen first when the card scrolls.
-                                final clock = WordFitText.measure(
-                                  context,
-                                  countdown,
-                                  style: strong,
-                                  maxWidth: double.infinity,
-                                ).size.width;
-                                final time = WordFitText(
-                                  countdown,
-                                  style: strong?.copyWith(
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                );
-                                if (clock + BullSpacing.xs >
-                                    constraints.maxWidth / 2) {
-                                  return Column(
+                controller: _scroll,
+                child: InkWell(
+                  onTap: () => widget.onOpen(record),
+                  child: Padding(
+                    padding: const EdgeInsets.all(BullSpacing.sm),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.timer_outlined,
+                          color: colors.error,
+                          size: BondWaitingCard._iconSize,
+                        ),
+                        const Gap(BullSpacing.xs),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              LayoutBuilder(
+                                builder: (context, constraints) {
+                                  // The time left on the right of the title, as on the mock-up, while it takes at most half the line; above it with a large text, where it would leave the title no room: the time is what presses, seen first when the card scrolls.
+                                  final clock = WordFitText.measure(
+                                    context,
+                                    countdown,
+                                    style: strong,
+                                    maxWidth: double.infinity,
+                                  ).size.width;
+                                  final time = WordFitText(
+                                    countdown,
+                                    style: strong?.copyWith(
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  );
+                                  if (clock + BullSpacing.xs >
+                                      constraints.maxWidth / 2) {
+                                    return Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        time,
+                                        WordFitText(title, style: strong),
+                                      ],
+                                    );
+                                  }
+                                  return Row(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
+                                      Expanded(
+                                        child: WordFitText(
+                                          title,
+                                          style: strong,
+                                        ),
+                                      ),
+                                      const Gap(BullSpacing.xs),
                                       time,
-                                      WordFitText(title, style: strong),
                                     ],
                                   );
-                                }
-                                return Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Expanded(
-                                      child: WordFitText(title, style: strong),
-                                    ),
-                                    const Gap(BullSpacing.xs),
-                                    time,
-                                  ],
-                                );
-                              },
-                            ),
-                            const Gap(BullSpacing.xxs),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: WordFitText(
-                                    where,
-                                    style: text.bodyMedium?.copyWith(
-                                      color: colors.textMuted,
+                                },
+                              ),
+                              const Gap(BullSpacing.xxs),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: WordFitText(
+                                      where,
+                                      style: text.bodyMedium?.copyWith(
+                                        color: colors.textMuted,
+                                      ),
                                     ),
                                   ),
-                                ),
-                                Icon(Icons.chevron_right, color: colors.text),
-                              ],
-                            ),
-                          ],
+                                  Icon(Icons.chevron_right, color: colors.text),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
             ),
           ),
         ),

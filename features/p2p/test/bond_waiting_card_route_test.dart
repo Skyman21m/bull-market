@@ -180,14 +180,19 @@ final class _App {
     await pass(const Duration(milliseconds: 50));
   }
 
-  /// The texts of the card, in order.
+  /// The texts of the card, in order, the countdown's non-breaking spaces read as spaces.
   List<String> cardTexts() => [
     for (final element
         in find
             .descendant(of: card, matching: find.byType(WordFitText))
             .evaluate())
-      (element.widget as WordFitText).text,
+      (element.widget as WordFitText).text.replaceAll('\u00a0', ' '),
   ];
+
+  /// The card's countdown, as the trade screen writes it.
+  String countdownText() => cardTexts().firstWhere(isCountdown);
+
+  static bool isCountdown(String text) => RegExp(r'^\d+ ?h ').hasMatch(text);
 
   /// The order of the book opened, « Take Order » pressed with nothing to read, « Done » of « Store your garage key »: the take sent, held at the coordinator; then the system's back while it is answered (#341). The trade is recorded at its bond; its screen never opens.
   Future<void> takeAndLeave() async {
@@ -275,7 +280,13 @@ final class _App {
           ..satoshisNow = 134850
           ..price = double.parse((1e10 / 134850).toStringAsPrecision(5))
           ..description = null;
-    return _run(tester, world, coordinator, _Coordinators(coordinator), first: true);
+    return _run(
+      tester,
+      world,
+      coordinator,
+      _Coordinators(coordinator),
+      first: true,
+    );
   }
 
   static Future<_App> _run(
@@ -382,18 +393,19 @@ void main() {
           final bond = app.coordinator.bondOf(robot)?.facts.amount;
           expect(bond?.value.toInt(), 4045);
           final sats = app.formats.sats(4045);
-          expect(texts.first, l10n.p2pTradeTitleLockBond(sats));
-          expect(texts.last, where);
+          // The title, and the countdown beside it, or above it when it no longer fits beside (the test's font is wide).
           expect(texts, hasLength(3));
+          expect(texts.take(2), contains(l10n.p2pTradeTitleLockBond(sats)));
+          expect(texts.last, where);
 
           // Ticking, nothing asked of any coordinator: 30 s on the book.
           final before = app.transport.all.length;
-          final first = texts[1];
+          final first = app.countdownText();
           for (var i = 0; i < 30; i++) {
             await app.pass(const Duration(seconds: 1));
           }
           expect(app.transport.all.length, before);
-          final later = app.cardTexts()[1];
+          final later = app.countdownText();
           expect(later, isNot(first));
           debugPrint('CARD $code: $first, 30 s later $later');
 
@@ -402,7 +414,10 @@ void main() {
           await tester.tap(app.card);
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 100));
-          final title = find.textContaining(l10n.p2pTradeTitleLockBond(sats));
+          final title = find.descendant(
+            of: find.byType(TradeScreen),
+            matching: find.textContaining(l10n.p2pTradeTitleLockBond(sats)),
+          );
           for (var i = 0; i < 40 && title.evaluate().isEmpty; i++) {
             await tester.pump(const Duration(milliseconds: 250));
           }
@@ -475,7 +490,7 @@ void main() {
               shown++;
               // Never at zero.
               expect(
-                app.cardTexts()[1],
+                app.countdownText(),
                 isNot(app.formats.countdown(Duration.zero)),
               );
             } else {
@@ -500,12 +515,15 @@ void main() {
           await app.takeAndLeave();
           final l10n = app.l10n;
           final before = app.cardTexts();
-          expect(before.first, l10n.p2pTradeTitleLockBond(app.formats.sats(4045)));
+          expect(
+            before.take(2),
+            contains(l10n.p2pTradeTitleLockBond(app.formats.sats(4045))),
+          );
           app = await app.relaunch();
           await app.waitFor(app.card);
           final texts = app.cardTexts();
           debugPrint('RESTART $code: before $before, after $texts');
-          expect(texts.first, l10n.p2pBookBondWaitingTitle);
+          expect(texts.take(2), contains(l10n.p2pBookBondWaitingTitle));
           // No figure of the bond, neither the coordinator's nor an estimate.
           for (final text in texts) {
             for (final sats in [4045, 4046]) {
@@ -518,10 +536,16 @@ void main() {
           }
           expect(texts.last, before.last);
           // The same deadline: the countdown of the stored trail, the clock having moved by the waits of the restart.
-          expect(texts[1], isNot(app.formats.countdown(Duration.zero)));
+          expect(
+            app.countdownText(),
+            isNot(app.formats.countdown(Duration.zero)),
+          );
           await tester.tap(app.card);
-          final title = find.textContaining(
-            l10n.p2pTradeTitleLockBond(app.formats.sats(4045)),
+          final title = find.descendant(
+            of: find.byType(TradeScreen),
+            matching: find.textContaining(
+              l10n.p2pTradeTitleLockBond(app.formats.sats(4045)),
+            ),
           );
           await app.waitFor(title);
           expect(find.byType(TradeScreen), findsOneWidget);
@@ -555,13 +579,10 @@ void main() {
             'SEMANTICS $code: ${node.getSemanticsData().label.replaceAll('\n', ' / ')}',
           );
           expect(
-            node,
-            isSemantics(
-              label: texts.join('\n'),
-              isButton: true,
-              hasTapAction: true,
-            ),
+            node.getSemanticsData().label.replaceAll('\u00a0', ' '),
+            texts.join('\n'),
           );
+          expect(node, isSemantics(isButton: true, hasTapAction: true));
           await app.close();
           semantics.dispose();
         },
@@ -608,7 +629,7 @@ void main() {
             matching: find.byWidgetPredicate(
               (widget) =>
                   widget is WordFitText &&
-                  RegExp(r'^\d+ ?h ').hasMatch(widget.text),
+                  _App.isCountdown(widget.text.replaceAll('\u00a0', ' ')),
             ),
           );
           final clock = tester.getRect(time);

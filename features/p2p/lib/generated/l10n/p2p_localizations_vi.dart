@@ -4402,4 +4402,7 @@ class P2pLocalizationsVi extends P2pLocalizations {
   String p2pBookBondWaitingOrder(String activeOrder, String coordinator) {
     return '$activeOrder · $coordinator';
   }
+
+  @override
+  String get p2pBookBondWaitingTitle => 'Taker bond';
 }

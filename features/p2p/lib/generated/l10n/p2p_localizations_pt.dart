@@ -4402,6 +4402,9 @@ class P2pLocalizationsPt extends P2pLocalizations {
   String p2pBookBondWaitingOrder(String activeOrder, String coordinator) {
     return '$activeOrder · $coordinator';
   }
+
+  @override
+  String get p2pBookBondWaitingTitle => 'Taker bond';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
