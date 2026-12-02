@@ -66,7 +66,8 @@ class TakeOrderSection extends StatefulWidget {
   State<TakeOrderSection> createState() => _TakeOrderSectionState();
 }
 
-class _TakeOrderSectionState extends State<TakeOrderSection> {
+class _TakeOrderSectionState extends State<TakeOrderSection>
+    with AutomaticKeepAliveClientMixin {
   final _amount = TextEditingController();
 
   /// « Password » of a protected order (#245): its text lives here only.
@@ -93,13 +94,25 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
   /// Where « Take Order » stood on the screen when it was last pressed, `null` when it was not laid out: the place a finger that taps again while the order is read taps, the page scrolling under it to show the steps (#330).
   Rect? _pressedAt;
 
-  /// Where what [key] holds stands on the screen now, `null` when it is not laid out.
+  /// Where what [key] holds stands on the screen now, `null` when it is not laid out, or when its list gives it no place: a box kept alive out of the list's view and cache (#337), whose rectangle is not finite. A box out of the view but in the list's cache has a finite rectangle, off the screen.
   static Rect? _rectOf(GlobalKey key) =>
       switch (key.currentContext?.findRenderObject()) {
         final RenderBox box when box.attached && box.hasSize =>
-          box.localToGlobal(Offset.zero) & box.size,
+          switch (box.localToGlobal(Offset.zero) & box.size) {
+            final rect when rect.isFinite => rect,
+            _ => null,
+          },
         _ => null,
       };
+
+  /// Whether the route of the section's page is active: not popped, nor on its way out after a system back or its arrow (#341). A read that ends while the page goes out is the page's no more: nothing opens over the page under it, no take is sent, no trade opened; the cubit, closed with the page, forgets the read and its robot (`TakeOrderCubit.close`).
+  ///
+  /// An active route, not a page seen: a route pushed over the page, the app in the background, or the frame between a change of tab and its effect leave the take going on as before (security review of PR 343, R1); no path of the app pushes a route over the order's page during a take.
+  bool get _pageShown => mounted && (ModalRoute.of(context)?.isActive ?? true);
+
+  /// The section lives as long as its page, whatever the page is scrolled to (#337): the order's page and the trade screen are lazy lists, which dispose of a child scrolled far out of view, and what listens to the take, where « Take Order » was pressed and the fields' text went with it. A [BlocListener] never replays a state it missed: a take sent while the page was at its top never opened its trade, a read that ended there opened no dialog, and a page scrolled there and back lost the place of the press.
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void dispose() {
@@ -183,7 +196,7 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
         // The steps as they stand when the dialog opens, the frame shown being the read's last: « Take Order » itself, should they not be laid out.
         stepsAt: _rectOf(_stepsKey) ?? _rectOf(_takeOrderKey),
       );
-      if (!mounted || !_stillReady(cubit, prepared)) return;
+      if (!_pageShown || !_stillReady(cubit, prepared)) return;
       if (!go) {
         cubit.back();
         return;
@@ -220,13 +233,14 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
 
   /// The take of [prepared]: for a robot of the external Garage Key, « Store your garage key », whose « Done » sends it and whose « Go back », or a tap outside, abandons the read (#318); for a robot of a key of the wallet's words, at once. For a protected order, with the hash of the password the field holds (#245).
   Future<void> _send(TakeOrderCubit cubit, PreparedTake prepared) async {
+    if (!_pageShown) return;
     // « Store your garage key » only when the robot of the take is of the external Garage Key, which nothing else backs up (#318, decided on 2026-11-28): with a key of the wallet's words, which comes back with the words, the take is sent at once.
     if (prepared.externalKey) {
       final done = await StoreTokenDialog.show(
         context,
         copy: GarageKeyBackupScope.of(context)?.ofTake(prepared),
       );
-      if (!mounted || !_stillReady(cubit, prepared)) return;
+      if (!_pageShown || !_stillReady(cubit, prepared)) return;
       if (!done) {
         cubit.back();
         return;
@@ -245,6 +259,7 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final l10n = P2pLocalizations.of(context);
     final order = widget.order;
     final state = widget.canTake
@@ -335,6 +350,8 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
               current.problem != null &&
               previous is! TakeIdle),
       listener: (_, state) {
+        // The page left, or on its way out: nothing of the take shown or sent from it (#341).
+        if (!_pageShown) return;
         switch (state) {
           // A step failed: the steps go, « Take Order » and why come back. While the page still followed the steps, why is brought into view once, its start at the top should it be taller than the view (a large text on a small phone, where the page had scrolled far down the steps); never once the user scrolled the page.
           case TakeIdle() when TakeStepsCard.follows(_stepsKey):

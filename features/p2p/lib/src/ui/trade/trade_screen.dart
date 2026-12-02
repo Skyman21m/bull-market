@@ -501,7 +501,9 @@ class _TradeScreenState extends State<TradeScreen> with WidgetsBindingObserver {
                         },
                         coordinator: coordinator,
                       ),
+                      // Keyed, so that a line added above it never builds it, and the take's cubit it holds, anew (#337, security review of PR 343, R3).
                       TradeOrderOnly(:final order) => _PublicAgain(
+                        key: const ValueKey('trade-public-again'),
                         order: order,
                         now: _now,
                         info: page.info,
@@ -2237,6 +2239,7 @@ class _PublicAgain extends StatelessWidget {
   final VoidCallback onOpenCoordinator;
 
   const _PublicAgain({
+    super.key,
     required this.order,
     required this.now,
     required this.info,
