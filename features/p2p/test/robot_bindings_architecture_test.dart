@@ -1892,6 +1892,18 @@ class RobotCoordinatorCubit {
       ),
       isTrue,
     );
+    // And no string outside the initializers of those three constants names the bindings, the keys of the words or the trades, whatever it is built into: a constant of the table's name interpolated into a delete is refused (security review of PR 342, R8).
+    const pinnedNames = {'_restoreSql', '_namingSql', '_producedSql'};
+    expect(
+      _tablesNamedOutside(
+        File('lib/src/data/words_note_repository_impl.dart').readAsStringSync(),
+        pinnedNames,
+      ),
+      isEmpty,
+    );
+    expect(_tablesNamedOutside(_interpolatedTableAttack, pinnedNames), [
+      'robot_bindings',
+    ]);
     expect(
       wordsNotes.calls.where(
         (call) => call.startsWith('customWriteReturning('),
@@ -2542,6 +2554,56 @@ class RobotCoordinatorCubit {
       'AND derived_garage_keys.key_fingerprint = ?))) AS named',
     );
   });
+}
+
+/// The attack of the security review of PR 342 (R8), as a source the check reads: the name of the bindings' table in a constant of its own, interpolated into a delete.
+const _interpolatedTableAttack = r'''
+final class WordsNoteRepositoryImpl {
+  static const String _evilTable = 'robot_bindings';
+  static const String _namingSql = 'robot_index = ?1';
+  Future<void> wipe(Object database) async {
+    await (database as dynamic).customUpdate('DELETE FROM $_evilTable');
+  }
+}
+''';
+
+/// The strings of [source], parsed, outside the initializers of the constants named in [pinned], that name the bindings, the keys of the words or the trades.
+List<String> _tablesNamedOutside(String source, Set<String> pinned) {
+  final found = <String>[];
+  parseString(content: source).unit.accept(_StringsOutside(pinned, found));
+  return [
+    for (final text in found)
+      if (RegExp(
+        r'\b(robot_bindings|derived_garage_keys|trades)\b',
+      ).hasMatch(text))
+        text,
+  ];
+}
+
+/// Collects the string parts of a unit, but those under the declarations named in [_skipped].
+final class _StringsOutside extends RecursiveAstVisitor<void> {
+  final Set<String> _skipped;
+  final List<String> _found;
+
+  _StringsOutside(this._skipped, this._found);
+
+  @override
+  void visitVariableDeclaration(VariableDeclaration node) {
+    if (_skipped.contains(node.name.lexeme)) return;
+    super.visitVariableDeclaration(node);
+  }
+
+  @override
+  void visitSimpleStringLiteral(SimpleStringLiteral node) {
+    _found.add(node.value);
+    super.visitSimpleStringLiteral(node);
+  }
+
+  @override
+  void visitInterpolationString(InterpolationString node) {
+    _found.add(node.value);
+    super.visitInterpolationString(node);
+  }
 }
 
 /// Whether [text], a string of the repository of the note of the words, names the trades, or names the bindings or the keys of the words outside a part of one of [pinned], its statements as written.

@@ -754,6 +754,73 @@ void main() {
     );
 
     test(
+      'the links act as soon as the majority answered; a contrary link the slow relay gives later changes nothing, and its coordinator receives nothing',
+      () async {
+        final phone = await device().withInternalKey();
+        keptBy(robotAt(2), 'temple', {'active_order_id': 88});
+        final relaysOfNet = nostrRelaysOfNetwork(Federation.robosats, network);
+        final first = noteOfLinks([
+          WordsNoteLink.internal(0, 2, tag('temple'), open: true),
+        ], [tag('temple')]);
+        final contrary = noteOfLinks([
+          WordsNoteLink.internal(0, 2, tag('lake'), open: true),
+        ], [tag('lake')]);
+        final slow = Completer<void>();
+        for (final (i, relay) in relaysOfNet.indexed) {
+          relays.on(relay).add(i < 5 ? first : contrary);
+          if (i == 5) {
+            relays.answers[relay] = (stored, filters) async {
+              await slow.future;
+              return NostrRelayRead(
+                events: FakeNoteRelays.matching(stored, filters),
+                complete: true,
+                label: 'answered',
+              );
+            };
+          }
+        }
+        final sync = WordsNoteSync(
+          relays: relays,
+          compute: InlineNoteCompute(),
+          keys: TestWordsNoteKeys(keysOfWords),
+          notes: phone.notes,
+          bindings: phone.records.noteBindingsOf,
+          activated: phone.book.activatedKeys,
+          activateUpTo: (network, index) async => const Ok(0),
+          linksRead: phone.bindings.linksRead,
+          federation: Federation.robosats,
+          clock: () => now,
+          readDeadline: const Duration(seconds: 5),
+          relayReadLimit: const Duration(seconds: 2),
+          newTradeWait: const Duration(seconds: 5),
+        );
+        final pass = phone.bindings.passes.first;
+        unawaited(sync.beforeNewTrade(network));
+        // The majority answered, the slow relay not yet: robot 2 is bound again to temple, and read there.
+        await pass;
+        expect(slow.isCompleted, isFalse);
+        expect(await phone.bindingRows(), [(2, 'temple', 'acknowledged')]);
+        await phone.bindings.backgroundReads();
+        expect(received(), {
+          'temple': ['i2'],
+        });
+        // The slow relay gives the contrary link: the binding stays, lake receives nothing.
+        slow.complete();
+        await sync.readingEnded(network);
+        await phone.bindings.backgroundReads();
+        expect(await phone.bindingRows(), [(2, 'temple', 'acknowledged')]);
+        expect(
+          await phone.noteLinksOf(robotAt(2)),
+          isA<RobotLinkBound>().having((l) => l.others, 'others', isTrue),
+        );
+        expect(received(), {
+          'temple': ['i2'],
+        });
+        expect(coordinators.firstContacts, isEmpty);
+      },
+    );
+
+    test(
       'the external key imported after the note was read: its links act at once, with no relay read',
       () async {
         final phone = await device().withInternalKey();

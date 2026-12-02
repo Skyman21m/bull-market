@@ -570,6 +570,196 @@ void main() {
       await tester.pump(const Duration(seconds: 61));
     },
   );
+
+  testWidgets(
+    'one relay slow (five answer at 15 s, one at 90 s), the Garage opened at once: the links act as soon as the majority answered, and the panel shows the order then, not after the slow relay',
+    (tester) async {
+      tester.view
+        ..physicalSize = const Size(390 * 3, 2600 * 3)
+        ..devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(_privacyChannel, (call) async => true);
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(_privacyChannel, null),
+      );
+      FakeSecureStoragePlatform().install();
+      final now = DateTime.utc(2026, 12, 2, 12);
+      final words = TestWordsPort(noteKey: true);
+      final relays = FakeNoteRelays();
+      final noteRelays = nostrRelaysOfNetwork(Federation.robosats, _net);
+      Coordinator coordinator(String alias) =>
+          Federation.robosats.byAlias(alias) ?? (throw StateError(alias));
+      WordsNoteCoordinator tagOf(String alias) {
+        final identity =
+            CoordinatorIdentity.of(coordinator(alias), _net) ??
+            (throw StateError('a coordinator without an onion address'));
+        return WordsNoteCoordinator.ofIdentity(
+          network: _net,
+          alias: identity.alias,
+          onion: identity.onion,
+          nodeKeys: identity.nodeKeys,
+          nostrKey: identity.nostrKey,
+        );
+      }
+
+      // The external key: the public example « abandon ×11 about », key 0 of testnet, pasted into the mainnet slot after the reinstall (never a wallet's).
+      final externalKey = NetworkGarageKey(_net, switch (GarageKey.parse(
+        abandonTestnet0,
+      )) {
+        Ok(:final value) => value,
+        Err(:final failure) => throw StateError('$failure'),
+      });
+      final externalFingerprint = switch (externalKey.fingerprint) {
+        Ok(:final value) => value,
+        Err(:final failure) => throw StateError('$failure'),
+      };
+      await tester.runAsync(() async {
+        await words.precompute([(_net, 0)], noteKeys: [_net]);
+        final material = switch (await words.wordsNoteKey(_net)) {
+          Ok(:final value) => value,
+          Err(:final failure) => throw StateError('$failure'),
+        };
+        final note = WordsNote.compose(
+          WordsNoteKeys.fromNoteKey(material.bytes),
+          WordsNoteContent(
+            index: 0,
+            coordinators: [tagOf('temple'), tagOf('bazaar')],
+            links: [
+              WordsNoteLink.internal(0, 0, tagOf('temple'), open: true),
+              WordsNoteLink.external(
+                externalFingerprint.hex,
+                3,
+                tagOf('bazaar'),
+              ),
+            ],
+          ),
+          now: now.subtract(const Duration(days: 2)),
+          random: Random(6),
+        );
+        for (final (i, relay) in noteRelays.indexed) {
+          relays.on(relay).add(eventOf(note));
+          // Over Tor, five relays answer after 15 s, the last one after 90 s.
+          relays.answers[relay] = (stored, filters) async {
+            await Future<void>.delayed(Duration(seconds: i < 5 ? 15 : 90));
+            return NostrRelayRead(
+              events: FakeNoteRelays.matching(stored, filters),
+              complete: true,
+              label: 'answered',
+            );
+          };
+        }
+      });
+
+      final transport = _Coordinators();
+      final pairs = <RobotHashId, RobotPgpKey>{};
+      final vault = Secrets(scratchDirectory: () async => '.').garageKeys();
+      final locator = GetIt.asNewInstance();
+      addTearDown(locator.reset);
+      setUpP2pForTesting(
+        locator,
+        transport: transport,
+        torStates: () => Stream.value(P2pTorState.ready),
+        clock: () => now,
+        garageKeys: vault,
+        derivedGarageKeys: words,
+        robotKeys: PairsByRobot(pairs),
+        noteRelays: relays,
+        noteCompute: InlineNoteCompute(),
+      );
+      final database = locator<P2pDatabase>();
+      expect(
+        await _wait(tester, () => locator<GarageKeyRepository>().keyring(_net)),
+        isA<Ok<Object?, Failure>>(),
+      );
+      final key0 = switch (await _wait(
+        tester,
+        () => locator<GarageKeyRepository>().derived(_net, 0),
+      )) {
+        Ok(:final value) => value,
+        Err(:final failure) => throw StateError('$failure'),
+      };
+      NetworkRobot robotOf(NetworkGarageKey key, int index) =>
+          switch (key.firstUsableRobot(index)) {
+            Ok(:final value) when value.accountIndex == index => value,
+            _ => throw StateError('no robot $index'),
+          };
+      final inProgress = robotOf(key0, 0);
+      final ofExternal = robotOf(externalKey, 3);
+      final robots = FakeRobotCoordinators([
+        for (var i = 0; i < 4; i++) robotOf(key0, i).identity,
+        for (var i = 0; i < 4; i++) robotOf(externalKey, i).identity,
+      ]);
+      await tester.runAsync(() async {
+        for (final (robot, alias, fields) in [
+          (inProgress, 'temple', {'active_order_id': 4242}),
+          (ofExternal, 'bazaar', {'last_order_id': 99}),
+        ]) {
+          final pair = pairOf(robot.identity);
+          pairs[robot.identity.hashId] = pair;
+          robots.keepFor(robot.identity, alias, _net, pair);
+          robots.fields[robot.identity.sessionKey] = fields;
+        }
+      });
+      transport.robots = robots;
+      final byHost = {
+        for (final listed in Federation.robosats.on(_net))
+          FakeRobotCoordinators.hostOf(listed.shortAlias, _net):
+              listed.shortAlias,
+      };
+      Set<String> coordinatorsReached() => {
+        for (final (host, _) in transport.robotRequests) byHost[host] ?? host,
+      };
+      Future<List<(int, String)>> bindings() async => [
+        for (final row in await _wait(
+          tester,
+          () => database
+              .customSelect(
+                'SELECT robot_index, coordinator_alias FROM robot_bindings '
+                'ORDER BY coordinator_alias',
+              )
+              .get(),
+        ))
+          (row.read<int>('robot_index'), row.read<String>('coordinator_alias')),
+      ];
+      Future<void> pumpFor(Duration duration) async {
+        final steps = duration.inMilliseconds ~/ 100;
+        for (var i = 0; i < steps; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      // The tab, then the Garage at once.
+      final router = GoRouter(
+        initialLocation: P2pFeature.path,
+        routes: [const P2pFeature().route(locator, network: (_) => _net)],
+      );
+      await tester.pumpWidget(routerHarness(router));
+      await pumpFor(const Duration(seconds: 1));
+      await tester.tap(find.text('Garage'));
+      await pumpFor(const Duration(seconds: 8));
+      expect(find.text('No coordinator knows this robot yet.'), findsOneWidget);
+      // The majority answers at 15 s: the links act then, and the panel follows.
+      var waited = 0;
+      while (waited < 60 &&
+          find.text('Active order #4242').evaluate().isEmpty) {
+        await pumpFor(const Duration(seconds: 1));
+        waited++;
+      }
+      // About 9 s in when the Garage showed; the order is there well before the slow relay's 90 s.
+      expect(waited, lessThan(25));
+      expect(find.text('Temple of Sats'), findsWidgets);
+      expect(await bindings(), [(0, 'temple')]);
+      // The slow relay answers, the reading ends, its links act again: nothing changes, nothing else is reached.
+      await pumpFor(const Duration(seconds: 90));
+      expect(await bindings(), [(0, 'temple')]);
+      expect(coordinatorsReached(), {'temple'});
+      expect(robots.firstContacts, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 61));
+    },
+  );
 }
 
 /// Runs [run] under the test's fake clock, pumping frames until it ends.
