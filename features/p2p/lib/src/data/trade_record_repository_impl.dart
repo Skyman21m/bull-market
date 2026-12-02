@@ -27,12 +27,17 @@ import 'p2p_database.dart';
 final class TradeRecordRepositoryImpl implements TradeRecordRepository {
   static const String _generated = 'generated';
 
-  /// The indexes of the key bound or recorded with a trade, joined with commas, in one statement that always gives one row.
+  /// The indexes of the key bound, recorded with a trade, or named by a link of the note of the words read on either network, joined with commas, in one statement that always gives one row: `?1` the key's fingerprint, `?2` `x` and its first 16 characters.
+  ///
+  /// A link names a robot of the key by the number of an internal Garage Key activated with that fingerprint on the link's network, or by that `x` reference, whatever the key (#81, design note § 4: « a robot of a link is in use: no new trade ever takes it »), whether or not it bound its robot again.
   static const String _newTradeStandingSql =
       'SELECT (SELECT group_concat(robot_index) FROM (SELECT robot_index FROM robot_bindings '
-      'WHERE key_fingerprint = ? UNION SELECT robot_index FROM trades '
-      'WHERE key_fingerprint = ?)) AS in_use, '
-      '(SELECT max(account_floor) FROM garage_recovery_notes WHERE key_fingerprint = ?) AS note_floor';
+      'WHERE key_fingerprint = ?1 UNION SELECT robot_index FROM trades '
+      'WHERE key_fingerprint = ?1 UNION SELECT robot_index FROM words_note_links '
+      'WHERE key_ref = ?2 OR key_ref IN (SELECT CAST(key_index AS TEXT) '
+      'FROM derived_garage_keys WHERE derived_garage_keys.network = words_note_links.network '
+      'AND derived_garage_keys.key_fingerprint = ?1))) AS in_use, '
+      '(SELECT max(account_floor) FROM garage_recovery_notes WHERE key_fingerprint = ?1) AS note_floor';
 
   /// The fingerprints of the keys that have a robot bound, or recorded with a trade, on one network: the keys whose recovery note is written again at each opening of the app (#81).
   static const String _keysInUseSql =
@@ -55,9 +60,10 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
       'FROM robot_bindings WHERE network = ? '
       'ORDER BY key_fingerprint, robot_index';
 
-  /// Binds a robot for a new trade, only when its index has no binding and no trade, whatever the history of its key (decided on 2026-11-26, #81), with the provenance `generated` a reservation always writes; it returns the index only when it wrote the binding.
+  /// Binds a robot for a new trade, only when its index has no binding, no trade and no link of the note of the words read that names it (as [_newTradeStandingSql] finds them), whatever the history of its key (decided on 2026-11-26, #81), with the provenance `generated` a reservation always writes; it returns the index only when it wrote the binding.
   ///
-  /// So a binding made for a new trade is `generated`, and only such a binding, or one of a key drawn here, may take a pending take or make: a robot bound by « Select Host » after « Robots from elsewhere » (`acknowledged`) never does.
+  /// So a binding made for a new trade is `generated`, and only such a binding, or one of a key drawn here, may take a pending take or make: a robot bound by « Select Host » after « Robots from elsewhere », or bound again from a link (`acknowledged`), never does.
+  /// The links are read by the same statement, so that a link recorded after the standing was read still keeps its robot from the trade (#81, design note § 4).
   /// The `WHERE` keeps SQLite from reading `ON CONFLICT` as a join constraint.
   static const String _reserveSql =
       'INSERT INTO robot_bindings (network, key_fingerprint, robot_index, '
@@ -66,6 +72,10 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
       'SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? '
       'WHERE NOT EXISTS (SELECT 1 FROM trades '
       'WHERE key_fingerprint = ? AND robot_index = ?) '
+      'AND NOT EXISTS (SELECT 1 FROM words_note_links WHERE robot_index = ? '
+      'AND (key_ref = ? OR key_ref IN (SELECT CAST(key_index AS TEXT) '
+      'FROM derived_garage_keys WHERE derived_garage_keys.network = words_note_links.network '
+      'AND derived_garage_keys.key_fingerprint = ?))) '
       'ON CONFLICT (key_fingerprint, robot_index) DO NOTHING '
       'RETURNING robot_index';
 
@@ -202,13 +212,14 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
             _newTradeStandingSql,
             variables: [
               Variable.withString(key.hex),
-              Variable.withString(key.hex),
-              Variable.withString(key.hex),
+              Variable.withString('x${key.hex.substring(0, 16)}'),
             ],
             readsFrom: {
               _database.robotBindings,
               _database.trades,
               _database.storedGarageRecoveryNotes,
+              _database.storedWordsNoteLinks,
+              _database.derivedGarageKeys,
             },
           )
           .getSingle();
@@ -337,6 +348,9 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
           Variable.withString(_generated),
           Variable.withString(fingerprint),
           Variable.withInt(robot.accountIndex),
+          Variable.withInt(robot.accountIndex),
+          Variable.withString('x${fingerprint.substring(0, 16)}'),
+          Variable.withString(fingerprint),
         ],
         updates: {_database.robotBindings},
         updateKind: UpdateKind.insert,

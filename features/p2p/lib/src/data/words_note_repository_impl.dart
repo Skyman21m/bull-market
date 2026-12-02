@@ -5,13 +5,14 @@ import 'package:robosats/robosats.dart'
 
 import '../domain/p2p_failure.dart';
 import '../domain/repositories/words_note_repository.dart';
+import '../domain/robot_binding.dart';
 import 'p2p_database.dart';
 
 /// What this device read and wrote of the note of the words, in the feature's database (schema 12, #81).
 ///
 /// Every statement commits on its own, synced to disk, before its future completes; no transaction is opened (none in the feature). A [P2pStorageFailure] for any [Exception] the database throws, or for a row this code never writes.
 /// The triggers of `words_notes.drift` refuse, whatever the code, any delete, a second insert of a row (`INSERT OR REPLACE` included), a row moved, a key number lowered or cleared, and a time or the digest cleared.
-/// It never touches `robot_bindings`: the links read are kept apart, and bind nothing in this step.
+/// It writes `robot_bindings` in one statement only, [_restoreSql], which binds a robot again from a link (step 5 of the design note, second half), and only for `WordsNoteBindings`; it names `derived_garage_keys` only to find the links of a robot ([_namingSql]) and never names `trades`.
 final class WordsNoteRepositoryImpl implements WordsNoteRepository {
   /// The row of a network made when missing; when it exists, `words_note_readings_inserted_once` makes it write nothing.
   static const String _ensureSql =
@@ -54,6 +55,61 @@ final class WordsNoteRepositoryImpl implements WordsNoteRepository {
       'SELECT key_ref, robot_index, handle, coordinator_alias, '
       'coordinator_hash, open, closed_seen_at FROM words_note_links '
       'WHERE network = ?';
+
+  static const String _allLinksSql =
+      'SELECT network, key_ref, robot_index, handle, coordinator_alias, '
+      'coordinator_hash, open, produced_binding, robot_unknown_at, '
+      'closed_seen_at FROM words_note_links '
+      'ORDER BY network, key_ref, robot_index, handle, coordinator_alias, '
+      'coordinator_hash';
+
+  /// The links that name one robot: `?1` its index, `?2` `x` and the first 16 characters of its key's fingerprint, `?3` that fingerprint, which an internal Garage Key activated on the link's network may have under the link's number.
+  static const String _namingSql =
+      'robot_index = ?1 AND (key_ref = ?2 OR key_ref IN (SELECT '
+      'CAST(key_index AS TEXT) FROM derived_garage_keys '
+      'WHERE derived_garage_keys.network = words_note_links.network '
+      'AND derived_garage_keys.key_fingerprint = ?3))';
+
+  static const String _linksNamingSql =
+      'SELECT network, key_ref, robot_index, handle, coordinator_alias, '
+      'coordinator_hash, open, produced_binding, robot_unknown_at, '
+      'closed_seen_at FROM words_note_links WHERE $_namingSql '
+      'ORDER BY network, key_ref, robot_index, handle, coordinator_alias, '
+      'coordinator_hash';
+
+  /// Binds a robot again from a link, only when its index has no binding on either network, with the provenance `acknowledged`; it returns the index only when it wrote the binding.
+  static const String _restoreSql =
+      'INSERT INTO robot_bindings (network, key_fingerprint, robot_index, '
+      'coordinator_alias, coordinator_onion, coordinator_node_keys, '
+      'coordinator_nostr_key, bound_at, provenance) '
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'acknowledged') "
+      'ON CONFLICT (key_fingerprint, robot_index) DO NOTHING '
+      'RETURNING robot_index';
+
+  /// The links of a robot with one tag marked as producing its binding, only while the robot has no binding, before [_restoreSql] writes it: `?1` to `?3` as in [_namingSql], `?4` the handle, `?5` the alias, `?6` the hash, `?7` the key's fingerprint again for the binding. Written out in full, so that the architecture test pins it as it is.
+  ///
+  /// So no crash leaves a binding written again without its mark: a mark without its binding changes nothing (a robot without a binding is read by no one, and the next pass writes the binding), while a binding without its mark would count as made here.
+  static const String _producedSql =
+      'UPDATE words_note_links SET produced_binding = 1 '
+      'WHERE produced_binding = 0 AND handle = ?4 AND coordinator_alias = ?5 '
+      'AND coordinator_hash = ?6 AND robot_index = ?1 AND (key_ref = ?2 '
+      'OR key_ref IN (SELECT CAST(key_index AS TEXT) FROM derived_garage_keys '
+      'WHERE derived_garage_keys.network = words_note_links.network '
+      'AND derived_garage_keys.key_fingerprint = ?3)) '
+      'AND NOT EXISTS (SELECT 1 FROM robot_bindings '
+      'WHERE robot_bindings.key_fingerprint = ?7 '
+      'AND robot_bindings.robot_index = ?1)';
+
+  /// The time of a `RobotUnknown`, set once, on the links of a robot with one tag that produced its binding: `?4` the hash, `?5` the time.
+  static const String _robotUnknownSql =
+      'UPDATE words_note_links SET robot_unknown_at = ?5 '
+      'WHERE produced_binding = 1 AND robot_unknown_at IS NULL '
+      'AND coordinator_hash = ?4 AND $_namingSql';
+
+  /// The time the robot was seen without an active order, set once, on the links of a robot with one tag: `?4` the hash, `?5` the time.
+  static const String _seenClosedSql =
+      'UPDATE words_note_links SET closed_seen_at = ?5 '
+      'WHERE closed_seen_at IS NULL AND coordinator_hash = ?4 AND $_namingSql';
 
   /// How many links one insert writes: seven variables each, well under SQLite's bound.
   static const int _linksPerStatement = 500;
@@ -228,6 +284,179 @@ final class WordsNoteRepositoryImpl implements WordsNoteRepository {
       links.add(link);
     }
     return Ok(links);
+  }
+
+  @override
+  Future<Result<List<StoredWordsNoteLink>, P2pFailure>> allLinks() =>
+      _stored(_allLinksSql, const []);
+
+  @override
+  Future<Result<List<StoredWordsNoteLink>, P2pFailure>> linksNaming(
+    RobotSlot robot,
+  ) => _stored(_linksNamingSql, _naming(robot));
+
+  @override
+  Future<Result<bool, P2pFailure>> restoreBinding(
+    RobotSlot robot,
+    CoordinatorIdentity coordinator,
+    WordsNoteCoordinator tag, {
+    required DateTime at,
+  }) async {
+    // The identity of the tag, on the robot's network, at a time the table holds, or nothing is written.
+    if (coordinator.network != robot.network ||
+        _tagOf(coordinator)?.hash != tag.hash ||
+        !_isTime(at.millisecondsSinceEpoch)) {
+      return const Err(P2pStorageFailure());
+    }
+    try {
+      // The links marked first, while the robot has no binding: a crash before the binding is written leaves a mark the next pass completes.
+      await _database.customUpdate(
+        _producedSql,
+        variables: [
+          ..._naming(robot),
+          Variable.withString(tag.handle),
+          Variable.withString(tag.alias),
+          Variable.withString(tag.hash),
+          Variable.withString(robot.keyFingerprint.hex),
+        ],
+        updates: {_database.storedWordsNoteLinks},
+        updateKind: UpdateKind.update,
+      );
+      final written = await _database.customWriteReturning(
+        _restoreSql,
+        variables: [
+          Variable.withString(_networkValue(robot.network)),
+          Variable.withString(robot.keyFingerprint.hex),
+          Variable.withInt(robot.accountIndex),
+          Variable.withString(coordinator.alias),
+          Variable.withString(coordinator.onion),
+          Variable.withString(coordinator.nodeKeys.join(',')),
+          Variable.withString(coordinator.nostrKey),
+          Variable.withInt(at.millisecondsSinceEpoch),
+        ],
+        updates: {_database.robotBindings},
+        updateKind: UpdateKind.insert,
+      );
+      // The statement returns the row only when it wrote it: bound already, to whatever coordinator, the mark was not written either.
+      return Ok(written.isNotEmpty);
+    } on Exception {
+      return const Err(P2pStorageFailure());
+    }
+  }
+
+  @override
+  Future<Result<void, P2pFailure>> recordRobotUnknown(
+    RobotSlot robot,
+    WordsNoteCoordinator tag, {
+    required DateTime at,
+  }) => _mark(_robotUnknownSql, robot, tag, at);
+
+  @override
+  Future<Result<void, P2pFailure>> recordSeenClosed(
+    RobotSlot robot,
+    WordsNoteCoordinator tag, {
+    required DateTime at,
+  }) => _mark(_seenClosedSql, robot, tag, at);
+
+  Future<Result<void, P2pFailure>> _mark(
+    String sql,
+    RobotSlot robot,
+    WordsNoteCoordinator tag,
+    DateTime at,
+  ) async {
+    final time = at.millisecondsSinceEpoch;
+    if (!_isTime(time)) return const Err(P2pStorageFailure());
+    try {
+      await _database.customUpdate(
+        sql,
+        variables: [
+          ..._naming(robot),
+          Variable.withString(tag.hash),
+          Variable.withInt(time),
+        ],
+        updates: {_database.storedWordsNoteLinks},
+        updateKind: UpdateKind.update,
+      );
+    } on Exception {
+      return const Err(P2pStorageFailure());
+    }
+    return const Ok(null);
+  }
+
+  /// The links [sql] selects with [variables], each with what this device recorded of it.
+  Future<Result<List<StoredWordsNoteLink>, P2pFailure>> _stored(
+    String sql,
+    List<Variable<Object>> variables,
+  ) async {
+    final List<QueryRow> rows;
+    try {
+      rows = await _database
+          .customSelect(
+            sql,
+            variables: variables,
+            readsFrom: {
+              _database.storedWordsNoteLinks,
+              _database.derivedGarageKeys,
+            },
+          )
+          .get();
+    } on Exception {
+      return const Err(P2pStorageFailure());
+    }
+    final links = <StoredWordsNoteLink>[];
+    for (final row in rows) {
+      final read = _linkOf(row.data);
+      final network = _networkFrom(row.data['network']);
+      final restored = row.data['produced_binding'];
+      final unknownAt = row.data['robot_unknown_at'];
+      if (read == null ||
+          network == null ||
+          (restored != 0 && restored != 1) ||
+          !_isTime(unknownAt)) {
+        return const Err(P2pStorageFailure());
+      }
+      links.add(
+        StoredWordsNoteLink(
+          network,
+          read.link,
+          read.coordinator,
+          restored: restored == 1,
+          setAside: unknownAt != null,
+          seenClosed: read.seenClosed,
+        ),
+      );
+    }
+    return Ok(links);
+  }
+
+  /// The three variables of [_namingSql] for [robot].
+  static List<Variable<Object>> _naming(RobotSlot robot) => [
+    Variable.withInt(robot.accountIndex),
+    Variable.withString('x${robot.keyFingerprint.hex.substring(0, 16)}'),
+    Variable.withString(robot.keyFingerprint.hex),
+  ];
+
+  /// The tag of [identity], or `null` for an alias the note cannot write.
+  static WordsNoteCoordinator? _tagOf(CoordinatorIdentity identity) {
+    try {
+      return WordsNoteCoordinator.ofIdentity(
+        network: identity.network,
+        alias: identity.alias,
+        onion: identity.onion,
+        nodeKeys: identity.nodeKeys,
+        nostrKey: identity.nostrKey,
+      );
+    } on ArgumentError {
+      return null;
+    }
+  }
+
+  /// The network a row stores, or `null` for a value this code never writes.
+  static RobosatsNetwork? _networkFrom(Object? value) {
+    for (final network in RobosatsNetwork.values) {
+      if (_networkValue(network) == value) return network;
+    }
+    return null;
   }
 
   /// The row of [network] made when missing, then [sql] run over it.

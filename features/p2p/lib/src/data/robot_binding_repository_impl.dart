@@ -21,9 +21,10 @@ final class RobotBindingRepositoryImpl implements RobotBindingRepository {
   static const String _imported = 'imported';
   static const String _acknowledged = 'acknowledged';
 
-  /// Writes the binding only when the robot has none, on either network, and its key was drawn on this device or acknowledged for the robot's network, with that origin as its provenance; an existing binding wins over any later one.
+  /// Writes the binding only when the robot has none, on either network, no link of the note of the words read names it (#81: such a robot lives on a coordinator already, from another installation), and its key was drawn on this device or acknowledged for the robot's network, with that origin as its provenance; an existing binding wins over any later one.
   ///
   /// The history has one row per network and key, so the select gives at most one row.
+  /// The links are read by the same statement as the history, so that a link recorded after a caller looked at the links still keeps the robot from this coordinator; they name the robot by its index and by `x` and the start of its key's fingerprint, or by the number of an internal Garage Key activated with that fingerprint on the link's network.
   /// Its `WHERE` also keeps SQLite from reading `ON CONFLICT` as a join constraint.
   static const String _bindIfFreshSql =
       'INSERT INTO robot_bindings (network, key_fingerprint, robot_index, '
@@ -31,7 +32,18 @@ final class RobotBindingRepositoryImpl implements RobotBindingRepository {
       'coordinator_nostr_key, bound_at, provenance) '
       'SELECT ?, ?, ?, ?, ?, ?, ?, ?, origin FROM garage_key_histories '
       'WHERE network = ? AND key_fingerprint = ? AND origin IN (?, ?) '
+      'AND NOT EXISTS (SELECT 1 FROM words_note_links WHERE robot_index = ? '
+      'AND (key_ref = ? OR key_ref IN (SELECT CAST(key_index AS TEXT) '
+      'FROM derived_garage_keys WHERE derived_garage_keys.network = words_note_links.network '
+      'AND derived_garage_keys.key_fingerprint = ?))) '
       'ON CONFLICT (key_fingerprint, robot_index) DO NOTHING';
+
+  /// Whether a link of the note of the words read names one robot, as [_bindIfFreshSql] finds them: read only when that statement wrote nothing and found no binding, to say why.
+  static const String _namedSql =
+      'SELECT EXISTS (SELECT 1 FROM words_note_links WHERE robot_index = ? '
+      'AND (key_ref = ? OR key_ref IN (SELECT CAST(key_index AS TEXT) '
+      'FROM derived_garage_keys WHERE derived_garage_keys.network = words_note_links.network '
+      'AND derived_garage_keys.key_fingerprint = ?))) AS named';
 
   /// Whether any robot index of a key is bound, whatever the network, and the origin of the key on one network, absent when none is recorded, in one statement.
   static const String _exposureSql =
@@ -146,6 +158,7 @@ final class RobotBindingRepositoryImpl implements RobotBindingRepository {
           Variable.withString(fingerprint),
           Variable.withString(_generated),
           Variable.withString(_acknowledged),
+          ..._naming(robot),
         ],
         updates: {_database.robotBindings},
       );
@@ -156,6 +169,22 @@ final class RobotBindingRepositoryImpl implements RobotBindingRepository {
                     binding.robotIndex.equals(robot.accountIndex),
               ))
               .getSingleOrNull();
+      // Not written and not bound: a link of the note of the words names the robot, or its key's history is unknown.
+      if (row == null) {
+        final named = await _database
+            .customSelect(
+              _namedSql,
+              variables: _naming(robot),
+              readsFrom: {
+                _database.storedWordsNoteLinks,
+                _database.derivedGarageKeys,
+              },
+            )
+            .getSingle();
+        if (named.read<bool>('named')) {
+          return const Err(RobotBoundToAnotherCoordinatorFailure());
+        }
+      }
     } on Exception {
       return const Err(P2pStorageFailure());
     }
@@ -330,6 +359,13 @@ final class RobotBindingRepositoryImpl implements RobotBindingRepository {
       bindingProvenance,
     );
   }
+
+  /// The three variables that name [robot] in `words_note_links`: its index, `x` and the first 16 characters of its key's fingerprint, and that fingerprint.
+  static List<Variable<Object>> _naming(RobotSlot robot) => [
+    Variable.withInt(robot.accountIndex),
+    Variable.withString('x${robot.keyFingerprint.hex.substring(0, 16)}'),
+    Variable.withString(robot.keyFingerprint.hex),
+  ];
 
   /// The network a row stores, or `null` for a value this code never writes.
   static RobosatsNetwork? _networkFrom(String value) {
