@@ -7,9 +7,11 @@ import 'package:p2p/src/data/robot_binding_repository_impl.dart';
 import 'package:p2p/src/data/trade_record_repository_impl.dart';
 import 'package:p2p/src/data/trade_trail_repository_impl.dart';
 import 'package:p2p/src/domain/garage_key_fingerprint.dart';
+import 'package:p2p/src/domain/order_history.dart' show ClosedTrade;
 import 'package:p2p/src/domain/p2p_failure.dart';
 import 'package:p2p/src/domain/repositories/trade_trail_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
+import 'package:p2p/src/domain/trade/trade_edges.dart' show TradePosition;
 import 'package:p2p/src/domain/trade/trade_storable.dart';
 import 'package:p2p/src/domain/trade_record.dart';
 import 'package:primitives/primitives.dart';
@@ -77,6 +79,7 @@ void main() {
     bool historyUnknown = false,
     int version = 1,
     int orderId = 7,
+    bool? bondNeverLocked,
   }) => TradeTrailRecord(
     version: version,
     network: 'testnet',
@@ -92,6 +95,7 @@ void main() {
     bondStepDeadlineMicros: bondStepDeadline,
     breached: breached,
     historyUnknown: historyUnknown,
+    bondNeverLocked: bondNeverLocked,
   );
 
   int at(int seconds) => takenAt + seconds * 1000000;
@@ -414,6 +418,118 @@ void main() {
       },
     );
 
+    test(
+      'keeps, at an end out of the order, whether the bond never locked: written with the end, read back, kept when the trade closes, and read by the closed trades (#273)',
+      () async {
+        final bondStep = trailOf(
+          position: 'bondStep',
+          readAt: at(10),
+          bondHash: hashA,
+          bondStepSeenAt: at(10),
+          bondStepDeadline: at(200),
+        );
+        final trade = await recorded(bondStep);
+        final ended = trailOf(
+          position: 'publicAgain',
+          readAt: at(300),
+          bondHash: hashA,
+          bondStepSeenAt: at(10),
+          bondStepDeadline: at(200),
+          bondNeverLocked: true,
+        );
+        expect(await trails.storeTrail(trade, ended), storedTrail(ended));
+        expect((await historyOf(trade)).trail, ended);
+        final confirmed = switch (await trades.confirmTake(trade)) {
+          Ok(:final value) => value,
+          Err(:final failure) => fail('$failure'),
+        };
+        final closed = switch (await trades.closeTrade(confirmed)) {
+          Ok(:final value) => value,
+          Err(:final failure) => fail('$failure'),
+        };
+        // A later write of the end, cleared or changed, leaves it as it is.
+        for (final again in [
+          trailOf(
+            position: 'publicAgain',
+            readAt: at(400),
+            bondHash: hashA,
+            bondStepSeenAt: at(10),
+            bondStepDeadline: at(200),
+          ),
+          trailOf(
+            position: 'publicAgain',
+            readAt: at(400),
+            bondHash: hashA,
+            bondStepSeenAt: at(10),
+            bondStepDeadline: at(200),
+            bondNeverLocked: false,
+          ),
+        ]) {
+          expect(
+            await trails.storeTrail(closed, again),
+            isA<Ok<TrailStoreOutcome, P2pFailure>>().having(
+              (ok) => ok.value,
+              'outcome',
+              isA<TrailKept>().having((k) => k.stored, 'stored', ended),
+            ),
+          );
+        }
+        expect((await historyOf(closed)).trail, ended);
+        final read = switch (await trades.watchClosedTrades(testnet).first) {
+          Ok(:final value) => value.single,
+          Err(:final failure) => fail('$failure'),
+        };
+        expect(read.lastPosition, TradePosition.publicAgain);
+        expect(read.bondNeverLocked, isTrue);
+      },
+    );
+
+    test(
+      'an end whose bond may have been lost, or that the trail does not say, is never read as one whose bond never locked (#273)',
+      () async {
+        Future<ClosedTrade> closedAt(
+          String position, {
+          bool? bondNeverLocked,
+          Object? raw,
+        }) async {
+          final trade = await recorded(
+            trailOf(
+              position: position,
+              readAt: at(10),
+              bondNeverLocked: bondNeverLocked,
+            ),
+          );
+          final confirmed = switch (await trades.confirmTake(trade)) {
+            Ok(:final value) => value,
+            Err(:final failure) => fail('$failure'),
+          };
+          expect(await trades.closeTrade(confirmed), isA<Ok>());
+          final read = switch (await trades.watchClosedTrades(testnet).first) {
+            Ok(:final value) => value.single,
+            Err(:final failure) => fail('$failure'),
+          };
+          return read;
+        }
+
+        for (final (name, position, said, expected) in [
+          ('public again, the bond may have locked', 'publicAgain', false, false),
+          ('out of reach, the bond never locked', 'notAvailable', true, true),
+          ('out of reach, the bond may have locked', 'notAvailable', false, false),
+          ('public again before schema 12 kept it', 'publicAgain', null, null),
+          ('an end of the trade', 'succeeded', null, null),
+        ]) {
+          await database.close();
+          database = P2pDatabase.forTesting(NativeDatabase.memory());
+          bindings = bindingsInMemory(database: database);
+          trades = TradeRecordRepositoryImpl(database, clock: () => testNow);
+          trails = TradeTrailRepositoryImpl(database);
+          final read = await closedAt(position, bondNeverLocked: said);
+          expect(read.bondNeverLocked, expected, reason: name);
+          expect(read.lastPosition?.name, position, reason: name);
+        }
+      },
+    );
+
     test('of a closed trade is never written again', () async {
       final trade = await recorded();
       expect(await trades.closeTrade(trade), isA<Ok>());
@@ -589,7 +705,7 @@ void main() {
         'read_at + 1, bond_hash, escrow_hash, deadline, bond_step_seen_at, '
         'bond_step_deadline, breached, history_unknown, take, take_deadline, '
         'taker_hash_id, taken_amount, earlier_escrows, seen_late, terms_changed_at, terms_changed_premium_low, '
-        'terms_changed_premium_high FROM trade_trails',
+        'terms_changed_premium_high, bond_never_locked FROM trade_trails',
       );
       expect(await row('trade_trails'), before);
     });
@@ -652,6 +768,86 @@ void main() {
       }
     });
 
+    test(
+      'whether the bond never locked, once said, cleared or changed; said on an end already reached; or said elsewhere (#273)',
+      () async {
+        await recorded(
+          trailOf(
+            position: 'publicAgain',
+            readAt: at(10),
+            bondNeverLocked: true,
+          ),
+        );
+        final before = await row('trade_trails');
+        for (final change in [
+          'bond_never_locked = NULL',
+          'bond_never_locked = 0',
+          'bond_never_locked = NULL, read_at = read_at + 1',
+        ]) {
+          await expectLater(
+            database.customStatement('UPDATE trade_trails SET $change'),
+            refusedBy(trigger),
+            reason: change,
+          );
+        }
+        expect(await row('trade_trails'), before);
+        // The same value written again: allowed.
+        await database.customStatement(
+          'UPDATE trade_trails SET bond_never_locked = 1, read_at = read_at + 1',
+        );
+      },
+    );
+
+    test(
+      'whether the bond never locked set on an end that did not say it',
+      () async {
+        await recorded(trailOf(position: 'notAvailable', readAt: at(10)));
+        final before = await row('trade_trails');
+        for (final change in ['bond_never_locked = 1', 'bond_never_locked = 0']) {
+          await expectLater(
+            database.customStatement('UPDATE trade_trails SET $change'),
+            refusedBy(trigger),
+            reason: change,
+          );
+        }
+        expect(await row('trade_trails'), before);
+      },
+    );
+
+    test(
+      'whether the bond never locked, said at another position or as another value than 0 or 1',
+      () async {
+        await recorded(
+          trailOf(
+            position: 'bondStep',
+            readAt: at(10),
+            bondHash: hashA,
+            bondStepSeenAt: at(10),
+            bondStepDeadline: at(200),
+          ),
+        );
+        for (final change in [
+          'bond_never_locked = 1',
+          "position = 'waitingForBoth', bond_never_locked = 0",
+          "position = 'publicAgain', bond_never_locked = 2",
+          "position = 'publicAgain', bond_never_locked = 'yes'",
+          "position = 'publicAgain', bond_never_locked = 0.5",
+        ]) {
+          await expectLater(
+            database.customStatement('UPDATE trade_trails SET $change'),
+            refusedBy(check),
+            reason: change,
+          );
+        }
+        // Said in the write that reaches the end: allowed.
+        await database.customStatement(
+          "UPDATE trade_trails SET position = 'publicAgain', "
+          'read_at = read_at + 1, bond_never_locked = 1',
+        );
+        expect((await row('trade_trails'))['bond_never_locked'], 1);
+      },
+    );
+
     test('a trail of a closed trade is left as it is', () async {
       final trade = await recorded();
       expect(await trades.closeTrade(trade), isA<Ok>());
@@ -688,7 +884,7 @@ void main() {
         await expectLater(
           database.customStatement(
             "INSERT INTO trade_trails VALUES (?, 0, 1, 'testnet', 'temple', 7, "
-            "'buyer', $values, 0, NULL, NULL, NULL, '', 0, NULL, NULL, NULL)",
+            "'buyer', $values, 0, NULL, NULL, NULL, '', 0, NULL, NULL, NULL, NULL)",
             [trade.robot.keyFingerprint.hex],
           ),
           refusedBy(check),
@@ -703,7 +899,7 @@ void main() {
       await expectLater(
         database.customStatement(
           "INSERT INTO trade_trails VALUES (?, 0, 1, 'testnet', 'temple', 8, "
-          "'buyer', 'start', 0, NULL, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, NULL, NULL, '', 0, NULL, NULL, NULL)",
+          "'buyer', 'start', 0, NULL, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, NULL, NULL, '', 0, NULL, NULL, NULL, NULL)",
           [trade.robot.keyFingerprint.hex],
         ),
         refusedBy(trigger),

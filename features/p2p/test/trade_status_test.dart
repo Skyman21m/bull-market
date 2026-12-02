@@ -310,6 +310,150 @@ void main() {
     });
 
     test(
+      'the trail of an end out of the order keeps whether the bond never locked, as the status decides it, and no other trail says it (#273)',
+      () async {
+        /// What the trail of [status] says of the bond, after a write and a read back.
+        Future<bool?> kept(TradeStatus status) async {
+          final record = status.trail.record;
+          expect(record.bondNeverLocked, status.trail.bondNeverLocked);
+          final restored = switch (TradeTrail.restore(
+            record,
+            terms: buyer,
+            now: status.seenAt,
+          )) {
+            Ok(:final value) => value,
+            Err(:final failure) => fail('$failure'),
+          };
+          expect(restored, status.trail);
+          return restored.bondNeverLocked;
+        }
+
+        final bond = await preTake();
+        final late = tradeNow.add(const Duration(hours: 2, minutes: 59));
+        final justBefore = late.subtract(const Duration(seconds: 1));
+        final gone = tradeNow
+            .add(const Duration(seconds: 190))
+            .add(TradeTolerances.coordinatorLoops);
+        final both = next(bond, await answer(orderJson(6)));
+        // Each end out of the order, by status and by whether the bond may have been lost.
+        final cases = <(String, TradeStatus, bool?)>[
+          (
+            'public again, read within the escrow duration',
+            next(bond, await answer(orderJson(1)), now: justBefore),
+            true,
+          ),
+          (
+            'public again, read an escrow duration after the pre-take',
+            next(bond, await answer(orderJson(1)), now: late),
+            false,
+          ),
+          (
+            'public again at the first read after the take',
+            next(null, await answer(orderJson(1))),
+            true,
+          ),
+          (
+            'out of reach once the pre-take is gone',
+            next(bond, const TradeOrderNotAvailable(), now: gone),
+            true,
+          ),
+          (
+            'out of reach, read an escrow duration after the pre-take',
+            next(bond, const TradeOrderNotAvailable(), now: late),
+            false,
+          ),
+          (
+            'public again after the bond locked',
+            next(both, await answer(orderJson(1))),
+            false,
+          ),
+          (
+            'out of reach after the bond locked',
+            next(both, const TradeOrderNotAvailable()),
+            false,
+          ),
+          (
+            'public again, found by recovery',
+            next(
+              TradeStatus.beforeFirstRead(
+                TradeTrail.recovered(buyer, tradeNow),
+              ),
+              await answer(orderJson(1)),
+            ),
+            false,
+          ),
+          // Every other status says nothing.
+          ('the pre-take', bond, null),
+          (
+            'the pre-take out of reach',
+            next(bond, const TradeOrderNotAvailable()),
+            null,
+          ),
+          ('6', both, null),
+          ('error 1043', next(bond, const TradeOrderCancelled()), null),
+          (
+            'error 1043 after the bond locked',
+            next(both, const TradeOrderCancelled()),
+            null,
+          ),
+          ('5', next(both, await answer(orderJson(5))), null),
+        ];
+        for (final (name, status, expected) in cases) {
+          expect(status.trail.bondNeverLocked, expected, reason: name);
+          expect(await kept(status), expected, reason: name);
+          switch (status) {
+            case PreTakeEnded(:final bondMayHaveBeenLost) ||
+                TakenByAnother(:final bondMayHaveBeenLost):
+              expect(expected, !bondMayHaveBeenLost, reason: name);
+            case BondForfeited():
+              expect(expected, isFalse, reason: name);
+            default:
+              expect(expected, isNull, reason: name);
+          }
+        }
+        // An end is never left, so what it said stays: a later read leaves the trail as it is.
+        final ended = cases.first.$2;
+        final reread = next(
+          ended,
+          await answer(orderJson(1)),
+          now: late.add(const Duration(hours: 5)),
+        );
+        expect(reread.trail, ended.trail);
+        expect(reread.trail.bondNeverLocked, isTrue);
+        // A record that says it at another position is not one a trail writes.
+        final r = bond.trail.record;
+        final atTheBondStep = TradeTrailRecord(
+          version: r.version,
+          network: r.network,
+          coordinatorAlias: r.coordinatorAlias,
+          orderId: r.orderId,
+          role: r.role,
+          position: r.position,
+          readAtMicros: r.readAtMicros,
+          bondHash: r.bondHash,
+          escrowHash: r.escrowHash,
+          deadlineMicros: r.deadlineMicros,
+          bondStepSeenAtMicros: r.bondStepSeenAtMicros,
+          bondStepDeadlineMicros: r.bondStepDeadlineMicros,
+          breached: r.breached,
+          historyUnknown: r.historyUnknown,
+          bondNeverLocked: true,
+        );
+        expect(
+          switch (TradeTrail.restore(
+            atTheBondStep,
+            terms: buyer,
+            now: tradeNow,
+          )) {
+            Err(:final failure) => failure,
+            Ok() => null,
+          },
+          isA<TradeRecordMalformed>(),
+        );
+      },
+    );
+
+    test(
       'a terminal status is never left, but refreshed at its position',
       () async {
         final both = next(await preTake(), await answer(orderJson(6)));
@@ -1634,6 +1778,14 @@ void main() {
                 Err(:final failure) => fail('seed $seed: $failure'),
               };
               expect(restored, after.trail);
+              // Whether the bond never locked (#273): said by the three ends out of the order only, as their status says it.
+              expect(after.trail.bondNeverLocked, switch (after) {
+                PreTakeEnded(:final bondMayHaveBeenLost) ||
+                TakenByAnother(:final bondMayHaveBeenLost) =>
+                  !bondMayHaveBeenLost,
+                BondForfeited() => false,
+                _ => null,
+              }, reason: 'seed $seed: $after');
               // Every trail a run writes may replace the one before it; a trail of an earlier read never replaces a later one.
               final record = after.trail.record;
               expect(

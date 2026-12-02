@@ -190,7 +190,7 @@ void main() {
     );
 
     test(
-      'a reading that activates keys while « New key » runs: no lock between them, so « New key » may find the highest moved and activate nothing (`GarageKeyMissingFailure`, the Garage reads its keys again); the keys stay contiguous and none is lost (#81)',
+      'a reading that activates keys while « New key » runs: one after the other, in the order asked, « New key » giving the key after the highest either way; the keys stay contiguous and none is lost (#81, #340)',
       () async {
         final database = memory();
         final repository = repositoryOver(database);
@@ -198,17 +198,80 @@ void main() {
           await repository.keyring(mainnet),
           isA<Ok<GarageKeyring, P2pFailure>>(),
         );
+        // The reading first: it activates 1 and 2, then « New key », asked while key 0 was the highest, activates 3.
         final (upTo, next) = await (
           repository.activateUpTo(mainnet, 2),
           repository.activateNext(mainnet, after: 0),
         ).wait;
         expect(upTo, isOk(2));
-        expect(next, anyOf(isOk(1), isErr<GarageKeyMissingFailure>()));
-        expect(await countOf(database, 'derived_garage_keys'), 3);
+        expect(next, isOk(3));
+        expect(await countOf(database, 'derived_garage_keys'), 4);
         expect(
           keyOf(await repository.derived(mainnet, 2)).key.revealBech32(),
           abandonMainnet2,
         );
+        expect(keyOf(await repository.forNewTrade(mainnet)).index, 3);
+        // « New key » first: it activates 4, then the reading goes on to 6, selecting none.
+        final (first, reading) = await (
+          repository.activateNext(mainnet, after: 3),
+          repository.activateUpTo(mainnet, 6),
+        ).wait;
+        expect(first, isOk(4));
+        expect(reading, isOk(6));
+        expect(await countOf(database, 'derived_garage_keys'), 7);
+        expect(keyOf(await repository.forNewTrade(mainnet)).index, 4);
+        // A second tap after a key « New key » made is still refused, even with keys of the note above it.
+        expect(
+          await repository.activateNext(mainnet, after: 3),
+          isErr<GarageKeyMissingFailure>(),
+        );
+        expect(await countOf(database, 'derived_garage_keys'), 7);
+      },
+      timeout: slow,
+    );
+
+    test(
+      'an activation that fails holds none of the next ones up (#340)',
+      () async {
+        final database = memory();
+        final repository = repositoryOver(database);
+        expect(
+          await repository.keyring(mainnet),
+          isA<Ok<GarageKeyring, P2pFailure>>(),
+        );
+        // A stale tap refused, a key number out of reach, then both: each ends, in turn.
+        final (stale, last, upTo, next) = await (
+          repository.activateNext(mainnet, after: 5),
+          repository.activateNext(mainnet, after: 0x7fffffff),
+          repository.activateUpTo(mainnet, 1),
+          repository.activateNext(mainnet, after: 1),
+        ).wait;
+        expect(stale, isErr<GarageKeyMissingFailure>());
+        expect(last, isErr<GarageKeyLastIndexFailure>());
+        expect(upTo, isOk(1));
+        expect(next, isOk(2));
+        // An index that is no key number throws at once, and the queue goes on.
+        expect(
+          () => repository.activateUpTo(mainnet, -1),
+          throwsArgumentError,
+        );
+        expect(await repository.activateNext(mainnet, after: 2), isOk(3));
+        // The keystore locked: both refused, in turn, then both go on once it is unlocked.
+        words.refusal = P2pGarageKeyRefusalReason.locked;
+        final (lockedUpTo, lockedNext) = await (
+          repository.activateUpTo(mainnet, 5),
+          repository.activateNext(mainnet, after: 3),
+        ).wait;
+        expect(lockedUpTo, isErr<GarageKeyLockedFailure>());
+        expect(lockedNext, isErr<GarageKeyLockedFailure>());
+        words.refusal = null;
+        final (unlockedUpTo, unlockedNext) = await (
+          repository.activateUpTo(mainnet, 5),
+          repository.activateNext(mainnet, after: 3),
+        ).wait;
+        expect(unlockedUpTo, isOk(5));
+        expect(unlockedNext, isOk(6));
+        expect(await countOf(database, 'derived_garage_keys'), 7);
       },
       timeout: slow,
     );

@@ -110,6 +110,8 @@ void main() {
     bool clearBondStepDeadline = false,
     bool? breached,
     bool? historyUnknown,
+    bool? bondNeverLocked,
+    bool clearBondNeverLocked = false,
   }) => TradeTrailRecord(
     version: version ?? r.version,
     network: network ?? r.network,
@@ -129,9 +131,73 @@ void main() {
         : r.bondStepDeadlineMicros,
     breached: breached ?? r.breached,
     historyUnknown: historyUnknown ?? r.historyUnknown,
+    bondNeverLocked: clearBondNeverLocked
+        ? null
+        : bondNeverLocked ?? r.bondNeverLocked,
   );
 
   group('which trail record may replace the stored one', () {
+    test(
+      'whether the bond never locked: written in the write that reaches the end, then never changed nor cleared, never set on an end already reached, never said elsewhere (#273)',
+      () async {
+        final pre = await taken();
+        final ended = next(pre, await answer(orderJson(1)));
+        expect(ended, isA<PreTakeEnded>());
+        final end = ended.trail.record;
+        expect(end.bondNeverLocked, isTrue);
+        // The write that reaches the end, from the pre-take.
+        expect(end.whyNotReplace(pre.trail.record, madeHere: false), isNull);
+        final at = end.readAtMicros + 1;
+        const refused = TrailReplacementRefusal.bondNeverLockedChanged;
+        for (final (name, record) in [
+          ('changed', edited(end, bondNeverLocked: false, readAtMicros: at)),
+          ('cleared', edited(end, clearBondNeverLocked: true, readAtMicros: at)),
+        ]) {
+          expect(
+            record.whyNotReplace(end, madeHere: false),
+            refused,
+            reason: name,
+          );
+        }
+        // The same end written again keeps it.
+        expect(
+          edited(end, readAtMicros: at).whyNotReplace(end, madeHere: false),
+          isNull,
+        );
+        // From false to true, on an end whose bond may have been lost.
+        final late = tradeNow.add(const Duration(hours: 3));
+        final lateEnd = next(pre, await answer(orderJson(1)), now: late);
+        expect(lateEnd.trail.bondNeverLocked, isFalse);
+        expect(
+          edited(
+            lateEnd.trail.record,
+            bondNeverLocked: true,
+            readAtMicros: lateEnd.trail.record.readAtMicros + 1,
+          ).whyNotReplace(lateEnd.trail.record, madeHere: false),
+          refused,
+        );
+        // An end reached before schema 12 kept it stays without it.
+        final older = edited(end, clearBondNeverLocked: true);
+        expect(
+          edited(
+            older,
+            bondNeverLocked: true,
+            readAtMicros: at,
+          ).whyNotReplace(older, madeHere: false),
+          refused,
+        );
+        // Never said at another position.
+        expect(
+          edited(
+            pre.trail.record,
+            bondNeverLocked: true,
+            readAtMicros: pre.trail.record.readAtMicros + 1,
+          ).whyNotReplace(pre.trail.record, madeHere: false),
+          refused,
+        );
+      },
+    );
+
     test('every violation of the rule is refused, with its reason', () async {
       final pre = await taken();
       final later = tradeNow.add(const Duration(seconds: 30));

@@ -38,8 +38,9 @@ final class HistoryRecords {
     String alias,
     int orderId,
     TradeRole role,
-    String position,
-  ) => TradeTrailRecord(
+    String position, {
+    bool? bondNeverLocked,
+  }) => TradeTrailRecord(
     version: TradeTrailRecord.currentVersion,
     network: network.name,
     coordinatorAlias: alias,
@@ -54,9 +55,10 @@ final class HistoryRecords {
     bondStepDeadlineMicros: null,
     breached: false,
     historyUnknown: false,
+    bondNeverLocked: bondNeverLocked,
   );
 
-  /// Order [orderId] taken here by [robot] on [alias] as [role], its terms recorded and its trail stored at [position] (none for `null`), confirmed unless [confirmed] is false, then closed unless [closed] is false, [beforeClose] run just before, as a test moves its clock so that the end is read on another day than the take.
+  /// Order [orderId] taken here by [robot] on [alias] as [role], its terms recorded and its trail stored at [position] (none for `null`), with [bondNeverLocked] at a taker's end out of the order (#273), confirmed unless [confirmed] is false, then closed unless [closed] is false, [beforeClose] run just before, as a test moves its clock so that the end is read on another day than the take.
   Future<TradeRecord> taken(
     RobotSlot robot, {
     required int orderId,
@@ -66,6 +68,7 @@ final class HistoryRecords {
     bool confirmed = true,
     bool closed = true,
     void Function()? beforeClose,
+    bool? bondNeverLocked,
   }) async {
     var record = _value(
       await trades.recordPendingTake(
@@ -98,7 +101,16 @@ final class HistoryRecords {
     );
     if (position != null) {
       _value(
-        await trails.storeTrail(record, _trail(alias, orderId, role, position)),
+        await trails.storeTrail(
+          record,
+          _trail(
+            alias,
+            orderId,
+            role,
+            position,
+            bondNeverLocked: bondNeverLocked,
+          ),
+        ),
       );
     }
     if (confirmed) record = _value(await trades.confirmTake(record));
