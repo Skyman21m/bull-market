@@ -1072,7 +1072,7 @@ void main() {
       _publicSurface(unit.declarations.whereType<ClassDeclaration>().single),
       [
         'field static const stillWaitingAfter',
-        'constructor RobotCoordinatorCubit(this._key, this._index, this._readStanding, this._putOnCoordinator, this._readOnCoordinator, this._release, this._watchTor, this._listHosts, this._acknowledge, {this._stillWaitingAfter = RobotCoordinatorCubit.stillWaitingAfter})',
+        'constructor RobotCoordinatorCubit(this._key, this._index, this._readStanding, this._putOnCoordinator, this._readOnCoordinator, this._release, this._watchTor, this._listHosts, this._acknowledge, {this._stillWaitingAfter = RobotCoordinatorCubit.stillWaitingAfter, this._notePasses})',
         'method Future<void> load()',
         'method List<RobotHost> hosts()',
         'method Future<void> putOn(Coordinator coordinator)',
@@ -1855,18 +1855,39 @@ class RobotCoordinatorCubit {
       'WHERE derived_garage_keys.network = words_note_links.network '
       'AND derived_garage_keys.key_fingerprint = ?3))',
     );
+    // The links of a robot marked as producing its binding, only while it has none, before the binding is written (review of PR 342, R1): the one other statement that names the bindings, which it only reads.
+    final produced =
+        wordsNotes.constants['_producedSql'] ?? fail('no _producedSql');
+    expect(
+      produced,
+      'UPDATE words_note_links SET produced_binding = 1 '
+      'WHERE produced_binding = 0 AND handle = ?4 AND coordinator_alias = ?5 '
+      'AND coordinator_hash = ?6 AND robot_index = ?1 AND (key_ref = ?2 '
+      'OR key_ref IN (SELECT CAST(key_index AS TEXT) FROM derived_garage_keys '
+      'WHERE derived_garage_keys.network = words_note_links.network '
+      'AND derived_garage_keys.key_fingerprint = ?3)) '
+      'AND NOT EXISTS (SELECT 1 FROM robot_bindings '
+      'WHERE robot_bindings.key_fingerprint = ?7 '
+      'AND robot_bindings.robot_index = ?1)',
+    );
+    final pinned = [restore, naming, produced];
+    // Only parts of those three name the bindings or the keys of the words, and nothing names the trades; a text that only contains one of them, as a delete of the bindings built around the links' clause, is refused (security review of PR 342, C3).
     expect(
       wordsNotes.strings.where(
-        (text) =>
-            RegExp(r'\btrades\b').hasMatch(text) ||
-            (RegExp(
-                  r'\b(robot_bindings|derived_garage_keys)\b',
-                ).hasMatch(text) &&
-                !restore.contains(text) &&
-                !naming.contains(text) &&
-                !text.contains(naming)),
+        (text) => _namesBindingsOutsidePinned(text, pinned),
       ),
       isEmpty,
+    );
+    expect(
+      _namesBindingsOutsidePinned('DELETE FROM robot_bindings WHERE $naming', pinned),
+      isTrue,
+    );
+    expect(
+      _namesBindingsOutsidePinned(
+        'UPDATE robot_bindings SET coordinator_alias = ? WHERE $naming',
+        pinned,
+      ),
+      isTrue,
     );
     expect(
       wordsNotes.calls.where(
@@ -2457,7 +2478,10 @@ class RobotCoordinatorCubit {
       bind.where((call) => call.startsWith('customInsert(_bindIfFreshSql,')),
       hasLength(1),
     );
-    expect(bind.where((call) => call.startsWith('customSelect(')), isEmpty);
+    // The one read of `bind` is the links' after the insert (#81), which reads no history.
+    expect(bind.where((call) => call.startsWith('customSelect(')), [
+      startsWith('customSelect(_namedSql,'),
+    ]);
     // Across the whole file too: a helper that read the history and wrote the binding, the pinned insert left unused in `bind`, passed a check of `bind` alone (second review of #72).
     expect(
       repository.calls.where((call) => call.startsWith('customInsert(')),
@@ -2500,10 +2524,28 @@ class RobotCoordinatorCubit {
       'coordinator_nostr_key, bound_at, provenance) '
       'SELECT ?, ?, ?, ?, ?, ?, ?, ?, origin FROM garage_key_histories '
       'WHERE network = ? AND key_fingerprint = ? AND origin IN (?, ?) '
+      'AND NOT EXISTS (SELECT 1 FROM words_note_links WHERE robot_index = ? '
+      'AND (key_ref = ? OR key_ref IN (SELECT CAST(key_index AS TEXT) '
+      'FROM derived_garage_keys WHERE derived_garage_keys.network = words_note_links.network '
+      'AND derived_garage_keys.key_fingerprint = ?))) '
       'ON CONFLICT (key_fingerprint, robot_index) DO NOTHING',
+    );
+    // After that insert, only when it wrote nothing and found no binding, the links are read to say why (a robot a link of the note of the words names, #81); never the history.
+    expect(
+      repository.constants['_namedSql'],
+      'SELECT EXISTS (SELECT 1 FROM words_note_links WHERE robot_index = ? '
+      'AND (key_ref = ? OR key_ref IN (SELECT CAST(key_index AS TEXT) '
+      'FROM derived_garage_keys WHERE derived_garage_keys.network = words_note_links.network '
+      'AND derived_garage_keys.key_fingerprint = ?))) AS named',
     );
   });
 }
+
+/// Whether [text], a string of the repository of the note of the words, names the trades, or names the bindings or the keys of the words outside a part of one of [pinned], its statements as written.
+bool _namesBindingsOutsidePinned(String text, List<String> pinned) =>
+    RegExp(r'\btrades\b').hasMatch(text) ||
+    (RegExp(r'\b(robot_bindings|derived_garage_keys)\b').hasMatch(text) &&
+        !pinned.any((statement) => statement.contains(text)));
 
 /// What one library imports, names, invokes, constructs and spells out in strings.
 final class _Facts {
