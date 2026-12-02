@@ -72,6 +72,9 @@ final class TradeTrail {
   final double? termsChangedPremiumLow;
   final double? termsChangedPremiumHigh;
 
+  /// At the end of a take that left the order, public again without this robot ([TradePosition.publicAgain]) or no longer shown to it ([TradePosition.notAvailable]), whether this device knows that the robot's bond never locked: `true` for [PreTakeEnded] and [TakenByAnother] whose bond cannot have been lost (`bondMayHaveBeenLost` false), `false` for those two when it may have been and for [BondForfeited]; `null` at every other position, and for a trail that reached its end before schema 12 kept it (#273, decided on 2026-12-02). Set in the write that brings the trail to that end, then never changed: what the history of the Garage says « Bond not paid » from (design note `docs/design/phase-3-order-history.md` § 4).
+  final bool? bondNeverLocked;
+
   const TradeTrail._({
     required this.network,
     required this.coordinatorAlias,
@@ -96,6 +99,7 @@ final class TradeTrail {
     required this.termsChangedAt,
     required this.termsChangedPremiumLow,
     required this.termsChangedPremiumHigh,
+    required this.bondNeverLocked,
   });
 
   /// A fresh trail of the trade [terms] at [at]: only [TradeStatus.afterTake], [TradeStatus.afterMake], [forPendingTake] and [recovered] make one.
@@ -127,6 +131,7 @@ final class TradeTrail {
     termsChangedAt: null,
     termsChangedPremiumLow: null,
     termsChangedPremiumHigh: null,
+    bondNeverLocked: null,
   );
 
   /// Whether [terms] are a maker's: every factory of [TradeTerms] instantiates the type of its side, so the side tells.
@@ -235,6 +240,10 @@ final class TradeTrail {
                 low > high))) {
       return refused;
     }
+    // Whether the bond never locked (#273): said only at a taker's end out of the order.
+    if (record.bondNeverLocked != null && !_outOfTheOrder.contains(position)) {
+      return refused;
+    }
     DateTime? at(int? micros) => micros == null
         ? null
         : DateTime.fromMicrosecondsSinceEpoch(micros, isUtc: true);
@@ -266,9 +275,16 @@ final class TradeTrail {
         termsChangedAt: at(changedAt),
         termsChangedPremiumLow: low,
         termsChangedPremiumHigh: high,
+        bondNeverLocked: record.bondNeverLocked,
       ),
     );
   }
+
+  /// The two ends of a take that left the order, the only positions at which a trail says whether its bond never locked ([bondNeverLocked]).
+  static const _outOfTheOrder = {
+    TradePosition.publicAgain,
+    TradePosition.notAvailable,
+  };
 
   static final RegExp _hash = RegExp(r'^[0-9a-f]{64}$');
 
@@ -336,6 +352,7 @@ final class TradeTrail {
     termsChangedAtMicros: termsChangedAt?.toUtc().microsecondsSinceEpoch,
     termsChangedPremiumLow: termsChangedPremiumLow,
     termsChangedPremiumHigh: termsChangedPremiumHigh,
+    bondNeverLocked: bondNeverLocked,
   );
 
   TradeTrail _next({
@@ -349,6 +366,7 @@ final class TradeTrail {
     required bool breached,
     _Contract? contract,
     _TermsChange? termsChange,
+    bool? bondNeverLocked,
   }) => TradeTrail._(
     network: network,
     coordinatorAlias: coordinatorAlias,
@@ -400,6 +418,8 @@ final class TradeTrail {
       (final kept, null) => kept,
       (null, final shown?) => shown,
     },
+    // Set once, in the write that reaches a taker's end out of the order (#273); an end is never left, so never written again.
+    bondNeverLocked: this.bondNeverLocked ?? bondNeverLocked,
   );
 
   /// The same trail after a refused answer read at [now]: the breach recorded, and the read too, so that a later write never looks older.
@@ -427,6 +447,7 @@ final class TradeTrail {
     termsChangedAt: termsChangedAt,
     termsChangedPremiumLow: termsChangedPremiumLow,
     termsChangedPremiumHigh: termsChangedPremiumHigh,
+    bondNeverLocked: bondNeverLocked,
   );
 
   @override
@@ -632,10 +653,11 @@ sealed class TradeStatus {
       if (trail.breached) const CoordinatorInconsistent(),
       if (!_allows(terms.role, trail, to)) const TradeStatusUnexpected(),
     ];
-    TradeTrail outOfOrder() => trail._next(
+    TradeTrail outOfOrder({bool? bondNeverLocked}) => trail._next(
       position: to,
       readAt: now,
       deadline: null,
+      bondNeverLocked: bondNeverLocked,
       // Error 1044 before any pre-take was read: the pre-take ends at the latest a longest pre-take after the take.
       bondStepDeadline:
           to == TradePosition.preTakeUnavailable &&
@@ -662,16 +684,22 @@ sealed class TradeStatus {
               finalFrom: _preTakeGoneAt(onHold),
             ),
           },
-          _ when _isPreTake(from) => TakenByAnother._(
+          _ when _isPreTake(from) => switch (_bondMayHaveBeenLost(
+            trail,
+            terms,
             now,
-            readWarnings,
-            outOfOrder(),
-            bondMayHaveBeenLost: _bondMayHaveBeenLost(trail, terms, now),
-          ),
+          )) {
+            final lost => TakenByAnother._(
+              now,
+              readWarnings,
+              outOfOrder(bondNeverLocked: !lost),
+              bondMayHaveBeenLost: lost,
+            ),
+          },
           _ => BondForfeited._(
             now,
             readWarnings,
-            outOfOrder(),
+            outOfOrder(bondNeverLocked: false),
             position: TradePosition.notAvailable,
           ),
         };
@@ -790,7 +818,7 @@ sealed class TradeStatus {
   /// Whether this robot's bond may have locked and been lost by the read at [now], when the trade last stood at [trail]'s position.
   ///
   /// - At the take: no (the first answer is the take's own). After recovery: it cannot be said.
-  /// - At the pre-take: only if the pre-take was last seen an escrow duration ago or more (less [TradeTolerances.coordinatorLoops]): the bond can lock up to that read, and a locked bond is lost at the earliest when a step is left undone that long (`api/logics.py:404-421`, `:445-458`).
+  /// - At the pre-take: only if the pre-take was last seen an escrow duration ago or more (less [TradeTolerances.coordinatorLoops]): the bond can lock up to that read, and a locked bond is lost by the reference's timers at the earliest when a step is left undone that long (`api/logics.py:404-421`, `:445-458`); and whenever the read at [now] is earlier than that last read of the pre-take, a clock moved back, which makes the time between them say nothing (security review of #344, R2).
   /// - At 6, 7 or 8: yes, since the order may have gone back to the book with the bond settled (a cancel or a timeout) before what followed.
   /// - Later: no; the bond is locked until the end, and settled only by a lost dispute, which its own status says.
   static bool _bondMayHaveBeenLost(
@@ -803,7 +831,7 @@ sealed class TradeStatus {
         return trail.historyUnknown;
       case TradePosition.bondStep || TradePosition.preTakeUnavailable:
         final seen = trail.bondStepSeenAt;
-        if (seen == null) return true;
+        if (seen == null || now.isBefore(seen)) return true;
         final earliestLoss = seen
             .add(terms.escrowDuration)
             .subtract(TradeTolerances.coordinatorLoops);
@@ -974,12 +1002,14 @@ sealed class TradeStatus {
     TradeTrail nextTrail({
       StepInvoice? bond,
       StepInvoice? escrow,
+      bool? bondNeverLocked,
     }) => trail._next(
       position: to,
       readAt: now,
       bondHash: hashOf(bond),
       escrowHash: hashOf(escrow),
       deadline: deadline,
+      bondNeverLocked: bondNeverLocked,
       bondStepSeenAt: to == TradePosition.bondStep ? now : null,
       bondStepDeadline: to == TradePosition.bondStep ? deadline : null,
       // The invoice's own checks count too: a changed payment hash is a breach.
@@ -1125,17 +1155,18 @@ sealed class TradeStatus {
           reason: order.expiryReason,
         );
       case TradePosition.publicAgain when _isPreTake(from):
+        final lost = _bondMayHaveBeenLost(trail, terms, now);
         return PreTakeEnded._(
           now,
           readWarnings,
-          nextTrail(),
-          bondMayHaveBeenLost: _bondMayHaveBeenLost(trail, terms, now),
+          nextTrail(bondNeverLocked: !lost),
+          bondMayHaveBeenLost: lost,
         );
       case TradePosition.publicAgain:
         return BondForfeited._(
           now,
           readWarnings,
-          nextTrail(),
+          nextTrail(bondNeverLocked: false),
           position: TradePosition.publicAgain,
         );
       case TradePosition.start ||

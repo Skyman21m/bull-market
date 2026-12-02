@@ -8,7 +8,7 @@ import 'p2p_tables.dart';
 
 part 'p2p_database.g.dart';
 
-/// The P2P feature's own database, `p2p.sqlite`, apart from the wallet's: the bindings of the robots, the history of the Garage Keys, the trades of the robots, the terms and trail of each trade (a make's terms apart, since schema 8), the payments of its invoices asked of the wallet, the payouts a buyer gave per contract (since schema 9), and the keys of the peer its chat pinned (the PGP public key with its fingerprints, and the Nostr keys); since schema 10 (#81), the Garage Keys of the wallet's words this device activated, by index and fingerprint, the key selected on each network (an internal Garage Key, or the external Garage Key the vault keeps) with the last internal one selected, and the Garage's notices shown once; since schema 11 (#81), what this device read of the RoboSats recovery note of each Garage Key on each network's relays (the floor of the key's new trades, and whether a reading had an answer); since schema 12 (#81), the links of the note of the words this device read, and per network the times of its last readings, the highest key number read and its last write accepted.
+/// The P2P feature's own database, `p2p.sqlite`, apart from the wallet's: the bindings of the robots, the history of the Garage Keys, the trades of the robots, the terms and trail of each trade (a make's terms apart, since schema 8), the payments of its invoices asked of the wallet, the payouts a buyer gave per contract (since schema 9), and the keys of the peer its chat pinned (the PGP public key with its fingerprints, and the Nostr keys); since schema 10 (#81), the Garage Keys of the wallet's words this device activated, by index and fingerprint, the key selected on each network (an internal Garage Key, or the external Garage Key the vault keeps) with the last internal one selected, and the Garage's notices shown once; since schema 11 (#81), what this device read of the RoboSats recovery note of each Garage Key on each network's relays (the floor of the key's new trades, and whether a reading had an answer); since schema 12 (#81), the links of the note of the words this device read, and per network the times of its last readings, the highest key number read and its last write accepted, and (#273) at a taker's end out of the order whether its bond never locked.
 ///
 /// It holds no secret, and lives where the shell says, which keeps it out of cloud backups.
 /// Only the foreground composition of the app opens it: the WorkManager isolate is given no directory, so no background task opens or migrates it.
@@ -456,6 +456,14 @@ final class P2pDatabase extends _$P2pDatabase {
         await m.createTrigger(schema.wordsNoteReadingsInsertedOnce);
         await m.createTrigger(schema.wordsNoteReadingsForward);
         await m.createTrigger(schema.derivedGarageKeysFingerprintOnce);
+        // Whether the bond of a take never locked (#273), completed before any build of schema 12 was given out: one column added in place with its own constraints, while missing, and its trigger, the newest of the trails, made while missing; every trail keeps its values, the new column absent, so every end reached before reads « End unknown ».
+        if (!await _hasColumn(_trails, 'bond_never_locked')) {
+          await m.addColumn(
+            schema.tradeTrails,
+            schema.tradeTrails.bondNeverLocked,
+          );
+        }
+        await m.createTrigger(schema.tradeTrailsBondNeverLocked);
       },
     ),
     // Every connection, the app's and the tests', enforces the foreign key of the trades.

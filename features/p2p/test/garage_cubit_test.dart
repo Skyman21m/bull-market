@@ -134,6 +134,7 @@ void main() {
     Future<void> Function(TradeRecord record)? readOnce,
     RobotBindingRepository? bindings,
     File? databaseFile,
+    void Function(GarageKeyRepositoryImpl repository)? onRepository,
   }) {
     storage.install();
     final vault = Secrets(scratchDirectory: () async => '.').garageKeys();
@@ -151,6 +152,7 @@ void main() {
       words ?? SlotAsWordsPort(vault),
       GarageKeyBookRepositoryImpl(database, clock: DateTime.now),
     );
+    onRepository?.call(repository);
     return GarageCubit(
       network,
       ReadGarageKeyUsecase(repository),
@@ -841,6 +843,57 @@ void main() {
         await cubit.close();
       },
     );
+
+    test(
+      '« New key » after a reading of the note of the words moved the highest: the key after it, selected, and no failure under the robot (#340)',
+      () async {
+        late GarageKeyRepositoryImpl repository;
+        final cubit = cubitOver(
+          FakeSecureStoragePlatform(),
+          words: TestWordsPort(),
+          onRepository: (built) => repository = built,
+        );
+        await cubit.load();
+        expect(shown(cubit).highest, 0);
+        // The note read in the background brings key 2 while the Garage still shows key 0 as the highest.
+        expect(
+          await repository.activateUpTo(RobosatsNetwork.testnet, 2),
+          isA<Ok<int, P2pFailure>>().having((ok) => ok.value, 'highest', 2),
+        );
+        await cubit.newKey();
+        // Before #340: the Garage said, in red under the robot, « You do not have a Garage Key » (`GarageKeyMissingFailure`), no key made.
+        expect(shown(cubit).failure, isNull);
+        expect(shown(cubit).key.index, 3);
+        expect(shown(cubit).highest, 3);
+        await cubit.close();
+      },
+    );
+
+    for (final pressFirst in [false, true]) {
+      test(
+        '« New key » and a reading of the note at once (${pressFirst ? 'the press first' : 'the reading first'}): one after the other, no failure (#340)',
+        () async {
+          late GarageKeyRepositoryImpl repository;
+          final cubit = cubitOver(
+            FakeSecureStoragePlatform(),
+            words: TestWordsPort(),
+            onRepository: (built) => repository = built,
+          );
+          await cubit.load();
+          Future<Object?> reading() =>
+              repository.activateUpTo(RobosatsNetwork.testnet, 2);
+          if (pressFirst) {
+            await Future.wait([cubit.newKey(), reading()]);
+          } else {
+            await Future.wait([reading(), cubit.newKey()]);
+          }
+          expect(shown(cubit).failure, isNull);
+          // Pressed first, it makes key 1 and the reading goes on to 2; read first, the press makes the key after 2.
+          expect(shown(cubit).key.index, pressFirst ? 1 : 3);
+          await cubit.close();
+        },
+      );
+    }
 
     test('two taps on « New key » at once make one key', () async {
       final cubit = cubitOver(

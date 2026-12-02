@@ -4318,6 +4318,9 @@ class P2pLocalizationsFr extends P2pLocalizations {
   String get p2pHistoryEndUnknown => 'Fin inconnue';
 
   @override
+  String get p2pHistoryBondNotPaid => 'Caution non payée';
+
+  @override
   String p2pGarageKeyNumber(int index) {
     return 'Clé de garage interne n° $index';
   }

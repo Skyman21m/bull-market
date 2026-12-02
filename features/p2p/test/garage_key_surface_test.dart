@@ -90,7 +90,7 @@ void main() {
   );
 
   test(
-    'the repository holds the vault handle, the port of the words and the book of their indexes, and nothing else',
+    'the repository holds the vault handle, the port of the words and the book of their indexes, and, since #340, the turns of the activations and the indexes the note activated, and nothing else',
     () {
       final repository =
           unitOf(
@@ -102,6 +102,9 @@ void main() {
         'final GarageKeys _garageKeys',
         'final P2pGarageKeyPort _words',
         'final GarageKeyBookRepository _book',
+        // The queue of the activations per network, and the indexes `activateUpTo` activated in this run: futures and numbers, never a key (#340).
+        'final Map<RobosatsNetwork, Future<void>> _turns',
+        'final Map<RobosatsNetwork, Set<int>> _activatedByNote',
       ]);
       final constructors = _membersOf(
         repository,

@@ -361,6 +361,8 @@ class _HistoryRow extends StatelessWidget {
       OrderEnd.expired => (l10n.p2pHistoryExpired, colors.textMuted),
       OrderEnd.cancelled => (l10n.p2pHistoryCancelled, colors.textMuted),
       OrderEnd.dispute => (l10n.p2pHistoryDispute, colors.warning),
+      // A take whose bond never locked (#273): in the grey of the ends without a trade.
+      OrderEnd.bondNotPaid => (l10n.p2pHistoryBondNotPaid, colors.textMuted),
       OrderEnd.unknown => (l10n.p2pHistoryEndUnknown, colors.textMuted),
     };
     final muted = text.labelMedium?.copyWith(color: colors.textMuted);

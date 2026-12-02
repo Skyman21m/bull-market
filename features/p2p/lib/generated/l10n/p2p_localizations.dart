@@ -6624,6 +6624,12 @@ abstract class P2pLocalizations {
   /// **'End unknown'**
   String get p2pHistoryEndUnknown;
 
+  /// Not in the RoboSats texts: the project's own (#273, an addition of Bull Market: the reference has no history; decided on 2026-12-02; the English is composed on the model of the French « Caution non payée »): how an order of the history ended, in grey, when this device's robot took the order and left it before its bond locked (the order public again without it, or no longer shown to it), and the device recorded at that end that the bond never locked, so nothing was taken from the user (design note `docs/design/phase-3-order-history.md` § 4). Only then: any other end of that kind stays « End unknown ».
+  ///
+  /// In en, this message translates to:
+  /// **'Bond not paid'**
+  String get p2pHistoryBondNotPaid;
+
   /// Not in the RoboSats texts: the project's own (#81, the Garage Key card of the mock-up decided on 2026-11-26; 'Garage Key' always written in full). The title of the card on an internal Garage Key (a key of the default wallet's words), between its arrows, and the key's line in the history and in a trade in progress of another key. {index} is its number, from 0.
   ///
   /// In en, this message translates to:

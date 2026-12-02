@@ -4265,6 +4265,9 @@ class P2pLocalizationsIt extends P2pLocalizations {
   String get p2pHistoryEndUnknown => 'End unknown';
 
   @override
+  String get p2pHistoryBondNotPaid => 'Bond not paid';
+
+  @override
   String p2pGarageKeyNumber(int index) {
     return 'Internal Garage Key #$index';
   }

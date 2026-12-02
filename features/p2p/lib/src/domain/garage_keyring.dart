@@ -131,3 +131,6 @@ final class ActivatedGarageKey {
 
 /// The most keys of the words `GarageKeyRepository.activateUpTo` activates in one call (#81): a reading of the note of the words that finds a higher key number goes no further than this many keys above the highest, each a derivation from the words; the next reading goes on.
 const maxKeysActivatedAtOnce = 32;
+
+/// How long an activation of the keys of the words waits for the one asked before it on the same network (#340; security review of #344, C2): an activation that never ends (a vault or a store that never answers, whose pass `WordsNoteSync` abandons at its deadline) holds the next ones back this long at most, then they go, the book refusing a key activated twice (`GarageKeyBookRepository.activate` gives `false`). One minute: what a pass of the note of the words allows the vault and the keys a reading activates (`wordsNotePassDeadline`), so that an activation still honestly running is waited for.
+const activationTurnWait = Duration(minutes: 1);

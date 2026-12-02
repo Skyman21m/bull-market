@@ -96,6 +96,8 @@ void main() {
             'DROP TRIGGER words_note_readings_inserted_once',
             'DROP TRIGGER words_note_readings_forward',
             'DROP TRIGGER derived_garage_keys_fingerprint_once',
+            'DROP TRIGGER trade_trails_bond_never_locked',
+            'ALTER TABLE trade_trails DROP COLUMN bond_never_locked',
             'DROP TABLE words_note_links',
             'DROP TABLE words_note_readings',
             'DROP TRIGGER derived_garage_keys_never_deleted',
@@ -155,7 +157,14 @@ void main() {
       expect(await versionOf(migrated), P2pDatabase.schema);
       await migrated.validateDatabaseSchema();
       for (final MapEntry(key: table, value: rows) in kept.entries) {
-        expect(await rowsOf(migrated, table), rows, reason: table);
+        expect(
+          await rowsOf(migrated, table),
+          // The trails gain the column of schema 12 that says whether a take's bond never locked (#273), empty.
+          table == 'trade_trails'
+              ? [for (final row in rows) '$row | null:NULL']
+              : rows,
+          reason: table,
+        );
       }
       for (final table in [
         'derived_garage_keys',

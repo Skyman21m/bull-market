@@ -1063,6 +1063,7 @@
   "p2pHistoryCancelled": "Annulé",
   "p2pHistoryDispute": "Litige",
   "p2pHistoryEndUnknown": "Fin inconnue",
+  "p2pHistoryBondNotPaid": "Caution non payée",
   "p2pGarageKeyNumber": "Clé de garage interne n° {index}",
   "p2pGarageKeyMasked": "robo1••••••••••••",
   "p2pGaragePreviousKey": "Clé de garage interne précédente",
