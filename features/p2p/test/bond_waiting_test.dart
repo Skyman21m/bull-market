@@ -19,18 +19,20 @@ void main() {
     Err(:final failure) => throw StateError('$failure'),
   };
 
-  TradeRecord recordOf(int index, {TradeOrigin origin = TradeOrigin.takenHere}) =>
-      TradeRecord(
-        robot: RobotSlot(RobosatsNetwork.testnet, fingerprint, index),
-        coordinatorAlias: 'temple',
-        coordinatorOnion: 'http://temple.onion',
-        orderId: 40 + index,
-        role: TradeRole.buyer,
-        origin: origin,
-        takenAt: now.subtract(const Duration(seconds: 30)),
-        confirmedAt: now.subtract(const Duration(seconds: 29)),
-        closedAt: null,
-      );
+  TradeRecord recordOf(
+    int index, {
+    TradeOrigin origin = TradeOrigin.takenHere,
+  }) => TradeRecord(
+    robot: RobotSlot(RobosatsNetwork.testnet, fingerprint, index),
+    coordinatorAlias: 'temple',
+    coordinatorOnion: 'http://temple.onion',
+    orderId: 40 + index,
+    role: TradeRole.buyer,
+    origin: origin,
+    takenAt: now.subtract(const Duration(seconds: 30)),
+    confirmedAt: now.subtract(const Duration(seconds: 29)),
+    closedAt: null,
+  );
 
   ActiveTrade at(
     TradePosition position, {

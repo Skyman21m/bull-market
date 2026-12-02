@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +12,7 @@ import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/repositories/robot_binding_repository.dart';
 import 'package:p2p/src/presentation/p2p_formats.dart';
 import 'package:p2p/src/ui/bond_waiting_card.dart';
+import 'package:p2p/src/ui/book_view.dart';
 import 'package:p2p/src/ui/order_details_screen.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
@@ -63,7 +63,9 @@ final class _Coordinators implements CoordinatorTransport {
           statusCode: 404,
           headers: const {'content-type': 'application/json'},
           body: utf8.encode(
-            jsonEncode({'not_found': 'No orders found, be the first to make one'}),
+            jsonEncode({
+              'not_found': 'No orders found, be the first to make one',
+            }),
           ),
         ),
       );
@@ -164,9 +166,10 @@ final class _App {
 
   /// The texts of the card, in order.
   List<String> cardTexts() => [
-    for (final element in find
-        .descendant(of: card, matching: find.byType(WordFitText))
-        .evaluate())
+    for (final element
+        in find
+            .descendant(of: card, matching: find.byType(WordFitText))
+            .evaluate())
       (element.widget as WordFitText).text,
   ];
 
@@ -175,7 +178,22 @@ final class _App {
     await waitFor(find.byType(OfferRow));
     await tester.tap(find.byType(OfferRow).first);
     await settle(tester);
-    await waitFor(find.text(l10n.p2pTakeOrder));
+    // « Take Order » at the foot of the order's page, a lazy list: the page scrolled to it.
+    await waitFor(find.byType(OrderDetailsScreen));
+    final page = find
+        .descendant(
+          of: find.byType(OrderDetailsScreen),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    for (
+      var i = 0;
+      i < 80 && find.text(l10n.p2pTakeOrder).evaluate().isEmpty;
+      i++
+    ) {
+      await tester.drag(page, const Offset(0, -300));
+      await pass(const Duration(milliseconds: 250));
+    }
     await tester.ensureVisible(takeOrder);
     await settle(tester);
     await tester.tap(takeOrder);
@@ -193,6 +211,10 @@ final class _App {
     await tester.pump();
     await release();
     for (var i = 0; i < 40 && card.evaluate().isEmpty; i++) {
+      await pass(const Duration(milliseconds: 250));
+    }
+    // The page's way out over.
+    for (var i = 0; i < 4; i++) {
       await pass(const Duration(milliseconds: 250));
     }
     expect(find.byType(OrderDetailsScreen), findsNothing);
@@ -251,7 +273,10 @@ final class _App {
       Err(:final failure) => throw StateError('$failure'),
     };
     await tester.runAsync(() async {
-      expect(await locator<GarageKeyRepository>().import(_net, tradeKey), isA<Ok>());
+      expect(
+        await locator<GarageKeyRepository>().import(_net, tradeKey),
+        isA<Ok>(),
+      );
       expect(
         await locator<RobotBindingRepository>().recordGeneratedKey(
           _net,
@@ -316,7 +341,7 @@ void main() {
           expect(
             find.descendant(
               of: app.card,
-              matching: find.text(l10n.p2pTradeTitleLockBond(sats)),
+              matching: find.textContaining(l10n.p2pTradeTitleLockBond(sats)),
             ),
             findsNothing,
           );
@@ -336,17 +361,19 @@ void main() {
           await tester.tap(app.card);
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 100));
-          final title = find.text(l10n.p2pTradeTitleLockBond(sats));
+          final title = find.textContaining(l10n.p2pTradeTitleLockBond(sats));
           for (var i = 0; i < 40 && title.evaluate().isEmpty; i++) {
             await tester.pump(const Duration(milliseconds: 250));
           }
           expect(find.byType(TradeScreen), findsOneWidget);
           expect(title, findsOneWidget);
           await tester.tap(
-            find.descendant(
-              of: find.byType(TradeScreen),
-              matching: find.text(l10n.p2pNavOrder),
-            ).last,
+            find
+                .descendant(
+                  of: find.byType(TradeScreen),
+                  matching: find.text(l10n.p2pNavOrder),
+                )
+                .last,
           );
           await tester.pump(const Duration(milliseconds: 100));
           await tester.pump(const Duration(milliseconds: 100));
@@ -404,7 +431,10 @@ void main() {
               expect(gone, isFalse, reason: 'back after it went, at $i s');
               shown++;
               // Never at zero.
-              expect(app.cardTexts()[1], isNot(app.formats.countdown(Duration.zero)));
+              expect(
+                app.cardTexts()[1],
+                isNot(app.formats.countdown(Duration.zero)),
+              );
             } else {
               gone = true;
             }
@@ -442,7 +472,9 @@ void main() {
           await app.takeAndLeave();
           final texts = app.cardTexts();
           final node = tester.getSemantics(app.card);
-          debugPrint('SEMANTICS $code: ${node.label}');
+          debugPrint(
+            'SEMANTICS $code: ${node.getSemanticsData().label.replaceAll('\n', ' / ')}',
+          );
           expect(
             node,
             isSemantics(
@@ -456,21 +488,20 @@ void main() {
         },
       );
 
-      testWidgets(
-        'on the « Garage », no card; back on « Offers », the card',
-        (tester) async {
-          final app = await _App.start(tester, locale);
-          await app.takeAndLeave();
-          expect(app.card, findsOneWidget);
-          await tester.tap(find.text(app.l10n.p2pNavGarage));
-          await settle(tester);
-          expect(app.card, findsNothing);
-          await tester.tap(find.text(app.l10n.p2pNavOffers));
-          await settle(tester);
-          expect(app.card, findsOneWidget);
-          await app.close();
-        },
-      );
+      testWidgets('on the « Garage », no card; back on « Offers », the card', (
+        tester,
+      ) async {
+        final app = await _App.start(tester, locale);
+        await app.takeAndLeave();
+        expect(app.card, findsOneWidget);
+        await tester.tap(find.text(app.l10n.p2pNavGarage));
+        await settle(tester);
+        expect(app.card, findsNothing);
+        await tester.tap(find.text(app.l10n.p2pNavOffers));
+        await settle(tester);
+        expect(app.card, findsOneWidget);
+        await app.close();
+      });
     });
   }
 
@@ -488,9 +519,9 @@ void main() {
       expect(app.card, findsOneWidget);
       final card = tester.getRect(app.card);
       final screen = Offset.zero & const Size(320, 568);
-      final books = find.byWidgetPredicate(
-        (widget) =>
-            widget is Scrollable && widget.axisDirection == AxisDirection.down,
+      final books = find.descendant(
+        of: find.byType(BookView),
+        matching: find.byType(Scrollable),
       );
       final book = tester.getRect(books.first);
       debugPrint('SMALL: card $card, book $book, texts ${app.cardTexts()}');
@@ -498,22 +529,34 @@ void main() {
       expect(card.right, lessThanOrEqualTo(320));
       expect(card.bottom, lessThanOrEqualTo(book.top));
       expect(book.height, greaterThan(0));
-      // An order of the book, scrolled to under the card and opened.
-      await tester.scrollUntilVisible(
-        find.byType(OfferRow).first,
-        100,
-        scrollable: books.first,
+      // At most half the room under the entries: its content scrolls inside its frame, the title first.
+      final room = tester.getRect(find.byType(BookView)).bottom - card.top;
+      expect(card.height, lessThanOrEqualTo(room / 2 + 1));
+      expect(
+        tester.getRect(find.text(app.l10n.p2pTakerBond)).top,
+        greaterThanOrEqualTo(card.top),
       );
-      await settle(tester);
-      final row = tester.getRect(find.byType(OfferRow).first);
-      expect(row.top, greaterThanOrEqualTo(card.bottom));
-      // Its part in view, under the card.
-      await tester.tapAt(
-        Offset(
-          row.center.dx,
-          (math.max(row.top, book.top) + math.min(row.bottom, book.bottom)) / 2,
-        ),
-      );
+      // An order of the book, scrolled into the book's view under the card, and opened by a tap on its part in view.
+      Rect? inView() {
+        final rows = find.byType(OfferRow);
+        for (var k = 0; k < rows.evaluate().length; k++) {
+          final part = tester.getRect(rows.at(k)).intersect(book);
+          if (part.width > 0 && part.height > 4) return part;
+        }
+        return null;
+      }
+
+      for (var i = 0; i < 60 && inView() == null; i++) {
+        await tester.drag(books.first, const Offset(0, -40));
+        await settle(tester);
+      }
+      final part = inView();
+      debugPrint('SMALL: an order in view at $part');
+      expect(part, isNotNull);
+      if (part != null) {
+        expect(part.top, greaterThanOrEqualTo(card.bottom));
+        await tester.tapAt(part.center);
+      }
       await settle(tester);
       expect(find.byType(OrderDetailsScreen), findsOneWidget);
       await app.close();

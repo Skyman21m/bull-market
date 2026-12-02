@@ -14,6 +14,7 @@ import 'widgets/word_fit_text.dart';
 /// The red card above the book while a trade taken on this device waits for its bond (#346, decided on 2026-12-02 on mock-ups): a take sent while its page was left opens no trade screen, and the bond's minutes run with nothing else to say so than « Order » in the middle of the tab.
 ///
 /// Its title is the taker's bond (« Taker bond », the reference's words): the amount of the bond is not on the device, which keeps no invoice and reads none for the card, and the trade screen itself shows it only once its first read comes. On its right, the time left, counted and written as the trade screen's « Order » tab counts it down, from the deadline the trade's stored trail holds. Under them, « Active order #N · {coordinator} », and a chevron; a tap opens the trade ([onOpen]), as « Order » opens it.
+/// The tab gives it at most half the room under its entries: with a large text on a small phone, its content scrolls inside its frame.
 /// It shows the trade whose bond waits ([ActiveTradesListed.bondWaiting]) and goes, nothing asked of any coordinator, once the countdown reaches zero, or once the trade's records say the bond is no longer waited for (a read of the trade screen stored: the bond locked, the order gone); nothing at all when no trade waits.
 class BondWaitingCard extends StatefulWidget {
   final ActiveTradesListed trades;
@@ -120,80 +121,85 @@ class _BondWaitingCardState extends State<BondWaitingCard> {
               borderRadius: BorderRadius.circular(BullRadius.xxs),
               side: BorderSide(color: colors.error),
             ),
-            child: InkWell(
-              onTap: () => widget.onOpen(record),
-              child: Padding(
-                padding: const EdgeInsets.all(BullSpacing.sm),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.timer_outlined,
-                      color: colors.error,
-                      size: BondWaitingCard._iconSize,
-                    ),
-                    const Gap(BullSpacing.xs),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          LayoutBuilder(
-                            builder: (context, constraints) {
-                              // The time left on the right of the title, as on the mock-up, while it takes at most half the line; under it with a large text, where it would leave the title no room.
-                              final clock = WordFitText.measure(
-                                context,
-                                countdown,
-                                style: strong,
-                                maxWidth: double.infinity,
-                              ).size.width;
-                              final time = WordFitText(
-                                countdown,
-                                style: strong?.copyWith(
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              );
-                              if (clock + BullSpacing.xs >
-                                  constraints.maxWidth / 2) {
-                                return Column(
+            clipBehavior: Clip.antiAlias,
+            // Its content scrolls inside its frame when the room the tab gives it is too small, with a large text on a small phone.
+            child: SingleChildScrollView(
+              child: InkWell(
+                onTap: () => widget.onOpen(record),
+                child: Padding(
+                  padding: const EdgeInsets.all(BullSpacing.sm),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.timer_outlined,
+                        color: colors.error,
+                        size: BondWaitingCard._iconSize,
+                      ),
+                      const Gap(BullSpacing.xs),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                // The time left on the right of the title, as on the mock-up, while it takes at most half the line; under it with a large text, where it would leave the title no room.
+                                final clock = WordFitText.measure(
+                                  context,
+                                  countdown,
+                                  style: strong,
+                                  maxWidth: double.infinity,
+                                ).size.width;
+                                final time = WordFitText(
+                                  countdown,
+                                  style: strong?.copyWith(
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                );
+                                if (clock + BullSpacing.xs >
+                                    constraints.maxWidth / 2) {
+                                  return Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      WordFitText(title, style: strong),
+                                      time,
+                                    ],
+                                  );
+                                }
+                                return Row(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    WordFitText(title, style: strong),
+                                    Expanded(
+                                      child: WordFitText(title, style: strong),
+                                    ),
+                                    const Gap(BullSpacing.xs),
                                     time,
                                   ],
                                 );
-                              }
-                              return Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    child: WordFitText(title, style: strong),
-                                  ),
-                                  const Gap(BullSpacing.xs),
-                                  time,
-                                ],
-                              );
-                            },
-                          ),
-                          const Gap(BullSpacing.xxs),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: WordFitText(
-                                  where,
-                                  style: text.bodyMedium?.copyWith(
-                                    color: colors.textMuted,
+                              },
+                            ),
+                            const Gap(BullSpacing.xxs),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: WordFitText(
+                                    where,
+                                    style: text.bodyMedium?.copyWith(
+                                      color: colors.textMuted,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              Icon(Icons.chevron_right, color: colors.text),
-                            ],
-                          ),
-                        ],
+                                Icon(Icons.chevron_right, color: colors.text),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
