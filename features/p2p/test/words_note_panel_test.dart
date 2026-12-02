@@ -118,6 +118,8 @@ void main() {
           now: () => now,
           internalKey: internalKey,
           externalKey: externalKey,
+          // No background read in these tests: the panel's reads alone, and the one a test makes itself.
+          delay: (_) => Completer<void>().future,
         ).withInternalKey();
         addTearDown(phone.database.close);
         if (links.isNotEmpty) await phone.recordLinks(links);
@@ -273,7 +275,8 @@ void main() {
       ]);
       await real(tester, () async {
         await phone.bindings.linksRead(network);
-        await phone.bindings.backgroundReads();
+        // The read of the binding bound again, as the background read makes it: temple does not know robot 0.
+        await phone.read.execute(robotAt(0));
       });
       expect(coordinators.requests, hasLength(1));
       await showPanel(tester, 0);

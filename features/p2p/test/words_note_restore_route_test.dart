@@ -503,7 +503,8 @@ void main() {
       await tester.pumpWidget(routerHarness(router));
       await pumpFor(const Duration(seconds: 1));
       await tester.tap(find.text('Garage'));
-      await pumpFor(const Duration(seconds: 3));
+      // The vault's empty slot of the external key is settled with its whole budget.
+      await pumpFor(const Duration(seconds: 8));
       int shown() => switch (BlocProvider.of<GarageCubit>(
         tester.element(find.byType(GarageProfile, skipOffstage: false)),
       ).state) {
@@ -522,8 +523,7 @@ void main() {
       expect(find.text('Building your robot!'), findsOneWidget);
       expect(transport.robotRequests, isEmpty);
       // The relays answer at 15 s: robot 0 is temple's.
-      await pumpFor(const Duration(seconds: 14));
-      await pumpFor(const Duration(seconds: 2));
+      await pumpFor(const Duration(seconds: 8));
       expect(await bindings(), [(0, 'temple')]);
       expect(coordinatorsReached(), isNot(contains('lake')));
       expect(robots.firstContacts, isEmpty);

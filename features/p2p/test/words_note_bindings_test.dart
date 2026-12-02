@@ -572,8 +572,12 @@ void main() {
         await phone.bindings.linksRead(network);
         note.complete();
         expect(await put, refusedAsElsewhere());
+        await phone.bindings.backgroundReads();
         expect(coordinators.firstContacts, isEmpty);
-        expect(received(), isEmpty);
+        // Robot 0 is read at temple in the background, as a binding bound again; lake receives nothing.
+        expect(received(), {
+          'temple': ['i0'],
+        });
         expect(await phone.bindingRows(), [(0, 'temple', 'acknowledged')]);
       },
     );
