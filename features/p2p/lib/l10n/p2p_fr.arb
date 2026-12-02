@@ -1096,5 +1096,7 @@
   "p2pGarageNoticeTitle": "Vos clés de garage",
   "p2pGarageNoticeText": "Votre clé de garage actuelle s'appelle maintenant « Clé de garage externe ». Les clés de garage internes, sauvegardées par votre Bull Wallet, sont à côté : appuyez sur « Revenir aux clés de garage internes ».",
   "p2pGarageTradeInProgress": "Échange en cours #{orderId}",
-  "p2pGarageKeyIsInternal": "C'est déjà votre clé de garage interne n° {index}."
+  "p2pGarageKeyIsInternal": "C'est déjà votre clé de garage interne n° {index}.",
+  "p2pBookBondWaitingOrder": "{activeOrder} · {coordinator}",
+  "p2pBookBondWaitingTitle": "Caution du preneur"
 }

@@ -4397,6 +4397,14 @@ class P2pLocalizationsHi extends P2pLocalizations {
   String p2pGarageKeyIsInternal(int index) {
     return 'This is already your internal Garage Key #$index.';
   }
+
+  @override
+  String p2pBookBondWaitingOrder(String activeOrder, String coordinator) {
+    return '$activeOrder · $coordinator';
+  }
+
+  @override
+  String get p2pBookBondWaitingTitle => 'Taker bond';
 }
 
 /// The translations for Hindi, using the Latin script (`hi_Latn`).

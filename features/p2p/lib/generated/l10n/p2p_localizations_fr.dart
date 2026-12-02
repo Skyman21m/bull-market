@@ -4452,4 +4452,12 @@ class P2pLocalizationsFr extends P2pLocalizations {
   String p2pGarageKeyIsInternal(int index) {
     return 'C\'est déjà votre clé de garage interne n° $index.';
   }
+
+  @override
+  String p2pBookBondWaitingOrder(String activeOrder, String coordinator) {
+    return '$activeOrder · $coordinator';
+  }
+
+  @override
+  String get p2pBookBondWaitingTitle => 'Caution du preneur';
 }
