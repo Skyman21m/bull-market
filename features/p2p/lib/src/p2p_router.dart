@@ -826,6 +826,11 @@ class _P2pPageState extends State<_P2pPage> {
       destination: _destination,
       onDestination: _show,
       onOpenTrades: onOpenTrades,
+      // The card of a bond that waits (#346), from the records « Order » reads, never from a coordinator; a tap opens the trade as « Order » does.
+      trades: active is ActiveTradesListed ? active : null,
+      onOpenTrade: active == null
+          ? null
+          : (record) => unawaited(_openTrade(context, record)),
       onCreate: onCreate,
       waitingForTrades: _waitingForTrades,
       garage: hasGarage

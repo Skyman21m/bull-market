@@ -4394,4 +4394,9 @@ class P2pLocalizationsFi extends P2pLocalizations {
   String p2pGarageKeyIsInternal(int index) {
     return 'This is already your internal Garage Key #$index.';
   }
+
+  @override
+  String p2pBookBondWaitingOrder(String activeOrder, String coordinator) {
+    return '$activeOrder · $coordinator';
+  }
 }

@@ -12,6 +12,22 @@ final class ActiveTrade {
 
   const ActiveTrade(this.record, this.standing);
 
+  /// The deadline of the bond this trade waits for (#346): for a trade taken here whose stored trail stands at the bond step (3), the deadline of the order read there (`expires_at`, the very one the trade screen counts down in its « Order » tab); `null` for any other trade, a trade made here or recovered included, and for a trail that holds no deadline. Read from the device only: whether the bond locked since is known only once a read of the trade, on its screen, is stored.
+  DateTime? get takerBondDeadline => switch (standing) {
+    ActiveTradeAt(position: TradePosition.bondStep, :final deadline)
+        when record.origin == TradeOrigin.takenHere =>
+      deadline,
+    _ => null,
+  };
+
+  /// What is left at [now] of the bond's time ([takerBondDeadline]), while the trade screen's countdown would still show a second or more of it; `null` when the trade waits for no bond, or once that countdown reaches zero.
+  Duration? takerBondLeftAt(DateTime now) {
+    final deadline = takerBondDeadline;
+    if (deadline == null) return null;
+    final left = deadline.difference(now);
+    return left.inSeconds >= 1 ? left : null;
+  }
+
   @override
   bool operator ==(Object other) =>
       other is ActiveTrade &&

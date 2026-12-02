@@ -6821,6 +6821,12 @@ abstract class P2pLocalizations {
   /// In en, this message translates to:
   /// **'This is already your internal Garage Key #{index}.'**
   String p2pGarageKeyIsInternal(int index);
+
+  /// Not in the RoboSats texts: the project's own assembly (#346, the card of the book decided on 2026-12-02 on mock-ups). The second line of the red card above the book while a trade taken on this device waits for its bond: which order, then which coordinator, a middle dot between them. {activeOrder} is the RoboSats text « Active order #N » (p2pRobotActiveOrder), already written; {coordinator} is the coordinator's name, as the federation gives it.
+  ///
+  /// In en, this message translates to:
+  /// **'{activeOrder} · {coordinator}'**
+  String p2pBookBondWaitingOrder(String activeOrder, String coordinator);
 }
 
 class _P2pLocalizationsDelegate

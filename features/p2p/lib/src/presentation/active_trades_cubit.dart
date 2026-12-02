@@ -48,6 +48,18 @@ final class ActiveTradesListed extends ActiveTradesState {
     return null;
   }
 
+  /// The trade taken here whose bond still waits at [now] (`ActiveTrade.takerBondLeftAt`), for the card above the book (#346): the one whose time runs out first when several do; `null` when none does.
+  ActiveTrade? bondWaiting(DateTime now) {
+    ActiveTrade? first;
+    for (final trade in active) {
+      final deadline = trade.takerBondDeadline;
+      if (deadline == null || trade.takerBondLeftAt(now) == null) continue;
+      final soonest = first?.takerBondDeadline;
+      if (soonest == null || deadline.isBefore(soonest)) first = trade;
+    }
+    return first;
+  }
+
   /// Whether [order] of the book of [network] is one this device holds a trade of, whatever its origin (made here, taken here, or recovered from a pasted key): its network, coordinator and number those of an open record. « Existing orders match yours! » never offers it to be taken (#186, design note § 3.7).
   bool holds(PublicOrder order, RobosatsNetwork network) => active.any(
     (trade) =>
