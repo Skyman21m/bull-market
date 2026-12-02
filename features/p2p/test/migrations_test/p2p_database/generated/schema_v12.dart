@@ -3285,6 +3285,15 @@ class TradeTrails extends Table with TableInfo<TradeTrails, TradeTrailsData> {
     $customConstraints:
         'NULL CHECK ((terms_changed_premium_high IS NULL)=(terms_changed_premium_low IS NULL)AND(terms_changed_premium_high IS NULL OR(typeof(terms_changed_premium_high) = \'real\' AND terms_changed_premium_high BETWEEN -100 AND 999 AND terms_changed_premium_high >= terms_changed_premium_low)))',
   );
+  late final GeneratedColumn<int> bondNeverLocked = GeneratedColumn<int>(
+    'bond_never_locked',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints:
+        'NULL CHECK (bond_never_locked IS NULL OR(typeof(bond_never_locked) = \'integer\' AND bond_never_locked IN (0, 1) AND position IN (\'publicAgain\', \'notAvailable\')))',
+  );
   @override
   List<GeneratedColumn> get $columns => [
     keyFingerprint,
@@ -3312,6 +3321,7 @@ class TradeTrails extends Table with TableInfo<TradeTrails, TradeTrailsData> {
     termsChangedAt,
     termsChangedPremiumLow,
     termsChangedPremiumHigh,
+    bondNeverLocked,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3424,6 +3434,10 @@ class TradeTrails extends Table with TableInfo<TradeTrails, TradeTrailsData> {
         DriftSqlType.double,
         data['${effectivePrefix}terms_changed_premium_high'],
       ),
+      bondNeverLocked: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}bond_never_locked'],
+      ),
     );
   }
 
@@ -3490,6 +3504,7 @@ class TradeTrailsData extends DataClass implements Insertable<TradeTrailsData> {
   final int? termsChangedAt;
   final double? termsChangedPremiumLow;
   final double? termsChangedPremiumHigh;
+  final int? bondNeverLocked;
   const TradeTrailsData({
     required this.keyFingerprint,
     required this.robotIndex,
@@ -3516,6 +3531,7 @@ class TradeTrailsData extends DataClass implements Insertable<TradeTrailsData> {
     this.termsChangedAt,
     this.termsChangedPremiumLow,
     this.termsChangedPremiumHigh,
+    this.bondNeverLocked,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3571,6 +3587,9 @@ class TradeTrailsData extends DataClass implements Insertable<TradeTrailsData> {
         termsChangedPremiumHigh,
       );
     }
+    if (!nullToAbsent || bondNeverLocked != null) {
+      map['bond_never_locked'] = Variable<int>(bondNeverLocked);
+    }
     return map;
   }
 
@@ -3623,6 +3642,9 @@ class TradeTrailsData extends DataClass implements Insertable<TradeTrailsData> {
       termsChangedPremiumHigh: termsChangedPremiumHigh == null && nullToAbsent
           ? const Value.absent()
           : Value(termsChangedPremiumHigh),
+      bondNeverLocked: bondNeverLocked == null && nullToAbsent
+          ? const Value.absent()
+          : Value(bondNeverLocked),
     );
   }
 
@@ -3661,6 +3683,7 @@ class TradeTrailsData extends DataClass implements Insertable<TradeTrailsData> {
       termsChangedPremiumHigh: serializer.fromJson<double?>(
         json['termsChangedPremiumHigh'],
       ),
+      bondNeverLocked: serializer.fromJson<int?>(json['bondNeverLocked']),
     );
   }
   @override
@@ -3696,6 +3719,7 @@ class TradeTrailsData extends DataClass implements Insertable<TradeTrailsData> {
       'termsChangedPremiumHigh': serializer.toJson<double?>(
         termsChangedPremiumHigh,
       ),
+      'bondNeverLocked': serializer.toJson<int?>(bondNeverLocked),
     };
   }
 
@@ -3725,6 +3749,7 @@ class TradeTrailsData extends DataClass implements Insertable<TradeTrailsData> {
     Value<int?> termsChangedAt = const Value.absent(),
     Value<double?> termsChangedPremiumLow = const Value.absent(),
     Value<double?> termsChangedPremiumHigh = const Value.absent(),
+    Value<int?> bondNeverLocked = const Value.absent(),
   }) => TradeTrailsData(
     keyFingerprint: keyFingerprint ?? this.keyFingerprint,
     robotIndex: robotIndex ?? this.robotIndex,
@@ -3761,6 +3786,9 @@ class TradeTrailsData extends DataClass implements Insertable<TradeTrailsData> {
     termsChangedPremiumHigh: termsChangedPremiumHigh.present
         ? termsChangedPremiumHigh.value
         : this.termsChangedPremiumHigh,
+    bondNeverLocked: bondNeverLocked.present
+        ? bondNeverLocked.value
+        : this.bondNeverLocked,
   );
   TradeTrailsData copyWithCompanion(TradeTrailsCompanion data) {
     return TradeTrailsData(
@@ -3817,6 +3845,9 @@ class TradeTrailsData extends DataClass implements Insertable<TradeTrailsData> {
       termsChangedPremiumHigh: data.termsChangedPremiumHigh.present
           ? data.termsChangedPremiumHigh.value
           : this.termsChangedPremiumHigh,
+      bondNeverLocked: data.bondNeverLocked.present
+          ? data.bondNeverLocked.value
+          : this.bondNeverLocked,
     );
   }
 
@@ -3847,7 +3878,8 @@ class TradeTrailsData extends DataClass implements Insertable<TradeTrailsData> {
           ..write('seenLate: $seenLate, ')
           ..write('termsChangedAt: $termsChangedAt, ')
           ..write('termsChangedPremiumLow: $termsChangedPremiumLow, ')
-          ..write('termsChangedPremiumHigh: $termsChangedPremiumHigh')
+          ..write('termsChangedPremiumHigh: $termsChangedPremiumHigh, ')
+          ..write('bondNeverLocked: $bondNeverLocked')
           ..write(')'))
         .toString();
   }
@@ -3879,6 +3911,7 @@ class TradeTrailsData extends DataClass implements Insertable<TradeTrailsData> {
     termsChangedAt,
     termsChangedPremiumLow,
     termsChangedPremiumHigh,
+    bondNeverLocked,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -3908,7 +3941,8 @@ class TradeTrailsData extends DataClass implements Insertable<TradeTrailsData> {
           other.seenLate == this.seenLate &&
           other.termsChangedAt == this.termsChangedAt &&
           other.termsChangedPremiumLow == this.termsChangedPremiumLow &&
-          other.termsChangedPremiumHigh == this.termsChangedPremiumHigh);
+          other.termsChangedPremiumHigh == this.termsChangedPremiumHigh &&
+          other.bondNeverLocked == this.bondNeverLocked);
 }
 
 class TradeTrailsCompanion extends UpdateCompanion<TradeTrailsData> {
@@ -3937,6 +3971,7 @@ class TradeTrailsCompanion extends UpdateCompanion<TradeTrailsData> {
   final Value<int?> termsChangedAt;
   final Value<double?> termsChangedPremiumLow;
   final Value<double?> termsChangedPremiumHigh;
+  final Value<int?> bondNeverLocked;
   final Value<int> rowid;
   const TradeTrailsCompanion({
     this.keyFingerprint = const Value.absent(),
@@ -3964,6 +3999,7 @@ class TradeTrailsCompanion extends UpdateCompanion<TradeTrailsData> {
     this.termsChangedAt = const Value.absent(),
     this.termsChangedPremiumLow = const Value.absent(),
     this.termsChangedPremiumHigh = const Value.absent(),
+    this.bondNeverLocked = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   TradeTrailsCompanion.insert({
@@ -3992,6 +4028,7 @@ class TradeTrailsCompanion extends UpdateCompanion<TradeTrailsData> {
     this.termsChangedAt = const Value.absent(),
     this.termsChangedPremiumLow = const Value.absent(),
     this.termsChangedPremiumHigh = const Value.absent(),
+    this.bondNeverLocked = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : keyFingerprint = Value(keyFingerprint),
        robotIndex = Value(robotIndex),
@@ -4030,6 +4067,7 @@ class TradeTrailsCompanion extends UpdateCompanion<TradeTrailsData> {
     Expression<int>? termsChangedAt,
     Expression<double>? termsChangedPremiumLow,
     Expression<double>? termsChangedPremiumHigh,
+    Expression<int>? bondNeverLocked,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -4060,6 +4098,7 @@ class TradeTrailsCompanion extends UpdateCompanion<TradeTrailsData> {
         'terms_changed_premium_low': termsChangedPremiumLow,
       if (termsChangedPremiumHigh != null)
         'terms_changed_premium_high': termsChangedPremiumHigh,
+      if (bondNeverLocked != null) 'bond_never_locked': bondNeverLocked,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -4090,6 +4129,7 @@ class TradeTrailsCompanion extends UpdateCompanion<TradeTrailsData> {
     Value<int?>? termsChangedAt,
     Value<double?>? termsChangedPremiumLow,
     Value<double?>? termsChangedPremiumHigh,
+    Value<int?>? bondNeverLocked,
     Value<int>? rowid,
   }) {
     return TradeTrailsCompanion(
@@ -4120,6 +4160,7 @@ class TradeTrailsCompanion extends UpdateCompanion<TradeTrailsData> {
           termsChangedPremiumLow ?? this.termsChangedPremiumLow,
       termsChangedPremiumHigh:
           termsChangedPremiumHigh ?? this.termsChangedPremiumHigh,
+      bondNeverLocked: bondNeverLocked ?? this.bondNeverLocked,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -4206,6 +4247,9 @@ class TradeTrailsCompanion extends UpdateCompanion<TradeTrailsData> {
         termsChangedPremiumHigh.value,
       );
     }
+    if (bondNeverLocked.present) {
+      map['bond_never_locked'] = Variable<int>(bondNeverLocked.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -4240,6 +4284,7 @@ class TradeTrailsCompanion extends UpdateCompanion<TradeTrailsData> {
           ..write('termsChangedAt: $termsChangedAt, ')
           ..write('termsChangedPremiumLow: $termsChangedPremiumLow, ')
           ..write('termsChangedPremiumHigh: $termsChangedPremiumHigh, ')
+          ..write('bondNeverLocked: $bondNeverLocked, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -7953,6 +7998,10 @@ class DatabaseAtV12 extends GeneratedDatabase {
     'CREATE TRIGGER IF NOT EXISTS trade_trails_terms_trace BEFORE UPDATE ON trade_trails WHEN(OLD.terms_changed_at IS NOT NULL AND NEW.terms_changed_at IS NOT OLD.terms_changed_at)OR(OLD.terms_changed_at IS NULL AND NEW.terms_changed_at IS NOT NULL AND NEW.terms_changed_at IS NOT NEW.read_at)OR(OLD.terms_changed_premium_low IS NOT NULL AND(NEW.terms_changed_premium_low IS NULL OR NEW.terms_changed_premium_low > OLD.terms_changed_premium_low))OR(OLD.terms_changed_premium_high IS NOT NULL AND(NEW.terms_changed_premium_high IS NULL OR NEW.terms_changed_premium_high < OLD.terms_changed_premium_high))BEGIN SELECT RAISE (ABORT, \'the trace of terms shown otherwise is kept\');END',
     'trade_trails_terms_trace',
   );
+  late final Trigger tradeTrailsBondNeverLocked = Trigger(
+    'CREATE TRIGGER IF NOT EXISTS trade_trails_bond_never_locked BEFORE UPDATE ON trade_trails WHEN(OLD.bond_never_locked IS NOT NULL AND NEW.bond_never_locked IS NOT OLD.bond_never_locked)OR(OLD.bond_never_locked IS NULL AND NEW.bond_never_locked IS NOT NULL AND OLD.position IN (\'publicAgain\', \'notAvailable\'))BEGIN SELECT RAISE (ABORT, \'whether the bond never locked is set once\');END',
+    'trade_trails_bond_never_locked',
+  );
   late final Index robotBindingsNetwork = Index(
     'robot_bindings_network',
     'CREATE UNIQUE INDEX IF NOT EXISTS robot_bindings_network ON robot_bindings (key_fingerprint, robot_index, network)',
@@ -8045,6 +8094,7 @@ class DatabaseAtV12 extends GeneratedDatabase {
     tradeTrailsClosed,
     tradeTrailsForward,
     tradeTrailsTermsTrace,
+    tradeTrailsBondNeverLocked,
     robotBindingsNetwork,
     tradesNeverDeleted,
     tradesSetOnce,
@@ -8386,6 +8436,13 @@ class DatabaseAtV12 extends GeneratedDatabase {
       on: TableUpdateQuery.onTableName(
         'trade_trails',
         limitUpdateKind: UpdateKind.insert,
+      ),
+      result: [],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'trade_trails',
+        limitUpdateKind: UpdateKind.update,
       ),
       result: [],
     ),

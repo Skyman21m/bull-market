@@ -17,7 +17,6 @@ import 'package:p2p/src/domain/repositories/trade_record_repository.dart';
 import 'package:p2p/src/domain/repositories/trade_trail_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/trade/trade_edges.dart' show TradePosition;
-import 'package:p2p/src/domain/trade_record.dart';
 import 'package:p2p/src/presentation/coordinator_text.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
@@ -169,10 +168,16 @@ void main() {
               _net,
             );
             await tester.runAsync(() async {
-              await locator<GarageKeyRepository>().import(_net, tradeKey);
-              await locator<RobotBindingRepository>().recordGeneratedKey(
-                _net,
-                fingerprint,
+              expect(
+                await locator<GarageKeyRepository>().import(_net, tradeKey),
+                isA<Ok>(),
+              );
+              expect(
+                await locator<RobotBindingRepository>().recordGeneratedKey(
+                  _net,
+                  fingerprint,
+                ),
+                isA<Ok>(),
               );
               // Two orders traded before, of other robots: the « Last order #N » lines show two orders, the history's link the others.
               for (final index in const [20, 21]) {
