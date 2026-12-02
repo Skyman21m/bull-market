@@ -52,7 +52,7 @@ final class RobotReadingNote extends RobotCoordinatorState {
   const RobotReadingNote();
 }
 
-/// A coordinator the note of the words names for a robot in conflict (#345): its alias as the note's tag gives it, and the coordinator of that alias as the federation list of the app gives it, when it has it.
+/// A coordinator the note of the words names for a robot in conflict (#345): its alias as the note's tag gives it, and the coordinator of that alias as the federation list of the app gives it, only when the list gives it the very identity of the tag (security review of PR 350, R2): otherwise the alias alone, without an image.
 final class RobotNamedCoordinator {
   final String alias;
   final Coordinator? listed;

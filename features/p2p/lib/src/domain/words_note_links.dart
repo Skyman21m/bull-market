@@ -17,7 +17,7 @@ abstract final class WordsNoteLinks {
   /// What the links read that name one robot say of it, for a robot of [network] bound to [bound] (or to none): the rule of « What a link does on a device » (design note § 4), in its order.
   ///
   /// - A bound robot keeps its binding: [RobotLinkBound], with whether a link of the binding's identity produced it, whether that binding was set aside by a `RobotUnknown`, whether such a link says in progress, whether the robot was seen without an active order, and whether a link names another identity.
-  /// - Two handles: [RobotLinksInConflict], with the aliases their tags give.
+  /// - Two handles: [RobotLinksInConflict], with the aliases their tags give, each with its coordinator of the list when the list gives it the very identity of a tag.
   /// - One handle without a valid tag in a note that gave it, or with two tags (a handle two notes give two identities names nobody): [RobotLinkWithoutIdentity].
   /// - An alias the embedded list does not have, or without an onion address on the link's network: [RobotLinkCoordinatorGone], with whether a link says in progress.
   /// - An alias the list gives an identity of another full hash: [RobotLinkCoordinatorChanged], with whether a link says in progress.
@@ -46,14 +46,28 @@ abstract final class WordsNoteLinks {
       );
     }
     if ({for (final link in links) link.link.handle}.length > 1) {
-      // The aliases the panel names (#345), once each, in the order of the handles; the rule itself does not change.
+      // The coordinators the panel names (#345), once per alias, in the order of the handles, each with the coordinator of the list only when the list gives that alias the very identity of a tag, by its full hash, on the robot's network (security review of PR 350, R2); the rule itself does not change.
       final ordered = [...links]
         ..sort((a, b) => a.link.handle.compareTo(b.link.handle));
+      final tagsByAlias = <String, List<WordsNoteCoordinator>>{};
+      for (final link in ordered) {
+        if (link.coordinator case final tag?) {
+          tagsByAlias.putIfAbsent(tag.alias, () => []).add(tag);
+        }
+      }
       return RobotLinksInConflict([
-        ...{
-          for (final link in ordered)
-            if (link.coordinator case final tag?) tag.alias,
-        },
+        for (final MapEntry(key: alias, value: tags) in tagsByAlias.entries)
+          RobotNamedIdentity(alias, switch (federation.byAlias(alias)) {
+            final listed?
+                when switch (CoordinatorIdentity.of(listed, network)) {
+                  final identity? => tags.any(
+                    (tag) => tagOf(identity)?.hash == tag.hash,
+                  ),
+                  null => false,
+                } =>
+              listed,
+            _ => null,
+          }),
       ]);
     }
     final tags = {for (final link in links) link.coordinator};

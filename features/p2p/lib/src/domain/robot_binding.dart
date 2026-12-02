@@ -295,25 +295,47 @@ final class RobotWithoutLink extends RobotNoteLinks {
 
 /// The links of an unbound robot name it with two handles: no binding, and no read of the app's own accord.
 final class RobotLinksInConflict extends RobotNoteLinks {
-  /// The aliases the links' identity tags give, once each, in the order of their handles (#345: the panel names them, from the note alone); a handle without a valid tag gives none.
-  final List<String> aliases;
+  /// The coordinators the links' identity tags name, once per alias, in the order of their handles (#345: the panel names them, from the note alone); a handle without a valid tag names none.
+  final List<RobotNamedIdentity> named;
 
-  const RobotLinksInConflict(this.aliases);
+  const RobotLinksInConflict(this.named);
+
+  /// The aliases of [named], in their order.
+  List<String> get aliases => [for (final each in named) each.alias];
 
   @override
   bool operator ==(Object other) {
-    if (other is! RobotLinksInConflict ||
-        other.aliases.length != aliases.length) {
+    if (other is! RobotLinksInConflict || other.named.length != named.length) {
       return false;
     }
-    for (var i = 0; i < aliases.length; i++) {
-      if (other.aliases[i] != aliases[i]) return false;
+    for (var i = 0; i < named.length; i++) {
+      if (other.named[i] != named[i]) return false;
     }
     return true;
   }
 
   @override
-  int get hashCode => Object.hashAll(aliases);
+  int get hashCode => Object.hashAll(named);
+}
+
+/// A coordinator a tag of the note of the words names, for a robot in conflict (#345): the alias the tag gives, and the coordinator of the embedded list only when the list gives that alias, on the robot's network, the very identity of the tag, compared by its full SHA-256 (security review of PR 350, R2); an alias the list does not have, or whose identity there is another one (changed, or written wrong), has none, and is shown as the note gives it.
+final class RobotNamedIdentity {
+  final String alias;
+  final Coordinator? verified;
+
+  const RobotNamedIdentity(this.alias, this.verified);
+
+  @override
+  bool operator ==(Object other) =>
+      other is RobotNamedIdentity &&
+      other.alias == alias &&
+      other.verified?.shortAlias == verified?.shortAlias;
+
+  @override
+  int get hashCode => Object.hash(alias, verified?.shortAlias);
+
+  @override
+  String toString() => 'RobotNamedIdentity($alias, ${verified != null})';
 }
 
 /// The handle of the link of an unbound robot has no valid identity tag in a note that gave it, or two notes gave it two identities, so that it names nobody: no binding, and the robot is never looked up elsewhere.

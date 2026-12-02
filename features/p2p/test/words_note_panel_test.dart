@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:p2p/generated/l10n/p2p_localizations.dart';
 import 'package:p2p/src/data/p2p_database.dart';
 import 'package:p2p/src/domain/network_garage_key.dart';
+import 'package:p2p/src/domain/p2p_failure.dart';
 import 'package:p2p/src/domain/repositories/words_note_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/usecases/acknowledge_garage_key_history_usecase.dart';
@@ -21,6 +22,8 @@ import 'package:p2p/src/domain/words_note_links.dart';
 import 'package:p2p/src/presentation/coordinator_details_cubit.dart';
 import 'package:p2p/src/presentation/robot_coordinator_cubit.dart';
 import 'package:p2p/src/ui/garage/robot_coordinator_panel.dart';
+import 'package:p2p/src/ui/widgets/amount_row.dart';
+import 'package:p2p/src/ui/widgets/coordinator_avatar.dart';
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart';
 
@@ -342,6 +345,159 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  group('the review of PR 350 (#345): titles, tones, identities', () {
+    final lake = identityOf('lake');
+    // lake under another onion address than the list's: a coordinator that changed since.
+    final otherLake = CoordinatorIdentity(
+      network: network,
+      alias: 'lake',
+      onion: 'http://${'a' * 56}.onion',
+      nodeKeys: lake.nodeKeys,
+      nostrKey: lake.nostrKey,
+    );
+
+    /// The tone of the alert's bold line: its colour, as the order page's alert draws it.
+    AmountRowTone toneOf(WidgetTester tester) => tester
+        .widget<AmountRow>(
+          find.descendant(
+            of: find.byKey(RobotCoordinatorPanel.noteAlert),
+            matching: find.byType(AmountRow),
+          ),
+        )
+        .tone;
+
+    void expectSingularTitle(WidgetTester tester) {
+      expect(find.text(l10n(tester).p2pRobotCoordinatorTitle), findsOneWidget);
+      expect(find.text(l10n(tester).p2pRobotCoordinatorsTitle), findsNothing);
+    }
+
+    testWidgets(
+      'a conflict whose tags name one alias only (a handle without a tag): the line of a robot bound elsewhere, the singular title',
+      (tester) async {
+        await book(tester, [
+          linkRead(1, tagOf(identityOf('temple'))),
+          linkRead(1, null, handle: '0123456789abcdef'),
+        ]);
+        await real(tester, () => phone.bindings.linksRead(network));
+        await showPanel(tester, 1);
+        expectSingularTitle(tester);
+        expect(find.text(l10n(tester).p2pRobotBoundElsewhere), findsOneWidget);
+        expect(find.text('Temple of Sats'), findsNothing);
+        expect(coordinators.requests, isEmpty);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'a conflict whose tag gives the alias of a listed coordinator with another identity: that alias as the note gives it, without an image (security review, R2)',
+      (tester) async {
+        await book(tester, [
+          linkRead(1, WordsNoteCoordinator(alias: 'temple', hash: 'cd' * 32)),
+          linkRead(1, tagOf(identityOf('lake'))),
+        ]);
+        await real(tester, () => phone.bindings.linksRead(network));
+        await showPanel(tester, 1);
+        expect(find.text(l10n(tester).p2pRobotCoordinatorsTitle), findsOneWidget);
+        expect(find.text('Temple of Sats'), findsNothing);
+        expect(find.text('temple'), findsOneWidget);
+        expect(find.text(coordinator('lake').longAlias), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(RobotCoordinatorPanel),
+            matching: find.byType(CoordinatorAvatar),
+          ),
+          findsOneWidget,
+          reason: 'lake only',
+        );
+        expect(coordinators.requests, isEmpty);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    for (final (name, seenClosed, tone, title) in [
+      (
+        'a trade in progress: red, « Trade in progress at … » and « Details of … »',
+        false,
+        AmountRowTone.alert,
+        true,
+      ),
+      (
+        'seen without an active order since: orange, « Address or keys changed »',
+        true,
+        AmountRowTone.warning,
+        false,
+      ),
+    ]) {
+      testWidgets(
+        'a binding bound again from the note, whose coordinator changed afterwards, $name (review, C3)',
+        (tester) async {
+          final tag = tagOf(otherLake);
+          await book(tester, [linkRead(4, tag, open: true)]);
+          await real(tester, () async {
+            // Bound again from the link, as the pass did under an earlier list that gave lake this identity.
+            expect(
+              await phone.notes.restoreBinding(
+                robotAt(4).slot,
+                otherLake,
+                tag,
+                at: now,
+              ),
+              isA<Ok<bool, P2pFailure>>().having((ok) => ok.value, 'written', isTrue),
+            );
+            if (seenClosed) {
+              await phone.notes.recordSeenClosed(robotAt(4).slot, tag, at: now);
+            }
+          });
+          await showPanel(tester, 4);
+          final name = coordinator('lake').longAlias;
+          expectSingularTitle(tester);
+          expect(toneOf(tester), tone);
+          expect(
+            find.text(l10n(tester).p2pRobotChangedInProgressTitle(name)),
+            title ? findsOneWidget : findsNothing,
+          );
+          expect(
+            find.text(l10n(tester).p2pRobotChangedTitle),
+            title ? findsNothing : findsOneWidget,
+          );
+          expect(
+            find.text(l10n(tester).p2pRobotHostDetails(name)),
+            title ? findsOneWidget : findsNothing,
+          );
+          expect(coordinators.requests, isEmpty);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
+
+    testWidgets(
+      'a binding made on this device, whose coordinator changed, that a link read says open: orange, the note never decides (security review, C1)',
+      (tester) async {
+        await book(tester, const []);
+        await real(tester, () async {
+          await phone.reserve(robotAt(4), otherLake);
+          await phone.recordLinks([
+            linkRead(4, tagOf(otherLake), open: true),
+          ]);
+        });
+        await showPanel(tester, 4);
+        expectSingularTitle(tester);
+        expect(toneOf(tester), AmountRowTone.warning);
+        expect(find.text(l10n(tester).p2pRobotChangedTitle), findsOneWidget);
+        expect(
+          find.text(
+            l10n(
+              tester,
+            ).p2pRobotChangedInProgressTitle(coordinator('lake').longAlias),
+          ),
+          findsNothing,
+        );
+        expect(coordinators.requests, isEmpty);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  });
 
   group(
     '320 points, text ×3: nothing overflows, every word on the screen (#345)',

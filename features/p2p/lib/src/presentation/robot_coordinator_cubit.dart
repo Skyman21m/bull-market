@@ -60,7 +60,7 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   /// How long the panel says « Reading your robots' backup… » for one reading at most: the wait of a new trade for it.
   final Duration _noteReadingWait;
 
-  /// The reading the panel last waited for, and whether that wait is over (the reading got as far as a new trade waits for, or [_noteReadingWait] passed): once over, the panel shows where the robot stands, even while that reading still runs.
+  /// The reading the panel last waited for (an empty future for a wait that began with a binding still to be written), and whether that wait is over ([_noteReadingWait] passed): once over, the panel shows where the robot stands, even while that reading or the pass of its links still runs. A new reading starts a new wait in the same panel; each panel, each robot shown, has its own.
   Future<void>? _readingWaited;
   bool _readingOver = false;
   Timer? _readingTimer;
@@ -257,16 +257,18 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
             emit(RobotCoordinatorChanged(alias, null, inProgress: open));
           case RobotLinkOnOtherNetwork(:final network):
             emit(RobotOnOtherNetwork(network));
-          case RobotLinksInConflict(:final aliases) when aliases.length > 1:
-            final hosts = _listHosts.execute(_key.network);
+          case RobotLinksInConflict(:final named) when named.length > 1:
             emit(
               RobotNamedAtSeveral([
-                for (final alias in aliases)
-                  RobotNamedCoordinator(alias, hosts.listed(alias)),
+                for (final each in named)
+                  RobotNamedCoordinator(each.alias, each.verified),
               ]),
             );
           // Nothing on the device places the robot while the note is read: no « Select Host » until it got as far as a new trade waits for, 40 s at most. Never over a first contact that just failed, whose request may have left: the panel says what it got.
           case RobotWithoutLink() when attempt == null && _readsNote():
+            emit(const RobotReadingNote());
+          // A binding the pass of the links is about to write again: still the backup being read, not a robot bound elsewhere (#345, review of PR 350, R1).
+          case RobotLinkToBind() when attempt == null && _awaitsBinding():
             emit(const RobotReadingNote());
           case final links:
             emit(
@@ -334,29 +336,50 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
     if (reading == null) return false;
     if (!identical(reading, _readingWaited)) {
       _readingWaited = reading;
-      _readingOver = false;
-      _readingTimer?.cancel();
-      void over() {
-        if (!identical(_readingWaited, reading) || _readingOver) return;
-        _readingOver = true;
-        _readingTimer?.cancel();
-        if (isClosed || state is! RobotReadingNote) return;
-        if (_working) {
-          _passMissed = true;
-        } else {
-          unawaited(_settle());
-        }
-      }
-
-      _readingTimer = Timer(_noteReadingWait, over);
-      unawaited(reading.then((_) => over(), onError: (Object _) => over()));
+      _startReadingWait();
+      // Its end reads where the robot stands again; only the timer ends the wait, so that a binding the reading's links still have to write keeps the line (#345, review of PR 350, R1).
+      unawaited(
+        reading.then(
+          (_) => _afterReadingWait(),
+          onError: (Object _) => _afterReadingWait(),
+        ),
+      );
     }
     return !_readingOver;
   }
 
-  /// Whether the note of the words says the trade of the robot, bound, is in progress at the coordinator of its binding, and this device has not seen it without an active order (#345).
+  /// Whether a link of the note of the words, read, is about to bind the robot again (`RobotLinkToBind`, written by the pass of `WordsNoteBindings` that follows a reading) and the panel still waits for it (#345, review of PR 350, R1): « Reading your robots' backup… » stays rather than the line of a robot bound elsewhere, which would be wrong for that moment, within the wait already running, or a new one of [_noteReadingWait] when none ran; after it, the line of a robot bound elsewhere.
+  bool _awaitsBinding() {
+    if (_readingWaited == null) {
+      _readingWaited = Future<void>.value();
+      _startReadingWait();
+    }
+    return !_readingOver;
+  }
+
+  /// Starts the wait of [_noteReadingWait], after which the panel shows where the robot stands, even while the reading or the pass still runs.
+  void _startReadingWait() {
+    _readingOver = false;
+    _readingTimer?.cancel();
+    _readingTimer = Timer(_noteReadingWait, () {
+      _readingOver = true;
+      _afterReadingWait();
+    });
+  }
+
+  /// Reads where the robot stands again when the panel says « Reading your robots' backup… »: a busy panel does it once done.
+  void _afterReadingWait() {
+    if (isClosed || state is! RobotReadingNote) return;
+    if (_working) {
+      _passMissed = true;
+    } else {
+      unawaited(_settle());
+    }
+  }
+
+  /// Whether the note of the words says the trade of the robot, bound again from that note, is in progress at the coordinator of its binding, and this device has not seen it without an active order (#345). A binding made on this device is judged by its own records, never by the note, which this device also reads and whose mark is never cleared (security review of PR 350, C1): orange.
   bool get _noteSaysInProgress => switch (_boundLinks) {
-    final links? => links.open && !links.seenClosed,
+    final links? => links.restored && links.open && !links.seenClosed,
     null => false,
   };
 

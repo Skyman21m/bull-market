@@ -17,9 +17,12 @@ import 'package:p2p/src/domain/repositories/trade_record_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/presentation/garage_cubit.dart';
 import 'package:p2p/src/presentation/garage_state.dart';
+import 'package:p2p/src/presentation/robot_coordinator_cubit.dart';
 import 'package:p2p/src/ui/coordinator_details_dialog.dart';
 import 'package:p2p/src/ui/garage/garage_profile.dart';
 import 'package:p2p/src/ui/garage/robot_coordinator_panel.dart';
+import 'package:p2p/src/ui/widgets/amount_row.dart';
+import 'package:p2p/src/ui/widgets/coordinator_avatar.dart';
 import 'package:p2p/testing.dart';
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart';
@@ -303,6 +306,28 @@ final class _Scene {
 
   Finder get toggle => find.byKey(RobotCoordinatorPanel.noteAlertToggle);
 
+  /// The tone of the alert's bold line: orange (`warning`) or red (`alert`), as the order page's alert draws it.
+  AmountRowTone get tone => tester
+      .widget<AmountRow>(
+        find.descendant(
+          of: find.byKey(RobotCoordinatorPanel.noteAlert),
+          matching: find.byType(AmountRow),
+        ),
+      )
+      .tone;
+
+  /// The panel's title in the singular: one coordinator.
+  void expectSingularTitle() {
+    expect(find.text(l10n.p2pRobotCoordinatorTitle), findsOneWidget);
+    expect(find.text(l10n.p2pRobotCoordinatorsTitle), findsNothing);
+  }
+
+  /// [text] inside the robot's panel.
+  Finder inPanel(String text) => find.descendant(
+    of: find.byType(RobotCoordinatorPanel),
+    matching: find.text(text),
+  );
+
   /// The alert's explanation [detail], folded then opened by « Show details », said folded then open to a screen reader, as on the order page (#270).
   Future<void> openDetail(String detail) async {
     expect(find.text(detail), findsNothing);
@@ -378,13 +403,28 @@ void main() {
           expect(find.text(l10n.p2pRobotSelectHost), findsNothing);
           expect(find.text(l10n.p2pRobotNoCoordinator), findsNothing);
           expect(scene.received(), isEmpty);
-          var waited = 0;
-          while (waited < 40 &&
+          // Frame by frame, from the reading line to the coordinator: nothing else in between, in particular never the line of a robot bound elsewhere while its binding is being written (review of PR 350, R1).
+          var frames = 0;
+          while (frames < 800 &&
               find.text(l10n.p2pRobotActiveOrder('4242')).evaluate().isEmpty) {
-            await scene.pumpFor(const Duration(seconds: 1));
-            waited++;
+            await tester.pump(const Duration(milliseconds: 50));
+            frames++;
+            final reading = find.text(l10n.p2pRobotReadingBackup).evaluate();
+            final coordinator = scene.inPanel('Temple of Sats').evaluate();
+            expect(
+              reading.isNotEmpty || coordinator.isNotEmpty,
+              isTrue,
+              reason: 'frame $frames: neither the reading line nor the coordinator',
+            );
+            for (final other in [
+              l10n.p2pRobotBoundElsewhere,
+              l10n.p2pRobotNoCoordinator,
+              l10n.p2pRobotSelectHost,
+            ]) {
+              expect(find.text(other), findsNothing, reason: 'frame $frames');
+            }
           }
-          expect(waited, lessThan(20));
+          expect(frames, lessThan(400));
           expect(find.text(l10n.p2pRobotReadingBackup), findsNothing);
           expect(find.text('Temple of Sats'), findsWidgets);
           expect(scene.robots.firstContacts, isEmpty);
@@ -449,6 +489,43 @@ void main() {
         },
       );
     });
+    group('« Select Host » after the panel\'s wait, in $lang', () {
+      testWidgets(
+        'the note, read after the 40 s of the panel, places the robot at temple: a put asked of lake meanwhile sends nothing there (security review of PR 350, R5)',
+        (tester) async {
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            coordinators: () => [_tagOf('temple')],
+            links: () => [WordsNoteLink.internal(0, 0, _tagOf('temple'))],
+            relaysAfter: const Duration(seconds: 70),
+            known: [
+              (0, 'temple', {'last_order_id': 1717}),
+            ],
+          );
+          final l10n = scene.l10n;
+          var waited = 0;
+          while (waited < 60 &&
+              find.text(l10n.p2pRobotSelectHost).evaluate().isEmpty) {
+            await scene.pumpFor(const Duration(seconds: 1));
+            waited++;
+          }
+          expect(find.text(l10n.p2pRobotSelectHost), findsOneWidget);
+          expect(await scene.bindings(), isEmpty, reason: 'still read');
+          // « Select Host », lake, « Continue »: the put waits for the note, then sends nothing to lake.
+          final panel = BlocProvider.of<RobotCoordinatorCubit>(
+            tester.element(find.byType(RobotCoordinatorPanel)),
+          );
+          unawaited(panel.putOn(_coordinator('lake')));
+          await scene.pumpFor(const Duration(seconds: 45));
+          expect(await scene.bindings(), [(0, 'temple')]);
+          expect(scene.received().keys, isNot(contains('lake')));
+          expect(scene.robots.firstContacts, isEmpty);
+          await scene.close();
+        },
+      );
+    });
+
 
     group('a robot the note places at two coordinators, in $lang', () {
       testWidgets(
@@ -516,6 +593,14 @@ void main() {
           expect(find.text(l10n.p2pRobotCoordinatorsTitle), findsOneWidget);
           expect(find.text('Temple of Sats'), findsOneWidget);
           expect(find.text('gone'), findsOneWidget);
+          expect(
+            find.descendant(
+              of: find.byType(RobotCoordinatorPanel),
+              matching: find.byType(CoordinatorAvatar),
+            ),
+            findsOneWidget,
+            reason: 'temple only: gone has no image',
+          );
           expect(scene.received(), isEmpty);
           await scene.close();
         },
@@ -536,6 +621,8 @@ void main() {
           await scene.pumpFor(const Duration(seconds: 2));
           expect(find.text(l10n.p2pRobotChangedTitle), findsOneWidget);
           expect(find.text(l10n.p2pRobotNothingSentLine), findsOneWidget);
+          expect(scene.tone, AmountRowTone.warning);
+          scene.expectSingularTitle();
           expect(find.text(_coordinator('lake').longAlias), findsOneWidget);
           expect(
             find.text(l10n.p2pRobotHostDetails(_coordinator('lake').longAlias)),
@@ -570,6 +657,8 @@ void main() {
           );
           expect(find.text(l10n.p2pRobotChangedInProgressLine), findsOneWidget);
           expect(find.text(l10n.p2pRobotChangedTitle), findsNothing);
+          expect(scene.tone, AmountRowTone.alert);
+          scene.expectSingularTitle();
           expect(find.text(l10n.p2pCommonRetry), findsNothing);
           await scene.openDetail(l10n.p2pRobotChangedInProgressDetail(name));
           final details = find.byKey(
@@ -580,6 +669,21 @@ void main() {
           await tester.tap(details);
           await scene.pumpFor(const Duration(seconds: 1));
           expect(find.byType(CoordinatorDetailsDialog), findsOneWidget);
+          // The dialog of that very coordinator.
+          expect(
+            find.descendant(
+              of: find.byType(CoordinatorDetailsDialog),
+              matching: find.text(name),
+            ),
+            findsWidgets,
+          );
+          expect(
+            find.descendant(
+              of: find.byType(CoordinatorDetailsDialog),
+              matching: find.text('Temple of Sats'),
+            ),
+            findsNothing,
+          );
           expect(scene.received(), isEmpty);
           await scene.close();
         },
@@ -602,6 +706,8 @@ void main() {
             await scene.pumpFor(const Duration(seconds: 3));
             expect(find.text(l10n.p2pRobotUnknownTitle), findsOneWidget);
             expect(find.text(l10n.p2pRobotUnknownLine), findsOneWidget);
+          expect(scene.tone, AmountRowTone.warning);
+          scene.expectSingularTitle();
             expect(find.text('Temple of Sats'), findsWidgets);
             expect(find.text(l10n.p2pCommonRetry), findsNothing);
             expect(
@@ -630,10 +736,9 @@ void main() {
             final l10n = scene.l10n;
             await scene.pumpFor(const Duration(seconds: 3));
             expect(find.text(l10n.p2pRobotUnknownTitle), findsOneWidget);
-            expect(
-              find.text(l10n.p2pRobotUnknownInProgressLine),
-              findsOneWidget,
-            );
+            expect(find.text(l10n.p2pRobotUnknownInProgressLine), findsOneWidget);
+          expect(scene.tone, AmountRowTone.alert);
+          scene.expectSingularTitle();
             expect(
               find.text(l10n.p2pRobotHostDetails('Temple of Sats')),
               findsNothing,
@@ -647,7 +752,11 @@ void main() {
             final retry = find.text(l10n.p2pCommonRetry);
             await tester.ensureVisible(retry);
             await tester.tap(retry);
-            await scene.pumpFor(const Duration(seconds: 2));
+          // While it reads: « Looking for orders! », never « Building your robot! ».
+          await tester.pump();
+          expect(find.text(l10n.p2pRobotLookingForOrders), findsOneWidget);
+          expect(find.text(l10n.p2pGarageBuildingRobot), findsNothing);
+          await scene.pumpFor(const Duration(seconds: 2));
             expect(scene.received(), {'temple': 2});
             expect(find.text(l10n.p2pRobotUnknownTitle), findsOneWidget);
             expect(find.text(l10n.p2pGarageBuildingRobot), findsNothing);
