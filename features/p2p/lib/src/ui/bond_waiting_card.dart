@@ -15,7 +15,7 @@ import 'widgets/word_fit_text.dart';
 ///
 /// Its title is the taker's bond (« Taker bond », the reference's words): the amount of the bond is not on the device, which keeps no invoice and reads none for the card, and the trade screen itself shows it only once its first read comes. On its right, the time left, counted and written as the trade screen's « Order » tab counts it down, from the deadline the trade's stored trail holds. Under them, « Active order #N · {coordinator} », and a chevron; a tap opens the trade ([onOpen]), as « Order » opens it.
 /// The tab gives it at most half the room under its entries: with a large text on a small phone, its content scrolls inside its frame.
-/// It shows the trade whose bond waits ([ActiveTradesListed.bondWaiting]) and goes, nothing asked of any coordinator, once the countdown reaches zero, or once the trade's records say the bond is no longer waited for (a read of the trade screen stored: the bond locked, the order gone); nothing at all when no trade waits.
+/// It shows the trade whose bond waits ([ActiveTradesListed.bondWaiting]) and goes, nothing asked of any coordinator, once its countdown would read zero (under a second left, `ActiveTrade.takerBondLeftAt`), or once the trade's records say the bond is no longer waited for (a read of the trade screen stored: the bond locked, the order gone); nothing at all when no trade waits.
 class BondWaitingCard extends StatefulWidget {
   final ActiveTradesListed activeTrades;
   final DateTime Function() now;
@@ -24,7 +24,7 @@ class BondWaitingCard extends StatefulWidget {
   /// The card, when it is shown.
   static const cardKey = ValueKey('p2p-bond-waiting-card');
 
-  /// The size of the timer before the title, which the line under it is indented by.
+  /// The size of the timer before the title; the lines under the title start where the title does.
   static const _iconSize = 20.0;
 
   const BondWaitingCard({
