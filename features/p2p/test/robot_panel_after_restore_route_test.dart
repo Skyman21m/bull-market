@@ -48,8 +48,11 @@ final class _Coordinators implements CoordinatorTransport {
   FakeRobotCoordinators? robots;
   final FakeTransport rest = FakeTransport(network: _net);
 
-  /// Every robot request, in order: the coordinator's onion host and the robot.
+    /// Every robot request, in order: the coordinator's onion host and the robot.
   final List<(String, RobotSessionKey)> robotRequests = [];
+
+  /// When set, every robot request waits for it before it is answered.
+  Completer<void>? hold;
 
   @override
   Future<Result<CoordinatorResponse, CoordinatorTransportFailure>> send(
@@ -57,7 +60,8 @@ final class _Coordinators implements CoordinatorTransport {
   ) async {
     final robot = request.robot;
     if (robot == null) return rest.send(request);
-    robotRequests.add((request.url.host, robot));
+        robotRequests.add((request.url.host, robot));
+    if (hold case final hold?) await hold.future;
     final known = robots;
     if (known == null) return Ok(_unknown());
     try {
@@ -754,11 +758,15 @@ void main() {
             expect(scene.received(), {'temple': 1});
             final retry = find.text(l10n.p2pCommonRetry);
             await tester.ensureVisible(retry);
-            await tester.tap(retry);
-            // While it reads: « Looking for orders! », never « Building your robot! ».
-            await tester.pump();
-            expect(find.text(l10n.p2pRobotLookingForOrders), findsOneWidget);
-            expect(find.text(l10n.p2pGarageBuildingRobot), findsNothing);
+            // The coordinator's answer held, so that the panel is seen while it reads: « Looking for orders! », never « Building your robot! ».
+          final held = Completer<void>();
+          scene.transport.hold = held;
+          await tester.tap(retry);
+          await scene.pumpFor(const Duration(milliseconds: 500));
+          expect(find.text(l10n.p2pRobotLookingForOrders), findsOneWidget);
+          expect(find.text(l10n.p2pGarageBuildingRobot), findsNothing);
+          scene.transport.hold = null;
+          held.complete();
             await scene.pumpFor(const Duration(seconds: 2));
             expect(scene.received(), {'temple': 2});
             expect(find.text(l10n.p2pRobotUnknownTitle), findsOneWidget);

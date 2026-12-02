@@ -305,7 +305,8 @@ final class RobotLinksInConflict extends RobotNoteLinks {
 
   @override
   bool operator ==(Object other) {
-    if (other is! RobotLinksInConflict || other.coordinators.length != coordinators.length) {
+    if (other is! RobotLinksInConflict ||
+        other.coordinators.length != coordinators.length) {
       return false;
     }
     for (var i = 0; i < coordinators.length; i++) {
