@@ -61,7 +61,7 @@ final class RobotWithoutCoordinator extends RobotCoordinatorState {
   /// Why the acknowledgement the user just gave could not be recorded, when it could not: nothing was recorded or sent, and « Select Host » asks it again.
   final P2pFailure? acknowledgementFailure;
 
-  /// Whether a link of the note of the words read names the robot without binding it (#81, design note § 4: a conflict, a handle without a valid identity, or a binding still to be written): the robot lives on a coordinator already, so « Select Host » stays disabled and it is sent nowhere from here.
+  /// Whether a link of the note of the words read names the robot without binding it (#81, design note § 4: a conflict, a handle without a valid identity, or a binding still to be written): the robot lives on a coordinator already, so the panel says so with the text of a robot bound elsewhere, offers no « Select Host », and it is sent nowhere from here.
   final bool namedByNote;
 
   const RobotWithoutCoordinator({

@@ -16,7 +16,7 @@ import 'fetch_robot_usecase.dart';
 /// It runs only on the user's explicit request: a robot is an account on a third-party server, which this client cannot delete.
 /// Both networks are accepted: the robot's network is that of its key's slot, which follows the wallet's (owner's decision of 2026-11-12); nothing here moves money.
 ///
-/// A robot bound again from a note of the words (#81, design note § 4) never gets a first contact: its binding names the coordinator another installation sent it to, so a `RobotUnknown` there is recorded (the binding set aside) and answered as it is, and the robot is created nowhere; « Retry » on it reads it back again, at the user's request, from that coordinator only.
+/// A robot without a binding that a link of the note of the words names is sent nothing ([RobotBoundToAnotherCoordinatorFailure]), and a robot bound again from a note (#81, design note § 4) never gets a first contact: its binding names the coordinator another installation sent it to, so a `RobotUnknown` there is recorded (the binding set aside) and answered as it is, and the robot is created nowhere; « Retry » on it reads it back again, at the user's request, from that coordinator only.
 final class PutRobotOnCoordinatorUsecase {
   final FetchRobotUsecase _fetch;
   final RobotBindingRepository _bindings;
@@ -114,6 +114,16 @@ final class PutRobotOnCoordinatorUsecase {
         // Bound again from a note: the coordinator another installation sent it to does not know it, and it is created nowhere.
         if (links != null && links.restored) {
           return const Ok(Err(RobotUnknown()));
+        }
+      } else if (_notes case final notes?) {
+        // A robot without a binding that a link of the note of the words names lives on a coordinator already, from another installation (#81): it is sent nowhere from here, whatever the link says (the Garage keeps « Select Host » disabled for it, and no new trade takes it).
+        switch (await notes.linksNaming(robot.slot)) {
+          case Ok(value: [_, ...]):
+            return const Err(RobotBoundToAnotherCoordinatorFailure());
+          case Ok():
+            break;
+          case Err(:final failure):
+            return Err(failure);
         }
       }
       return await _firstContact(requests, robot, coordinator);

@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:bull_logger/bull_logger.dart';
+import 'package:meta/meta.dart';
 import 'package:primitives/primitives.dart';
-import 'package:robosats/robosats.dart'
-    show Federation, RobosatsNetwork;
+import 'package:robosats/robosats.dart' show Federation, RobosatsNetwork;
 
 import 'garage_key_fingerprint.dart';
 import 'garage_keyring.dart';
@@ -12,10 +12,10 @@ import 'p2p_failure.dart';
 import 'repositories/trade_record_repository.dart' show NoteBinding;
 import 'repositories/words_note_repository.dart';
 import 'robot_binding.dart';
-import 'words_note_links.dart';
 import 'robot_request_limiter.dart';
 import 'usecases/read_robot_on_coordinator_usecase.dart';
 import 'usecases/release_robot_usecase.dart';
+import 'words_note_links.dart';
 
 /// The shortest wait before each background read of a robot bound again from a note and marked in progress (#81, design note § 4): the reads never leave together, and never at the moment the note was read.
 const wordsNoteRobotReadGap = Duration(seconds: 20);
@@ -72,7 +72,7 @@ final class WordsNoteBindings {
   /// The robots read in the background in this run, or waiting for it.
   final Set<RobotSlot> _scheduled = {};
   final List<RobotSlot> _queue = [];
-  bool _reading = false;
+  Future<void>? _reading;
 
   WordsNoteBindings({
     required this._notes,
@@ -233,21 +233,22 @@ final class WordsNoteBindings {
     for (final robot in robots) {
       if (_scheduled.add(robot)) _queue.add(robot);
     }
-    if (_reading || _queue.isEmpty) return;
-    _reading = true;
-    unawaited(
-      _readQueue()
-          .then(
-            (_) {},
-            onError: (Object error, StackTrace trace) {
-              if (error is! Exception) {
-                Zone.current.handleUncaughtError(error, trace);
-              }
-            },
-          )
-          .whenComplete(() => _reading = false),
-    );
+    if (_reading != null || _queue.isEmpty) return;
+    _reading = _readQueue()
+        .then(
+          (_) {},
+          onError: (Object error, StackTrace trace) {
+            if (error is! Exception) {
+              Zone.current.handleUncaughtError(error, trace);
+            }
+          },
+        )
+        .whenComplete(() => _reading = null);
   }
+
+  /// The background reads running, done when none is left; for the tests.
+  @visibleForTesting
+  Future<void> backgroundReads() => _reading ?? Future<void>.value();
 
   /// One robot at a time, drawn at random among those waiting, each after its wait.
   Future<void> _readQueue() async {
