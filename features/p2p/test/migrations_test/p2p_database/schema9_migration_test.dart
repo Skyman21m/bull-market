@@ -113,8 +113,8 @@ void main() {
 
       final migrated = P2pDatabase.forTesting(NativeDatabase(file));
       expect(await _versionOf(migrated), P2pDatabase.schema);
-      // Schema 10 (#81) adds three tables after this step, and schema 11 (#81) one more, which change no row of it: `schema10_migration_test.dart` and `schema11_migration_test.dart` play them.
-      expect(P2pDatabase.schema, 11);
+      // Schema 10 (#81) adds three tables after this step, schema 11 (#81) one more and schema 12 (#81) two, which change no row of it: `schema10_migration_test.dart`, `schema11_migration_test.dart` and `schema12_migration_test.dart` play them.
+      expect(P2pDatabase.schema, 12);
       await migrated.validateDatabaseSchema();
       expect(await _rowsOf(migrated, _schema8Columns), before);
       // The new columns of every older row: empty, « unknown » and « no trace recorded », never 0.
@@ -638,6 +638,16 @@ const _stepKinds = [
   'trigger garage_recovery_notes_never_deleted',
   'trigger garage_recovery_notes_inserted_once',
   'trigger garage_recovery_notes_forward',
+  // Then the step to schema 12 (#81): the note of the words, two tables and their triggers, and R-5 of #297, no row written.
+  'create words_note_links',
+  'trigger words_note_links_never_deleted',
+  'trigger words_note_links_inserted_once',
+  'trigger words_note_links_forward',
+  'create words_note_readings',
+  'trigger words_note_readings_never_deleted',
+  'trigger words_note_readings_inserted_once',
+  'trigger words_note_readings_forward',
+  'trigger derived_garage_keys_fingerprint_once',
 ];
 
 Future<int> _versionOf(GeneratedDatabase database) async =>
