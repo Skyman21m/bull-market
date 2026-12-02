@@ -1072,20 +1072,17 @@ void main() {
       ].where((name) => !name.startsWith('_')),
       ['RobotCoordinatorCubit'],
     );
-    expect(
-      _publicSurface(unit.declarations.whereType<ClassDeclaration>().single),
-      [
-        'field static const stillWaitingAfter',
-        // `noteReading` is `WordsNoteSync.readingUnderway`, read only (#345), and its bound (`newTradeNoteWait`).
-        'constructor RobotCoordinatorCubit(this._key, this._index, this._readStanding, this._putOnCoordinator, this._readOnCoordinator, this._release, this._watchTor, this._listHosts, this._acknowledge, {this._stillWaitingAfter = RobotCoordinatorCubit.stillWaitingAfter, this._notePasses, this._noteReading, this._noteReadingWait = newTradeNoteWait})',
-        'method Future<void> load()',
-        'method List<RobotHost> hosts()',
-        'method Future<void> putOn(Coordinator coordinator)',
-        'method Future<void> acknowledge()',
-        'method Future<void> retry()',
-        'method Future<void> close()',
-      ],
-    );
+    expect(_publicSurface(unit.declarations.whereType<ClassDeclaration>().single), [
+      'field static const stillWaitingAfter',
+      // `noteReading` is `WordsNoteSync.readingUnderway`, read only (#345), and its bound (`newTradeNoteWait`).
+      'constructor RobotCoordinatorCubit(this._key, this._index, this._readStanding, this._putOnCoordinator, this._readOnCoordinator, this._release, this._watchTor, this._listHosts, this._acknowledge, {this._stillWaitingAfter = RobotCoordinatorCubit.stillWaitingAfter, this._notePasses, this._noteReading, this._noteReadingWait = newTradeNoteWait})',
+      'method Future<void> load()',
+      'method List<RobotHost> hosts()',
+      'method Future<void> putOn(Coordinator coordinator)',
+      'method Future<void> acknowledge()',
+      'method Future<void> retry()',
+      'method Future<void> close()',
+    ]);
     // The check sees a wrapper method, a public field and a named constructor.
     expect(
       _publicSurface(
@@ -2842,6 +2839,8 @@ const _watched = {
     'package:p2p/',
     {'restoreBinding', 'recordRobotUnknown', 'recordSeenClosed'},
   ),
+  // What the Garage's robot panel reads of the note of the words (#345): whether a reading runs.
+  'WordsNoteSync': ('package:p2p/', {'readingUnderway'}),
   'TradeRecordRepository': (
     'package:p2p/',
     {
