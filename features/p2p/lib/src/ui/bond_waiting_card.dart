@@ -17,7 +17,7 @@ import 'widgets/word_fit_text.dart';
 /// The tab gives it at most half the room under its entries: with a large text on a small phone, its content scrolls inside its frame.
 /// It shows the trade whose bond waits ([ActiveTradesListed.bondWaiting]) and goes, nothing asked of any coordinator, once the countdown reaches zero, or once the trade's records say the bond is no longer waited for (a read of the trade screen stored: the bond locked, the order gone); nothing at all when no trade waits.
 class BondWaitingCard extends StatefulWidget {
-  final ActiveTradesListed trades;
+  final ActiveTradesListed activeTrades;
   final DateTime Function() now;
   final ValueChanged<TradeRecord> onOpen;
 
@@ -29,7 +29,7 @@ class BondWaitingCard extends StatefulWidget {
 
   const BondWaitingCard({
     super.key,
-    required this.trades,
+    required this.activeTrades,
     required this.now,
     required this.onOpen,
   });
@@ -66,7 +66,7 @@ class _BondWaitingCardState extends State<BondWaitingCard> {
 
   /// The ticker running while a bond waits, stopped once none does.
   void _tick() {
-    final waits = widget.trades.bondWaiting(_now) != null;
+    final waits = widget.activeTrades.bondWaiting(_now) != null;
     if (waits && _ticker == null) {
       _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
         if (!mounted) return;
@@ -81,7 +81,7 @@ class _BondWaitingCardState extends State<BondWaitingCard> {
 
   @override
   Widget build(BuildContext context) {
-    final trade = widget.trades.bondWaiting(_now);
+    final trade = widget.activeTrades.bondWaiting(_now);
     final left = trade?.takerBondLeftAt(_now);
     if (trade == null || left == null) return const SizedBox.shrink();
     final record = trade.record;

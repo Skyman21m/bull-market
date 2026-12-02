@@ -25,7 +25,7 @@ enum P2pDestination { offers, garage }
 /// « Offers » is the wait for Tor, then the book; « Create » opens the create form ([onCreate], #182), disabled where the feature cannot make an order; « Garage » is [garage], which needs no network and so is there while Tor connects.
 /// Without [garage], when the feature was set up without the vault's handle, « Garage » is disabled.
 /// With an active trade on the network ([onOpenTrades] set), the middle entry is « Order » instead of « Create », as the middle button of the official client's phone bar becomes the order of the robot that has one (`basic/NavBar/AppBar/index.tsx:54-73`): it opens the trade, and is not a destination of its own.
-/// Under the entries of « Offers », while a trade taken here waits for its bond ([trades]), a red card says so and opens it ([BondWaitingCard], #346); it moves the book down, never covers it, and takes at most half the room under the entries.
+/// Under the entries of « Offers », while a trade taken here waits for its bond ([activeTrades]), a red card says so and opens it ([BondWaitingCard], #346); it moves the book down, never covers it, and takes at most half the room under the entries.
 class P2pTabScreen extends StatelessWidget {
   final DateTime Function() now;
 
@@ -47,7 +47,7 @@ class P2pTabScreen extends StatelessWidget {
   final VoidCallback? onOpenTrades;
 
   /// The active trades of the network, for the card of a bond that waits ([BondWaitingCard], #346): `null` while they are read, when they cannot be read, or where the feature holds no trade, and then no card.
-  final ActiveTradesListed? trades;
+  final ActiveTradesListed? activeTrades;
 
   /// Opens one trade, as « Order » opens it: the tap on the card of a bond that waits.
   final ValueChanged<TradeRecord>? onOpenTrade;
@@ -75,7 +75,7 @@ class P2pTabScreen extends StatelessWidget {
     required this.onDestination,
     required this.garage,
     this.onOpenTrades,
-    this.trades,
+    this.activeTrades,
     this.onOpenTrade,
     this.onCreate,
     this.waitingForTrades = false,
@@ -89,7 +89,7 @@ class P2pTabScreen extends StatelessWidget {
     final network = context.select((BookCubit cubit) => cubit.state.network);
     final garage = this.garage;
     final showsGarage = destination == P2pDestination.garage && garage != null;
-    final trades = this.trades;
+    final activeTrades = this.activeTrades;
     final onOpenTrade = this.onOpenTrade;
     return Material(
       color: colors.background,
@@ -115,13 +115,13 @@ class P2pTabScreen extends StatelessWidget {
               child: LayoutBuilder(
                 builder: (context, room) => Column(
                   children: [
-                    if (!showsGarage && trades != null && onOpenTrade != null)
+                    if (!showsGarage && activeTrades != null && onOpenTrade != null)
                       ConstrainedBox(
                         constraints: BoxConstraints(
                           maxHeight: room.maxHeight / 2,
                         ),
                         child: BondWaitingCard(
-                          trades: trades,
+                          activeTrades: activeTrades,
                           now: now,
                           onOpen: onOpenTrade,
                         ),
