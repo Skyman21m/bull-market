@@ -536,21 +536,14 @@ void main() {
         await pumpFor(const Duration(seconds: 1));
         waited++;
       }
-      debugPrint('notemotsb2 binding back $waited s after « Select Host »');
+      expect(waited, lessThan(40));
       await pumpFor(const Duration(seconds: 2));
       expect(await bindings(), [(0, 'temple')]);
       expect(coordinatorsReached(), isNot(contains('lake')));
       expect(robots.firstContacts, isEmpty);
-      // What the panel says then (printed for the report): that the robot lives at another coordinator, or, once the pass bound it and the panel read it there, its order.
-      final elsewhere = find
-          .text('This robot lives on another coordinator. Nothing was sent.')
-          .evaluate()
-          .isNotEmpty;
-      final active = find.text('Active order #4242').evaluate().isNotEmpty;
-      debugPrint(
-        'notemotsb2 panel after the note: elsewhere $elsewhere, active $active',
-      );
-      expect(elsewhere || active, isTrue);
+      // The panel followed the pass that bound robot 0: its coordinator, read there, and its order.
+      expect(find.text('Active order #4242'), findsOneWidget);
+      expect(find.text('Temple of Sats'), findsWidgets);
       expect(find.text('Building your robot!'), findsNothing);
 
       // The external key imported after the reading, as after a reinstall: its robot 3 is bound at once to bazaar, no relay read again.
