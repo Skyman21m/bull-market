@@ -25,6 +25,7 @@ import 'package:p2p/src/ui/widgets/no_robot_dialog.dart';
 import 'package:p2p/src/ui/widgets/offer_row.dart';
 import 'package:p2p/src/ui/widgets/store_token_dialog.dart';
 import 'package:p2p/src/ui/widgets/trade_button.dart';
+import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart';
 
@@ -400,6 +401,8 @@ void main() {
       await _fill(tester);
       await tester.tap(_create);
       await settle(tester);
+      // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+      await tester.pump(MovedTapGuard.afterMove);
       await tester.tap(find.text('Done'));
       await settle(tester);
       expect(
@@ -472,6 +475,8 @@ void main() {
         expect(form.limitsAsked, ['temple', 'temple']);
         expect(form.pricesAsked, [eur, eur]);
         expect(find.byType(StoreTokenDialog), findsOneWidget);
+        // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+        await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(find.text('Done'));
         await settle(tester);
         expect(form.seenSent.single.walletPrice, 100000);
@@ -781,6 +786,8 @@ void main() {
         form.answer = const Err(MakePriceUnknown());
         await tester.tap(_create);
         await settle(tester);
+        // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+        await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(find.text('Done'));
         await settle(tester);
         expect(form.made, hasLength(1));
@@ -962,6 +969,8 @@ void main() {
         await tester.tap(_create);
         await settle(tester);
         expect(find.byType(StoreTokenDialog), findsOneWidget);
+        // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+        await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(find.text('Done'));
         await settle(tester);
         expect(form.seenSent.single.verdict, MakePriceVerdict.below);
@@ -1005,6 +1014,8 @@ void main() {
           );
           await tester.tap(_create);
           await settle(tester);
+          // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+          await tester.pump(MovedTapGuard.afterMove);
           await tester.tap(find.text('Done'));
           await settle(tester);
           expect(form.seenSent.single.verdict, verdict);
@@ -1034,6 +1045,8 @@ void main() {
           find.textContaining('The price comparison has just been updated'),
           findsNothing,
         );
+        // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+        await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(find.text('Done'));
         await settle(tester);
         expect(form.made, hasLength(1));
@@ -1095,6 +1108,8 @@ void main() {
         );
         await tester.tap(_create);
         await settle(tester);
+        // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+        await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(find.text('Done'));
         await settle(tester);
         expect(
@@ -1135,6 +1150,8 @@ void main() {
         await settle(tester);
         expect(find.byType(StoreTokenDialog), findsOneWidget);
         expect(form.made, isEmpty);
+        // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+        await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(find.text('Done'));
         await settle(tester);
         expect(form.made, hasLength(1));
@@ -1182,6 +1199,8 @@ void main() {
           find.byType(StoreTokenDialog, skipOffstage: false),
           findsOneWidget,
         );
+        // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+        await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(find.text('Done'));
         await settle(tester);
         expect(form.made, hasLength(1));
@@ -1203,6 +1222,8 @@ void main() {
           find.byType(StoreTokenDialog, skipOffstage: false),
           findsOneWidget,
         );
+        // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+        await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(find.text('Done'));
         await settle(tester);
         expect(form.made, hasLength(1));
@@ -1240,6 +1261,8 @@ void main() {
       await _fill(tester);
       await tester.tap(_create);
       await settle(tester);
+      // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+      await tester.pump(MovedTapGuard.afterMove);
       await tester.tap(find.text('Done'));
       await settle(tester);
       expect(opened, [TradeScreenStatuses.record]);
@@ -1254,6 +1277,8 @@ void main() {
         await _fill(tester);
         await tester.tap(_create);
         await settle(tester);
+        // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+        await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(find.text('Done'));
         await settle(tester);
         expect(
@@ -1280,6 +1305,8 @@ void main() {
       await _fill(tester);
       await tester.tap(_create);
       await settle(tester);
+      // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+      await tester.pump(MovedTapGuard.afterMove);
       await tester.tap(find.text('Done'));
       await settle(tester);
       expect(
@@ -1320,6 +1347,8 @@ void main() {
           await tester.pump();
           await tester.tap(_create);
           await settle(tester);
+          // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+          await tester.pump(MovedTapGuard.afterMove);
           await tester.tap(find.text('Done'));
           await settle(tester);
           expect(find.text(text), findsOneWidget);
@@ -1336,6 +1365,8 @@ void main() {
       await _fill(tester);
       await tester.tap(_create);
       await settle(tester);
+      // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+      await tester.pump(MovedTapGuard.afterMove);
       await tester.tap(find.text('Done'));
       await settle(tester);
       expect(
@@ -1362,6 +1393,8 @@ void main() {
         await _fill(tester);
         await tester.tap(_create);
         await settle(tester);
+        // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+        await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(find.text('Done'));
         await settle(tester);
         form.listedMakes = [ActivePendingMake(_pending, neverSent: false)];
@@ -1396,6 +1429,8 @@ void main() {
           await _fill(tester);
           await tester.tap(_create);
           await settle(tester);
+          // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+          await tester.pump(MovedTapGuard.afterMove);
           await tester.tap(find.text('Done'));
           await settle(tester);
           form.listedMakes = [ActivePendingMake(_pending, neverSent: false)];
@@ -1437,6 +1472,8 @@ void main() {
         await _fill(tester);
         await tester.tap(_create);
         await settle(tester);
+        // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+        await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(find.text('Done'));
         await settle(tester);
         expect(form.answers, hasLength(1));
@@ -1529,6 +1566,8 @@ void main() {
         await _fill(tester);
         await tester.tap(_create);
         await settle(tester);
+        // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+        await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(find.text('Done'));
         await settle(tester);
         expect(form.answers, hasLength(1));
@@ -2149,6 +2188,8 @@ void main() {
         expect(find.text('00:10'), findsOneWidget);
         expect(find.text('Estimated Bond: 5,345 Sats'), findsOneWidget);
         await tapShown(tester, _create);
+        // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+        await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(find.text('Done'));
         await settle(tester);
         final request = form.made.single;
@@ -2187,6 +2228,8 @@ void main() {
         // The estimate shows the bond size kept: (100 / 93,545) × 10^8 × 10 %.
         expect(find.text('Estimated Bond: 10,690 Sats'), findsOneWidget);
         await tapShown(tester, _create);
+        // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+        await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(find.text('Done'));
         await settle(tester);
         final request = form.made.single;
@@ -2481,6 +2524,8 @@ void main() {
         await tester.tap(_create);
         await settle(tester);
         expect(find.byType(StoreTokenDialog), findsOneWidget);
+        // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+        await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(find.text('Done'));
         await settle(tester);
         expect(form.made, hasLength(1));
@@ -2552,6 +2597,8 @@ void main() {
         // The make held: the form locked, the orders shown stay but open nothing.
         await tester.tap(_create);
         await settle(tester);
+        // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+        await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(find.text('Done'));
         await settle(tester);
         expect(form.made, hasLength(1));
@@ -2645,6 +2692,8 @@ void main() {
             find.text(lookupP2pLocalizations(locale).p2pMakeCreateOrder),
           );
           await settle(tester);
+          // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+          await tester.pump(MovedTapGuard.afterMove);
           await tester.tap(
             find.text(lookupP2pLocalizations(locale).p2pCommonDone),
           );
@@ -2663,6 +2712,8 @@ void main() {
             find.text(lookupP2pLocalizations(locale).p2pMakeCreateOrder),
           );
           await settle(tester);
+          // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+          await tester.pump(MovedTapGuard.afterMove);
           await tester.tap(
             find.text(lookupP2pLocalizations(locale).p2pCommonDone),
           );

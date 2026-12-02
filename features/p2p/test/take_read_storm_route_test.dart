@@ -13,6 +13,7 @@ import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/repositories/robot_binding_repository.dart';
 import 'package:p2p/src/ui/order_details_screen.dart';
 import 'package:p2p/src/ui/take_read_dialog.dart';
+import 'package:p2p/src/ui/take_steps_card.dart';
 import 'package:p2p/src/ui/widgets/offer_row.dart';
 import 'package:p2p/src/ui/widgets/store_token_dialog.dart';
 import 'package:p2p/src/ui/widgets/trade_button.dart';
@@ -27,7 +28,7 @@ import 'support/trade_harness.dart' show HarnessKeys, tradeKey;
 
 /// Taps repeated where « Take Order » stood while the order was read never take « Continue » of the dialog before the take (security reviews of #319, C4), on the app's real composition (`P2pFeature().route` over `setUpP2pForTesting`), the coordinator scripted, never a real one.
 ///
-/// « Take Order » of an order with a description (something to read), then taps where « Take Order » stood, from the dialog's appearance and for 2 s, every read given up and asked again by the same robot, made once (#324): at its middle, near its top edge, near its bottom edge and near its left edge (2 points inside), every 50 ms, every 800 ms and every second. No take is sent and « Store your garage key » (which « Continue » opens for this external Garage Key) never opens: « Continue » never takes a tap that touched down where « Take Order » stood (`TakeReadDialog.continueTakes`). On the barrier, after its inert moments, a tap is « Go back », and the next one, on « Take Order » again, reads anew and opens another dialog: each is checked as the first.
+/// « Take Order » of an order with a description (something to read), then taps where « Take Order » stood, from its press, while the order is read and the page scrolls under the finger to show the steps that stand in its place (#330), then from the dialog's appearance and for 2 s, every read given up and asked again by the same robot, made once (#324): at its middle, near its top edge, near its bottom edge and near its left edge (2 points inside), every 50 ms, every 800 ms and every second. No take is sent and « Store your garage key » (which « Continue » opens for this external Garage Key) never opens: « Continue » never takes a tap that touched down where « Take Order » was pressed (`TakeReadDialog.continueTakes`). On the barrier, after its inert moments, a tap is « Go back », and the next one, on « Take Order » again, reads anew and opens another dialog: each is checked as the first.
 ///
 /// The sizes: each language, width (320, 360, 390), height (568, 640, 800) and text size (×1, ×2, ×3), 54. Every place and rhythm on the tight ones (568 and 640 high at ×2 and ×3, where « Continue » can stand over « Take Order »); the middle every 50 ms and the top edge every 800 ms and every second on the others, to keep the file's time within the CI's.
 const _net = RobosatsNetwork.testnet;
@@ -186,14 +187,61 @@ final class _Page {
     return tester.getRect(takeOrder);
   }
 
-  /// « Take Order » pressed at [at], then the dialog shown.
-  Future<void> open(Offset at) async {
+  /// « Take Order » pressed at [at], then the dialog shown; with [storm], taps at [storm] every [every] ms from the press until the dialog shows, while the order is read and the page scrolls to show the steps (#330).
+  ///
+  /// With [storm], the coordinator's answers are held for [reading], as over Tor, so that the steps are shown and the page scrolls before the dialog opens; unless [instant], where they are not held and the dialog can open before the steps are ever laid out.
+  Future<void> open(
+    Offset at, {
+    Offset? storm,
+    int every = 50,
+    Duration reading = const Duration(milliseconds: 1500),
+    bool instant = false,
+  }) async {
+    final held = Completer<void>();
+    final holds = storm != null && !instant;
+    if (holds) coordinator.hold = held.future;
     await tester.tapAt(at);
     await tester.pump();
     for (var i = 0; i < 1200 && dialog.evaluate().isEmpty; i++) {
+      if (storm != null && i > 0 && (i * 50) % every == 0) {
+        await tester.tapAt(storm);
+      }
+      if (holds && i * 50 == reading.inMilliseconds) {
+        // The steps shown in place of « Take Order », the page scrolled under the finger.
+        {
+          expect(find.byType(TakeStepsCard), findsOneWidget);
+          expect(find.text(l10n.p2pTakeOrder), findsNothing);
+        }
+        coordinator.hold = null;
+        held.complete();
+      }
       await pass(const Duration(milliseconds: 50));
     }
+    if (!held.isCompleted) held.complete();
+    coordinator.hold = null;
     expect(dialog, findsOneWidget);
+  }
+
+  /// What the dialog was given, the place it keeps from taps, and « Continue », said for the measures (#330).
+  String place(Rect take) {
+    final shown = tester.widget<TakeReadDialog>(dialog.last);
+    final pressed = shown.takeOrderAt;
+    final steps = shown.stepsAt;
+    final go = find.byKey(TakeReadDialog.continueButton);
+    final button = go.evaluate().isEmpty ? null : tester.getRect(go.last);
+    final both = pressed != null && steps != null
+        ? pressed.expandToInclude(steps)
+        : null;
+    final kept = button == null
+        ? 'Continue not laid out'
+        : both != null &&
+              TakeReadDialog.leavesWayOut(button: button, place: both)
+        ? 'both kept'
+        : pressed != null &&
+              TakeReadDialog.leavesWayOut(button: button, place: pressed)
+        ? 'the press kept alone'
+        : 'no place kept';
+    return 'pressed $pressed, steps $steps, Continue $button: $kept';
   }
 
   /// Every dialog still open, or opened by a read the last taps started, given up by its « Go back »: back to the order page.
@@ -308,6 +356,7 @@ void main() {
           (tester) async {
             final page = await _Page.start(tester, locale);
             final taken = <String>[];
+            final misplaced = <String>[];
             // The robot of the first read, made once: every read given up keeps it for the next « Take Order » of the order (#324).
             int? robots;
             for (final scale in const [1.0, 2.0, 3.0]) {
@@ -328,8 +377,18 @@ void main() {
                     '${locale.languageCode} $width × $height ×$scale, ${place.name} every $every ms';
                 final take = await page.size(width, height, scale);
                 final at = place.of(take);
-                await page.open(take.center);
+                await page.open(take.center, storm: at, every: every);
                 robots ??= page.robotRequests();
+                // The dialog is given where « Take Order » was pressed, whatever the page scrolled since: checked once the storm is over, every case played.
+                final given = page.tester
+                    .widget<TakeReadDialog>(page.dialog.last)
+                    .takeOrderAt;
+                if (given == null ||
+                    (given.topLeft - take.topLeft).distance >= 1 ||
+                    (given.bottomRight - take.bottomRight).distance >= 1) {
+                  misplaced.add('$size: given $given for $take');
+                }
+                debugPrint('PLACE $size: ${page.place(take)}');
                 final landings = <String>{};
                 final reads = <Object>{};
                 // A tap at the dialog's appearance, then every [every] ms for 2 s, the screen read every 50 ms.
@@ -374,6 +433,7 @@ void main() {
               debugPrint('TAKEN $line');
             }
             expect(taken, isEmpty);
+            expect(misplaced, isEmpty);
             // One robot for all these reads given up and asked again: none made after the first (#324).
             expect(robots, isNotNull);
             expect(page.robotRequests(), robots);
@@ -382,6 +442,69 @@ void main() {
         );
       }
     }
+  }
+
+  // A read that comes at once (security review of PR 336, R3): the dialog may open before the steps are ever laid out, and is then given « Take Order » itself as where the steps stood. Taps from the press, at its middle and near its top edge, every 50 ms and every 800 ms, then for 2 s once the dialog shows: never « Continue », no take.
+  for (final locale in const [Locale('en'), Locale('fr')]) {
+    testWidgets(
+      '${locale.languageCode}, 320 × 568 and 360 × 640, the text ×1 and ×2, a read that comes at once: taps where « Take Order » was pressed never take « Continue »',
+      (tester) async {
+        final page = await _Page.start(tester, locale);
+        final taken = <String>[];
+        final misplaced = <String>[];
+        for (final (width, height) in const [(320.0, 568.0), (360.0, 640.0)]) {
+          for (final scale in const [1.0, 2.0]) {
+            for (final (place, every) in const [
+              (_Place.middle, 50),
+              (_Place.top, 800),
+            ]) {
+              final size =
+                  '${locale.languageCode} $width × $height ×$scale, at once, ${place.name} every $every ms';
+              final take = await page.size(width, height, scale);
+              final at = place.of(take);
+              await page.open(
+                take.center,
+                storm: at,
+                every: every,
+                instant: true,
+              );
+              final shown = tester.widget<TakeReadDialog>(page.dialog.last);
+              final given = shown.takeOrderAt;
+              if (given == null ||
+                  (given.topLeft - take.topLeft).distance >= 1 ||
+                  (given.bottomRight - take.bottomRight).distance >= 1) {
+                misplaced.add('$size: given $given for $take');
+              }
+              debugPrint('PLACE $size: ${page.place(take)}');
+              for (var t = 0; t <= 2000; t += 50) {
+                if (t % every == 0) await tester.tapAt(at);
+                await page.pass(const Duration(milliseconds: 50));
+                if (find.byType(StoreTokenDialog).evaluate().isNotEmpty) {
+                  taken.add('$size: « Continue » taken at $t ms');
+                  Navigator.of(
+                    tester.element(find.byType(StoreTokenDialog).last),
+                  ).pop(false);
+                  await settle(tester);
+                  break;
+                }
+              }
+              expect(page.takes(), 0, reason: size);
+              await page.giveUp();
+              expect(page.takes(), 0, reason: size);
+              tester.platformDispatcher.textScaleFactorTestValue = 1;
+              tester.view.physicalSize = const Size(390 * 3, 3200 * 3);
+              await settle(tester);
+            }
+          }
+        }
+        for (final line in taken) {
+          debugPrint('TAKEN $line');
+        }
+        expect(taken, isEmpty);
+        expect(misplaced, isEmpty);
+        await page.close();
+      },
+    );
   }
 
   // Where « Continue » stood over « Take Order » (security review of #319, C4: French, 568 high, text ×3): it still goes on, once its guard's delay is over, at a tap outside where « Take Order » stood.

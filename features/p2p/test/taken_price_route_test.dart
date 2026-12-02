@@ -224,6 +224,8 @@ final class _Journey {
     await tap(find.text(l10n.p2pTakeOrder));
     // The dialog before the take when there is something to read (#319), then « Store your garage key ».
     await passReadStep(tester, find.text(l10n.p2pCommonDone), advance: advance);
+    // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+    await tester.pump(MovedTapGuard.afterMove);
     await tap(find.text(l10n.p2pCommonDone));
     await settle(tester);
     await waitFor(find.byType(TradeScreen));

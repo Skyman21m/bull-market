@@ -23,6 +23,7 @@ import 'package:p2p/src/presentation/take_order_cubit.dart';
 import 'package:p2p/src/presentation/trade_cubit.dart';
 import 'package:p2p/src/presentation/trade_order_page_cubit.dart';
 import 'package:p2p/src/presentation/trade_panel.dart';
+import 'package:p2p/src/ui/take_steps_card.dart';
 import 'package:p2p/src/ui/trade/payout_panel.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/src/ui/trade/wallet_payment_section.dart';
@@ -1096,11 +1097,89 @@ void main() {
         // Nothing to read (#319): « Store your garage key », whose « Done » takes it.
         expect(find.text('Read by your robot at 08:00:30'), findsNothing);
         expect(taken, isEmpty);
+        // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+        await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(find.text('Done'));
         await settle(tester);
         expect(taken, [_record]);
       },
     );
+
+    for (final size in const [Size(360, 640), Size(390, 844)]) {
+      testWidgets(
+        'an order public again, ${size.width} × ${size.height}: while « Take Order » reads it, the steps stand in its place, the page scrolled to show them whole (#330)',
+        (tester) async {
+          final reading = Completer<Result<PreparedTake, TakeRefusal>>();
+          final transport = FakeTransport(
+            books: {
+              'temple': [bookOrder(id: tradeOrderId, amount: 150)],
+            },
+          );
+          await _show(
+            tester,
+            watch: _Watch(),
+            state: _watched('publicAgain'),
+            transport: transport,
+            size: size,
+            // The trade a take opens: none here, the read refused.
+            taken: <TradeRecord>[],
+            takeCubitFor: (order) => TakeOrderCubit(
+              order,
+              RobosatsNetwork.mainnet,
+              TakeCalls(
+                prepare:
+                    (
+                      shown, {
+                      required network,
+                      amount,
+                      onStep,
+                      garageRobot,
+                      shownTakerFee,
+                      previous,
+                    }) {
+                      onStep?.call(TakeStep.checkingOrder);
+                      onStep?.call(TakeStep.creatingRobot);
+                      return reading.future;
+                    },
+                confirm: (prepared, {password, onStep}) async =>
+                    Ok(TakeOutcomeUnknown(_record)),
+                abandon: (prepared) {},
+                goBack: (prepared) {},
+                abandonOrder: (shown, {required network}) {},
+              ),
+              (network) async => const Ok(true),
+            ),
+          );
+          await settle(tester);
+          await _reveal(tester, find.text('Take Order'));
+          await tester.tap(find.text('Take Order'));
+          await settle(tester);
+          expect(find.text('Take Order'), findsNothing);
+          final steps = tester.getRect(find.byType(TakeStepsCard));
+          final view = tester.getRect(
+            find
+                .ancestor(
+                  of: find.byType(TakeStepsCard),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+          expect(steps.top, greaterThanOrEqualTo(view.top), reason: '$steps');
+          expect(
+            steps.bottom,
+            lessThanOrEqualTo(view.bottom + 0.5),
+            reason: '$steps in $view',
+          );
+          expect(find.text('Building your robot!'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+          reading.complete(const Err(TakeOrderGone()));
+          await settle(tester);
+          // The read refused: the steps gone, « Take Order » back with why.
+          expect(find.byType(TakeStepsCard), findsNothing);
+          expect(find.text('Take Order'), findsOneWidget);
+        },
+      );
+    }
 
     testWidgets(
       'an order public again whose book could not be read: no claim on the order, « Retry » reads it once more',

@@ -633,6 +633,8 @@ Future<_Confirmation> _taker(
   }
   await waitFor(find.text(l10n.p2pCommonDone));
   await settle(tester);
+  // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+  await tester.pump(MovedTapGuard.afterMove);
   await tap(find.text(l10n.p2pCommonDone));
   await settle(tester);
   await waitFor(find.byType(TradeScreen));

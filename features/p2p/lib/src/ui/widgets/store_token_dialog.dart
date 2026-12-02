@@ -9,6 +9,8 @@ import 'trade_dialog_body.dart';
 
 /// « Store your garage key », the official client's reminder before a take (`components/Dialogs/StoreToken.tsx`, opened by `Dialogs/Confirmation.tsx` from `OrderDetails/TakeButton.tsx:378-390`, at commit ff1998c), and here before a make too: « Done » goes on, « Go back » or a tap outside sends nothing.
 ///
+/// « Done » ignores a tap for a moment once shown or moved ([MovedTapGuard], since #330): with nothing to read, the dialog opens while the user may still be tapping the steps of the take that stand under it.
+///
 /// Since #318 (decided on 2026-11-28) it is shown only when the trade uses the external Garage Key, the key the vault keeps (drawn at random before #81, or imported), which nothing else backs up; a key of the wallet's words comes back with the words, and the trade goes on without it.
 /// The reference shows the key itself in its field « Back it up! », with a copy button; here the field is masked, a fixed row of dots that does not tell the key's length, and its copy button asks first the wallet's re-authentication the Garage asks before it shows a key, then reads the key and hands it to the Garage's clipboard helper, which empties the clipboard 30 seconds later; leaving the re-authentication copies nothing. The key is shown in clear only in the Garage, behind that re-authentication (`AGENTS.md`, « The Garage »), a deviation for security.
 class StoreTokenDialog extends StatefulWidget {
@@ -73,6 +75,8 @@ class _StoreTokenDialogState extends State<StoreTokenDialog> {
       onBack: () => Navigator.of(context).pop(false),
       goLabel: l10n.p2pCommonDone,
       onGo: () => Navigator.of(context).pop(true),
+      // « Done » sends the take, or the make: a tap is ignored for a moment once it is shown, or moved (#330, security review of PR 336, C1): taps repeated on the steps of the take, which stand under it as it opens, never send it.
+      guardsGo: true,
     );
   }
 }
