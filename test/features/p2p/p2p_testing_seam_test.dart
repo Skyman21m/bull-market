@@ -64,30 +64,48 @@ void main() {
     expect(offenders, isEmpty);
   });
 
-  test('no library of the app imports what the test seam of P2P exports from its `src/testing/`', () {
-    // The fakes and helpers of `lib/src/testing/` (#345: one writes links of the note of the words, then binds robots from them): only `lib/testing.dart` exports them, and only they import one another (security review of PR 350, R4).
-    final offenders = [
-      for (final file in appLibraries)
-        if (file.path != 'features/p2p/lib/testing.dart' &&
-            !file.path.startsWith('features/p2p/lib/src/testing/'))
-          for (final directive in _directives(file))
-            if (_namesP2pTestingFolder(directive, inP2p: file.path.startsWith('features/p2p/lib/')))
-              '${file.path}: ${directive.trim()}',
-    ];
+  test(
+    'no library of the app imports what the test seam of P2P exports from its `src/testing/`',
+    () {
+      // The fakes and helpers of `lib/src/testing/` (#345: one writes links of the note of the words, then binds robots from them): only `lib/testing.dart` exports them, and only they import one another (security review of PR 350, R4).
+      final offenders = [
+        for (final file in appLibraries)
+          if (file.path != 'features/p2p/lib/testing.dart' &&
+              !file.path.startsWith('features/p2p/lib/src/testing/'))
+            for (final directive in _directives(file))
+              if (_namesP2pTestingFolder(
+                directive,
+                inP2p: file.path.startsWith('features/p2p/lib/'),
+              ))
+                '${file.path}: ${directive.trim()}',
+      ];
 
-    expect(offenders, isEmpty);
-  });
+      expect(offenders, isEmpty);
+    },
+  );
 
   test('the check sees an import of `src/testing/`, however it is written', () {
     for (final (directive, inP2p, named) in [
-      ("import 'package:p2p/src/testing/words_note_testing.dart';", false, true),
-      ("import '../testing/words_note_testing.dart' show recordWordsNoteLinksForTesting;", true, true),
+      (
+        "import 'package:p2p/src/testing/words_note_testing.dart';",
+        false,
+        true,
+      ),
+      (
+        "import '../testing/words_note_testing.dart' show recordWordsNoteLinksForTesting;",
+        true,
+        true,
+      ),
       ('import "src/testing/scripted_coordinator.dart";', true, true),
       ("import 'testing/bolt11_test_invoice.dart';", true, true),
       ("import '../domain/words_note_sync.dart';", true, false),
       ("import 'package:secrets/src/testing/fake.dart';", false, false),
     ]) {
-      expect(_namesP2pTestingFolder(directive, inP2p: inP2p), named, reason: directive);
+      expect(
+        _namesP2pTestingFolder(directive, inP2p: inP2p),
+        named,
+        reason: directive,
+      );
     }
   });
 
