@@ -4063,7 +4063,9 @@ void main() {
         GoRouter.of(
           tester.element(find.text(l10n.p2pTradeTabContract).first),
         ).pop();
-        await waitFor(find.text(l10n.p2pTakerBond));
+        // The card, its title with the bond the trade screen showed (#346).
+        const card = ValueKey('p2p-bond-waiting-card');
+        await waitFor(find.byKey(card));
         // The trade screen's way out over.
         await tester.pump(const Duration(seconds: 1));
         await capture('360x640');
@@ -4071,6 +4073,26 @@ void main() {
         tester.platformDispatcher.textScaleFactorTestValue = 2;
         await settle();
         await capture('320x568-x2');
+        // The text ×3, with the app's fonts: what the card shows in its frame, measured.
+        tester.platformDispatcher.textScaleFactorTestValue = 3;
+        await settle();
+        await capture('320x568-x3');
+        final frame = tester.getRect(find.byKey(card));
+        final countdown = find.descendant(
+          of: find.byKey(card),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Text &&
+                RegExp(r'^\d+\sh').hasMatch(widget.data ?? ''),
+          ),
+        );
+        final book = find.descendant(
+          of: find.byType(CustomScrollView),
+          matching: find.byType(Scrollable),
+        );
+        debugPrint(
+          'BOND CARD $code ×3: card $frame, countdown ${tester.getRect(countdown)}, book list ${book.evaluate().isEmpty ? 'none' : tester.getRect(book.first)}',
+        );
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(minutes: 1));
