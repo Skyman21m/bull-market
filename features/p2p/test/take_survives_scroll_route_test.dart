@@ -113,8 +113,16 @@ final class _App {
   final P2pLocalizations l10n;
   final void Function(Duration) advance;
   final bool onTrade;
+  final FakeP2pWalletPort wallet;
 
-  _App(this.tester, this.coordinator, this.l10n, this.advance, this.onTrade);
+  _App(
+    this.tester,
+    this.coordinator,
+    this.l10n,
+    this.advance,
+    this.onTrade,
+    this.wallet,
+  );
 
   /// The gate the coordinator's requests wait on while the test holds them.
   Completer<void> _gate = Completer();
@@ -245,6 +253,8 @@ final class _App {
     tester.platformDispatcher.textScaleFactorTestValue = scale;
     await tester.pump();
     await toEnd();
+    // The stretch of the page's end over: « Take Order » where it stays.
+    await pass(const Duration(seconds: 1));
     return tester.getRect(takeOrder);
   }
 
@@ -259,7 +269,10 @@ final class _App {
       if (now >= position.maxScrollExtent - 0.5 && now == last) break;
       last = now;
     }
-    expect(position.pixels, greaterThanOrEqualTo(position.maxScrollExtent - 0.5));
+    expect(
+      position.pixels,
+      greaterThanOrEqualTo(position.maxScrollExtent - 0.5),
+    );
   }
 
   /// The user scrolls the page to its top, by drags: far from « Take Order » at this size.
@@ -353,7 +366,15 @@ final class _App {
         .text(l10n.p2pTakeOrder, skipOffstage: false)
         .evaluate()
         .isNotEmpty;
-    return 'state ${state.runtimeType}, steps $rows, « Take Order » ${button ? 'shown' : 'absent'}, dialog ${dialog.evaluate().length}, reminder ${reminder.evaluate().length}, trade screen ${find.byType(TradeScreen).evaluate().length}, takes ${takes.length}';
+    final problem = switch (state) {
+      TakeIdle(:final problem?) =>
+        ' ($problem${switch (problem) {
+          TakeWasRefused(:final refusal) => ' $refusal',
+          TakeWasNotMade(:final refusal) => ' $refusal',
+        }})',
+      _ => '',
+    };
+    return 'state ${state.runtimeType}$problem, steps $rows, « Take Order » ${button ? 'shown' : 'absent'}, dialog ${dialog.evaluate().length}, reminder ${reminder.evaluate().length}, trade screen ${find.byType(TradeScreen).evaluate().length}, takes ${takes.length}';
   }
 
   static Future<_App> start(
@@ -363,6 +384,7 @@ final class _App {
     _Key key = _Key.external,
     bool trade = false,
     bool protected = false,
+    bool priceUnread = false,
   }) async {
     tester.view
       ..physicalSize = const Size(390 * 3, 3200 * 3)
@@ -385,7 +407,9 @@ final class _App {
           ..description = description;
     if (protected) coordinator.paymentMethod = 'Cash F2F';
     final wallet = FakeP2pWalletPort(Ok(Sats.fromInt(5000000)))
-      ..rate = P2pWalletRateRead(_bull);
+      ..rate = priceUnread
+          ? const P2pWalletRateUnavailable()
+          : P2pWalletRateRead(_bull);
     final locator = GetIt.asNewInstance();
     addTearDown(locator.reset);
     final tor = StreamController<P2pTorState>.broadcast();
@@ -430,7 +454,7 @@ final class _App {
     await settle(tester);
     final l10n = lookupP2pLocalizations(locale);
     void forward(Duration by) => clock = clock.add(by);
-    final app = _App(tester, coordinator, l10n, forward, false);
+    final app = _App(tester, coordinator, l10n, forward, false, wallet);
     if (protected) {
       // « Search », the order's URL, « Search »: the page its robot read, « Password » above « Take Order ».
       await tester.tap(find.text(l10n.p2pCommonSearch));
@@ -470,7 +494,7 @@ final class _App {
     }
     await app.waitFor(find.byType(TradeScreen));
     coordinator.backToPublic();
-    final onTrade = _App(tester, coordinator, l10n, forward, true)
+    final onTrade = _App(tester, coordinator, l10n, forward, true, wallet)
       ..before = app.allTakes.length;
     await onTrade.waitFor(find.text(l10n.p2pTakeOrder));
     await settle(tester);
@@ -513,7 +537,11 @@ void main() {
             final built = app.sectionState;
             await app.toTop();
             debugPrint(
-              'A $code $where, at the top: section ${app.sectionState == null ? 'disposed' : identical(app.sectionState, built) ? 'kept' : 'built anew'}; ${app.shown()}',
+              'A $code $where, at the top: section ${app.sectionState == null
+                  ? 'disposed'
+                  : identical(app.sectionState, built)
+                  ? 'kept'
+                  : 'built anew'}; ${app.shown()}',
             );
             await app.release();
             for (var i = 0; i < 20 && app.dialog.evaluate().isEmpty; i++) {
@@ -527,9 +555,14 @@ void main() {
               closeTo(app.position.minScrollExtent, 0.5),
             );
             final shown = tester.widget<TakeReadDialog>(app.dialog);
-            expect(_near(shown.takeOrderAt, take), isTrue, reason: '${shown.takeOrderAt} for $take');
+            expect(
+              _near(shown.takeOrderAt, take),
+              isTrue,
+              reason: '${shown.takeOrderAt} for $take',
+            );
             // The steps far out of view: no place of theirs on the screen to keep.
-            final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+            final screen =
+                tester.view.physicalSize / tester.view.devicePixelRatio;
             final steps = shown.stepsAt;
             debugPrint('A $code $where: steps given $steps');
             expect(
@@ -579,7 +612,11 @@ void main() {
             debugPrint(
               'B $code $where: pressed $take, given ${shown.takeOrderAt}, steps ${shown.stepsAt}, Continue ${tester.getRect(find.byKey(TakeReadDialog.continueButton))}',
             );
-            expect(_near(shown.takeOrderAt, take), isTrue, reason: '${shown.takeOrderAt} for $take');
+            expect(
+              _near(shown.takeOrderAt, take),
+              isTrue,
+              reason: '${shown.takeOrderAt} for $take',
+            );
             expect(shown.stepsAt, isNotNull);
             // Taps where « Take Order » was pressed, past the inert moments and the guard: never « Continue ».
             for (var i = 0; i < 30; i++) {
@@ -608,7 +645,11 @@ void main() {
             final built = app.sectionState;
             await app.toTop();
             debugPrint(
-              'C $code $where, at the top: section ${app.sectionState == null ? 'disposed' : identical(app.sectionState, built) ? 'kept' : 'built anew'}; ${app.shown()}',
+              'C $code $where, at the top: section ${app.sectionState == null
+                  ? 'disposed'
+                  : identical(app.sectionState, built)
+                  ? 'kept'
+                  : 'built anew'}; ${app.shown()}',
             );
             await app.release();
             // The trade's screen at its bond's page, the « Contract » tab shown: never on the page that took it, whose order is public.
@@ -714,14 +755,12 @@ void main() {
           app.hold();
           await tester.tapAt(take.center);
           await app.pass(const Duration(milliseconds: 50));
-          await app.until(TakeStep.creatingRobot);
+          await app.until(TakeStep.readingOrder);
           final reads = <Object>{};
           var doubled = 0;
           void look() {
             final open = [
-              for (final shown in tester.widgetList<TakeReadDialog>(
-                app.dialog,
-              ))
+              for (final shown in tester.widgetList<TakeReadDialog>(app.dialog))
                 shown.prepared,
             ];
             reads.addAll(open);
@@ -734,7 +773,6 @@ void main() {
             await app.pass(const Duration(milliseconds: 50));
             look();
           }
-          await app.letGo();
           await app.toTop();
           await app.toEnd();
           for (var i = 0; i < 6; i++) {
@@ -752,8 +790,60 @@ void main() {
           debugPrint(
             'STORM $code: ${reads.length} reads shown, doubled $doubled; ${app.shown()}',
           );
+          // The place of the press can fall on « Go back », at the very bottom of the dialog, which takes a tap at once by design (security review of #319, C4): the read may then be given up before the screen is read here; never « Continue », never a take.
           expect(doubled, 0);
-          expect(reads, isNotEmpty);
+          expect(app.takes, isEmpty);
+          await app.close();
+        },
+      );
+
+      testWidgets(
+        '« Retry » of the price (#338): the third row runs behind the dialog while the Bull wallet\'s price is read again, then is ticked again; one dialog all along, nothing sent',
+        (tester) async {
+          final app = await _App.start(
+            tester,
+            locale,
+            description: null,
+            priceUnread: true,
+          );
+          final take = await app.size(320, 568, 3);
+          await tester.tapAt(take.center);
+          await app.waitFor(app.dialog);
+          await app.pass(const Duration(seconds: 1));
+          bool runs(int row) => find
+              .descendant(
+                of: find.byKey(TakeStepsCard.rowKey(row), skipOffstage: false),
+                matching: find.byType(
+                  CircularProgressIndicator,
+                  skipOffstage: false,
+                ),
+                skipOffstage: false,
+              )
+              .evaluate()
+              .isNotEmpty;
+          expect(runs(2), isFalse);
+          final retry = find.descendant(
+            of: app.dialog,
+            matching: find.text(app.l10n.p2pCommonRetry),
+          );
+          app.wallet.rateHeld = Completer();
+          await tester.ensureVisible(retry);
+          await app.pass(MovedTapGuard.afterMove);
+          await tester.tap(retry);
+          await app.pass(const Duration(milliseconds: 50));
+          await app.settled();
+          debugPrint('RETRY $code, the price read again: ${app.shown()}');
+          expect(app.state, isA<TakeReady>());
+          expect(runs(2), isTrue);
+          expect(runs(3), isFalse);
+          expect(app.dialog, findsOneWidget);
+          app.wallet.rate = P2pWalletRateRead(_bull);
+          app.wallet.rateHeld?.complete();
+          await app.settled();
+          await settle(tester);
+          debugPrint('RETRY $code, the price read: ${app.shown()}');
+          expect(runs(2), isFalse);
+          expect(app.dialog, findsOneWidget);
           expect(app.takes, isEmpty);
           await app.close();
         },
@@ -807,4 +897,5 @@ void main() {
       );
     });
   }
+
 }

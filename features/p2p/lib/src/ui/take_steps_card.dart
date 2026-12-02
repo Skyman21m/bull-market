@@ -48,7 +48,7 @@ final class TakeStepRows {
   /// The rows of [state], `null` when no take runs ([TakeIdle]: « Take Order » is shown).
   ///
   /// - While the order is read ([TakePreparing]), the row of its step runs, those before it are done: a robot kept from a read given up (#324) builds nothing, its row to come until the order is read, then done, the robot being there.
-  /// - While the read waits for the user ([TakeReady]: the dialog before the take, « Store your garage key », « Retry » of the price), the first three rows are done and none runs.
+  /// - While the read waits for the user ([TakeReady]: the dialog before the take, « Store your garage key »), the first three rows are done and none runs; while « Retry » reads the Bull wallet's price again ([TakePriceReading]), the third row, during which the price is compared, runs again, its first line, those before it done (#338).
   /// - While the take is confirmed ([TakeConfirming]), the third row runs again while the robot reads the order again, said so, then the fourth while the take is sent.
   /// - Once the take is sent ([TakeSent] with its read), the fourth row runs until the trade's screen is shown, as « Take Order » stayed busy then.
   /// - An open trade of the order found on this device ([TakeSent] without a read, `TakeOrderAlreadyTraded`): no take is sent, its trade is opened; the rows [before] stay as they were shown, none running (#330, functional review of PR 336, R6).
@@ -59,6 +59,11 @@ final class TakeStepRows {
           step ?? TakeStep.checkingOrder,
           slow: slow,
           changed: changed,
+        ),
+        TakeReady(price: TakePriceReading()) => _at(
+          TakeStep.readingOrder,
+          slow: false,
+          changed: false,
         ),
         TakeReady() => const TakeStepRows._(running: null, done: 3),
         TakeConfirming(:final step, :final slow) => _at(
@@ -159,12 +164,11 @@ class TakeStepsCard extends StatefulWidget {
   static Rect? runningAt(GlobalKey key) => switch (key.currentState) {
     final _TakeStepsCardState card => switch (card._runningKey.currentContext
         ?.findRenderObject()) {
-      final RenderBox box when box.attached && box.hasSize => switch (box
-              .localToGlobal(Offset.zero) &
-          box.size) {
-        final rect when rect.isFinite => rect,
-        _ => null,
-      },
+      final RenderBox box when box.attached && box.hasSize =>
+        switch (box.localToGlobal(Offset.zero) & box.size) {
+          final rect when rect.isFinite => rect,
+          _ => null,
+        },
       _ => null,
     },
     _ => null,

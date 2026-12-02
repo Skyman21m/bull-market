@@ -701,7 +701,7 @@ void main() {
     }
   }
 
-  // After a step that fails, with a large text on a small phone (functional review of PR 336, C1): the page had scrolled far down the steps; while it still followed them, why the take did not happen is brought into view, its start at the top; once the user scrolled the page, nothing moves.
+  // After a step that fails, with a large text on a small phone (functional review of PR 336, C1): the page had scrolled far down the steps; while it still followed them, why the take did not happen is brought into view, its start at the top, only when its start is not in view already (#338); once the user scrolled the page, nothing moves.
   for (final locale in const [Locale('en'), Locale('fr')]) {
     for (final (stage, at) in const [
       ('the check', TakeStep.checkingOrder),
@@ -723,7 +723,9 @@ void main() {
           await page.settled();
           final line = tester.getRect(why);
           final view = page.view();
-          debugPrint('WHY ${locale.languageCode} $stage: $line in $view');
+          debugPrint(
+            'WHY ${locale.languageCode} $stage: $line in $view, Take Order ${tester.getRect(page.takeOrder)}, page at ${page.position.pixels} of ${page.position.maxScrollExtent}',
+          );
           expect(page.steps, findsNothing);
           expect(
             line.top,
@@ -731,6 +733,16 @@ void main() {
             reason: '$line in $view',
           );
           expect(line.top, lessThan(view.bottom), reason: '$line in $view');
+          // At the check the start of why stood in view already: the page is left where it was, « Take Order » above why still in view, never brought above it to show the end of why (#338).
+          if (at == TakeStep.checkingOrder) {
+            final take = tester.getRect(page.takeOrder);
+            expect(
+              take.bottom,
+              greaterThan(view.top),
+              reason: '$take in $view',
+            );
+            expect(take.bottom, lessThanOrEqualTo(line.top), reason: '$take');
+          }
           await page.close();
         },
       );
