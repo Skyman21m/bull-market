@@ -1,0 +1,528 @@
+import 'dart:async';
+
+import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/native.dart';
+import 'package:p2p/src/data/p2p_database.dart';
+import 'package:p2p/src/domain/garage_key_fingerprint.dart';
+import 'package:p2p/src/domain/network_garage_key.dart';
+import 'package:p2p/src/domain/p2p_failure.dart';
+import 'package:p2p/src/domain/repositories/words_note_repository.dart';
+import 'package:p2p/src/domain/robot_binding.dart';
+import 'package:p2p/src/domain/usecases/read_robot_at_named_coordinators_usecase.dart';
+import 'package:p2p/src/domain/words_note_links.dart';
+import 'package:primitives/primitives.dart';
+import 'package:robosats/robosats.dart';
+import 'package:test/test.dart';
+
+import 'support/note_relays.dart';
+import 'support/robot_coordinators.dart';
+import 'support/words_note_device.dart';
+
+/// The read of a robot the note of the words places at two coordinators, at each of them, without a binding (#349, decided on 2026-12-02), on the feature's real database, repositories and use cases, against coordinators played in memory (never real ones) whose requests are counted per coordinator and header: one read with the short header per coordinator the list gives with the very identity of the note, none with the long header, none to any other coordinator, none for an identity the list does not give; the four outcomes (one knows it, both, neither, one silent), a pair not proven, a bound robot, and a crash between the links set aside and the binding.
+///
+/// Keys: fixed test bytes standing for internal Garage Key 0 of the words, never a wallet's.
+void main() {
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  const network = RobosatsNetwork.mainnet;
+  final now = DateTime.utc(2026, 12, 2, 12);
+
+  GarageKey keyOf(int first) => switch (GarageKey.fromBytes(
+    Uint8List.fromList(List<int>.generate(32, (i) => i + first)),
+  )) {
+    Ok(:final value) => value,
+    Err(:final failure) => throw StateError('$failure'),
+  };
+  // Fixed test bytes 0x01 to 0x20, standing for internal Garage Key 0; 0x41 to 0x60, for an external key the tests do not use.
+  final internalKey = NetworkGarageKey(network, keyOf(1));
+  final externalKey = NetworkGarageKey(network, keyOf(0x41));
+  NetworkRobot robotAt(int index) =>
+      switch (internalKey.firstUsableRobot(index)) {
+        Ok(:final value) when value.accountIndex == index => value,
+        _ => throw StateError('no robot $index'),
+      };
+
+  Coordinator coordinator(String alias) =>
+      Federation.robosats.byAlias(alias) ?? (throw StateError(alias));
+  CoordinatorIdentity identityOf(String alias) =>
+      CoordinatorIdentity.of(coordinator(alias), network) ??
+      (throw StateError('no onion'));
+  WordsNoteCoordinator tagOf(CoordinatorIdentity identity) =>
+      WordsNoteLinks.tagOf(identity) ?? (throw StateError('no tag'));
+  WordsNoteCoordinator tag(String alias) => tagOf(identityOf(alias));
+  WordsNoteLinkRead linkRead(int robot, WordsNoteCoordinator tag) =>
+      WordsNoteLinkRead(
+        WordsNoteLink(key: '0', robot: robot, handle: tag.handle),
+        tag,
+      );
+  // lake under another onion address than the list's: an identity changed, or written wrong.
+  WordsNoteCoordinator changed(String alias) {
+    final listed = identityOf(alias);
+    return tagOf(
+      CoordinatorIdentity(
+        network: network,
+        alias: alias,
+        onion: 'http://${'a' * 56}.onion',
+        nodeKeys: listed.nodeKeys,
+        nostrKey: listed.nostrKey,
+      ),
+    );
+  }
+
+  late Map<RobotHashId, RobotPgpKey> pairs;
+  setUpAll(() {
+    // The pairs the coordinators keep, made once: one S2K of 32 MiB each.
+    pairs = {
+      for (final robot in [robotAt(0), robotAt(1)])
+        robot.identity.hashId: pairOf(robot.identity),
+    };
+  });
+
+  late FakeRobotCoordinators coordinators;
+  final devices = <WordsNoteDevice>[];
+
+  setUp(() {
+    coordinators = FakeRobotCoordinators([
+      for (var i = 0; i < 4; i++) robotAt(i).identity,
+    ]);
+  });
+
+  tearDown(() async {
+    for (final device in devices) {
+      await device.database.close();
+    }
+    devices.clear();
+  });
+
+  String hostOf(String alias) => FakeRobotCoordinators.hostOf(alias, network);
+
+  /// The requests each coordinator received, by alias, each as `short` (the short header, no key) or `long` (a first contact, with a key pair).
+  Map<String, List<String>> received() {
+    final byHost = {
+      for (final listed in Federation.robosats.on(network))
+        hostOf(listed.shortAlias): listed.shortAlias,
+    };
+    final sent = <String, List<String>>{};
+    for (final request in coordinators.requests) {
+      final parts = (request.headers['Authorization'] ?? '').split(' | ');
+      sent
+          .putIfAbsent(byHost[request.url.host] ?? '?', () => [])
+          .add(parts.length == 1 ? 'short' : 'long');
+    }
+    return sent;
+  }
+
+  /// Robot 0 kept by [alias] with its own pair and [fields] in every answer of that coordinator.
+  void keptBy(String alias, Map<String, Object?> fields) {
+    final robot = robotAt(0);
+    coordinators.keepFor(
+      robot.identity,
+      alias,
+      network,
+      pairs[robot.identity.hashId] ?? (throw StateError('no pair')),
+    );
+    coordinators.kept[(hostOf(alias), robot.identity.sessionKey)]?.addAll(
+      fields,
+    );
+  }
+
+  Future<WordsNoteDevice> device({P2pDatabase? database}) async {
+    final phone = await WordsNoteDevice(
+      database ?? P2pDatabase.forTesting(NativeDatabase.memory()),
+      coordinators,
+      FakeNoteRelays(),
+      pairs,
+      () => throw StateError('no note in this test'),
+      now: () => now,
+      internalKey: internalKey,
+      externalKey: externalKey,
+      // No background read: the reads of these tests alone.
+      delay: (_) => Completer<void>().future,
+    ).withInternalKey();
+    devices.add(phone);
+    return phone;
+  }
+
+  /// A device whose note places robot 0 at [tags], its links acting.
+  Future<WordsNoteDevice> conflict(
+    List<WordsNoteCoordinator> tags, {
+    P2pDatabase? database,
+  }) async {
+    final phone = await device(database: database);
+    await phone.recordLinks([for (final each in tags) linkRead(0, each)]);
+    await phone.bindings.linksRead(network);
+    return phone;
+  }
+
+  Future<List<StoredWordsNoteLink>> linksOf(WordsNoteDevice phone) async =>
+      switch (await phone.notes.linksNaming(robotAt(0).slot)) {
+        Ok(:final value) => value,
+        Err(:final failure) => throw StateError('$failure'),
+      };
+
+  test(
+    'one coordinator knows the robot, the other does not: bound there, provenance acknowledged, the other link set aside, one short read each',
+    () async {
+      keptBy('temple', {'active_order_id': 4242});
+      final phone = await conflict([tag('temple'), tag('lake')]);
+      expect(await phone.noteLinksOf(robotAt(0)), isA<RobotLinksInConflict>());
+      final seen = <String>[];
+      final read = await phone.readAtNamed.execute(
+        robotAt(0),
+        onAnswer: (answer) => seen.add(answer.alias),
+      );
+      expect(read, isA<RobotConflictBound>());
+      final bound = read as RobotConflictBound;
+      expect(bound.coordinator.shortAlias, 'temple');
+      expect(bound.face.activeOrderId, 4242);
+      expect(seen..sort(), ['lake', 'temple']);
+      expect(received(), {
+        'temple': ['short'],
+        'lake': ['short'],
+      });
+      expect(await phone.bindingRows(), [(0, 'temple', 'acknowledged')]);
+      // The link of temple produced the binding; lake's, set aside, produced none.
+      final links = await linksOf(phone);
+      expect(
+        {
+          for (final link in links)
+            link.coordinator?.alias: (link.restored, link.setAside),
+        },
+        {'temple': (true, false), 'lake': (false, true)},
+      );
+      // A robot bound again from the note, no other link placing it elsewhere: the panel of a robot bound; still never taken by a new trade, and never put elsewhere.
+      expect(
+        await phone.noteLinksOf(robotAt(0)),
+        const RobotLinkBound(
+          restored: true,
+          setAside: false,
+          open: false,
+          seenClosed: false,
+          others: false,
+        ),
+      );
+      expect(await phone.inUse(fingerprintOf(internalKey)), contains(0));
+      expect(
+        await phone.put.execute(robotAt(0), coordinator('lake')),
+        isA<Err<Object?, P2pFailure>>(),
+      );
+      expect(received()['lake'], ['short'], reason: 'nothing more to lake');
+      // A second read finds the robot bound: nothing sent.
+      expect(
+        await phone.readAtNamed.execute(robotAt(0)),
+        isA<RobotConflictNotRead>(),
+      );
+      expect(received().values.expand((each) => each), hasLength(2));
+    },
+  );
+
+  test(
+    'both know the robot: no binding, both answers with their orders, never taken by a new trade',
+    () async {
+      keptBy('temple', {'active_order_id': 4242});
+      keptBy('lake', {'last_order_id': 1717});
+      final phone = await conflict([tag('temple'), tag('lake')]);
+      final read = await phone.readAtNamed.execute(robotAt(0));
+      expect(read, isA<RobotConflictAnswered>());
+      final answered = read as RobotConflictAnswered;
+      expect(answered.knownNowhere, isFalse);
+      expect(
+        [
+          for (final answer in answered.answers)
+            (
+              answer.alias,
+              answer.knows,
+              switch (answer.shown) {
+                Ok(value: Ok(value: final face)) => (
+                  face.activeOrderId,
+                  face.lastOrderId,
+                ),
+                _ => null,
+              },
+            ),
+        ],
+        [('temple', true, (4242, null)), ('lake', true, (null, 1717))],
+      );
+      expect(received(), {
+        'temple': ['short'],
+        'lake': ['short'],
+      });
+      expect(await phone.bindingRows(), isEmpty);
+      expect(await phone.inUse(fingerprintOf(internalKey)), contains(0));
+      expect(
+        [for (final link in await linksOf(phone)) link.setAside],
+        [false, false],
+      );
+    },
+  );
+
+  test(
+    'neither knows the robot: no binding, known nowhere, nothing created anywhere',
+    () async {
+      final phone = await conflict([tag('temple'), tag('lake')]);
+      final read = await phone.readAtNamed.execute(robotAt(0));
+      expect(read, isA<RobotConflictAnswered>());
+      expect((read as RobotConflictAnswered).knownNowhere, isTrue);
+      expect(received(), {
+        'temple': ['short'],
+        'lake': ['short'],
+      });
+      expect(coordinators.firstContacts, isEmpty);
+      expect(await phone.bindingRows(), isEmpty);
+      expect(await phone.inUse(fingerprintOf(internalKey)), contains(0));
+      // « Select Host » would send nothing: a link places the robot.
+      expect(
+        await phone.put.execute(robotAt(0), coordinator('bazaar')),
+        refusedAsBound,
+      );
+      expect(received().keys, unorderedEquals(['temple', 'lake']));
+    },
+  );
+
+  test(
+    'one coordinator silent: the other answers first and is not waited for; nothing bound until the silent one answered; « Retry » reads it alone',
+    () async {
+      keptBy('temple', {'active_order_id': 4242});
+      final phone = await conflict([tag('temple'), tag('lake')]);
+      final silent = Completer<void>();
+      coordinators.holdByHost[hostOf('lake')] = silent;
+      coordinators.scriptByHost[hostOf('lake')] = [RobotReply.unreachable];
+      final seen = <String>[];
+      final reading = phone.readAtNamed.execute(
+        robotAt(0),
+        onAnswer: (answer) => seen.add(answer.alias),
+      );
+      await pumpEventQueue(times: 200);
+      expect(seen, ['temple'], reason: 'temple answers while lake is silent');
+      silent.complete();
+      final read = await reading;
+      expect(read, isA<RobotConflictAnswered>());
+      final answers = (read as RobotConflictAnswered).answers;
+      expect([for (final answer in answers) answer.settled], [true, false]);
+      expect(await phone.bindingRows(), isEmpty, reason: 'lake did not answer');
+      // « Retry »: lake alone is read again, temple's answer kept.
+      final again = await phone.readAtNamed.execute(robotAt(0), kept: answers);
+      expect(again, isA<RobotConflictBound>());
+      expect(received(), {
+        'temple': ['short'],
+        'lake': ['short', 'short'],
+      });
+      expect(await phone.bindingRows(), [(0, 'temple', 'acknowledged')]);
+    },
+  );
+
+  test(
+    'a coordinator that answers « known » with a pair the token does not prove is no answer: nothing bound, and it is not asked again on « Retry »',
+    () async {
+      keptBy('temple', {'active_order_id': 4242});
+      // lake describes robot 0 with the pair of robot 1, which robot 0's token does not unlock.
+      coordinators.keepFor(
+        robotAt(0).identity,
+        'lake',
+        network,
+        pairs[robotAt(1).identity.hashId] ?? (throw StateError('no pair')),
+      );
+      final phone = await conflict([tag('temple'), tag('lake')]);
+      final read = await phone.readAtNamed.execute(robotAt(0));
+      expect(read, isA<RobotConflictAnswered>());
+      final answers = (read as RobotConflictAnswered).answers;
+      final lake = answers.singleWhere((answer) => answer.alias == 'lake');
+      expect(lake.knows, isFalse);
+      expect(lake.doesNotKnow, isFalse);
+      expect(lake.settled, isTrue);
+      expect(switch (lake.shown) {
+        Ok(value: Err(failure: RobotPgpKeyNotProven())) => true,
+        _ => false,
+      }, isTrue);
+      expect(await phone.bindingRows(), isEmpty);
+      expect(
+        await phone.readAtNamed.execute(robotAt(0), kept: answers),
+        isA<RobotConflictAnswered>(),
+      );
+      expect(received(), {
+        'temple': ['short'],
+        'lake': ['short'],
+      });
+      expect(await phone.bindingRows(), isEmpty);
+    },
+  );
+
+  group(
+    'a name the list does not give with that very identity gets no request',
+    () {
+      for (final (name, tags, asked) in [
+        (
+          'an alias forged: temple under another onion',
+          () => [changed('temple'), tag('lake')],
+          {'lake'},
+        ),
+        (
+          'an identity changed: lake under another onion',
+          () => [tag('temple'), changed('lake')],
+          {'temple'},
+        ),
+        (
+          'an alias the list does not have',
+          () => [
+            tag('temple'),
+            WordsNoteCoordinator(alias: 'gone', hash: 'ab' * 32),
+          ],
+          {'temple'},
+        ),
+      ]) {
+        test(name, () async {
+          keptBy('temple', {'active_order_id': 4242});
+          keptBy('lake', {'last_order_id': 1717});
+          final phone = await conflict(tags());
+          final read = await phone.readAtNamed.execute(robotAt(0));
+          expect(read, isA<RobotConflictAnswered>());
+          expect(
+            {
+              for (final MapEntry(:key, :value) in received().entries)
+                key: value,
+            },
+            {
+              for (final alias in asked) alias: ['short'],
+            },
+          );
+          // One answer only, and it is not enough to bind: the other name cannot be asked.
+          expect(await phone.bindingRows(), isEmpty);
+          expect((read as RobotConflictAnswered).knownNowhere, isFalse);
+        });
+      }
+    },
+  );
+
+  test(
+    'the read without a binding refuses, before anything leaves, a robot with a binding and a coordinator no link names with its identity',
+    () async {
+      keptBy('temple', {'active_order_id': 4242});
+      final phone = await conflict([tag('temple'), tag('lake')]);
+      // A coordinator the links do not name.
+      expect(
+        await phone.fetch.readWithoutBinding(coordinator('bazaar'), robotAt(0)),
+        refusedAsBound,
+      );
+      // A robot no link names.
+      expect(
+        await phone.fetch.readWithoutBinding(coordinator('temple'), robotAt(3)),
+        refusedAsBound,
+      );
+      expect(received(), isEmpty);
+      // A robot bound meanwhile (here, by the read at both): refused at either coordinator, its binding's included.
+      expect(
+        await phone.readAtNamed.execute(robotAt(0)),
+        isA<RobotConflictBound>(),
+      );
+      for (final alias in ['temple', 'lake']) {
+        expect(
+          await phone.fetch.readWithoutBinding(coordinator(alias), robotAt(0)),
+          refusedAsBound,
+          reason: alias,
+        );
+      }
+      expect(received(), {
+        'temple': ['short'],
+        'lake': ['short'],
+      });
+    },
+  );
+
+  test(
+    'a crash between the link set aside and the binding: the transaction leaves nothing, the robot still in conflict, and the next read binds it',
+    () async {
+      keptBy('temple', {'active_order_id': 4242});
+      final crash = _CrashAtRestoredBinding();
+      final database = P2pDatabase.forTesting(
+        NativeDatabase.memory().interceptWith(crash),
+      );
+      final phone = await conflict([
+        tag('temple'),
+        tag('lake'),
+      ], database: database);
+      final read = await phone.readAtNamed.execute(robotAt(0));
+      expect(crash.crashed, isTrue);
+      expect(crash.setAsideBefore, isTrue);
+      expect(read, isA<RobotConflictUnrecorded>());
+      expect(await phone.bindingRows(), isEmpty);
+      expect(
+        [
+          for (final link in await linksOf(phone))
+            (link.restored, link.setAside),
+        ],
+        [(false, false), (false, false)],
+        reason: 'the link set aside and the mark rolled back with the binding',
+      );
+      expect(await phone.noteLinksOf(robotAt(0)), isA<RobotLinksInConflict>());
+      // The next display, as after a restart: read again at both, the robot bound.
+      final again = await phone.readAtNamed.execute(robotAt(0));
+      expect(again, isA<RobotConflictBound>());
+      expect(received(), {
+        'temple': ['short', 'short'],
+        'lake': ['short', 'short'],
+      });
+      expect(await phone.bindingRows(), [(0, 'temple', 'acknowledged')]);
+    },
+  );
+}
+
+/// A refusal of the feature, nothing sent: the robot is placed elsewhere, or bound.
+final refusedAsBound = isA<Err<Object?, P2pFailure>>().having(
+  (refused) => refused.failure,
+  'failure',
+  isA<RobotBoundToAnotherCoordinatorFailure>(),
+);
+
+GarageKeyFingerprint fingerprintOf(NetworkGarageKey key) =>
+    switch (key.fingerprint) {
+      Ok(:final value) => value,
+      Err(:final failure) => throw StateError('$failure'),
+    };
+
+/// Throws once at the binding written again from the note, after the links were set aside in the same transaction: a crash between the two.
+final class _CrashAtRestoredBinding extends QueryInterceptor {
+  bool crashed = false;
+  bool setAsideBefore = false;
+
+  void _check(String statement) {
+    if (statement.startsWith('UPDATE words_note_links SET robot_unknown_at')) {
+      setAsideBefore = true;
+    }
+    if (crashed ||
+        !statement.startsWith('INSERT INTO robot_bindings') ||
+        !statement.contains("'acknowledged'")) {
+      return;
+    }
+    crashed = true;
+    throw Exception('a crash before the binding');
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _check(statement);
+    return super.runSelect(executor, statement, args);
+  }
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _check(statement);
+    return super.runUpdate(executor, statement, args);
+  }
+
+  @override
+  Future<int> runInsert(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _check(statement);
+    return super.runInsert(executor, statement, args);
+  }
+}

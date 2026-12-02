@@ -180,9 +180,7 @@ final class ReadRobotAtNamedCoordinatorsUsecase {
               onAnswer?.call(answer);
             }),
       ]);
-      final ordered = [
-        for (final each in named) ?answers[each.alias],
-      ];
+      final ordered = [for (final each in named) ?answers[each.alias]];
       // Bound only when every handle names an identity that was asked, every one of them answered, and one alone knows the robot.
       final askedHashes = {for (final (_, tag) in asked.values) tag.hash};
       final whole =

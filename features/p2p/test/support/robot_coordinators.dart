@@ -59,6 +59,12 @@ final class FakeRobotCoordinators implements CoordinatorTransport {
   /// When set, every request waits for it before it is answered.
   Completer<void>? hold;
 
+  /// The replies to the next requests to one coordinator, by onion host, before [script] (#349: two coordinators read at once, each with its own answer).
+  final Map<String, List<RobotReply>> scriptByHost = {};
+
+  /// When set for an onion host, the requests to that coordinator wait for it before they are answered: a coordinator that stays silent while the other answers.
+  final Map<String, Completer<void>> holdByHost = {};
+
   /// Runs as each request arrives, before it is answered.
   void Function(CoordinatorRequest request)? onSend;
 
@@ -98,7 +104,13 @@ final class FakeRobotCoordinators implements CoordinatorTransport {
     requests.add(request);
     onSend?.call(request);
     if (hold case final hold?) await hold.future;
-    final reply = script.isEmpty ? RobotReply.keep : script.removeAt(0);
+    if (holdByHost[request.url.host] case final held?) await held.future;
+    final byHost = scriptByHost[request.url.host];
+    final reply = byHost != null && byHost.isNotEmpty
+        ? byHost.removeAt(0)
+        : script.isEmpty
+        ? RobotReply.keep
+        : script.removeAt(0);
     final key = request.robot;
     final identity = key == null ? null : _robots[key];
     if (key == null || identity == null) {
