@@ -21,6 +21,7 @@ import '../coordinator_details_dialog.dart';
 import '../widgets/amount_row.dart';
 import '../widgets/coordinator_avatar.dart';
 import '../widgets/detail_toggle.dart';
+import '../widgets/trade_button.dart';
 import '../widgets/word_fit_text.dart';
 import 'robot_history_dialog.dart';
 import 'select_host_sheet.dart';
@@ -587,11 +588,11 @@ class _Changed extends StatelessWidget {
         ),
         if (inProgress && listed != null) ...[
           const Gap(BullSpacing.sm),
-          BullButton.big(
+          // A label that wraps rather than being cut: a coordinator's name is long at a large text size.
+          TradeButton(
             key: RobotCoordinatorPanel.coordinatorDetailsButton,
             label: l10n.p2pRobotHostDetails(name),
-            iconData: Icons.info_outline,
-            iconFirst: true,
+            icon: Icons.info_outline,
             onPressed: () => CoordinatorDetailsDialog.show(
               context,
               () => coordinatorDetails(
@@ -600,9 +601,6 @@ class _Changed extends StatelessWidget {
               closeWhen: closeWhen,
             ),
             outlined: true,
-            bgColor: colors.transparent,
-            textColor: colors.primary,
-            borderColor: colors.primary,
           ),
         ],
       ],

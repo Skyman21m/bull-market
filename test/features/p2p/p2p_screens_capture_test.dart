@@ -2170,6 +2170,15 @@ void main() {
             return finder;
           }
 
+          /// Scrolls [finder] to a fifth of the screen's height, under the tabs.
+          Future<void> show(Finder finder, {double alignment = 0.2}) async {
+            await Scrollable.ensureVisible(
+              tester.element(finder),
+              alignment: alignment,
+            );
+            await settle();
+          }
+
           final l10n = lookupP2pLocalizations(locale);
           FakeSecureStoragePlatform().install();
           final secrets = Secrets(scratchDirectory: () async => '.');
@@ -2229,12 +2238,8 @@ void main() {
           await settle();
 
           // 1: robot 0, which nothing on the device places yet, while the note is read.
-          final reading = needed(
-            find.text(l10n.p2pRobotReadingBackup),
-            'reading',
-          );
-          await tester.ensureVisible(reading);
-          await settle();
+          needed(find.text(l10n.p2pRobotReadingBackup), 'reading');
+          await show(find.text(l10n.p2pRobotCoordinatorTitle));
           await capture('1-lecture');
 
           // The links of the note, as a reading records them: robot 1 at two coordinators, robots 2 and 3 at lake under another onion, robots 4 and 5 at temple, which does not know them; 3 and 5 in progress.
@@ -2250,7 +2255,13 @@ void main() {
                   changedOnion: null,
                   open: false,
                 ),
-                (key: 0, robot: 1, alias: 'lake', changedOnion: null, open: false),
+                (
+                  key: 0,
+                  robot: 1,
+                  alias: 'lake',
+                  changedOnion: null,
+                  open: false,
+                ),
                 (
                   key: 0,
                   robot: 2,
@@ -2274,7 +2285,13 @@ void main() {
                   changedOnion: null,
                   open: false,
                 ),
-                (key: 0, robot: 5, alias: 'temple', changedOnion: null, open: true),
+                (
+                  key: 0,
+                  robot: 5,
+                  alias: 'temple',
+                  changedOnion: null,
+                  open: true,
+                ),
               ],
             ),
           );
@@ -2291,34 +2308,44 @@ void main() {
             await settle();
           }
 
-          /// The alert of the robot shown, then its detail open, scrolled to its end ([last], the button under it, when it has one).
+          /// The alert of the robot shown, its panel's title under the tabs, then its detail open, then, when it goes past the screen, scrolled to its end ([last], the button under it, when it has one).
           Future<void> alertAndDetail(
             String name,
             String detail, {
             String? last,
           }) async {
+            final title = find.text(l10n.p2pRobotCoordinatorTitle);
             final toggle = needed(find.text(l10n.p2pDetailShow), name);
+            await show(title);
+            await capture(name);
             await tester.ensureVisible(toggle);
             await settle();
-            await capture(name);
             await tester.tap(toggle);
             await settle();
-            await tester.ensureVisible(
-              needed(find.text(last ?? detail), '$name, detail'),
-            );
-            await settle();
+            await show(title);
             await capture('$name-detail');
+            final end = needed(find.text(last ?? detail), '$name, detail');
+            final bottom = tester.getBottomLeft(end).dy;
+            if (bottom > tester.view.physicalSize.height / 2 - 80) {
+              await show(end, alignment: 0.8);
+              await capture('$name-detail-suite');
+            }
           }
 
           // 2: robot 1, at two coordinators.
           await nextRobot();
-          final second = needed(
-            find.text(l10n.p2pRobotCoordinatorsTitle),
-            'conflict',
+          await show(
+            needed(find.text(l10n.p2pRobotCoordinatorsTitle), 'conflict'),
           );
-          await tester.ensureVisible(second);
-          await settle();
           await capture('2-conflit');
+          final lakeRow = find.text(
+            Federation.robosats.byAlias('lake')?.longAlias ?? 'lake',
+          );
+          if (tester.getBottomLeft(lakeRow).dy >
+              tester.view.physicalSize.height / 2 - 80) {
+            await show(lakeRow, alignment: 0.8);
+            await capture('2-conflit-suite');
+          }
 
           final lake = Federation.robosats.byAlias('lake')?.longAlias ?? 'lake';
           // 3: robots 2 and 3, lake changed.
@@ -2346,8 +2373,12 @@ void main() {
             last: l10n.p2pCommonRetry,
           );
 
+          // The note answered, the app gone, and the passes of the notes past their deadline (7 min 36 s), so that no timer of theirs is left.
           relays.answer();
+          await settle();
           await tester.pumpWidget(const SizedBox.shrink());
+          await settle();
+          await tester.pump(const Duration(minutes: 8));
           await settle();
           await tor.close();
           await tester.runAsync(locator.reset);
