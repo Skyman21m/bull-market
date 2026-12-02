@@ -5105,7 +5105,7 @@ final class Schema12 extends i0.VersionedSchema {
       isStrict: false,
       tableConstraints: [
         'PRIMARY KEY(network, key_ref, robot_index, handle, coordinator_alias, coordinator_hash)',
-        'CHECK(typeof(network) = \'text\' AND typeof(key_ref) = \'text\' AND typeof(robot_index) = \'integer\' AND typeof(handle) = \'text\' AND typeof(coordinator_alias) = \'text\' AND typeof(coordinator_hash) = \'text\' AND typeof(open) = \'integer\' AND typeof(produced_binding) = \'integer\' AND(robot_unknown_at IS NULL OR typeof(robot_unknown_at) = \'integer\'))',
+        'CHECK(typeof(network) = \'text\' AND typeof(key_ref) = \'text\' AND typeof(robot_index) = \'integer\' AND typeof(handle) = \'text\' AND typeof(coordinator_alias) = \'text\' AND typeof(coordinator_hash) = \'text\' AND typeof(open) = \'integer\' AND typeof(produced_binding) = \'integer\' AND(robot_unknown_at IS NULL OR typeof(robot_unknown_at) = \'integer\')AND(closed_seen_at IS NULL OR typeof(closed_seen_at) = \'integer\'))',
         'CHECK(network IN (\'mainnet\', \'testnet\'))',
         'CHECK((length(key_ref) = 17 AND substr(key_ref, 1, 1) = \'x\' AND substr(key_ref, 2) NOT GLOB \'*[^0-9a-f]*\')OR(length(key_ref) BETWEEN 1 AND 10 AND key_ref NOT GLOB \'*[^0-9]*\' AND(key_ref = \'0\' OR substr(key_ref, 1, 1) <> \'0\')AND CAST(key_ref AS INTEGER) <= 2147483647))',
         'CHECK(robot_index BETWEEN 0 AND 2147483647)',
@@ -5114,6 +5114,7 @@ final class Schema12 extends i0.VersionedSchema {
         'CHECK(open IN (0, 1))',
         'CHECK(produced_binding IN (0, 1))',
         'CHECK(robot_unknown_at IS NULL OR robot_unknown_at BETWEEN 0 AND 8640000000000000)',
+        'CHECK(closed_seen_at IS NULL OR closed_seen_at BETWEEN 0 AND 8640000000000000)',
       ],
       columns: [
         _column_0,
@@ -5125,6 +5126,7 @@ final class Schema12 extends i0.VersionedSchema {
         _column_82,
         _column_83,
         _column_84,
+        _column_85,
       ],
       attachedDatabase: database,
     ),
@@ -5139,7 +5141,7 @@ final class Schema12 extends i0.VersionedSchema {
     'words_note_links_inserted_once',
   );
   final i1.Trigger wordsNoteLinksForward = i1.Trigger(
-    'CREATE TRIGGER IF NOT EXISTS words_note_links_forward BEFORE UPDATE ON words_note_links WHEN NEW.network IS NOT OLD.network OR NEW.key_ref IS NOT OLD.key_ref OR NEW.robot_index IS NOT OLD.robot_index OR NEW.handle IS NOT OLD.handle OR NEW.coordinator_alias IS NOT OLD.coordinator_alias OR NEW.coordinator_hash IS NOT OLD.coordinator_hash OR(OLD.produced_binding = 1 AND NEW.produced_binding IS NOT 1)OR(OLD.robot_unknown_at IS NOT NULL AND NEW.robot_unknown_at IS NOT OLD.robot_unknown_at)BEGIN SELECT RAISE (ABORT, \'a link of the note of the words only goes forward\');END',
+    'CREATE TRIGGER IF NOT EXISTS words_note_links_forward BEFORE UPDATE ON words_note_links WHEN NEW.network IS NOT OLD.network OR NEW.key_ref IS NOT OLD.key_ref OR NEW.robot_index IS NOT OLD.robot_index OR NEW.handle IS NOT OLD.handle OR NEW.coordinator_alias IS NOT OLD.coordinator_alias OR NEW.coordinator_hash IS NOT OLD.coordinator_hash OR(OLD.produced_binding = 1 AND NEW.produced_binding IS NOT 1)OR(OLD.robot_unknown_at IS NOT NULL AND NEW.robot_unknown_at IS NOT OLD.robot_unknown_at)OR(OLD.closed_seen_at IS NOT NULL AND NEW.closed_seen_at IS NOT OLD.closed_seen_at)BEGIN SELECT RAISE (ABORT, \'a link of the note of the words only goes forward\');END',
     'words_note_links_forward',
   );
   late final Shape19 wordsNoteReadings = Shape19(
@@ -5161,10 +5163,10 @@ final class Schema12 extends i0.VersionedSchema {
       columns: [
         _column_0,
         _column_78,
-        _column_85,
-        _column_75,
         _column_86,
+        _column_75,
         _column_87,
+        _column_88,
       ],
       attachedDatabase: database,
     ),
@@ -5827,6 +5829,8 @@ class Shape18 extends i0.VersionedTable {
       columnsByName['produced_binding']! as i1.GeneratedColumn<int>;
   i1.GeneratedColumn<int> get robotUnknownAt =>
       columnsByName['robot_unknown_at']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<int> get closedSeenAt =>
+      columnsByName['closed_seen_at']! as i1.GeneratedColumn<int>;
 }
 
 i1.GeneratedColumn<String> _column_79(String aliasedName) =>
@@ -5877,6 +5881,14 @@ i1.GeneratedColumn<int> _column_84(String aliasedName) =>
       type: i1.DriftSqlType.int,
       $customConstraints: 'NULL',
     );
+i1.GeneratedColumn<int> _column_85(String aliasedName) =>
+    i1.GeneratedColumn<int>(
+      'closed_seen_at',
+      aliasedName,
+      true,
+      type: i1.DriftSqlType.int,
+      $customConstraints: 'NULL',
+    );
 
 class Shape19 extends i0.VersionedTable {
   Shape19({required super.source, required super.alias}) : super.aliased();
@@ -5894,7 +5906,7 @@ class Shape19 extends i0.VersionedTable {
       columnsByName['deposit_digest']! as i1.GeneratedColumn<String>;
 }
 
-i1.GeneratedColumn<int> _column_85(String aliasedName) =>
+i1.GeneratedColumn<int> _column_86(String aliasedName) =>
     i1.GeneratedColumn<int>(
       'full_read_at',
       aliasedName,
@@ -5902,7 +5914,7 @@ i1.GeneratedColumn<int> _column_85(String aliasedName) =>
       type: i1.DriftSqlType.int,
       $customConstraints: 'NULL',
     );
-i1.GeneratedColumn<int> _column_86(String aliasedName) =>
+i1.GeneratedColumn<int> _column_87(String aliasedName) =>
     i1.GeneratedColumn<int>(
       'deposited_at',
       aliasedName,
@@ -5910,7 +5922,7 @@ i1.GeneratedColumn<int> _column_86(String aliasedName) =>
       type: i1.DriftSqlType.int,
       $customConstraints: 'NULL',
     );
-i1.GeneratedColumn<String> _column_87(String aliasedName) =>
+i1.GeneratedColumn<String> _column_88(String aliasedName) =>
     i1.GeneratedColumn<String>(
       'deposit_digest',
       aliasedName,

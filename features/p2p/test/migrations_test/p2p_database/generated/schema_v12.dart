@@ -82,6 +82,14 @@ class WordsNoteLinks extends Table
     requiredDuringInsert: false,
     $customConstraints: 'NULL',
   );
+  late final GeneratedColumn<int> closedSeenAt = GeneratedColumn<int>(
+    'closed_seen_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: 'NULL',
+  );
   @override
   List<GeneratedColumn> get $columns => [
     network,
@@ -93,6 +101,7 @@ class WordsNoteLinks extends Table
     open,
     producedBinding,
     robotUnknownAt,
+    closedSeenAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -148,6 +157,10 @@ class WordsNoteLinks extends Table
         DriftSqlType.int,
         data['${effectivePrefix}robot_unknown_at'],
       ),
+      closedSeenAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}closed_seen_at'],
+      ),
     );
   }
 
@@ -159,7 +172,7 @@ class WordsNoteLinks extends Table
   @override
   List<String> get customConstraints => const [
     'PRIMARY KEY(network, key_ref, robot_index, handle, coordinator_alias, coordinator_hash)',
-    'CHECK(typeof(network) = \'text\' AND typeof(key_ref) = \'text\' AND typeof(robot_index) = \'integer\' AND typeof(handle) = \'text\' AND typeof(coordinator_alias) = \'text\' AND typeof(coordinator_hash) = \'text\' AND typeof(open) = \'integer\' AND typeof(produced_binding) = \'integer\' AND(robot_unknown_at IS NULL OR typeof(robot_unknown_at) = \'integer\'))',
+    'CHECK(typeof(network) = \'text\' AND typeof(key_ref) = \'text\' AND typeof(robot_index) = \'integer\' AND typeof(handle) = \'text\' AND typeof(coordinator_alias) = \'text\' AND typeof(coordinator_hash) = \'text\' AND typeof(open) = \'integer\' AND typeof(produced_binding) = \'integer\' AND(robot_unknown_at IS NULL OR typeof(robot_unknown_at) = \'integer\')AND(closed_seen_at IS NULL OR typeof(closed_seen_at) = \'integer\'))',
     'CHECK(network IN (\'mainnet\', \'testnet\'))',
     'CHECK((length(key_ref) = 17 AND substr(key_ref, 1, 1) = \'x\' AND substr(key_ref, 2) NOT GLOB \'*[^0-9a-f]*\')OR(length(key_ref) BETWEEN 1 AND 10 AND key_ref NOT GLOB \'*[^0-9]*\' AND(key_ref = \'0\' OR substr(key_ref, 1, 1) <> \'0\')AND CAST(key_ref AS INTEGER) <= 2147483647))',
     'CHECK(robot_index BETWEEN 0 AND 2147483647)',
@@ -168,6 +181,7 @@ class WordsNoteLinks extends Table
     'CHECK(open IN (0, 1))',
     'CHECK(produced_binding IN (0, 1))',
     'CHECK(robot_unknown_at IS NULL OR robot_unknown_at BETWEEN 0 AND 8640000000000000)',
+    'CHECK(closed_seen_at IS NULL OR closed_seen_at BETWEEN 0 AND 8640000000000000)',
   ];
   @override
   bool get dontWriteConstraints => true;
@@ -184,6 +198,7 @@ class WordsNoteLinksData extends DataClass
   final int open;
   final int producedBinding;
   final int? robotUnknownAt;
+  final int? closedSeenAt;
   const WordsNoteLinksData({
     required this.network,
     required this.keyRef,
@@ -194,6 +209,7 @@ class WordsNoteLinksData extends DataClass
     required this.open,
     required this.producedBinding,
     this.robotUnknownAt,
+    this.closedSeenAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -208,6 +224,9 @@ class WordsNoteLinksData extends DataClass
     map['produced_binding'] = Variable<int>(producedBinding);
     if (!nullToAbsent || robotUnknownAt != null) {
       map['robot_unknown_at'] = Variable<int>(robotUnknownAt);
+    }
+    if (!nullToAbsent || closedSeenAt != null) {
+      map['closed_seen_at'] = Variable<int>(closedSeenAt);
     }
     return map;
   }
@@ -225,6 +244,9 @@ class WordsNoteLinksData extends DataClass
       robotUnknownAt: robotUnknownAt == null && nullToAbsent
           ? const Value.absent()
           : Value(robotUnknownAt),
+      closedSeenAt: closedSeenAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(closedSeenAt),
     );
   }
 
@@ -243,6 +265,7 @@ class WordsNoteLinksData extends DataClass
       open: serializer.fromJson<int>(json['open']),
       producedBinding: serializer.fromJson<int>(json['producedBinding']),
       robotUnknownAt: serializer.fromJson<int?>(json['robotUnknownAt']),
+      closedSeenAt: serializer.fromJson<int?>(json['closedSeenAt']),
     );
   }
   @override
@@ -258,6 +281,7 @@ class WordsNoteLinksData extends DataClass
       'open': serializer.toJson<int>(open),
       'producedBinding': serializer.toJson<int>(producedBinding),
       'robotUnknownAt': serializer.toJson<int?>(robotUnknownAt),
+      'closedSeenAt': serializer.toJson<int?>(closedSeenAt),
     };
   }
 
@@ -271,6 +295,7 @@ class WordsNoteLinksData extends DataClass
     int? open,
     int? producedBinding,
     Value<int?> robotUnknownAt = const Value.absent(),
+    Value<int?> closedSeenAt = const Value.absent(),
   }) => WordsNoteLinksData(
     network: network ?? this.network,
     keyRef: keyRef ?? this.keyRef,
@@ -283,6 +308,7 @@ class WordsNoteLinksData extends DataClass
     robotUnknownAt: robotUnknownAt.present
         ? robotUnknownAt.value
         : this.robotUnknownAt,
+    closedSeenAt: closedSeenAt.present ? closedSeenAt.value : this.closedSeenAt,
   );
   WordsNoteLinksData copyWithCompanion(WordsNoteLinksCompanion data) {
     return WordsNoteLinksData(
@@ -305,6 +331,9 @@ class WordsNoteLinksData extends DataClass
       robotUnknownAt: data.robotUnknownAt.present
           ? data.robotUnknownAt.value
           : this.robotUnknownAt,
+      closedSeenAt: data.closedSeenAt.present
+          ? data.closedSeenAt.value
+          : this.closedSeenAt,
     );
   }
 
@@ -319,7 +348,8 @@ class WordsNoteLinksData extends DataClass
           ..write('coordinatorHash: $coordinatorHash, ')
           ..write('open: $open, ')
           ..write('producedBinding: $producedBinding, ')
-          ..write('robotUnknownAt: $robotUnknownAt')
+          ..write('robotUnknownAt: $robotUnknownAt, ')
+          ..write('closedSeenAt: $closedSeenAt')
           ..write(')'))
         .toString();
   }
@@ -335,6 +365,7 @@ class WordsNoteLinksData extends DataClass
     open,
     producedBinding,
     robotUnknownAt,
+    closedSeenAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -348,7 +379,8 @@ class WordsNoteLinksData extends DataClass
           other.coordinatorHash == this.coordinatorHash &&
           other.open == this.open &&
           other.producedBinding == this.producedBinding &&
-          other.robotUnknownAt == this.robotUnknownAt);
+          other.robotUnknownAt == this.robotUnknownAt &&
+          other.closedSeenAt == this.closedSeenAt);
 }
 
 class WordsNoteLinksCompanion extends UpdateCompanion<WordsNoteLinksData> {
@@ -361,6 +393,7 @@ class WordsNoteLinksCompanion extends UpdateCompanion<WordsNoteLinksData> {
   final Value<int> open;
   final Value<int> producedBinding;
   final Value<int?> robotUnknownAt;
+  final Value<int?> closedSeenAt;
   final Value<int> rowid;
   const WordsNoteLinksCompanion({
     this.network = const Value.absent(),
@@ -372,6 +405,7 @@ class WordsNoteLinksCompanion extends UpdateCompanion<WordsNoteLinksData> {
     this.open = const Value.absent(),
     this.producedBinding = const Value.absent(),
     this.robotUnknownAt = const Value.absent(),
+    this.closedSeenAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   WordsNoteLinksCompanion.insert({
@@ -384,6 +418,7 @@ class WordsNoteLinksCompanion extends UpdateCompanion<WordsNoteLinksData> {
     required int open,
     required int producedBinding,
     this.robotUnknownAt = const Value.absent(),
+    this.closedSeenAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : network = Value(network),
        keyRef = Value(keyRef),
@@ -403,6 +438,7 @@ class WordsNoteLinksCompanion extends UpdateCompanion<WordsNoteLinksData> {
     Expression<int>? open,
     Expression<int>? producedBinding,
     Expression<int>? robotUnknownAt,
+    Expression<int>? closedSeenAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -415,6 +451,7 @@ class WordsNoteLinksCompanion extends UpdateCompanion<WordsNoteLinksData> {
       if (open != null) 'open': open,
       if (producedBinding != null) 'produced_binding': producedBinding,
       if (robotUnknownAt != null) 'robot_unknown_at': robotUnknownAt,
+      if (closedSeenAt != null) 'closed_seen_at': closedSeenAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -429,6 +466,7 @@ class WordsNoteLinksCompanion extends UpdateCompanion<WordsNoteLinksData> {
     Value<int>? open,
     Value<int>? producedBinding,
     Value<int?>? robotUnknownAt,
+    Value<int?>? closedSeenAt,
     Value<int>? rowid,
   }) {
     return WordsNoteLinksCompanion(
@@ -441,6 +479,7 @@ class WordsNoteLinksCompanion extends UpdateCompanion<WordsNoteLinksData> {
       open: open ?? this.open,
       producedBinding: producedBinding ?? this.producedBinding,
       robotUnknownAt: robotUnknownAt ?? this.robotUnknownAt,
+      closedSeenAt: closedSeenAt ?? this.closedSeenAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -475,6 +514,9 @@ class WordsNoteLinksCompanion extends UpdateCompanion<WordsNoteLinksData> {
     if (robotUnknownAt.present) {
       map['robot_unknown_at'] = Variable<int>(robotUnknownAt.value);
     }
+    if (closedSeenAt.present) {
+      map['closed_seen_at'] = Variable<int>(closedSeenAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -493,6 +535,7 @@ class WordsNoteLinksCompanion extends UpdateCompanion<WordsNoteLinksData> {
           ..write('open: $open, ')
           ..write('producedBinding: $producedBinding, ')
           ..write('robotUnknownAt: $robotUnknownAt, ')
+          ..write('closedSeenAt: $closedSeenAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -7698,7 +7741,7 @@ class DatabaseAtV12 extends GeneratedDatabase {
     'words_note_links_inserted_once',
   );
   late final Trigger wordsNoteLinksForward = Trigger(
-    'CREATE TRIGGER IF NOT EXISTS words_note_links_forward BEFORE UPDATE ON words_note_links WHEN NEW.network IS NOT OLD.network OR NEW.key_ref IS NOT OLD.key_ref OR NEW.robot_index IS NOT OLD.robot_index OR NEW.handle IS NOT OLD.handle OR NEW.coordinator_alias IS NOT OLD.coordinator_alias OR NEW.coordinator_hash IS NOT OLD.coordinator_hash OR(OLD.produced_binding = 1 AND NEW.produced_binding IS NOT 1)OR(OLD.robot_unknown_at IS NOT NULL AND NEW.robot_unknown_at IS NOT OLD.robot_unknown_at)BEGIN SELECT RAISE (ABORT, \'a link of the note of the words only goes forward\');END',
+    'CREATE TRIGGER IF NOT EXISTS words_note_links_forward BEFORE UPDATE ON words_note_links WHEN NEW.network IS NOT OLD.network OR NEW.key_ref IS NOT OLD.key_ref OR NEW.robot_index IS NOT OLD.robot_index OR NEW.handle IS NOT OLD.handle OR NEW.coordinator_alias IS NOT OLD.coordinator_alias OR NEW.coordinator_hash IS NOT OLD.coordinator_hash OR(OLD.produced_binding = 1 AND NEW.produced_binding IS NOT 1)OR(OLD.robot_unknown_at IS NOT NULL AND NEW.robot_unknown_at IS NOT OLD.robot_unknown_at)OR(OLD.closed_seen_at IS NOT NULL AND NEW.closed_seen_at IS NOT OLD.closed_seen_at)BEGIN SELECT RAISE (ABORT, \'a link of the note of the words only goes forward\');END',
     'words_note_links_forward',
   );
   late final WordsNoteReadings wordsNoteReadings = WordsNoteReadings(this);
