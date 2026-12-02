@@ -1778,11 +1778,14 @@ void main() {
 
           await showPanel(tester, locale: locale);
           final l10n = _text(tester);
-          expect(
-            find.text(l10n.p2pRobotCoordinatorChanged('Temple of Sats')),
-            findsOneWidget,
-          );
+          // No note of the words says a trade is in progress: the orange alert, no button (#345).
+          expect(find.text(l10n.p2pRobotChangedTitle), findsOneWidget);
+          expect(find.text(l10n.p2pRobotNothingSentLine), findsOneWidget);
           expect(find.text(l10n.p2pCommonRetry), findsNothing);
+          expect(
+            find.text(l10n.p2pRobotHostDetails('Temple of Sats')),
+            findsNothing,
+          );
 
           await showPanel(tester, index: 1, locale: locale);
           expect(

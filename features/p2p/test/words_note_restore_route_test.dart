@@ -337,7 +337,7 @@ void main() {
   );
 
   testWidgets(
-    'the Garage opened at once, while the note is read: « Select Host » waits for the note and sends nothing to the coordinator chosen; the panel follows the binding; the external key imported after the reading is bound at once, with no relay read',
+    'the Garage opened at once, while the note is read: « Reading your robots\' backup… » and no « Select Host », a put asked meanwhile sends nothing; the panel follows the binding; the external key imported after the reading is bound at once, with no relay read',
     (tester) async {
       tester.view
         ..physicalSize = const Size(390 * 3, 2600 * 3)
@@ -512,9 +512,11 @@ void main() {
         final other => throw StateError('$other'),
       };
       expect(shown(), 0);
-      // While the note is read, robot 0 says what the device knows: nothing yet.
-      expect(find.text('No coordinator knows this robot yet.'), findsOneWidget);
-      // « Select Host », lake, « Continue »: the put waits for the note.
+      // While the note is read, robot 0 says so, with a bar and no « Select Host » (#345).
+      expect(find.text("Reading your robots' backup…"), findsOneWidget);
+      expect(find.text('No coordinator knows this robot yet.'), findsNothing);
+      expect(find.text('Select Host'), findsNothing);
+      // A put asked of the panel meanwhile, as « Select Host », lake, « Continue » asked it before #345: ignored, nothing sent (the put's own wait for the note stays, `words_note_bindings_test.dart`, P6).
       final panel = BlocProvider.of<RobotCoordinatorCubit>(
         tester.element(find.byType(RobotCoordinatorPanel)),
       );
@@ -528,7 +530,7 @@ void main() {
       expect(await linksKept(), 0);
       unawaited(panel.putOn(coordinator('lake')));
       await pumpFor(const Duration(seconds: 1));
-      expect(find.text('Building your robot!'), findsOneWidget);
+      expect(find.text('Building your robot!'), findsNothing);
       expect(transport.robotRequests, isEmpty);
       // The relays answer: robot 0 is temple's.
       var waited = 0;
@@ -544,7 +546,7 @@ void main() {
       // The panel followed the pass that bound robot 0: its coordinator, read there, and its order.
       expect(find.text('Active order #4242'), findsOneWidget);
       expect(find.text('Temple of Sats'), findsWidgets);
-      expect(find.text('Building your robot!'), findsNothing);
+      expect(find.text("Reading your robots' backup…"), findsNothing);
 
       // The external key imported after the reading, as after a reinstall: its robot 3 is bound at once to bazaar, no relay read again.
       final reads = relays.reads.length;
@@ -739,7 +741,7 @@ void main() {
       await pumpFor(const Duration(seconds: 1));
       await tester.tap(find.text('Garage'));
       await pumpFor(const Duration(seconds: 8));
-      expect(find.text('No coordinator knows this robot yet.'), findsOneWidget);
+      expect(find.text("Reading your robots' backup…"), findsOneWidget);
       // The majority answers at 15 s: the links act then, and the panel follows.
       var waited = 0;
       while (waited < 60 &&

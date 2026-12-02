@@ -207,36 +207,44 @@ void main() {
     },
   );
 
-  for (final (name, links) in [
-    (
-      'a conflict',
-      () => [
+  testWidgets(
+    'a conflict: the two coordinators the note names, under the plural title, from the note alone; nothing read or sent, no button (#345)',
+    (tester) async {
+      await book(tester, [
         linkRead(1, tagOf(identityOf('temple'))),
         linkRead(1, tagOf(identityOf('lake'))),
-      ],
-    ),
-    (
-      'a handle without identity',
-      () => [linkRead(1, null, handle: '0123456789abcdef')],
-    ),
-  ]) {
-    testWidgets(
-      '$name: the robot lives on another coordinator, nothing sent, no « Select Host »',
-      (tester) async {
-        await book(tester, links());
-        await real(tester, () => phone.bindings.linksRead(network));
-        await showPanel(tester, 1);
-        expect(find.text(l10n(tester).p2pRobotBoundElsewhere), findsOneWidget);
-        expect(find.text(l10n(tester).p2pRobotNoCoordinator), findsNothing);
-        expect(find.text(l10n(tester).p2pRobotSelectHost), findsNothing);
-        expect(coordinators.requests, isEmpty);
-        await tester.pumpWidget(const SizedBox.shrink());
-      },
-    );
-  }
+      ]);
+      await real(tester, () => phone.bindings.linksRead(network));
+      await showPanel(tester, 1);
+      expect(find.text(l10n(tester).p2pRobotCoordinatorsTitle), findsOneWidget);
+      expect(find.text(l10n(tester).p2pRobotCoordinatorTitle), findsNothing);
+      expect(find.text('Temple of Sats'), findsOneWidget);
+      expect(find.text(coordinator('lake').longAlias), findsOneWidget);
+      expect(find.text(l10n(tester).p2pRobotBoundElsewhere), findsNothing);
+      expect(find.text(l10n(tester).p2pRobotSelectHost), findsNothing);
+      expect(find.text(l10n(tester).p2pCommonRetry), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(coordinators.requests, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets(
-    'a coordinator changed since the note was written: « changed », nothing sent',
+    'a handle without identity: the robot lives on another coordinator, nothing sent, no « Select Host »',
+    (tester) async {
+      await book(tester, [linkRead(1, null, handle: '0123456789abcdef')]);
+      await real(tester, () => phone.bindings.linksRead(network));
+      await showPanel(tester, 1);
+      expect(find.text(l10n(tester).p2pRobotBoundElsewhere), findsOneWidget);
+      expect(find.text(l10n(tester).p2pRobotNoCoordinator), findsNothing);
+      expect(find.text(l10n(tester).p2pRobotSelectHost), findsNothing);
+      expect(coordinators.requests, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'a coordinator changed since the note was written, a trade in progress: the red alert and « Details of {coordinator} », nothing sent (#345)',
     (tester) async {
       final lake = identityOf('lake');
       await book(tester, [
@@ -256,14 +264,17 @@ void main() {
       ]);
       await real(tester, () => phone.bindings.linksRead(network));
       await showPanel(tester, 4);
+      final name = coordinator('lake').longAlias;
       expect(
-        find.text(
-          l10n(
-            tester,
-          ).p2pRobotCoordinatorChanged(coordinator('lake').longAlias),
-        ),
+        find.text(l10n(tester).p2pRobotChangedInProgressTitle(name)),
         findsOneWidget,
       );
+      expect(
+        find.text(l10n(tester).p2pRobotChangedInProgressLine),
+        findsOneWidget,
+      );
+      expect(find.text(l10n(tester).p2pRobotHostDetails(name)), findsOneWidget);
+      expect(find.text(l10n(tester).p2pCommonRetry), findsNothing);
       expect(find.text(l10n(tester).p2pRobotSelectHost), findsNothing);
       expect(coordinators.requests, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -271,7 +282,7 @@ void main() {
   );
 
   testWidgets(
-    'a binding set aside: its coordinator does not know it, « Retry » reads it back there only, never a first contact',
+    'a binding set aside, a trade in progress: « Does not know this robot » in red, « Retry » reads it back there only, never a first contact (#345)',
     (tester) async {
       await book(tester, [
         linkRead(0, tagOf(identityOf('temple')), open: true),
@@ -283,8 +294,13 @@ void main() {
       });
       expect(coordinators.requests, hasLength(1));
       await showPanel(tester, 0);
-      final text = l10n(tester).p2pRobotNotCreated('Temple of Sats');
+      final text = l10n(tester).p2pRobotUnknownInProgressLine;
+      expect(find.text(l10n(tester).p2pRobotUnknownTitle), findsOneWidget);
       expect(find.text(text), findsOneWidget);
+      expect(
+        find.text(l10n(tester).p2pRobotNotCreated('Temple of Sats')),
+        findsNothing,
+      );
       // Shown with no request: the binding is set aside.
       expect(coordinators.requests, hasLength(1));
       await tester.tap(find.text(l10n(tester).p2pCommonRetry));
