@@ -1904,6 +1904,10 @@ class RobotCoordinatorCubit {
     expect(_tablesNamedOutside(_interpolatedTableAttack, pinnedNames), [
       'robot_bindings',
     ]);
+    // The same name written as adjacent strings, which no part names alone (follow-up of the security review of #342).
+    expect(_tablesNamedOutside(_adjacentTableAttack, pinnedNames), [
+      'robot_bindings',
+    ]);
     expect(
       wordsNotes.calls.where(
         (call) => call.startsWith('customWriteReturning('),
@@ -2567,6 +2571,17 @@ final class WordsNoteRepositoryImpl {
 }
 ''';
 
+/// The same attack, the name of the table written as adjacent strings, each part naming nothing alone (follow-up of the security review of #342).
+const _adjacentTableAttack = r'''
+final class WordsNoteRepositoryImpl {
+  static const String _evilTable = 'robot_' 'bindings';
+  static const String _namingSql = 'robot_index = ?1';
+  Future<void> wipe(Object database) async {
+    await (database as dynamic).customUpdate('DELETE FROM $_evilTable');
+  }
+}
+''';
+
 /// The strings of [source], parsed, outside the initializers of the constants named in [pinned], that name the bindings, the keys of the words or the trades.
 List<String> _tablesNamedOutside(String source, Set<String> pinned) {
   final found = <String>[];
@@ -2603,6 +2618,13 @@ final class _StringsOutside extends RecursiveAstVisitor<void> {
   void visitInterpolationString(InterpolationString node) {
     _found.add(node.value);
     super.visitInterpolationString(node);
+  }
+
+  /// Adjacent strings as the one string they make, when it has no interpolation: `'robot_' 'bindings'` names the bindings though no part does (follow-up of the security review of #342).
+  @override
+  void visitAdjacentStrings(AdjacentStrings node) {
+    if (node.stringValue case final text?) _found.add(text);
+    super.visitAdjacentStrings(node);
   }
 }
 
