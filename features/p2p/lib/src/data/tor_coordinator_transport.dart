@@ -167,6 +167,7 @@ final class TorCoordinatorTransport
   final bool Function(String host) _acceptsHost;
   final int _placesPerCoordinator;
   final Duration _readDeadline;
+
   /// The places of the relay calls on a session of their own of the RoboSats recovery note ([publishOnOwnSession], [readOnOwnSession]).
   final _RelayPlaces _ownPlaces;
 

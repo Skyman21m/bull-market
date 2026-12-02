@@ -203,10 +203,7 @@ void main() {
           repository.activateNext(mainnet, after: 0),
         ).wait;
         expect(upTo, isOk(2));
-        expect(
-          next,
-          anyOf(isOk(1), isErr<GarageKeyMissingFailure>()),
-        );
+        expect(next, anyOf(isOk(1), isErr<GarageKeyMissingFailure>()));
         expect(await countOf(database, 'derived_garage_keys'), 3);
         expect(
           keyOf(await repository.derived(mainnet, 2)).key.revealBech32(),

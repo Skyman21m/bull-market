@@ -335,9 +335,11 @@ void main() {
         relaysPlayed.reads.clear();
         now = at.add(const Duration(days: 1));
         await readOnce(sync());
-        final since =
-            DateTime.utc(2026, 11, 28).millisecondsSinceEpoch ~/ 1000;
-        expect(at.subtract(const Duration(days: 3)), DateTime.utc(2026, 11, 28, 12));
+        final since = DateTime.utc(2026, 11, 28).millisecondsSinceEpoch ~/ 1000;
+        expect(
+          at.subtract(const Duration(days: 3)),
+          DateTime.utc(2026, 11, 28, 12),
+        );
         expect(filtersRead(), everyElement(containsPair('since', since)));
         expect(
           WordsNoteSync.sinceOf(
@@ -886,14 +888,20 @@ void main() {
         relaysPlayed.published.clear();
         later.keyActivated(network);
         await settle(later);
-        expect(published().map((note) => note.links.single.open), everyElement(isFalse));
+        expect(
+          published().map((note) => note.links.single.open),
+          everyElement(isFalse),
+        );
         now = at.add(const Duration(days: 9));
         relaysPlayed.published.clear();
         final nineDays = sync();
         nineDays.opened(network);
         await settle(nineDays);
         expect(published(), isNotEmpty);
-        expect(published().map((note) => note.links.single.open), everyElement(isFalse));
+        expect(
+          published().map((note) => note.links.single.open),
+          everyElement(isFalse),
+        );
       },
     );
 
@@ -917,7 +925,10 @@ void main() {
         await database.customStatement(
           "UPDATE words_note_links SET closed_seen_at = 5 WHERE robot_index = 4",
         );
-        expect((await linksOn(database)).where((link) => link.seenClosed), hasLength(1));
+        expect(
+          (await linksOn(database)).where((link) => link.seenClosed),
+          hasLength(1),
+        );
         notes.keyActivated(network);
         await settle(notes);
         final robot4 = published().last.links.where((link) => link.robot == 4);
@@ -928,7 +939,10 @@ void main() {
         final again = sync();
         again.keyActivated(network);
         await settle(again);
-        expect(published().last.links.where((link) => link.robot == 4).single.open, isFalse);
+        expect(
+          published().last.links.where((link) => link.robot == 4).single.open,
+          isFalse,
+        );
       },
     );
   });
@@ -981,7 +995,7 @@ void main() {
         network: network,
         alias: 'retired',
         onion: 'http://${'r' * 56}.onion',
-        nodeKeys: const ['02${'aa' * 32}'],
+        nodeKeys: ['02${'aa' * 32}'],
         nostrKey: 'bb' * 32,
       );
       await bind(database, internal(0), 3, 0, identity: retired);
@@ -1055,7 +1069,10 @@ void main() {
         output,
         contains('P2P words note read: full, 6 of 6 relays answered'),
       );
-      expect(output, contains('P2P words note written (opening, never written): tier 4096'));
+      expect(
+        output,
+        contains('P2P words note written (opening, never written): tier 4096'),
+      );
       expect(output, contains('P2P words note written (trade): tier 4096'));
       expect(output, contains('2 keys activated'));
       final forbidden = <String>[

@@ -59,7 +59,11 @@ final class WordsNoteLinkRead {
   final WordsNoteCoordinator? coordinator;
   final bool seenClosed;
 
-  const WordsNoteLinkRead(this.link, this.coordinator, {this.seenClosed = false});
+  const WordsNoteLinkRead(
+    this.link,
+    this.coordinator, {
+    this.seenClosed = false,
+  });
 
   @override
   bool operator ==(Object other) =>

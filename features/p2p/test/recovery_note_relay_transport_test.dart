@@ -345,7 +345,8 @@ void main() {
     'the note of the words has places of its own: six of its reads held open, the RoboSats note reads at once, and a seventh of the note of the words waits (#81)',
     () async {
       final held = await relay(_Behaviour.noEose);
-      final whole = await relay(_Behaviour.answer)..events = [event];
+      final whole = await relay(_Behaviour.answer)
+        ..events = [event];
       final calls = transport(readDeadline: const Duration(seconds: 3));
       final lane = calls.wordsNoteLane;
       final words = [

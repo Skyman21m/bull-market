@@ -509,7 +509,9 @@ final class WordsNoteSync {
       final index = internal[binding.robot.keyFingerprint];
       if (binding.tradeClosed) {
         seenClosed.add((
-          index != null ? '$index' : 'x${binding.robot.keyFingerprint.hex.substring(0, 16)}',
+          index != null
+              ? '$index'
+              : 'x${binding.robot.keyFingerprint.hex.substring(0, 16)}',
           binding.robot.accountIndex,
         ));
       }
@@ -604,9 +606,9 @@ final class WordsNoteSync {
 
   /// The `since` of a reading at [now] after a reading with a majority at [readAt], in Unix seconds: min(T, now) − [wordsNoteSinceMargin], rounded down to the start of its UTC day.
   static int sinceOf(DateTime readAt, DateTime now) {
-    final from = (readAt.isAfter(now) ? now : readAt)
-        .toUtc()
-        .subtract(wordsNoteSinceMargin);
+    final from = (readAt.isAfter(now) ? now : readAt).toUtc().subtract(
+      wordsNoteSinceMargin,
+    );
     // Rounded down to the UTC day (security review, R5): the exact second of the last reading would let a relay tell apart the devices of one wallet; the window only grows.
     final day = DateTime.utc(from.year, from.month, from.day);
     return max(0, day.millisecondsSinceEpoch) ~/ 1000;
