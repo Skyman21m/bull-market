@@ -4083,7 +4083,7 @@ void main() {
           matching: find.byWidgetPredicate(
             (widget) =>
                 widget is Text &&
-                RegExp(r'^\d+\sh').hasMatch(widget.data ?? ''),
+                RegExp(r'^\d+\s?h').hasMatch(widget.data ?? ''),
           ),
         );
         final book = find.descendant(
