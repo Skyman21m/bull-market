@@ -14,7 +14,7 @@ BEGIN
   SELECT RAISE(IGNORE);
 END;
 
--- A row stays the row of its link and identity; a binding produced stays produced, and the time of a `RobotUnknown` is written once.
+-- A row stays the row of its link and identity; a binding produced stays produced, and the time of a `RobotUnknown` and the time the robot was seen without an active order are written once.
 CREATE TRIGGER IF NOT EXISTS words_note_links_forward BEFORE UPDATE ON words_note_links
 WHEN NEW.network IS NOT OLD.network
   OR NEW.key_ref IS NOT OLD.key_ref
@@ -24,6 +24,7 @@ WHEN NEW.network IS NOT OLD.network
   OR NEW.coordinator_hash IS NOT OLD.coordinator_hash
   OR (OLD.produced_binding = 1 AND NEW.produced_binding IS NOT 1)
   OR (OLD.robot_unknown_at IS NOT NULL AND NEW.robot_unknown_at IS NOT OLD.robot_unknown_at)
+  OR (OLD.closed_seen_at IS NOT NULL AND NEW.closed_seen_at IS NOT OLD.closed_seen_at)
 BEGIN
   SELECT RAISE(ABORT, 'a link of the note of the words only goes forward');
 END;

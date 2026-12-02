@@ -29,7 +29,7 @@ abstract interface class WordsNoteRepository {
     int index,
   );
 
-  /// Records a reading of [network] that reached a strict majority of the relays, ended at [at]: T, and, when [full], the time of the last full reading.
+  /// Records a reading of [network] that reached a strict majority of the relays, started at [at]: T, and, when [full], the time of the last full reading.
   @useResult
   Future<Result<void, P2pFailure>> recordReading(
     RobosatsNetwork network, {
@@ -52,22 +52,24 @@ abstract interface class WordsNoteRepository {
   );
 }
 
-/// One link of a note of the words as this device read it: the link, and the identity tag its note gave its handle, or `null` when that note gave none it could read (no tag, or two contents for one handle).
+/// One link of a note of the words as this device read it: the link, the identity tag its note gave its handle, or `null` when that note gave none it could read (no tag, or two contents for one handle), and whether this device recorded the robot seen without an active order (`words_note_links.closed_seen_at`, which the step that reads robots again sets; never in this step).
 @immutable
 final class WordsNoteLinkRead {
   final WordsNoteLink link;
   final WordsNoteCoordinator? coordinator;
+  final bool seenClosed;
 
-  const WordsNoteLinkRead(this.link, this.coordinator);
+  const WordsNoteLinkRead(this.link, this.coordinator, {this.seenClosed = false});
 
   @override
   bool operator ==(Object other) =>
       other is WordsNoteLinkRead &&
       other.link == link &&
-      other.coordinator == coordinator;
+      other.coordinator == coordinator &&
+      other.seenClosed == seenClosed;
 
   @override
-  int get hashCode => Object.hash(link, coordinator);
+  int get hashCode => Object.hash(link, coordinator, seenClosed);
 
   @override
   String toString() => 'WordsNoteLinkRead(•••)';
@@ -76,10 +78,10 @@ final class WordsNoteLinkRead {
 /// What this device read and wrote of the note of the words on one network.
 @immutable
 final class WordsNoteStanding {
-  /// T: when the last reading that reached a majority ended.
+  /// T: when the last reading that reached a majority started.
   final DateTime? readAt;
 
-  /// When the last full reading (without `since`) that reached a majority ended.
+  /// When the last full reading (without `since`) that reached a majority started.
   final DateTime? fullReadAt;
 
   /// The highest key number a valid note gave.

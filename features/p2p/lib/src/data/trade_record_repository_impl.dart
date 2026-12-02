@@ -40,14 +40,18 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
       'UNION SELECT key_fingerprint FROM trades WHERE network = ? '
       'ORDER BY key_fingerprint';
 
-  /// Every binding of one network, with whether its robot has a trade record not closed: what the note of the words carries (#81). It reads the bindings, never writes them.
+  /// Every binding of one network, with whether its robot has a trade record not closed, and one closed: what the note of the words carries (#81). It reads the bindings, never writes them.
   static const String _noteBindingsSql =
       'SELECT network, key_fingerprint, robot_index, coordinator_alias, '
       'coordinator_onion, coordinator_node_keys, coordinator_nostr_key, '
       'bound_at, provenance, EXISTS (SELECT 1 FROM trades '
       'WHERE trades.key_fingerprint = robot_bindings.key_fingerprint '
       'AND trades.robot_index = robot_bindings.robot_index '
-      'AND trades.closed_at IS NULL) AS trade_open '
+      'AND trades.closed_at IS NULL) AS trade_open, '
+      'EXISTS (SELECT 1 FROM trades '
+      'WHERE trades.key_fingerprint = robot_bindings.key_fingerprint '
+      'AND trades.robot_index = robot_bindings.robot_index '
+      'AND trades.closed_at IS NOT NULL) AS trade_closed '
       'FROM robot_bindings WHERE network = ? '
       'ORDER BY key_fingerprint, robot_index';
 
@@ -284,13 +288,15 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
       };
       final index = row.data['robot_index'];
       final open = row.data['trade_open'];
+      final closed = row.data['trade_closed'];
       if (binding == null ||
           fingerprint == null ||
           index is! int ||
           index < 0 ||
           index > 0x7fffffff ||
           binding.coordinator.network != network ||
-          (open != 0 && open != 1)) {
+          (open != 0 && open != 1) ||
+          (closed != 0 && closed != 1)) {
         return const Err(P2pStorageFailure());
       }
       bindings.add(
@@ -298,6 +304,7 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
           RobotSlot(network, fingerprint, index),
           binding.coordinator,
           tradeOpen: open == 1,
+          tradeClosed: closed == 1,
         ),
       );
     }

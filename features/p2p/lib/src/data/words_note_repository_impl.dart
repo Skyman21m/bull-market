@@ -41,8 +41,8 @@ final class WordsNoteRepositoryImpl implements WordsNoteRepository {
   static const String _insertLinksSql =
       'INSERT INTO words_note_links (network, key_ref, robot_index, handle, '
       'coordinator_alias, coordinator_hash, open, produced_binding, '
-      'robot_unknown_at) VALUES ';
-  static const String _linkRow = '(?, ?, ?, ?, ?, ?, ?, 0, NULL)';
+      'robot_unknown_at, closed_seen_at) VALUES ';
+  static const String _linkRow = '(?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL)';
 
   /// The mark `open` set on a link read again as open; never cleared here.
   static const String _openSql =
@@ -52,7 +52,8 @@ final class WordsNoteRepositoryImpl implements WordsNoteRepository {
 
   static const String _linksSql =
       'SELECT key_ref, robot_index, handle, coordinator_alias, '
-      'coordinator_hash, open FROM words_note_links WHERE network = ?';
+      'coordinator_hash, open, closed_seen_at FROM words_note_links '
+      'WHERE network = ?';
 
   /// How many links one insert writes: seven variables each, well under SQLite's bound.
   static const int _linksPerStatement = 500;
@@ -261,12 +262,14 @@ final class WordsNoteRepositoryImpl implements WordsNoteRepository {
     final alias = data['coordinator_alias'];
     final hash = data['coordinator_hash'];
     final open = data['open'];
+    final closedSeen = data['closed_seen_at'];
     if (key is! String ||
         robot is! int ||
         handle is! String ||
         alias is! String ||
         hash is! String ||
-        (open != 0 && open != 1)) {
+        (open != 0 && open != 1) ||
+        !_isTime(closedSeen)) {
       return null;
     }
     try {
@@ -276,10 +279,13 @@ final class WordsNoteRepositoryImpl implements WordsNoteRepository {
         handle: handle,
         open: open == 1,
       );
-      if (alias.isEmpty && hash.isEmpty) return WordsNoteLinkRead(link, null);
+      final seenClosed = closedSeen != null;
+      if (alias.isEmpty && hash.isEmpty) {
+        return WordsNoteLinkRead(link, null, seenClosed: seenClosed);
+      }
       final coordinator = WordsNoteCoordinator(alias: alias, hash: hash);
       if (coordinator.handle != handle) return null;
-      return WordsNoteLinkRead(link, coordinator);
+      return WordsNoteLinkRead(link, coordinator, seenClosed: seenClosed);
     } on ArgumentError {
       return null;
     }

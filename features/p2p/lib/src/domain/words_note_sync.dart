@@ -53,12 +53,16 @@ const wordsNoteRewriteAfter = Duration(days: 7);
 /// The longest the events of one relay are read, in an isolate killed past it, within what is left of the reading's own deadline ([noteReadDeadline]): a relay that takes longer counts as one that did not answer. A hundred events of W with true ids and false signatures, the most a relay can send here, took 1.2 seconds to refuse in the `bull-tools` container (a thousand, 11.6 seconds) (`words_note_sync_test.dart`, « a relay that sends events of W with false signatures »); twenty seconds keeps a slow phone well inside.
 const wordsNoteRelayReadLimit = Duration(seconds: 20);
 
+/// The longest one pass of the synchronisation, a reading or a write, may take in all (security review, R4): the wait for Tor ([noteTorWait]), a reading of the relays ([noteReadDeadline]), and a minute more for the vault (the keys derived again) and the keys a reading activates (at most [maxKeysActivatedAtOnce] derivations). A pass still running then is ended as one that reached no majority, or wrote nothing: a vault or a store that never answers then holds back no new trade beyond this once, and the next pass may start (a reading after [noteReadFreshness], as any).
+final wordsNotePassDeadline =
+    noteTorWait + noteReadDeadline + const Duration(minutes: 1);
+
 /// Keeps the note of the words on the coordinators' relays (#81, design note `docs/design/garage-key-from-the-words.md` § 4): one note per wallet and network, under the keys N, W and V drawn from the words, that says the last internal Garage Key and, for every robot of the wallet's keys, the coordinator its binding recorded and whether its trade is in progress.
 ///
-/// - **Read** once per network and run of the app at the first showing of the P2P tab ([opened]), again before a new trade or a write when the last reading ended more than [noteReadFreshness] ago, never in a loop: `{"kinds":[1059],"authors":[W],"limit":100}` on every coordinator relay of the network, each on a Tor session of its own ([OwnSessionNostrRelayTransport.readOnOwnSession]), its events read apart in an isolate killed past [wordsNoteRelayReadLimit] ([GarageNoteComputePort.readWordsNotes]). A full reading when the device never read the network in full, when the time kept lies in the future, and once a week ([wordsNoteFullReadEvery]); otherwise `since` = min(T, now) − 3 days ([wordsNoteSinceMargin]).
+/// - **Read** once per network and run of the app at the first showing of the P2P tab ([opened]), again before a new trade or a write when the last reading ended more than [noteReadFreshness] ago, never in a loop: `{"kinds":[1059],"authors":[W],"limit":100}` on every coordinator relay of the network, each on a Tor session of its own ([OwnSessionNostrRelayTransport.readOnOwnSession]), its events read apart in an isolate killed past [wordsNoteRelayReadLimit] ([GarageNoteComputePort.readWordsNotes]). A full reading when the device never read the network in full, when the time kept lies in the future, and once a week ([wordsNoteFullReadEvery]); otherwise `since` = min(T, now) − 3 days ([wordsNoteSinceMargin]), rounded down to the UTC day. The calls go through places of their own on the transport (`TorCoordinatorTransport.wordsNoteLane`), so that they never delay the RoboSats note's. A relay that sends more events than asked (the transport cuts at the 101st, `tooManyEvents`) did not answer, and nothing of it is read. A pass, reading or write, is bounded by [wordsNotePassDeadline].
 /// - **A majority**: a reading reaches it once a strict majority of the network's relays gave their whole answer (an `EOSE` within the bounds, no more events than asked) and their events were read in time. A relay that closes the read with `auth-required:` or `restricted:` did not answer, with a log line of its own; no NIP-42 authentication is made (#333).
 /// - **What a reading keeps**, whatever the majority, since a valid note is authentic: its links, each with the identity its note gave the handle ([WordsNoteRepository.recordLinks], never deleted); the largest key number ([WordsNoteRepository.recordKeyIndex]), the keys up to it activated in the Garage as « New key » activates them, without changing the key selected, at most [maxKeysActivatedAtOnce] at a time. No binding is written, no coordinator is asked anything from a link read: that is the next step.
-/// - **Written** only after a reading of this run that reached a majority, read again first when it ended more than [noteReadFreshness] ago: after each make and take the coordinator confirmed ([tradeConfirmed]), at each « New internal Garage Key » ([keyActivated]), and at the opening of the P2P tab ([opened]) only when the note has something a restore would lose ([WordsNote.shouldWrite]) and what it holds changed since the last write a majority accepted, or that write is more than [wordsNoteRewriteAfter] old; the first opening of the version that brings the note is such an opening, with no write recorded. It carries every binding of the network ([NoteBinding], open when the device holds the robot's trade record not closed), under the number of its internal key or the `x` reference of an external one, and every link read; the key number is the highest of the keys activated and of the numbers read. On every coordinator relay, each publication on a session of its own; the writes of a network run one after the other.
+/// - **Written** only after a reading of this run that reached a majority, read again first when it ended more than [noteReadFreshness] ago: after each make and take the coordinator confirmed ([tradeConfirmed]), at each « New internal Garage Key » ([keyActivated]), and at the opening of the P2P tab ([opened]) only when the note has something a restore would lose ([WordsNote.shouldWrite]) and what it holds changed since the last write a majority accepted, or that write is more than [wordsNoteRewriteAfter] old; the first opening of the version that brings the note is such an opening, with no write recorded. It carries every binding of the network ([NoteBinding], open when the device holds the robot's trade record not closed), under the number of its internal key or the `x` reference of an external one, and every link read, open only when a note said so and this device has not itself seen the robot without an active order (a trade record of it closed here, or `closed_seen_at`); the key number is the highest of the keys activated and of the numbers read. On every coordinator relay, each publication on a session of its own; the writes of a network run one after the other.
 /// - **The wait of a new trade** ([beforeNewTrade]): the reading of this run, until it reached a majority or ended, within the same [newTradeNoteWait] as the RoboSats note ([notesBeforeNewTrade]), never in addition.
 /// - **The keys**: N, W and V are derived again for each reading and each write ([WordsNoteKeySource.keysOf]), held in local variables of that pass only, and handed to the isolate for its work; no field, state or log line holds them. Words that cannot give N (a passphrase, a secret without words, no default wallet, a keystore locked) leave the note absent: nothing is read or written, nothing waits, nothing is shown, and the RoboSats note goes on as before.
 /// - Nothing here retries in a tight loop, delays a trade more than [newTradeNoteWait], or makes one fail; nothing reaches the screens.
@@ -95,6 +99,7 @@ final class WordsNoteSync {
   final Duration _relayReadLimit;
   final Duration _newTradeWait;
   final Duration _torWait;
+  final Duration _passDeadline;
 
   /// The reading of each network in this run of the app.
   final Map<RobosatsNetwork, _Reading> _reads = {};
@@ -120,22 +125,24 @@ final class WordsNoteSync {
     this._relayReadLimit = wordsNoteRelayReadLimit,
     this._newTradeWait = newTradeNoteWait,
     this._torWait = noteTorWait,
-  }) : _readDeadline = readDeadline ?? noteReadDeadline;
+    Duration? passDeadline,
+  }) : _readDeadline = readDeadline ?? noteReadDeadline,
+       _passDeadline = passDeadline ?? wordsNotePassDeadline;
 
   /// The P2P tab of [network] is shown: at the first time in this run, in the background, the note is read, then written when it has something a restore would lose and what it holds changed since the last write accepted, or that write is more than [wordsNoteRewriteAfter] old.
   void opened(RobosatsNetwork network) {
     if (!_opened.add(network)) return;
     _readingOf(network, fresh: false);
-    unawaited(_guarded(_write(network, whenChanged: true)));
+    unawaited(_guarded(_write(network, _WriteTrigger.opening)));
   }
 
   /// The coordinator confirmed the make or the take of [record]: the note of its network is written in the background, once a reading of this run reached a majority, before the bond is paid and without waiting for it.
   void tradeConfirmed(TradeRecord record) =>
-      unawaited(_guarded(_write(record.robot.network, whenChanged: false)));
+      unawaited(_guarded(_write(record.robot.network, _WriteTrigger.trade)));
 
   /// « New internal Garage Key » activated a key on [network]: the note, which carries the highest key, is written in the background, once a reading of this run reached a majority.
   void keyActivated(RobosatsNetwork network) =>
-      unawaited(_guarded(_write(network, whenChanged: false)));
+      unawaited(_guarded(_write(network, _WriteTrigger.newKey)));
 
   /// Before the robot of a new trade on [network] is reserved: the reading of this run, started when there is none or when the last one ended more than [noteReadFreshness] ago, waited for until it reached a majority or ended, at most [newTradeNoteWait]. It never fails.
   Future<void> beforeNewTrade(RobosatsNetwork network) async {
@@ -163,7 +170,11 @@ final class WordsNoteSync {
     // Whatever the reading gives or throws, it ends: an Error is reported to the zone, and the reading then reached no majority.
     unawaited(
       _guarded(
-        _readOnce(network, reading),
+        _readOnce(network, reading).timeout(
+          _passDeadline,
+          onTimeout: () =>
+              log.fine('P2P words note: reading past its deadline, ended'),
+        ),
       ).whenComplete(() => reading.end(majority: false, at: _clock())),
     );
     return reading;
@@ -178,6 +189,8 @@ final class WordsNoteSync {
         log.fine('P2P words note: no note key, not read');
         return;
     }
+    // A pass ended past its deadline records nothing when it comes back.
+    if (reading.isEnded) return;
     final clock = Stopwatch()..start();
     if (!await _torReady()) {
       log.fine('P2P words note: Tor not ready, not read');
@@ -224,6 +237,7 @@ final class WordsNoteSync {
     }
 
     await Future.wait([for (final relay in relays) readOne(relay)]);
+    if (reading.isEnded) return;
     final majority = answers * 2 > relays.length;
     final merged = WordsNote.merge(notes);
     final kept = await _keep(network, notes, merged);
@@ -237,14 +251,15 @@ final class WordsNoteSync {
       'P2P words note read: ${full ? 'full' : 'since'}, '
       '$answers of ${relays.length} relays answered, $events events, '
       '${notes.length} valid notes, refused ${_counts(refusals)}, '
-      'key number ${kept.keyIndex ?? 'none'}, ${kept.links} links read'
+      'key number ${kept.keyIndex ?? 'none'}, ${kept.activated} keys activated, '
+      '${kept.links} links read'
       '${majority ? '' : ', no majority'}',
     );
     reading.end(majority: majority, at: _clock());
   }
 
   /// What the valid [notes] of a reading give, kept whatever the majority since each is authentic: their links, each with the identity its own note gave the handle, and the largest key number, the keys up to it activated.
-  Future<({int? keyIndex, int links})> _keep(
+  Future<({int? keyIndex, int links, int activated})> _keep(
     RobosatsNetwork network,
     List<WordsNoteReading> notes,
     WordsNoteReading? merged,
@@ -259,16 +274,31 @@ final class WordsNoteSync {
         log.fine('P2P words note: links not recorded');
       }
     }
-    if (merged == null) return (keyIndex: null, links: 0);
+    if (merged == null) return (keyIndex: null, links: 0, activated: 0);
     if (await _notes.recordKeyIndex(network, merged.index) case Err()) {
       log.fine('P2P words note: key number not recorded');
     }
+    var activated = 0;
     if (merged.index > 0) {
-      if (await _activateUpTo(network, merged.index) case Err()) {
-        log.fine('P2P words note: keys not activated');
+      final before = switch (await _activated(network)) {
+        Ok(value: [..., final last]) => last.index,
+        Ok() => -1,
+        Err() => null,
+      };
+      switch (await _activateUpTo(network, merged.index)) {
+        case Ok(:final value) when before != null && value > before:
+          activated = value - before;
+        case Ok():
+          break;
+        case Err():
+          log.fine('P2P words note: keys not activated');
       }
     }
-    return (keyIndex: merged.index, links: merged.links.length);
+    return (
+      keyIndex: merged.index,
+      links: merged.links.length,
+      activated: activated,
+    );
   }
 
   /// One relay's reading: the valid notes its events hold, the refusals by check, and whether it gave its whole answer within the bounds and its events were read in time; the word of why it did not, when it did not. A failure of this relay's reading, whatever it is, makes it a relay that did not answer and leaves the others; an [Error] is reported to the zone.
@@ -283,8 +313,8 @@ final class WordsNoteSync {
         filter,
       ], maxEvents: wordsNoteReadLimit);
       final count = read.events.length;
-      // More than the filter asked: the events are not read, the relay did not answer.
-      if (count > wordsNoteReadLimit) {
+      // More than the filter asked (the transport cuts the read at the 101st event and says so, or a transport that did not cut): nothing of this relay is read, and it did not answer.
+      if (read.label == 'tooManyEvents' || count > wordsNoteReadLimit) {
         return _RelayRead.silent('tooManyEvents', events: count);
       }
       final silence = read.complete
@@ -329,19 +359,22 @@ final class WordsNoteSync {
   }
 
   /// The note of [network] written on every relay, after the write before it of the same network, whatever that one gave.
-  Future<void> _write(RobosatsNetwork network, {required bool whenChanged}) {
+  Future<void> _write(RobosatsNetwork network, _WriteTrigger trigger) {
     final previous = _writes[network] ?? Future<void>.value();
     final next = previous
         .then<void>((_) {}, onError: (Object _) {})
-        .then((_) => _writeNow(network, whenChanged: whenChanged));
+        .then(
+          (_) => _writeNow(network, trigger).timeout(
+            _passDeadline,
+            onTimeout: () =>
+                log.fine('P2P words note: write past its deadline, ended'),
+          ),
+        );
     _writes[network] = next;
     return next;
   }
 
-  Future<void> _writeNow(
-    RobosatsNetwork network, {
-    required bool whenChanged,
-  }) async {
+  Future<void> _writeNow(RobosatsNetwork network, _WriteTrigger trigger) async {
     // Never without a reading of this run that reached a majority, read again first when it ended more than [noteReadFreshness] ago: a note written since by another device may hold more than this device knows.
     var reading = _readingOf(network, fresh: true);
     var run = await reading.ended.future;
@@ -376,14 +409,17 @@ final class WordsNoteSync {
       createdAt: now.millisecondsSinceEpoch ~/ 1000,
     );
     final digest = digestOf(network, layout);
-    if (whenChanged) {
+    // The opening writes only on change or past seven days; a trade and « New key » always write.
+    var why = trigger.word;
+    if (trigger == _WriteTrigger.opening) {
       switch (await _notes.standingOf(network)) {
-        case Ok(value: final standing)
-            when !mustRewrite(standing, digest: digest, now: now):
-          log.fine('P2P words note: unchanged, not written');
-          return;
-        case Ok():
-          break;
+        case Ok(value: final standing):
+          final reason = rewriteReason(standing, digest: digest, now: now);
+          if (reason == null) {
+            log.fine('P2P words note: unchanged, not written at the opening');
+            return;
+          }
+          why = '$why, $reason';
         case Err():
           log.fine('P2P words note: storage unreadable, not written');
           return;
@@ -412,7 +448,7 @@ final class WordsNoteSync {
     ]);
     final accepted = outcomes.whereType<NostrRelayAccepted>().length;
     log.fine(
-      'P2P words note written: tier ${note.layout.tier}, '
+      'P2P words note written ($why): tier ${note.layout.tier}, '
       '${note.layout.links.length} of ${content.links} links, '
       '${content.bindings} bindings, '
       'accepted by $accepted of ${relays.length} relays',
@@ -466,8 +502,17 @@ final class WordsNoteSync {
     };
     final coordinators = <WordsNoteCoordinator>{};
     final links = <WordsNoteLink>[];
+    // The robots this device saw without an active order (a trade record closed here): a robot serves once, so a note that still says `open` for one of them is not followed (design note § 4, « Merging »).
+    final seenClosed = <(String, int)>{};
     var written = 0;
     for (final binding in bindings) {
+      final index = internal[binding.robot.keyFingerprint];
+      if (binding.tradeClosed) {
+        seenClosed.add((
+          index != null ? '$index' : 'x${binding.robot.keyFingerprint.hex.substring(0, 16)}',
+          binding.robot.accountIndex,
+        ));
+      }
       final WordsNoteCoordinator coordinator;
       try {
         coordinator = WordsNoteCoordinator.ofIdentity(
@@ -478,10 +523,9 @@ final class WordsNoteSync {
           nostrKey: binding.coordinator.nostrKey,
         );
       } on ArgumentError {
-        // An alias the note cannot write: never one of the embedded list.
+        // An alias the note cannot write: never one of the embedded list. A binding to a coordinator a later list no longer has is written all the same, with the identity it recorded: its robot stays in use.
         continue;
       }
-      final index = internal[binding.robot.keyFingerprint];
       coordinators.add(coordinator);
       links.add(
         index != null
@@ -508,6 +552,8 @@ final class WordsNoteSync {
       final same = identities.putIfAbsent(id, () => {});
       if (link.coordinator case final coordinator?) same.add(coordinator);
       if (link.link.open) open.add(id);
+      // Recorded by the step that reads robots again at their coordinator (`closed_seen_at`), never here.
+      if (link.seenClosed) seenClosed.add((link.link.key, link.link.robot));
     }
     for (final MapEntry(key: id, value: same) in identities.entries) {
       if (same.isEmpty) continue;
@@ -518,7 +564,7 @@ final class WordsNoteSync {
           key: key,
           robot: robot,
           handle: handle,
-          open: open.contains(id),
+          open: open.contains(id) && !seenClosed.contains((key, robot)),
         ),
       );
     }
@@ -556,23 +602,30 @@ final class WordsNoteSync {
     return now.difference(fullReadAt) >= wordsNoteFullReadEvery;
   }
 
-  /// The `since` of a reading at [now] after a reading with a majority at [readAt], in Unix seconds: min(T, now) − [wordsNoteSinceMargin].
+  /// The `since` of a reading at [now] after a reading with a majority at [readAt], in Unix seconds: min(T, now) − [wordsNoteSinceMargin], rounded down to the start of its UTC day.
   static int sinceOf(DateTime readAt, DateTime now) {
-    final from = readAt.isAfter(now) ? now : readAt;
-    return max(0, from.subtract(wordsNoteSinceMargin).millisecondsSinceEpoch) ~/
-        1000;
+    final from = (readAt.isAfter(now) ? now : readAt)
+        .toUtc()
+        .subtract(wordsNoteSinceMargin);
+    // Rounded down to the UTC day (security review, R5): the exact second of the last reading would let a relay tell apart the devices of one wallet; the window only grows.
+    final day = DateTime.utc(from.year, from.month, from.day);
+    return max(0, day.millisecondsSinceEpoch) ~/ 1000;
   }
 
-  /// Whether the opening of the tab writes the note: no write accepted yet, what it would hold changed since ([digest] differs), or that write is [wordsNoteRewriteAfter] old or dated in the future.
-  static bool mustRewrite(
+  /// Why the opening of the tab writes the note, as a fixed word for the log: never written (no write a majority accepted), changed (what it would hold, [digest], differs from that write), or a week old (that write is [wordsNoteRewriteAfter] old, or dated in the future); `null` when it writes nothing.
+  static String? rewriteReason(
     WordsNoteStanding standing, {
     required String digest,
     required DateTime now,
   }) {
     final depositedAt = standing.depositedAt;
-    if (depositedAt == null || standing.depositDigest != digest) return true;
-    if (depositedAt.isAfter(now)) return true;
-    return now.difference(depositedAt) >= wordsNoteRewriteAfter;
+    if (depositedAt == null) return 'never written';
+    if (standing.depositDigest != digest) return 'changed';
+    if (depositedAt.isAfter(now) ||
+        now.difference(depositedAt) >= wordsNoteRewriteAfter) {
+      return 'a week old';
+    }
+    return null;
   }
 
   /// The digest of what a note of [network] laid out as [layout] holds: the SHA-256 of its tags, under a label of its own; nothing the book does not already say (the links read, the bindings, the keys activated), and never a time.
@@ -694,6 +747,9 @@ final class _Reading {
   /// When the reading ended; `null` while it runs.
   DateTime? endedAt;
 
+  /// Whether the reading ended, past its deadline included.
+  bool get isEnded => ended.isCompleted;
+
   void letTradesGo() {
     if (!tradesGo.isCompleted) tradesGo.complete();
   }
@@ -705,4 +761,15 @@ final class _Reading {
       ended.complete((majority: majority, at: at));
     }
   }
+}
+
+/// What started a write of the note of the words, a fixed word for the log.
+enum _WriteTrigger {
+  trade('trade'),
+  newKey('new key'),
+  opening('opening');
+
+  final String word;
+
+  const _WriteTrigger(this.word);
 }

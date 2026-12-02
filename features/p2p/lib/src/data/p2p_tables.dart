@@ -731,8 +731,9 @@ class StoredGarageRecoveryNotes extends Table {
 /// - `open`: whether a note said the robot's trade was in progress; set again by a note that says so, and cleared only by the step that reads the robot at its coordinator (not this one).
 /// - `produced_binding`: whether the link bound its robot again on this device; written 0 here, and only ever turned to 1 by the step that writes bindings from links.
 /// - `robot_unknown_at`: when the coordinator of a binding made from the link answered `RobotUnknown`, in milliseconds since the epoch; `NULL` here, set once by that later step.
+/// - `closed_seen_at`: when this device saw the robot without an active order (its coordinator read by the step that reads robots again), in milliseconds since the epoch; `NULL` here, set once, never cleared. A robot serves once: once seen closed, a note that still says `open` (the full weekly reading reads four weeks of copies, and `open` is set again by each) no longer makes the link open in what this device writes (design note § 4, « Merging »).
 ///
-/// The triggers of `words_notes.drift` refuse any delete, a second insert of a row (`INSERT OR REPLACE` included), a row moved to another link or identity, `produced_binding` turned back to 0 and `robot_unknown_at` changed once set.
+/// The triggers of `words_notes.drift` refuse any delete, a second insert of a row (`INSERT OR REPLACE` included), a row moved to another link or identity, `produced_binding` turned back to 0, and `robot_unknown_at` or `closed_seen_at` changed once set.
 @DataClassName('WordsNoteLinkRow')
 class StoredWordsNoteLinks extends Table {
   @override
@@ -747,6 +748,7 @@ class StoredWordsNoteLinks extends Table {
   IntColumn get open => integer()();
   IntColumn get producedBinding => integer()();
   IntColumn get robotUnknownAt => integer().nullable()();
+  IntColumn get closedSeenAt => integer().nullable()();
 
   @override
   Set<Column<Object>> get primaryKey => {
@@ -760,7 +762,7 @@ class StoredWordsNoteLinks extends Table {
 
   @override
   List<String> get customConstraints => const [
-    "CHECK (typeof(network) = 'text' AND typeof(key_ref) = 'text' AND typeof(robot_index) = 'integer' AND typeof(handle) = 'text' AND typeof(coordinator_alias) = 'text' AND typeof(coordinator_hash) = 'text' AND typeof(open) = 'integer' AND typeof(produced_binding) = 'integer' AND (robot_unknown_at IS NULL OR typeof(robot_unknown_at) = 'integer'))",
+    "CHECK (typeof(network) = 'text' AND typeof(key_ref) = 'text' AND typeof(robot_index) = 'integer' AND typeof(handle) = 'text' AND typeof(coordinator_alias) = 'text' AND typeof(coordinator_hash) = 'text' AND typeof(open) = 'integer' AND typeof(produced_binding) = 'integer' AND (robot_unknown_at IS NULL OR typeof(robot_unknown_at) = 'integer') AND (closed_seen_at IS NULL OR typeof(closed_seen_at) = 'integer'))",
     "CHECK (network IN ('mainnet', 'testnet'))",
     "CHECK ((length(key_ref) = 17 AND substr(key_ref, 1, 1) = 'x' AND substr(key_ref, 2) NOT GLOB '*[^0-9a-f]*') OR (length(key_ref) BETWEEN 1 AND 10 AND key_ref NOT GLOB '*[^0-9]*' AND (key_ref = '0' OR substr(key_ref, 1, 1) <> '0') AND CAST(key_ref AS INTEGER) <= 2147483647))",
     'CHECK (robot_index BETWEEN 0 AND 2147483647)',
@@ -769,13 +771,14 @@ class StoredWordsNoteLinks extends Table {
     'CHECK (open IN (0, 1))',
     'CHECK (produced_binding IN (0, 1))',
     'CHECK (robot_unknown_at IS NULL OR robot_unknown_at BETWEEN 0 AND 8640000000000000)',
+    'CHECK (closed_seen_at IS NULL OR closed_seen_at BETWEEN 0 AND 8640000000000000)',
   ];
 }
 
 /// What this device read and wrote of the note of the words on each network (schema 12, #81, design note `docs/design/garage-key-from-the-words.md` § 4, « What a read asks » and « Written »): one row per network, never deleted.
 ///
-/// - `read_at`: T, when the last reading, full or not, that reached a strict majority of the relays ended, in milliseconds since the epoch: a later reading asks the relays for the notes since min(T, now) − 3 days. It may go down (a clock that was ahead, corrected), never back to `NULL`.
-/// - `full_read_at`: when the last full reading (without `since`) that reached a majority ended: a full reading comes again when there is none, when it or T lies in the future, and once a week.
+/// - `read_at`: T, when the last reading, full or not, that reached a strict majority of the relays started, in milliseconds since the epoch: a later reading asks the relays for the notes since min(T, now) − 3 days, rounded down to the UTC day. It may go down (a clock that was ahead, corrected), never back to `NULL`.
+/// - `full_read_at`: when the last full reading (without `since`) that reached a majority started: a full reading comes again when there is none, when it or T lies in the future, and once a week.
 /// - `key_index`: the highest number of an internal Garage Key a valid note gave, whatever the majority; it only goes up. Every note this device writes carries at least it, even while the keys up to it are still being activated.
 /// - `deposited_at` and `deposit_digest`: when the last note this device wrote was accepted by a strict majority of the relays, and the SHA-256 of what that note held (its tags, under a label of its own): the rule « written at the opening of the tab only when its content changed or that write is more than seven days old ». The digest is made only of what the file already holds (the links read, the bindings and the keys activated), so it tells whoever reads the file nothing more.
 ///

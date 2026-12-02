@@ -35,7 +35,7 @@ abstract interface class TradeRecordRepository {
     RobosatsNetwork network,
   );
 
-  /// Every binding on [network], of every key, trades ended and attempts that failed included, each with the coordinator identity it recorded and whether the robot has a trade record still open (pending or confirmed, not closed): what the note of the words carries (#81, design note `docs/design/garage-key-from-the-words.md` § 4, « Written »), the bindings read, never written.
+  /// Every binding on [network], of every key, trades ended and attempts that failed included, each with the coordinator identity it recorded, whether the robot has a trade record still open (pending or confirmed, not closed) and whether it has one closed (this device saw its robot without an active order): what the note of the words carries (#81, design note `docs/design/garage-key-from-the-words.md` § 4, « Written »), the bindings read, never written.
   ///
   /// It reads only, in one statement: a database that cannot be read, or a row this code never writes, is a [P2pStorageFailure].
   @useResult
@@ -148,24 +148,31 @@ abstract interface class TradeRecordRepository {
   );
 }
 
-/// A binding as the note of the words carries it (#81): the robot, the coordinator identity its binding recorded, and whether this device knows the robot's trade to be in progress (a record not closed).
+/// A binding as the note of the words carries it (#81): the robot, the coordinator identity its binding recorded, whether this device knows the robot's trade to be in progress (a record not closed), and whether it saw that trade end (a record closed: a robot serves once, so it is never in progress again).
 @immutable
 final class NoteBinding {
   final RobotSlot robot;
   final CoordinatorIdentity coordinator;
   final bool tradeOpen;
+  final bool tradeClosed;
 
-  const NoteBinding(this.robot, this.coordinator, {required this.tradeOpen});
+  const NoteBinding(
+    this.robot,
+    this.coordinator, {
+    required this.tradeOpen,
+    this.tradeClosed = false,
+  });
 
   @override
   bool operator ==(Object other) =>
       other is NoteBinding &&
       other.robot == robot &&
       other.coordinator == coordinator &&
-      other.tradeOpen == tradeOpen;
+      other.tradeOpen == tradeOpen &&
+      other.tradeClosed == tradeClosed;
 
   @override
-  int get hashCode => Object.hash(robot, coordinator, tradeOpen);
+  int get hashCode => Object.hash(robot, coordinator, tradeOpen, tradeClosed);
 
   @override
   String toString() => 'NoteBinding(•••)';
