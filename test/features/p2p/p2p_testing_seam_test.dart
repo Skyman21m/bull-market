@@ -99,7 +99,7 @@ void main() {
       ('import "src/testing/scripted_coordinator.dart";', true, true),
       ("import 'testing/bolt11_test_invoice.dart';", true, true),
       ("import '../domain/words_note_sync.dart';", true, false),
-      ("import 'package:secrets/src/testing/fake.dart';", false, false),
+      ("import 'package:other/src/testing/fake.dart';", false, false),
     ]) {
       expect(
         _namesP2pTestingFolder(directive, inP2p: inP2p),
