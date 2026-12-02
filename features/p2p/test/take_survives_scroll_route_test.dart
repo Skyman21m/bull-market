@@ -840,7 +840,6 @@ void main() {
       }
     }
 
-
     group('$code, the order\'s page, 320 × 568, the text ×3', () {
       for (final key in _Key.values) {
         testWidgets(
