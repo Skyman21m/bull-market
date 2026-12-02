@@ -733,20 +733,49 @@ void main() {
             reason: '$line in $view',
           );
           expect(line.top, lessThan(view.bottom), reason: '$line in $view');
-          // At the check the start of why stood in view already: the page is left where it was, « Take Order » above why still in view, never brought above it to show the end of why (#338).
+          // « Take Order », back, never under where it was pressed: at the check, at this size, it would come back there, and the page is moved as before (#338, security review of PR 343, C1).
           if (at == TakeStep.checkingOrder) {
-            final take = tester.getRect(page.takeOrder);
+            final back = tester.getRect(page.takeOrder);
             expect(
-              take.bottom,
-              greaterThan(view.top),
-              reason: '$take in $view',
+              back.overlaps(take),
+              isFalse,
+              reason: '$back, pressed $take',
             );
-            expect(take.bottom, lessThanOrEqualTo(line.top), reason: '$take');
           }
           await page.close();
         },
       );
     }
+    // Where the start of why stands in view and « Take Order » comes back clear of where it was pressed (measured at text ×3: 16 of 72 sizes, 360 × 640 among them), the page is left where it was: « Take Order » above why, in view, never taken above the view to show the end of why (#338).
+    testWidgets(
+      '${locale.languageCode}, 360 × 640, the text ×3, a failure at the check: « Take Order » stays in view above why',
+      (tester) async {
+        final page = await _Page.start(tester, locale);
+        final take = await page.size(360, 640, 3);
+        page.hold();
+        await tester.tapAt(take.center);
+        await page.pass(const Duration(milliseconds: 50));
+        await page.until(TakeStep.checkingOrder);
+        page.coordinator.takenByAnother();
+        await page.release();
+        final why = find.text(page.l10n.p2pOrderNotAvailable);
+        await page.waitFor(why);
+        await page.settled();
+        final line = tester.getRect(why);
+        final view = page.view();
+        final back = tester.getRect(page.takeOrder);
+        debugPrint(
+          'KEPT ${locale.languageCode}: $line in $view, Take Order $back, pressed $take',
+        );
+        expect(line.top, greaterThanOrEqualTo(view.top - 0.5));
+        expect(line.bottom, greaterThan(view.bottom));
+        // Nearly whole: its top a few points under the top bar, as before the failure.
+        expect(back.center.dy, greaterThan(view.top), reason: '$back in $view');
+        expect(back.bottom, lessThanOrEqualTo(line.top), reason: '$back');
+        expect(back.overlaps(take), isFalse);
+        await page.close();
+      },
+    );
     testWidgets(
       '${locale.languageCode}, 320 × 568, the text ×3, a failure after the user scrolled up: nothing moves',
       (tester) async {

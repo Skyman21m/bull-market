@@ -671,6 +671,49 @@ void main() {
     }
 
     // The order's page left while the order is read (#341), by the system's back: the read that ends during the page's way out never opens a dialog over the page under it, never sends a take; the robot reserved is forgotten with the page, as before: « Take Order » again on the order makes a robot anew.
+    // A at sizes of phones in common use (functional review of PR 343, R1): on `main` the dialog never opened there either, the section disposed as the page was scrolled to its top.
+    for (final (width, height, scale) in [
+      if (code == 'fr') (360.0, 640.0, 1.0),
+      (360.0, 640.0, 1.3),
+      (390.0, 844.0, 1.3),
+    ]) {
+      testWidgets(
+        '$code, the order\'s page, $width × $height, the text ×$scale, A: the page scrolled to its top while the order is read; the dialog opens, given where « Take Order » was pressed',
+        (tester) async {
+          final app = await _App.start(tester, locale);
+          final take = await app.size(width, height, scale);
+          app.hold();
+          await tester.tapAt(take.center);
+          await app.pass(const Duration(milliseconds: 50));
+          await app.until(TakeStep.readingOrder);
+          final built = app.sectionState;
+          await app.toTop();
+          debugPrint(
+            'COMMON $code $width × $height ×$scale, at the top: section ${app.sectionState == null
+                ? 'disposed'
+                : identical(app.sectionState, built)
+                ? 'kept'
+                : 'built anew'}',
+          );
+          await app.release();
+          for (var i = 0; i < 20 && app.dialog.evaluate().isEmpty; i++) {
+            await app.pass(const Duration(milliseconds: 250));
+          }
+          expect(app.dialog, findsOneWidget, reason: app.shown());
+          final shown = tester.widget<TakeReadDialog>(app.dialog);
+          expect(_near(shown.takeOrderAt, take), isTrue);
+          expect(app.takes, isEmpty);
+          await app.pass(const Duration(seconds: 1));
+          Navigator.of(tester.element(app.dialog)).pop(false);
+          await settle(tester);
+          expect(app.state, isA<TakeIdle>());
+          await app.toEnd();
+          expect(app.takeOrder, findsOneWidget);
+          await app.close();
+        },
+      );
+    }
+
     group('$code, the order\'s page left while the order is read (#341)', () {
       for (final (what, description, key) in const [
         ('something to read, the external key', _description, _Key.external),
@@ -739,6 +782,59 @@ void main() {
         });
       }
     });
+
+    // After a failure at the check, with a large text on a small phone (#338, security review of PR 343, C1): « Take Order » comes back; where it comes back under the place it was pressed, why is brought into view as before, so that taps repeated where the finger pressed, 6 points under the top of the button, never start the take again; nothing to read and the key of the words, where a start again is a take.
+    testWidgets(
+      '$code, 320 × 568, the text ×3, a failure at the check: taps repeated near the top of where « Take Order » was pressed send no take',
+      (tester) async {
+        final app = await _App.start(
+          tester,
+          locale,
+          description: null,
+          key: _Key.words,
+        );
+        final take = await app.size(320, 568, 3);
+        final at = Offset(take.center.dx, take.top + 6);
+        app.hold();
+        await tester.tapAt(at);
+        await app.pass(const Duration(milliseconds: 50));
+        await app.until(TakeStep.checkingOrder);
+        app.coordinator.failNext(
+          ScriptedRequest.order,
+          ScriptedFault.unreachable,
+        );
+        await app.release();
+        final why = find.byType(TakeStepsCard);
+        for (var i = 0; i < 40 && why.evaluate().isNotEmpty; i++) {
+          await app.pass(const Duration(milliseconds: 50));
+        }
+        await app.settled();
+        final back = tester.getRect(app.takeOrder);
+        debugPrint(
+          'AGAIN $code: pressed $take, « Take Order » back at $back, the page at ${app.position.pixels}; ${app.shown()}',
+        );
+        // Every start again of the take reads the order from the coordinator first: the reads counted, however fast a start runs. (Not the cubit's stream: a subscription of the test's to it left the next frame never ending.)
+        int reads() => app.coordinator.requests
+            .where(
+              (request) =>
+                  request.method == CoordinatorHttpMethod.get &&
+                  request.url.path.startsWith('/api/order'),
+            )
+            .length;
+        final readsBefore = reads();
+        for (var i = 0; i < 60; i++) {
+          await tester.tapAt(at);
+          await app.pass(const Duration(milliseconds: 50));
+        }
+        final starts = reads() - readsBefore;
+        debugPrint(
+          'AGAIN $code: $starts reads of the order after the failure, ${app.takes.length} takes; ${app.shown()}',
+        );
+        expect(app.takes, isEmpty);
+        expect(starts, 0);
+        await app.close();
+      },
+    );
 
     group('$code, the order\'s page, 320 × 568, the text ×3', () {
       for (final key in _Key.values) {
@@ -851,7 +947,12 @@ void main() {
             look();
           }
           await app.release();
-          // Every 50 ms for 3 s from then: the read ends and the dialog opens under the taps.
+          // The dialog seen first, before the next tap: where the place of the press falls on its « Go back » (French), a tap closes it at once.
+          for (var i = 0; i < 20 && app.dialog.evaluate().isEmpty; i++) {
+            await app.pass(const Duration(milliseconds: 50));
+          }
+          look();
+          // Then every 50 ms for 3 s.
           for (var i = 0; i < 60; i++) {
             await tester.tapAt(take.center);
             await app.pass(const Duration(milliseconds: 50));
@@ -860,7 +961,8 @@ void main() {
           debugPrint(
             'STORM $code: ${reads.length} reads shown, doubled $doubled; ${app.shown()}',
           );
-          // The place of the press can fall on « Go back », at the very bottom of the dialog, which takes a tap at once by design (security review of #319, C4): the read may then be given up before the screen is read here; never « Continue », never a take.
+          // The place of the press can fall on « Go back », at the very bottom of the dialog, which takes a tap at once by design (security review of #319, C4); never « Continue », never a take.
+          expect(reads, isNotEmpty);
           expect(doubled, 0);
           expect(app.takes, isEmpty);
           await app.close();
@@ -899,9 +1001,12 @@ void main() {
           app.wallet.rateHeld = Completer();
           await tester.ensureVisible(retry);
           await app.pass(MovedTapGuard.afterMove);
+          // The page under the dialog stays still all along (functional review of PR 343, C1).
+          final still = app.position.pixels;
           await tester.tap(retry);
           await app.pass(const Duration(milliseconds: 50));
           await app.settled();
+          expect(app.position.pixels, still);
           debugPrint('RETRY $code, the price read again: ${app.shown()}');
           expect(app.state, isA<TakeReady>());
           expect(runs(2), isTrue);
@@ -912,6 +1017,7 @@ void main() {
           await app.settled();
           await settle(tester);
           debugPrint('RETRY $code, the price read: ${app.shown()}');
+          expect(app.position.pixels, still);
           expect(runs(2), isFalse);
           expect(app.dialog, findsOneWidget);
           expect(app.takes, isEmpty);

@@ -95,7 +95,7 @@ class _TakeOrderSectionState extends State<TakeOrderSection>
   /// Where « Take Order » stood on the screen when it was last pressed, `null` when it was not laid out: the place a finger that taps again while the order is read taps, the page scrolling under it to show the steps (#330).
   Rect? _pressedAt;
 
-  /// Where what [key] holds stands on the screen now, `null` when it is not laid out, or when it is kept alive out of the page's view (#337), where its list gives it no place: a rectangle that is not finite.
+  /// Where what [key] holds stands on the screen now, `null` when it is not laid out, or when its list gives it no place: a box kept alive out of the list's view and cache (#337), whose rectangle is not finite. A box out of the view but in the list's cache has a finite rectangle, off the screen.
   static Rect? _rectOf(GlobalKey key) =>
       switch (key.currentContext?.findRenderObject()) {
         final RenderBox box when box.attached && box.hasSize =>
@@ -106,7 +106,9 @@ class _TakeOrderSectionState extends State<TakeOrderSection>
         _ => null,
       };
 
-  /// Whether the section's page is still the user's: not left, nor on its way out after a system back or its arrow (#341). A read that ends while the page goes out is the page's no more: nothing opens over the page under it, no take is sent, no trade opened; the cubit, closed with the page, forgets the read and its robot (`TakeOrderCubit.close`).
+  /// Whether the route of the section's page is active: not popped, nor on its way out after a system back or its arrow (#341). A read that ends while the page goes out is the page's no more: nothing opens over the page under it, no take is sent, no trade opened; the cubit, closed with the page, forgets the read and its robot (`TakeOrderCubit.close`).
+  ///
+  /// An active route, not a page seen: a route pushed over the page, the app in the background, or the frame between a change of tab and its effect leave the take going on as before (security review of PR 343, R1); no path of the app pushes a route over the order's page during a take.
   bool get _pageShown => mounted && (ModalRoute.of(context)?.isActive ?? true);
 
   /// The section lives as long as its page, whatever the page is scrolled to (#337): the order's page and the trade screen are lazy lists, which dispose of a child scrolled far out of view, and what listens to the take, where « Take Order » was pressed and the fields' text went with it. A [BlocListener] never replays a state it missed: a take sent while the page was at its top never opened its trade, a read that ended there opened no dialog, and a page scrolled there and back lost the place of the press.
@@ -204,11 +206,21 @@ class _TakeOrderSectionState extends State<TakeOrderSection>
     await _send(cubit, prepared);
   }
 
-  /// Why the last take did not happen brought into view, only when its start is not in view (#338: brought in although its start was, it took « Take Order » above the view): its end, if it is below the view, then its start, if it is above it; « Take Order » when no line is laid out.
+  /// Why the last take did not happen brought into view: its end, if it is below the view, then its start, if it is above it; « Take Order » when no line is laid out.
+  ///
+  /// Not when the start of the line is in view and « Take Order », back, stands clear of where it was pressed (#338: brought in although its start was, it took « Take Order » above the view; measured at text ×3, 16 of 72 sizes). Where « Take Order » comes back under the place of the press (320 × 568, text ×3), the page is moved as before, so that a finger that taps again there never starts the take again unseen (security review of PR 343, C1).
   void _revealProblem() {
     if (!mounted) return;
     final shown = _problemKey.currentContext ?? _takeOrderKey.currentContext;
-    if (shown == null || _startInView(shown)) return;
+    if (shown == null) return;
+    final pressed = _pressedAt;
+    final back = _rectOf(_takeOrderKey);
+    if (_startInView(shown) &&
+        pressed != null &&
+        back != null &&
+        !back.overlaps(pressed)) {
+      return;
+    }
     unawaited(
       Scrollable.ensureVisible(
         shown,

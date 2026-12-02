@@ -207,9 +207,10 @@ class _TakeStepsCardState extends State<TakeStepsCard> {
     }
   }
 
-  /// The card's end brought to the bottom of the view, if it is below it, then the row that runs to the top, if it is above it; at once, never once the user scrolled.
+  /// The card's end brought to the bottom of the view, if it is below it, then the row that runs to the top, if it is above it; at once, never once the user scrolled, nor while a dialog covers the page (« Retry » of the price runs the third row again under the dialog before the take: the page stays still, functional review of PR 343, C1).
   void _reveal() {
     if (!mounted || !_follow) return;
+    if (ModalRoute.of(context)?.isCurrent == false) return;
     unawaited(
       Scrollable.ensureVisible(
         context,
