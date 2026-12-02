@@ -2201,12 +2201,12 @@ void main() {
               },
           ]);
           final relays = QuietNoteRelaysForTesting();
-          // Registered first, so run last: whatever happened, the reads still waiting end.
-          addTearDown(relays.answer);
           final locator = GetIt.asNewInstance();
           final tor = StreamController<P2pTorState>.broadcast();
           addTearDown(tor.close);
           addTearDown(locator.reset);
+          // Registered last, so run first: whatever happened, the reads still waiting end before the composition goes.
+          addTearDown(relays.answer);
           setUpP2pForTesting(
             locator,
             transport: _RecordedTransport(
