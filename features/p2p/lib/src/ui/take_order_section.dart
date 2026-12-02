@@ -107,8 +107,7 @@ class _TakeOrderSectionState extends State<TakeOrderSection>
       };
 
   /// Whether the section's page is still the user's: not left, nor on its way out after a system back or its arrow (#341). A read that ends while the page goes out is the page's no more: nothing opens over the page under it, no take is sent, no trade opened; the cubit, closed with the page, forgets the read and its robot (`TakeOrderCubit.close`).
-  bool get _pageShown =>
-      mounted && (ModalRoute.of(context)?.isActive ?? true);
+  bool get _pageShown => mounted && (ModalRoute.of(context)?.isActive ?? true);
 
   /// The section lives as long as its page, whatever the page is scrolled to (#337): the order's page and the trade screen are lazy lists, which dispose of a child scrolled far out of view, and what listens to the take, where « Take Order » was pressed and the fields' text went with it. A [BlocListener] never replays a state it missed: a take sent while the page was at its top never opened its trade, a read that ended there opened no dialog, and a page scrolled there and back lost the place of the press.
   @override

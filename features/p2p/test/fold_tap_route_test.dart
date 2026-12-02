@@ -612,20 +612,21 @@ Future<_Confirmation> _taker(
   await tap(find.byType(OfferRow).first);
   await settle(tester);
   await waitFor(find.text(l10n.p2pTakeOrder));
-  // The view set as the test asks, before the read, so that the dialog appears at that size.
+  // The view set as the test asks, before the read, so that the dialog appears at that size; then the page scrolled to its end, where « Take Order » is. Not `scrollUntilVisible`: « Take Order » is kept alive out of view once the view shrinks (#337), and its last place in the list, from before the text grew, makes a finder see it on the screen while it is not.
   if (beforeTake != null) {
     await beforeTake();
-    await tester.scrollUntilVisible(
-      find.text(l10n.p2pTakeOrder),
-      150,
-      scrollable: find
-          .descendant(
-            of: find.byType(OrderDetailsScreen),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
-    await tester.pump();
+    final list = find
+        .descendant(
+          of: find.byType(OrderDetailsScreen),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    for (var i = 0; i < 3; i++) {
+      final position = tester.state<ScrollableState>(list).position;
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pump();
+    }
+    await tester.pump(MovedTapGuard.afterMove);
   }
   await tap(find.text(l10n.p2pTakeOrder));
   if (atContinue != null) {
