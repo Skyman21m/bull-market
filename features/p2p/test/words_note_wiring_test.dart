@@ -55,7 +55,9 @@ void main() {
         (coordinator) => coordinator.shortAlias == 'lake',
       );
       WordsNoteCoordinator tagOf(Coordinator coordinator) {
-        final identity = CoordinatorIdentity.of(coordinator, _net)!;
+        final identity =
+            CoordinatorIdentity.of(coordinator, _net) ??
+            (throw StateError('a coordinator without an onion address'));
         return WordsNoteCoordinator.ofIdentity(
           network: _net,
           alias: identity.alias,

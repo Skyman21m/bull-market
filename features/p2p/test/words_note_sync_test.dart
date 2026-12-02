@@ -48,10 +48,12 @@ void main() {
   const recipientPublic =
       '74e8e212c27766e9daaf574c993f707a9104998702f6a00eaec3a15e858fd32d';
 
-  CoordinatorIdentity identityOf(int coordinator) => CoordinatorIdentity.of(
-    Federation.robosats.coordinators[coordinator],
-    network,
-  )!;
+  CoordinatorIdentity identityOf(int coordinator) =>
+      CoordinatorIdentity.of(
+        Federation.robosats.coordinators[coordinator],
+        network,
+      ) ??
+      (throw StateError('a coordinator without an onion address'));
   WordsNoteCoordinator tagOf(int coordinator) {
     final identity = identityOf(coordinator);
     return WordsNoteCoordinator.ofIdentity(
@@ -64,10 +66,12 @@ void main() {
   }
 
   /// The fingerprint standing for internal Garage Key [index] of the test words, as the book records it.
-  GarageKeyFingerprint internal(int index) => GarageKeyFingerprint.stored(
-    '${index.toRadixString(16).padLeft(8, '0')}${'ab' * 28}',
-  )!;
-  final external = GarageKeyFingerprint.stored('1df8c2da915a1a13${'cd' * 24}')!;
+  GarageKeyFingerprint fingerprintOf(String hex) =>
+      GarageKeyFingerprint.stored(hex) ??
+      (throw StateError('not a fingerprint'));
+  GarageKeyFingerprint internal(int index) =>
+      fingerprintOf('${index.toRadixString(16).padLeft(8, '0')}${'ab' * 28}');
+  final external = fingerprintOf('1df8c2da915a1a13${'cd' * 24}');
 
   late P2pDatabase database;
   late FakeNoteRelays relaysPlayed;
@@ -852,11 +856,13 @@ void main() {
   group('the wait of a new trade', () {
     test('both notes are awaited at once, within one limit in all', () async {
       final limit = const Duration(milliseconds: 600);
-      final wait = notesBeforeNewTrade(
-        recovery: (_) => Completer<void>().future,
-        words: (_) => Completer<void>().future,
-        limit: limit,
-      )!;
+      final wait =
+          notesBeforeNewTrade(
+            recovery: (_) => Completer<void>().future,
+            words: (_) => Completer<void>().future,
+            limit: limit,
+          ) ??
+          (throw StateError('no wait'));
       final waited = Stopwatch()..start();
       await wait(_key);
       expect(waited.elapsed, greaterThanOrEqualTo(limit));
