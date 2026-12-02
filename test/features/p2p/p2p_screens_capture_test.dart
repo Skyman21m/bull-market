@@ -4064,6 +4064,8 @@ void main() {
           tester.element(find.text(l10n.p2pTradeTabContract).first),
         ).pop();
         await waitFor(find.text(l10n.p2pTakerBond));
+        // The trade screen's way out over.
+        await tester.pump(const Duration(seconds: 1));
         await capture('360x640');
         tester.view.physicalSize = const Size(640, 1136);
         tester.platformDispatcher.textScaleFactorTestValue = 2;
