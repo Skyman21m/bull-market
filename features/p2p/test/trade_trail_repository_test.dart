@@ -526,58 +526,53 @@ void main() {
           return read;
         }
 
-        for (final (name, position, said, expected, paidHere) in <(
-          String,
-          String,
-          bool?,
-          bool?,
-          InvoiceStep?,
-        )>[
-          (
-            'public again, the bond may have locked',
-            'publicAgain',
-            false,
-            false,
-            null,
-          ),
-          (
-            'out of reach, the bond never locked',
-            'notAvailable',
-            true,
-            true,
-            null,
-          ),
-          (
-            'out of reach, the bond may have locked',
-            'notAvailable',
-            false,
-            false,
-            null,
-          ),
-          (
-            'public again before schema 12 kept it',
-            'publicAgain',
-            null,
-            null,
-            null,
-          ),
-          ('an end of the trade', 'succeeded', null, null, null),
-          // A payment of the bond started here outweighs the trail (security review of #344, C1); one of another step does not.
-          (
-            'public again, the bond said never locked, its payment started here',
-            'publicAgain',
-            true,
-            null,
-            InvoiceStep.bond,
-          ),
-          (
-            'out of reach, the bond said never locked, an escrow paid here',
-            'notAvailable',
-            true,
-            true,
-            InvoiceStep.escrow,
-          ),
-        ]) {
+        for (final (name, position, said, expected, paidHere)
+            in <(String, String, bool?, bool?, InvoiceStep?)>[
+              (
+                'public again, the bond may have locked',
+                'publicAgain',
+                false,
+                false,
+                null,
+              ),
+              (
+                'out of reach, the bond never locked',
+                'notAvailable',
+                true,
+                true,
+                null,
+              ),
+              (
+                'out of reach, the bond may have locked',
+                'notAvailable',
+                false,
+                false,
+                null,
+              ),
+              (
+                'public again before schema 12 kept it',
+                'publicAgain',
+                null,
+                null,
+                null,
+              ),
+              ('an end of the trade', 'succeeded', null, null, null),
+              // A payment of the bond started here outweighs the trail (security review of #344, C1); one of another step does not.
+              (
+                'public again, the bond said never locked, its payment started here',
+                'publicAgain',
+                true,
+                null,
+                InvoiceStep.bond,
+              ),
+              (
+                'out of reach, the bond said never locked, an escrow paid here',
+                'notAvailable',
+                true,
+                true,
+                InvoiceStep.escrow,
+              ),
+            ]) {
           await database.close();
           database = P2pDatabase.forTesting(NativeDatabase.memory());
           bindings = bindingsInMemory(database: database);
