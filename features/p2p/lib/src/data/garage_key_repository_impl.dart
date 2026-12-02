@@ -28,12 +28,19 @@ import '../domain/robot_binding.dart';
 /// A key of the words is derived at each call, never stored, and given out only once its fingerprint matches the one recorded for its index ([GarageKeyBookRepository]); when the words cannot give it, the call fails, and nothing ever draws a key in its place.
 /// The copy it makes for an import is zeroed when the vault returns; the copies inside the vault's material and inside a [GarageKey] cannot be, and are dropped with the call.
 /// It logs nothing, and the failures it returns carry no text of the vault.
+/// [activateNext] and [activateUpTo] run one after the other on each network (#340), in the order they are called, so that « New internal Garage Key » pressed while a reading of the note of the words activates keys waits for it, then activates the key after the highest.
 final class GarageKeyRepositoryImpl implements GarageKeyRepository {
   final GarageKeys _garageKeys;
   final P2pGarageKeyPort _words;
   final GarageKeyBookRepository _book;
 
-  const GarageKeyRepositoryImpl(this._garageKeys, this._words, this._book);
+  /// The end of the last activation asked on each network (#340): the next one starts after it, whatever it gave; never an error, so that a failed activation holds none of the next ones up.
+  final Map<RobosatsNetwork, Future<void>> _turns = {};
+
+  /// The indexes of the keys of the words [activateUpTo] activated on each network in this run (#340): a highest key moved by them alone, and not by another « New internal Garage Key », is no second tap; indexes only, never a key.
+  final Map<RobosatsNetwork, Set<int>> _activatedByNote = {};
+
+  GarageKeyRepositoryImpl(this._garageKeys, this._words, this._book);
 
   @override
   Future<Result<GarageKeyring, P2pFailure>> keyring(
@@ -267,6 +274,12 @@ final class GarageKeyRepositoryImpl implements GarageKeyRepository {
   Future<Result<int, P2pFailure>> activateNext(
     RobosatsNetwork network, {
     required int after,
+  }) => _inTurn(network, () => _activateNext(network, after: after));
+
+  /// [activateNext], in its turn on [network].
+  Future<Result<int, P2pFailure>> _activateNext(
+    RobosatsNetwork network, {
+    required int after,
   }) async {
     if (after >= 0x7fffffff) return const Err(GarageKeyLastIndexFailure());
     final List<ActivatedGarageKey> keys;
@@ -276,13 +289,17 @@ final class GarageKeyRepositoryImpl implements GarageKeyRepository {
       case Err(:final failure):
         return Err(failure);
     }
-    // After the highest key of the words, whichever key is selected; the external key does not count.
-    if (keys.last.index != after) return const Err(GarageKeyMissingFailure());
+    // After the highest key of the words, whichever key is selected; the external key does not count. A highest moved since the screen showed [after] only by the note of the words (#340) is no second tap: the key after the new highest is activated.
+    final highest = keys.last.index;
+    if (highest != after && !_movedByNoteOnly(network, after, highest)) {
+      return const Err(GarageKeyMissingFailure());
+    }
+    if (highest >= 0x7fffffff) return const Err(GarageKeyLastIndexFailure());
     // The words must still give back the highest key recorded: a key after another wallet's is never activated.
-    if (await derived(network, after) case Err(:final failure)) {
+    if (await derived(network, highest) case Err(:final failure)) {
       return Err(failure);
     }
-    final next = after + 1;
+    final next = highest + 1;
     final NetworkGarageKey key;
     switch (await _derive(network, next)) {
       case Ok(:final value):
@@ -314,10 +331,18 @@ final class GarageKeyRepositoryImpl implements GarageKeyRepository {
   Future<Result<int, P2pFailure>> activateUpTo(
     RobosatsNetwork network,
     int index,
-  ) async {
+  ) {
     if (index < 0 || index > 0x7fffffff) {
       throw ArgumentError.value(index, 'index');
     }
+    return _inTurn(network, () => _activateUpTo(network, index));
+  }
+
+  /// [activateUpTo], in its turn on [network].
+  Future<Result<int, P2pFailure>> _activateUpTo(
+    RobosatsNetwork network,
+    int index,
+  ) async {
     final List<ActivatedGarageKey> keys;
     switch (await _activated(network)) {
       case Ok(:final value):
@@ -351,6 +376,7 @@ final class GarageKeyRepositoryImpl implements GarageKeyRepository {
       }
       switch (await _book.activate(network, next, fingerprint)) {
         case Ok(value: true):
+          (_activatedByNote[network] ??= {}).add(next);
           highest = next;
         // Another call activated it, or a later one, first: what is recorded now decides.
         case Ok(value: false):
@@ -367,6 +393,23 @@ final class GarageKeyRepositoryImpl implements GarageKeyRepository {
       }
     }
     return Ok(highest);
+  }
+
+  /// Runs [run] once every activation asked before it on [network] has ended (#340), and gives what it gives; the activation asked after it waits for its end, even an error's.
+  Future<T> _inTurn<T>(RobosatsNetwork network, Future<T> Function() run) {
+    final turn = (_turns[network] ?? Future<void>.value()).then((_) => run());
+    _turns[network] = turn.then<void>((_) {}, onError: (_) {});
+    return turn;
+  }
+
+  /// Whether every key of the words above [after] up to [highest] on [network] was activated by [activateUpTo] in this run (#340): the screen showed [after] before a reading of the note of the words moved the highest; never when « New internal Garage Key » activated one of them, so that a second tap still activates nothing.
+  bool _movedByNoteOnly(RobosatsNetwork network, int after, int highest) {
+    final noted = _activatedByNote[network];
+    if (noted == null || highest <= after) return false;
+    for (var index = highest; index > after; index--) {
+      if (!noted.contains(index)) return false;
+    }
+    return true;
   }
 
   @override

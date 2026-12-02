@@ -56,7 +56,7 @@ abstract interface class GarageKeyRepository {
 
   /// Activates the key of the words after [after] on [network], which must be the highest activated, selects it, and gives its index: « New internal Garage Key », from whichever internal Garage Key the card shows; the external Garage Key does not count.
   ///
-  /// Index 0x7fffffff has no next key ([GarageKeyLastIndexFailure]); an [after] that is no longer the highest, as after a second tap, activates nothing and is a [GarageKeyMissingFailure].
+  /// Index 0x7fffffff has no next key ([GarageKeyLastIndexFailure]); an [after] that is no longer the highest, as after a second tap, activates nothing and is a [GarageKeyMissingFailure], but when only [activateUpTo] moved the highest since (#340): the key after the new highest is then activated. It runs after every [activateNext] and [activateUpTo] asked before it on [network], one at a time.
   @useResult
   Future<Result<int, P2pFailure>> activateNext(
     RobosatsNetwork network, {
@@ -66,6 +66,8 @@ abstract interface class GarageKeyRepository {
   /// Activates the keys of the words after the highest activated on [network], one after the other as [activateNext] does (the words checked to give back the highest recorded, each key derived and recorded with its fingerprint), up to [index], at most [maxKeysActivatedAtOnce] in one call; selects none, so that the key of new trades stays the one the user chose; and gives the highest activated after the call. An [index] at or below the highest activates nothing: keys only go forward.
   ///
   /// The note of the words (#81, design note `docs/design/garage-key-from-the-words.md` § 4): the largest key number a valid note gives becomes this device's, as after « New internal Garage Key », the keys up to it then in the Garage. The bound keeps a note at an absurd number (2^31−1, written by a bug or by whoever holds the note key) from asking two billion derivations: the next readings go on from there.
+  ///
+  /// It runs after every [activateNext] and [activateUpTo] asked before it on [network], one at a time (#340).
   @useResult
   Future<Result<int, P2pFailure>> activateUpTo(
     RobosatsNetwork network,
