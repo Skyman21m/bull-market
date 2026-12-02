@@ -144,16 +144,12 @@ void main() {
           ...TradePosition.values,
           null,
         ]) {
-          expect(
-            OrderEnd.served(position),
-            switch (position) {
-              TradePosition.expired ||
-              TradePosition.publicAgain ||
-              TradePosition.notAvailable => false,
-              _ => true,
-            },
-            reason: '${position?.name}',
-          );
+          expect(OrderEnd.served(position), switch (position) {
+            TradePosition.expired ||
+            TradePosition.publicAgain ||
+            TradePosition.notAvailable => false,
+            _ => true,
+          }, reason: '${position?.name}');
         }
       },
     );

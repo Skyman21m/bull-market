@@ -151,7 +151,10 @@ void main() {
         const refused = TrailReplacementRefusal.bondNeverLockedChanged;
         for (final (name, record) in [
           ('changed', edited(end, bondNeverLocked: false, readAtMicros: at)),
-          ('cleared', edited(end, clearBondNeverLocked: true, readAtMicros: at)),
+          (
+            'cleared',
+            edited(end, clearBondNeverLocked: true, readAtMicros: at),
+          ),
         ]) {
           expect(
             record.whyNotReplace(end, madeHere: false),

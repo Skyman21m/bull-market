@@ -148,7 +148,9 @@ void main() {
               transport: _Coordinators(temple, now),
               torStates: () => tor.stream,
               clock: now,
-              garageKeys: Secrets(scratchDirectory: () async => '.').garageKeys(),
+              garageKeys: Secrets(
+                scratchDirectory: () async => '.',
+              ).garageKeys(),
               robotKeys: HarnessKeys(),
               bolt11Decoder: temple.decoder,
               wallet: FakeP2pWalletPort(Ok(Sats.fromInt(5000000))),

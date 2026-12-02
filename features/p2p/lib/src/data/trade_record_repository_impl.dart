@@ -648,10 +648,7 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
                     ClosedTrade(
                       record,
                       position,
-                      bondNeverLocked: _bondNeverLockedFrom(
-                        row.data,
-                        position,
-                      ),
+                      bondNeverLocked: _bondNeverLockedFrom(row.data, position),
                     ),
                   );
                 case null:

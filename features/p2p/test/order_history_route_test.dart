@@ -706,14 +706,18 @@ void main() {
             );
             await app.write(_finished);
             // The longest word of the ends, « Bond not paid » / « Caution non payée » (#273), on the newest line.
-            await app.write(const [
-              (
-                made: false,
-                alias: 'temple',
-                role: TradeRole.buyer,
-                position: 'publicAgain',
-              ),
-            ], firstIndex: 40, bondNeverLocked: true);
+            await app.write(
+              const [
+                (
+                  made: false,
+                  alias: 'temple',
+                  role: TradeRole.buyer,
+                  position: 'publicAgain',
+                ),
+              ],
+              firstIndex: 40,
+              bondNeverLocked: true,
+            );
             // Every layout error of the Garage, the robot navigator's included (it overflowed at 320 points from twice the text size before #273).
             final errors = <FlutterErrorDetails>[];
             final previous = FlutterError.onError;

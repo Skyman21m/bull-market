@@ -251,10 +251,7 @@ void main() {
         expect(upTo, isOk(1));
         expect(next, isOk(2));
         // An index that is no key number throws at once, and the queue goes on.
-        expect(
-          () => repository.activateUpTo(mainnet, -1),
-          throwsArgumentError,
-        );
+        expect(() => repository.activateUpTo(mainnet, -1), throwsArgumentError);
         expect(await repository.activateNext(mainnet, after: 2), isOk(3));
         // The keystore locked: both refused, in turn, then both go on once it is unlocked.
         words.refusal = P2pGarageKeyRefusalReason.locked;

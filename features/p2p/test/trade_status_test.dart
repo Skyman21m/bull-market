@@ -439,17 +439,14 @@ void main() {
           historyUnknown: r.historyUnknown,
           bondNeverLocked: true,
         );
-        expect(
-          switch (TradeTrail.restore(
-            atTheBondStep,
-            terms: buyer,
-            now: tradeNow,
-          )) {
-            Err(:final failure) => failure,
-            Ok() => null,
-          },
-          isA<TradeRecordMalformed>(),
-        );
+        expect(switch (TradeTrail.restore(
+          atTheBondStep,
+          terms: buyer,
+          now: tradeNow,
+        )) {
+          Err(:final failure) => failure,
+          Ok() => null,
+        }, isA<TradeRecordMalformed>());
       },
     );
 
@@ -1781,8 +1778,9 @@ void main() {
               // Whether the bond never locked (#273): said by the three ends out of the order only, as their status says it.
               expect(after.trail.bondNeverLocked, switch (after) {
                 PreTakeEnded(:final bondMayHaveBeenLost) ||
-                TakenByAnother(:final bondMayHaveBeenLost) =>
-                  !bondMayHaveBeenLost,
+                TakenByAnother(
+                  :final bondMayHaveBeenLost,
+                ) => !bondMayHaveBeenLost,
                 BondForfeited() => false,
                 _ => null,
               }, reason: 'seed $seed: $after');

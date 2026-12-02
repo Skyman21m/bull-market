@@ -140,7 +140,9 @@ void main() {
         expect(
           await rowsOf(migrated, table),
           // The trails gain one column, empty (#273): every end of schema 11 reads « End unknown ».
-          table == 'trade_trails' ? [for (final row in rows) '$row | null:NULL'] : rows,
+          table == 'trade_trails'
+              ? [for (final row in rows) '$row | null:NULL']
+              : rows,
           reason: table,
         );
       }

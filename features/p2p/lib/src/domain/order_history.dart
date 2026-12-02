@@ -29,32 +29,32 @@ enum OrderEnd {
   /// Only the five ends that say how the order ended are given a word that affirms it, and [bondNotPaid] when the trail at `publicAgain` or `notAvailable` recorded that the bond never locked (`true`); every other `publicAgain` and `notAvailable`, where only this robot's own part is known to have ended and its bond may have been lost (`false`) or the trail does not say (`null`, an end reached before schema 12 kept it), is [unknown], as every position that is no end.
   static OrderEnd of(TradePosition? lastPosition, {bool? bondNeverLocked}) =>
       switch (lastPosition) {
-    TradePosition.publicAgain || TradePosition.notAvailable
-        when bondNeverLocked == true =>
-      bondNotPaid,
-    TradePosition.succeeded => traded,
-    TradePosition.expired => expired,
-    TradePosition.cancelled => cancelled,
-    TradePosition.makerLostDispute || TradePosition.takerLostDispute => dispute,
-    TradePosition.publicAgain ||
-    TradePosition.notAvailable ||
-    TradePosition.start ||
-    TradePosition.makerBondStep ||
-    TradePosition.public ||
-    TradePosition.paused ||
-    TradePosition.bondStep ||
-    TradePosition.preTakeUnavailable ||
-    TradePosition.waitingForBoth ||
-    TradePosition.waitingForEscrow ||
-    TradePosition.waitingForPayout ||
-    TradePosition.chatting ||
-    TradePosition.fiatSent ||
-    TradePosition.inDispute ||
-    TradePosition.sendingSats ||
-    TradePosition.routingFailed ||
-    TradePosition.waitingDisputeResolution ||
-    null => unknown,
-  };
+        TradePosition.publicAgain ||
+        TradePosition.notAvailable when bondNeverLocked == true => bondNotPaid,
+        TradePosition.succeeded => traded,
+        TradePosition.expired => expired,
+        TradePosition.cancelled => cancelled,
+        TradePosition.makerLostDispute ||
+        TradePosition.takerLostDispute => dispute,
+        TradePosition.publicAgain ||
+        TradePosition.notAvailable ||
+        TradePosition.start ||
+        TradePosition.makerBondStep ||
+        TradePosition.public ||
+        TradePosition.paused ||
+        TradePosition.bondStep ||
+        TradePosition.preTakeUnavailable ||
+        TradePosition.waitingForBoth ||
+        TradePosition.waitingForEscrow ||
+        TradePosition.waitingForPayout ||
+        TradePosition.chatting ||
+        TradePosition.fiatSent ||
+        TradePosition.inDispute ||
+        TradePosition.sendingSats ||
+        TradePosition.routingFailed ||
+        TradePosition.waitingDisputeResolution ||
+        null => unknown,
+      };
 
   /// Whether the robot of a finished order whose stored trail stops at [lastPosition] has served, so that the Garage moves away from it (#251, design note `docs/design/phase-3-fresh-robot.md` § 3): as the reference's `Slot.isReusable` reads it (`models/Slot.model.ts:293-309`, commit babf62e), a trade, a dispute, a cancellation or an end not known serves, an expiry does not.
   ///

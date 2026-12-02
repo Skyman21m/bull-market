@@ -512,9 +512,19 @@ void main() {
         }
 
         for (final (name, position, said, expected) in [
-          ('public again, the bond may have locked', 'publicAgain', false, false),
+          (
+            'public again, the bond may have locked',
+            'publicAgain',
+            false,
+            false,
+          ),
           ('out of reach, the bond never locked', 'notAvailable', true, true),
-          ('out of reach, the bond may have locked', 'notAvailable', false, false),
+          (
+            'out of reach, the bond may have locked',
+            'notAvailable',
+            false,
+            false,
+          ),
           ('public again before schema 12 kept it', 'publicAgain', null, null),
           ('an end of the trade', 'succeeded', null, null),
         ]) {
@@ -803,7 +813,10 @@ void main() {
       () async {
         await recorded(trailOf(position: 'notAvailable', readAt: at(10)));
         final before = await row('trade_trails');
-        for (final change in ['bond_never_locked = 1', 'bond_never_locked = 0']) {
+        for (final change in [
+          'bond_never_locked = 1',
+          'bond_never_locked = 0',
+        ]) {
           await expectLater(
             database.customStatement('UPDATE trade_trails SET $change'),
             refusedBy(trigger),
