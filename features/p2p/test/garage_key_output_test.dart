@@ -31,12 +31,14 @@ void main() {
       .where((file) => !file.path.contains('/generated/'))
       .toList();
 
-  // Every file whose name speaks of a Garage Key or a robot: the repository, its interface, the use cases, the cubits and the screens of the Garage; and « Store your garage key », whose copy hands the external key to the clipboard (#318).
+  // Every file whose name speaks of a Garage Key or a robot: the repository, its interface, the use cases, the cubits and the screens of the Garage; « Store your garage key », whose copy hands the external key to the clipboard (#318); and the reader of the key of the note of the words (#81).
   final keyFiles = [
     for (final file in libraries)
       if (RegExp('garage|robot').hasMatch(file.path.split('/').last) ||
           file.path.contains('/garage/') ||
-          file.path.endsWith('/store_token_dialog.dart'))
+          file.path.endsWith('/store_token_dialog.dart') ||
+          // The one reader of the key of the note of the words (#81).
+          file.path.endsWith('/words_note_key_reader.dart'))
         file.path,
   ];
 
@@ -74,6 +76,7 @@ void main() {
           'lib/src/domain/usecases/trade/trade_garage_key_usecase.dart',
           'lib/src/ui/widgets/garage_key_backup.dart',
           'lib/src/ui/widgets/store_token_dialog.dart',
+          'lib/src/data/words_note_key_reader.dart',
         ]),
       );
     });

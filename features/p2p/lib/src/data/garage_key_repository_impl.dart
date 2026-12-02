@@ -1,5 +1,3 @@
-import 'dart:math' show min;
-
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart' show GarageKey, RobosatsNetwork;
 import 'package:secrets/secrets.dart'
@@ -333,7 +331,8 @@ final class GarageKeyRepositoryImpl implements GarageKeyRepository {
     if (await derived(network, highest) case Err(:final failure)) {
       return Err(failure);
     }
-    final target = min(index, highest + maxKeysActivatedAtOnce);
+    final bound = highest + maxKeysActivatedAtOnce;
+    final target = index < bound ? index : bound;
     while (highest < target) {
       final next = highest + 1;
       final NetworkGarageKey key;
