@@ -323,11 +323,15 @@ class _OnCoordinator extends StatelessWidget {
   final Set<(String, int)> lastOrdersShown;
   final Set<(String, int)> ordersNotServed;
 
+  /// Whether the sentence on a robot involved in a trade is said here: under one coordinator; for a robot the note places at several, once under all of them (#349, functional review of PR 353, R4).
+  final bool usedInTradeHere;
+
   const _OnCoordinator({
     required this.coordinator,
     required this.activity,
     required this.lastOrdersShown,
     required this.ordersNotServed,
+    this.usedInTradeHere = true,
   });
 
   @override
@@ -392,15 +396,22 @@ class _OnCoordinator extends StatelessWidget {
                 )),
                 null => false,
               },
+              usedInTrade: usedInTradeHere,
             ),
           ],
-          // A coordinator the note names for a robot in conflict does not know it (#349): an answer, with no button.
-          RobotUnknownAtNamed() => [
+          // A coordinator the note names for a robot in conflict does not know it (#349): an answer, with no button but « Retry » where the note says its trade is in progress there, which reads it there again (security review of PR 353, C1).
+          RobotUnknownAtNamed(:final retry) => [
             _Line(
               l10n.p2pRobotUnknownTitle,
               color: colors.textMuted,
               live: true,
             ),
+            if (retry) ...[
+              const Gap(BullSpacing.sm),
+              _RetryButton(
+                onRetry: context.read<RobotCoordinatorCubit>().retry,
+              ),
+            ],
           ],
           // A binding bound again from the note of the words whose coordinator does not know the robot (#345): « Retry » only while the note says its trade is in progress, and it reads the robot there again, never a first contact.
           RobotUnknownToNoteCoordinator(:final inProgress) => [
@@ -455,12 +466,22 @@ class _Known extends StatelessWidget {
   /// Whether the robot's last order is one this device holds finished with an end that has not served: the sentence on a robot involved in a trade is not said (#251).
   final bool lastNotServed;
 
+  /// Whether the sentence on a robot involved in a trade may be said here: not under each coordinator of a robot the note places at several, where it is said once under all of them (#349).
+  final bool usedInTrade;
+
   const _Known({
     required this.face,
     required this.name,
     required this.lastShownAbove,
     required this.lastNotServed,
+    this.usedInTrade = true,
   });
+
+  /// Whether the reference's sentence on a robot involved in a trade is said for [face]: no active order and a last order, but one this device holds finished with an end that has not served ([lastNotServed], #251).
+  static bool saysUsedInTrade(
+    RobotOnCoordinatorFace face,
+    bool lastNotServed,
+  ) => face.activeOrderId == null && face.lastOrderId != null && !lastNotServed;
 
   @override
   Widget build(BuildContext context) {
@@ -481,7 +502,7 @@ class _Known extends StatelessWidget {
         else if (!lastShownAbove)
           _Line(l10n.p2pRobotLastOrder('$last'), live: true),
         // As the official client, which says it for a robot that is not reusable (`GarageKeyProfile.tsx:171-179`, commit babf62e): any last order but one this device holds with an end that has not served (#251), a last order of unknown status counting as used.
-        if (active == null && last != null && !lastNotServed) ...[
+        if (usedInTrade && _Known.saysUsedInTrade(face, lastNotServed)) ...[
           if (!lastShownAbove) const Gap(BullSpacing.sm),
           BullInfoBar(
             message: l10n.p2pRobotUsedInTrade,
@@ -662,12 +683,34 @@ class _NamedAtSeveral extends StatelessWidget {
             activity: activity,
             lastOrdersShown: lastOrdersShown,
             ordersNotServed: ordersNotServed,
+            usedInTradeHere: false,
           ),
           (final listed?, null) => _CoordinatorRow(coordinator: listed),
           (null, _) => _AliasRow(alias: named.alias),
         },
       ],
+      // The sentence on a robot involved in a trade is about the robot: said once, under all of them, when a coordinator read says so (functional review of PR 353, R4); the compensations stay under the coordinator that owes them.
+      if (_usedInTrade) ...[
+        const Gap(BullSpacing.sm),
+        BullInfoBar(
+          message: P2pLocalizations.of(context).p2pRobotUsedInTrade,
+          icon: Icons.info_outline,
+        ),
+      ],
     ],
+  );
+
+  bool get _usedInTrade => coordinators.any(
+    (named) => switch ((named.listed, named.activity)) {
+      (final listed?, RobotKnown(:final face)) => _Known.saysUsedInTrade(
+        face,
+        switch (face.lastOrderId) {
+          final last? => ordersNotServed.contains((listed.shortAlias, last)),
+          null => false,
+        },
+      ),
+      _ => false,
+    },
   );
 }
 

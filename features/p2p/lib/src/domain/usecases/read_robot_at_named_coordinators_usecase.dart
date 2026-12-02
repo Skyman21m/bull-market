@@ -40,16 +40,21 @@ final class RobotNamedAnswer {
   bool get knows => _reply == _Reply.known;
 
   /// The coordinator answered that it does not know the robot ([RobotUnknown]).
-  bool get doesNotKnow => _reply == _Reply.unknown;
+  bool get doesNotKnow =>
+      _reply == _Reply.unknown || _reply == _Reply.unknownInProgress;
 
-  /// Whether another read would tell nothing more: the coordinator knows the robot, does not know it, or answered with another robot or with keys the token does not prove ([RobotMismatchFailure]). « Retry » reads again only the coordinators whose answer is not settled.
-  bool get settled => _reply != _Reply.unsettled;
+  /// The coordinator answered that it does not know the robot while the note says the robot's trade is in progress there (a link of its tag `open`, the robot never seen without an active order on this device; security review of PR 353, C1): an answer that may pass, as for a binding the note restored (#345), so nothing is bound and « Retry » reads it again.
+  bool get inProgressThere => _reply == _Reply.unknownInProgress;
+
+  /// Whether another read would tell nothing more: the coordinator knows the robot, does not know it (but where the note says a trade is in progress), or answered with another robot or with keys the token does not prove ([RobotMismatchFailure]). « Retry » reads again only the coordinators whose answer is not settled.
+  bool get settled =>
+      _reply != _Reply.unsettled && _reply != _Reply.unknownInProgress;
 
   @override
   String toString() => 'RobotNamedAnswer($alias, ${_reply.name})';
 }
 
-enum _Reply { known, unknown, mismatch, unsettled }
+enum _Reply { known, unknown, unknownInProgress, mismatch, unsettled }
 
 /// What the read of a robot at the coordinators the note names gave, for the Garage's panel.
 sealed class RobotConflictRead {
@@ -94,7 +99,7 @@ final class RobotConflictAnswered extends RobotConflictRead {
 /// - **Which coordinators**: those the links' identity tags name, each only when the embedded federation list gives its alias, on the robot's network, the very identity of the tag, compared by its full SHA-256 (`RobotNamedIdentity.verified`); an alias the list no longer has, an identity changed or written wrong, gets no request. [FetchRobotUsecase.readWithoutBinding] checks it again, with the binding and the links read in one statement, before each request.
 /// - **How**: one read each, with the short header (no key sent, nothing created, never a first contact), all at once, each through the places of its coordinator in [RobotRequestLimiter] (a busy answer sent again as for every robot read), so that a silent coordinator never holds the other back; each answer is handed to [execute]'s `onAnswer` as it comes.
 /// - **What « knows » means**: the coordinator answered with the robot whose hash id and nickname its token gives, and with a key pair its token proves (the private key unlocks with the token, whose S2K is iterated and salted over the token itself): a coordinator that received only the token hash cannot make that pair. A pair not proven is a [RobotPgpKeyNotProven], an answer that never counts as knowing the robot.
-/// - **What follows**: one coordinator knows it and every other one the links name, each verified, answered [RobotUnknown]: the robot is bound at the one that knows it, with the provenance `acknowledged`, by the writer of the bindings written again from the note (`WordsNoteRepository.restoreBinding`), the other links set aside, in one transaction ([RobotConflictBound]). Anything else binds nothing ([RobotConflictAnswered]): two that know it, none that knows it, a coordinator that did not answer (a failure, a refusal, a pair not proven), a coordinator the note names that cannot be asked, or a handle without a valid tag.
+/// - **What follows**: one coordinator knows it and every other one the links name, each verified, answered [RobotUnknown], none of them one where the note says the robot's trade is in progress: the robot is bound at the one that knows it, with the provenance `acknowledged`, by the writer of the bindings written again from the note (`WordsNoteRepository.restoreBinding`), the other links set aside, in one transaction ([RobotConflictBound]). Anything else binds nothing ([RobotConflictAnswered]): two that know it, none that knows it, a coordinator that did not answer (a failure, a refusal, a pair not proven), a coordinator the note names that cannot be asked, or a handle without a valid tag.
 /// - It writes nothing else, and reads no binding it would then use: a robot bound meanwhile is read at its own coordinator, as every binding.
 ///
 /// Only the Garage's robot panel calls it, for the robot it shows, once per display and on « Retry »: `robot_bindings_architecture_test.dart` pins its one caller.
@@ -164,6 +169,16 @@ final class ReadRobotAtNamedCoordinatorsUsecase {
         final tag = identity == null ? null : WordsNoteLinks.tagOf(identity);
         if (listed != null && tag != null) asked[each.alias] = (listed, tag);
       }
+      // The coordinators where the note says the robot's trade is in progress: a link of their tag `open`, and the robot never seen without an active order here (as `RobotLinkBound` reads it for a binding the note restored).
+      final seenClosed = links.any((link) => link.seenClosed);
+      final inProgressAt = {
+        for (final MapEntry(key: alias, value: (_, tag)) in asked.entries)
+          if (!seenClosed &&
+              links.any(
+                (link) => link.coordinator?.hash == tag.hash && link.link.open,
+              ))
+            alias,
+      };
       final answers = <String, RobotNamedAnswer>{
         for (final answer in kept)
           if (answer.settled &&
@@ -175,7 +190,13 @@ final class ReadRobotAtNamedCoordinatorsUsecase {
         for (final MapEntry(key: alias, value: (coordinator, _))
             in asked.entries)
           if (!answers.containsKey(alias))
-            _read(requests, robot, alias, coordinator).then((answer) {
+            _read(
+              requests,
+              robot,
+              alias,
+              coordinator,
+              inProgress: inProgressAt.contains(alias),
+            ).then((answer) {
               answers[alias] = answer;
               onAnswer?.call(answer);
             }),
@@ -201,8 +222,10 @@ final class ReadRobotAtNamedCoordinatorsUsecase {
       final allAnswered =
           ordered.length == asked.length &&
           ordered.every((answer) => answer.knows || answer.doesNotKnow);
+      // Bound only when no coordinator that does not know the robot is one where the note says its trade is in progress (security review of PR 353, C1): such a link is never set aside by one answer.
       if (whole &&
           allAnswered &&
+          !ordered.any((answer) => answer.inProgressThere) &&
           knowing.length == 1 &&
           ordered.where((answer) => answer.knows).length == 1) {
         final (coordinator, identity, tag, face) = knowing.single;
@@ -231,20 +254,23 @@ final class ReadRobotAtNamedCoordinatorsUsecase {
         knownNowhere:
             whole &&
             allAnswered &&
-            ordered.every((answer) => answer.doesNotKnow),
+            ordered.every(
+              (answer) => answer.doesNotKnow && !answer.inProgressThere,
+            ),
       );
     } finally {
       requests.close();
     }
   }
 
-  /// [robot] read at [coordinator] without a binding, through its places, as [RobotNamedAnswer] keeps it.
+  /// [robot] read at [coordinator] without a binding, through its places, as [RobotNamedAnswer] keeps it; [inProgress] when the note says the robot's trade is in progress there.
   Future<RobotNamedAnswer> _read(
     RobotRequests requests,
     NetworkRobot robot,
     String alias,
-    Coordinator coordinator,
-  ) async {
+    Coordinator coordinator, {
+    required bool inProgress,
+  }) async {
     final sent = await requests.send(
       robot.network,
       coordinator,
@@ -282,7 +308,7 @@ final class ReadRobotAtNamedCoordinatorsUsecase {
         alias,
         coordinator,
         Ok(Err(failure)),
-        _Reply.unknown,
+        inProgress ? _Reply.unknownInProgress : _Reply.unknown,
       ),
       Ok(value: Err(failure: final RobotMismatchFailure failure)) =>
         RobotNamedAnswer._(

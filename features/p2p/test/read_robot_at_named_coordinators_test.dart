@@ -49,11 +49,14 @@ void main() {
   WordsNoteCoordinator tagOf(CoordinatorIdentity identity) =>
       WordsNoteLinks.tagOf(identity) ?? (throw StateError('no tag'));
   WordsNoteCoordinator tag(String alias) => tagOf(identityOf(alias));
-  WordsNoteLinkRead linkRead(int robot, WordsNoteCoordinator tag) =>
-      WordsNoteLinkRead(
-        WordsNoteLink(key: '0', robot: robot, handle: tag.handle),
-        tag,
-      );
+  WordsNoteLinkRead linkRead(
+    int robot,
+    WordsNoteCoordinator tag, {
+    bool open = false,
+  }) => WordsNoteLinkRead(
+    WordsNoteLink(key: '0', robot: robot, handle: tag.handle, open: open),
+    tag,
+  );
   // lake under another onion address than the list's: an identity changed, or written wrong.
   WordsNoteCoordinator changed(String alias) {
     final listed = identityOf(alias);
@@ -146,9 +149,13 @@ void main() {
   Future<WordsNoteDevice> conflict(
     List<WordsNoteCoordinator> tags, {
     P2pDatabase? database,
+    Set<String> open = const {},
   }) async {
     final phone = await device(database: database);
-    await phone.recordLinks([for (final each in tags) linkRead(0, each)]);
+    await phone.recordLinks([
+      for (final each in tags)
+        linkRead(0, each, open: open.contains(each.alias)),
+    ]);
     await phone.bindings.linksRead(network);
     return phone;
   }
@@ -424,6 +431,125 @@ void main() {
         'temple': ['short'],
         'lake': ['short'],
       });
+    },
+  );
+
+  group(
+    'a coordinator that does not know the robot where the note says its trade is in progress (security review of PR 353, C1)',
+    () {
+      test(
+        'its link open: nothing bound, nothing set aside, its answer not settled, « Retry » reads it alone again',
+        () async {
+          keptBy('lake', {'last_order_id': 1717});
+          final phone = await conflict(
+            [tag('temple'), tag('lake')],
+            open: {'temple'},
+          );
+          final read = await phone.readAtNamed.execute(robotAt(0));
+          expect(read, isA<RobotConflictAnswered>());
+          final answered = read as RobotConflictAnswered;
+          expect(answered.knownNowhere, isFalse);
+          final temple = answered.answers.singleWhere(
+            (answer) => answer.alias == 'temple',
+          );
+          expect(temple.doesNotKnow, isTrue);
+          expect(temple.inProgressThere, isTrue);
+          expect(temple.settled, isFalse);
+          expect(await phone.bindingRows(), isEmpty);
+          expect(
+            [for (final link in await linksOf(phone)) link.setAside],
+            [false, false],
+          );
+          // « Retry »: temple alone read again, lake's answer kept; still nothing bound.
+          expect(
+            await phone.readAtNamed.execute(robotAt(0), kept: answered.answers),
+            isA<RobotConflictAnswered>(),
+          );
+          expect(received(), {
+            'temple': ['short', 'short'],
+            'lake': ['short'],
+          });
+          expect(await phone.bindingRows(), isEmpty);
+          expect(coordinators.firstContacts, isEmpty);
+        },
+      );
+
+      test(
+        'the link open is the one of the coordinator that knows it: bound there, the other link set aside',
+        () async {
+          keptBy('lake', {'active_order_id': 4242});
+          final phone = await conflict(
+            [tag('temple'), tag('lake')],
+            open: {'lake'},
+          );
+          expect(
+            await phone.readAtNamed.execute(robotAt(0)),
+            isA<RobotConflictBound>(),
+          );
+          expect(await phone.bindingRows(), [(0, 'lake', 'acknowledged')]);
+        },
+      );
+
+      test(
+        'neither knows it, one link open: not « known nowhere », « Retry » there',
+        () async {
+          final phone = await conflict(
+            [tag('temple'), tag('lake')],
+            open: {'temple'},
+          );
+          final read = await phone.readAtNamed.execute(robotAt(0));
+          expect(read, isA<RobotConflictAnswered>());
+          expect((read as RobotConflictAnswered).knownNowhere, isFalse);
+          expect(
+            [for (final answer in read.answers) answer.inProgressThere],
+            [true, false],
+          );
+        },
+      );
+    },
+  );
+
+  test(
+    'restoreBinding never sets aside the tag it binds, and a tag that names no link of the robot sets nothing aside (security review of PR 353, R4)',
+    () async {
+      final phone = await conflict([tag('temple'), tag('lake')]);
+      expect(
+        await phone.notes.restoreBinding(
+          robotAt(0).slot,
+          identityOf('temple'),
+          tag('temple'),
+          at: now,
+          setAside: [tag('lake'), tag('temple')],
+        ),
+        isA<Err<Object?, P2pFailure>>(),
+      );
+      expect(await phone.bindingRows(), isEmpty);
+      expect(
+        [
+          for (final link in await linksOf(phone))
+            (link.restored, link.setAside),
+        ],
+        [(false, false), (false, false)],
+      );
+      // A foreign tag: the binding written, nothing set aside.
+      expect(
+        await phone.notes.restoreBinding(
+          robotAt(0).slot,
+          identityOf('temple'),
+          tag('temple'),
+          at: now,
+          setAside: [tag('bazaar')],
+        ),
+        isA<Ok<bool, P2pFailure>>().having((ok) => ok.value, 'value', true),
+      );
+      expect(await phone.bindingRows(), [(0, 'temple', 'acknowledged')]);
+      expect(
+        {
+          for (final link in await linksOf(phone))
+            link.coordinator?.alias: (link.restored, link.setAside),
+        },
+        {'temple': (true, false), 'lake': (false, false)},
+      );
     },
   );
 

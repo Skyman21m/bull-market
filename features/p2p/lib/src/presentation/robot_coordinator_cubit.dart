@@ -55,6 +55,9 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   /// A pass ended while the panel was busy: where the robot stands is read again once it is done.
   bool _passMissed = false;
 
+  /// « Retry » pressed under a coordinator of a robot in conflict while the other coordinator was still being read (#349, functional review of PR 353, C1): the coordinators whose read failed are read again once that pass is done, once.
+  bool _retryMissed = false;
+
   /// `WordsNoteSync.readingUnderway` (#345): the reading of the note of the words of a network while a new trade would still wait for it, or `null`; `null` where nothing reads the note.
   final Future<void>? Function(RobosatsNetwork network)? _noteReading;
 
@@ -182,20 +185,18 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   /// « Retry » after a failure: the database read again, or the robot read back from the coordinator of its binding, or the robot put on that same coordinator again when it said it does not know the robot or refused its key as too recent (`PutRobotOnCoordinatorUsecase` reads a bound robot back first, and makes a first contact only when the coordinator does not know it).
   ///
   /// For a binding bound again from the note of the words whose coordinator does not know the robot (#345), only when the note says its trade is in progress: the put, which reads it back there and never makes a first contact for such a binding, shown as a read; ignored otherwise.
-  /// For a robot the note places at several coordinators (#349): the coordinators whose read failed with « Retry » shown are read again, without a binding, the others' answers kept; ignored while a read runs.
+  /// For a robot the note places at several coordinators (#349): the coordinators whose read failed with « Retry » shown are read again, without a binding, the others' answers kept; pressed while the other coordinator is still being read, it is kept and done once that read is over (functional review of PR 353, C1).
   Future<void> retry() async {
-    if (isClosed || _working) return;
+    if (isClosed) return;
+    if (_working) {
+      if (_retriesConflict(state)) _retryMissed = true;
+      return;
+    }
     switch (state) {
       // The failed first contact, if any, stays with the robot until its standing can be read.
       case RobotStandingUnreadable(:final lastAttempt):
         await _settle(attempt: lastAttempt, again: true);
-      case RobotNamedAtSeveral(:final coordinators)
-          when coordinators.any(
-            (line) => switch (line.activity) {
-              RobotFailed(:final problem) => problem.wayOut != RobotWayOut.none,
-              _ => false,
-            },
-          ):
+      case final RobotNamedAtSeveral shown when _retriesConflict(shown):
         await _settle(again: true);
       case RobotOnCoordinator(
         :final coordinator,
@@ -356,8 +357,30 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
       }
     } finally {
       _working = false;
-      _afterMissedPass();
+      if (!_afterMissedRetry()) _afterMissedPass();
     }
+  }
+
+  /// Whether « Retry » of [shown] reads again coordinators of a robot in conflict: one of its lines failed with « Retry » shown, or does not know the robot where the note says its trade is in progress.
+  static bool _retriesConflict(RobotCoordinatorState shown) => switch (shown) {
+    RobotNamedAtSeveral(:final coordinators) => coordinators.any(
+      (line) => switch (line.activity) {
+        RobotFailed(:final problem) => problem.wayOut != RobotWayOut.none,
+        RobotUnknownAtNamed(:final retry) => retry,
+        _ => false,
+      },
+    ),
+    _ => false,
+  };
+
+  /// « Retry » pressed under a robot in conflict while the panel was busy: its failed coordinators read again now, once, where the robot stands read first, which also covers a pass of the links missed meanwhile. Whether it did.
+  bool _afterMissedRetry() {
+    if (!_retryMissed || isClosed) return false;
+    _retryMissed = false;
+    if (!_retriesConflict(state)) return false;
+    _passMissed = false;
+    unawaited(_settle(again: true));
+    return true;
   }
 
   /// A pass that ended while the panel was busy: where a robot still shown without a coordinator stands is read again.
@@ -411,6 +434,25 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
     RobotNamedAtSeveral shownNow() => RobotNamedAtSeveral([...lines.values]);
     emit(shownNow());
     if (_tor != TorWait.ready) return;
+    // « Still waiting for {coordinator}. » under each line still read after the same wait as for one coordinator (functional review of PR 353, C2).
+    _stillWaiting?.cancel();
+    _stillWaiting = Timer(_stillWaitingAfter, () {
+      if (isClosed || state is! RobotNamedAtSeveral) return;
+      var changed = false;
+      for (final alias in [...lines.keys]) {
+        final line = lines[alias];
+        if (line == null) continue;
+        if (line.activity case RobotContacting(:final kind, slow: false)) {
+          lines[alias] = RobotNamedCoordinator(
+            line.alias,
+            line.listed,
+            activity: RobotContacting(kind, slow: true),
+          );
+          changed = true;
+        }
+      }
+      if (changed) emit(shownNow());
+    });
     final NetworkRobot robot;
     switch (_robot()) {
       case Ok(:final value):
@@ -435,6 +477,7 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
         emit(shownNow());
       },
     );
+    _stillWaiting?.cancel();
     if (isClosed) return;
     switch (read) {
       case RobotConflictBound(:final coordinator, :final face):
@@ -482,7 +525,9 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   static RobotActivity _activityOf(RobotNamedAnswer answer) =>
       switch (answer.shown) {
         Ok(value: Ok(value: final face)) => RobotKnown(face),
-        Ok(value: Err(failure: RobotUnknown())) => const RobotUnknownAtNamed(),
+        Ok(value: Err(failure: RobotUnknown())) => RobotUnknownAtNamed(
+          retry: answer.inProgressThere,
+        ),
         Ok(value: Err(:final failure)) => RobotFailed(
           RobotRequestAnswered(failure),
           kind: RobotContactKind.read,

@@ -1126,6 +1126,64 @@ class RobotCoordinatorCubit {
     );
   });
 
+  test(
+    'the use case that sends a robot request has two ways in, and only they reach its request (security review of PR 353, R6)',
+    () {
+      // A new public member of `FetchRobotUsecase` calling its unguarded read back would be a third way to a coordinator, beside the bind of `execute` and the guard of `readWithoutBinding` (#349): the pins by name above would not see it (attack X5).
+      List<String> surfaceAndReaders(String source) {
+        final unit = parseString(content: source).unit;
+        final usecase = unit.declarations
+            .whereType<ClassDeclaration>()
+            .singleWhere(
+              (declaration) =>
+                  declaration.namePart.typeName.lexeme == 'FetchRobotUsecase',
+            );
+        final readers = <String>[];
+        for (final member in switch (usecase.body) {
+          BlockClassBody(:final members) => members,
+          _ => const <ClassMember>[],
+        }) {
+          final names = <String>{};
+          member.accept(_IdentifierNames(names));
+          if (names.contains('_readBack')) {
+            readers.add(switch (member) {
+              MethodDeclaration(:final name) => 'reads back: ${name.lexeme}',
+              _ => 'reads back: ${member.toSource()}',
+            });
+          }
+        }
+        return [..._publicSurface(usecase), ...readers];
+      }
+
+      final source = File(
+        'lib/src/domain/usecases/fetch_robot_usecase.dart',
+      ).readAsStringSync();
+      expect(surfaceAndReaders(source), [
+        'constructor FetchRobotUsecase(this._client, this._bindings, this._keys)',
+        'method static bool answeredBusy(Result<Result<CoordinatorRobot, CoordinatorFailure>, P2pFailure> result)',
+        'method Future<Result<Result<CoordinatorRobot, CoordinatorFailure>, P2pFailure>> execute(Coordinator coordinator, RobotContact contact)',
+        'method Future<Result<Result<CoordinatorRobot, CoordinatorFailure>, P2pFailure>> readWithoutBinding(Coordinator coordinator, NetworkRobot robot)',
+        'reads back: execute',
+        'reads back: readWithoutBinding',
+      ]);
+      // The attack X5 of the review: a public `peek` that reads back without a guard.
+      final attacked = source.replaceFirst(
+        '  /// [robot] read back from [coordinator] with the short header',
+        '  Future<Object> peek(Coordinator coordinator, NetworkRobot robot) =>\n'
+            '      _readBack(coordinator, robot);\n\n'
+            '  /// [robot] read back from [coordinator] with the short header',
+      );
+      expect(attacked, isNot(source));
+      expect(
+        surfaceAndReaders(attacked),
+        containsAll([
+          'method Future<Object> peek(Coordinator coordinator, NetworkRobot robot)',
+          'reads back: peek',
+        ]),
+      );
+    },
+  );
+
   test('only the data layer and the composition reach the database', () {
     expect(
       where(
@@ -3636,3 +3694,22 @@ final _schema8RebuildTexts = {
   ..._schema8Rebuild,
   for (final parts in _schema8RebuildParts) ...parts,
 };
+
+/// Collects every simple identifier under a node, by name.
+final class _IdentifierNames extends RecursiveAstVisitor<void> {
+  final Set<String> _names;
+
+  _IdentifierNames(this._names);
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    _names.add(node.name);
+    super.visitSimpleIdentifier(node);
+  }
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    _names.add(node.methodName.name);
+    super.visitMethodInvocation(node);
+  }
+}

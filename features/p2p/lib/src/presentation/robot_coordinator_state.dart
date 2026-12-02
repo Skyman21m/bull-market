@@ -201,9 +201,11 @@ final class RobotUnknownToNoteCoordinator extends RobotActivity {
   const RobotUnknownToNoteCoordinator({required this.inProgress});
 }
 
-/// A coordinator the note of the words names for a robot in conflict answered that it does not know the robot (`RobotUnknown`, #349): an answer, not a failure; no button.
+/// A coordinator the note of the words names for a robot in conflict answered that it does not know the robot (`RobotUnknown`, #349): an answer, not a failure; no button, but « Retry » ([retry]) where the note says the robot's trade is in progress there, which reads it there again, never a first contact (security review of PR 353, C1).
 final class RobotUnknownAtNamed extends RobotActivity {
-  const RobotUnknownAtNamed();
+  final bool retry;
+
+  const RobotUnknownAtNamed({this.retry = false});
 }
 
 /// A request is running: [kind] says which, and [slow] that it has run for a while, which the panel says.

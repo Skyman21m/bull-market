@@ -15,6 +15,7 @@ import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/repositories/trade_record_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
+import 'package:p2p/src/domain/words_note_bindings.dart';
 import 'package:p2p/src/presentation/garage_cubit.dart';
 import 'package:p2p/src/presentation/garage_state.dart';
 import 'package:p2p/src/ui/garage/garage_profile.dart';
@@ -396,7 +397,7 @@ void main() {
       );
 
       testWidgets(
-        'both know it: both under the plural title, each with its order, no binding, no button, never taken by a new trade',
+        'both know it: both under the plural title, each with its order and its compensations, the sentence on a robot used in a trade once under both, no binding, no button, never taken by a new trade',
         (tester) async {
           final scene = await _Scene.open(
             tester,
@@ -407,8 +408,13 @@ void main() {
               WordsNoteLink.internal(0, 0, _tagOf('lake')),
             ],
             known: [
-              (0, 'temple', {'active_order_id': 4242}, 0),
-              (0, 'lake', {'last_order_id': 1717}, 0),
+              (
+                0,
+                'temple',
+                {'active_order_id': 4242, 'earned_rewards': 700},
+                0,
+              ),
+              (0, 'lake', {'last_order_id': 1717, 'earned_rewards': 1500}, 0),
             ],
           );
           final l10n = scene.l10n;
@@ -418,6 +424,24 @@ void main() {
           scene.expectBelow(l10n.p2pRobotActiveOrder('4242'), temple);
           scene.expectBelow(lake, l10n.p2pRobotActiveOrder('4242'));
           scene.expectBelow(l10n.p2pRobotLastOrder('1717'), lake);
+          // Each coordinator's compensations under it; the sentence on a robot used in a trade once, under both (functional review of PR 353, R4).
+          double top(Finder finder) => tester.getTopLeft(finder).dy;
+          final rewards = [
+            for (final element
+                in scene.inPanel(l10n.p2pRobotRewards).evaluate())
+              tester
+                  .getTopLeft(find.byElementPredicate((e) => e == element))
+                  .dy,
+          ]..sort();
+          expect(rewards, hasLength(2));
+          expect(rewards.first, greaterThan(top(scene.inPanel(temple))));
+          expect(rewards.first, lessThan(top(scene.inPanel(lake))));
+          expect(rewards.last, greaterThan(top(scene.inPanel(lake))));
+          expect(scene.inPanel(l10n.p2pRobotUsedInTrade), findsOneWidget);
+          expect(
+            top(scene.inPanel(l10n.p2pRobotUsedInTrade)),
+            greaterThan(rewards.last),
+          );
           for (final absent in [
             l10n.p2pCommonRetry,
             l10n.p2pRobotBoundElsewhere,
@@ -426,6 +450,19 @@ void main() {
           ]) {
             expect(find.text(absent), findsNothing, reason: absent);
           }
+          // Two passes of the links while the conflict is shown: what was read is shown again, nothing sent (security review of PR 353, R5).
+          for (var i = 0; i < 2; i++) {
+            await tester.runAsync(
+              () => scene.locator<WordsNoteBindings>().linksRead(_net),
+            );
+            await scene.pumpFor(const Duration(seconds: 1));
+          }
+          expect(scene.received(), {
+            'temple': ['short'],
+            'lake': ['short'],
+          });
+          scene.expectTitle(plural: true);
+          expect(scene.inPanel(l10n.p2pRobotLastOrder('1717')), findsOneWidget);
           await scene.pumpFor(const Duration(seconds: 65));
           expect(scene.received(), {
             'temple': ['short'],
@@ -552,6 +589,9 @@ void main() {
           await scene.pumpFor(const Duration(seconds: 2));
           scene.expectTitle(plural: true);
           expect(scene.inPanel(l10n.p2pRobotMismatch(lake)), findsOneWidget);
+          // The error under lake, temple's order under temple (functional review of PR 353, C3).
+          scene.expectBelow(l10n.p2pRobotMismatch(lake), lake);
+          scene.expectBelow(lake, l10n.p2pRobotActiveOrder('4242'));
           expect(scene.inPanel(l10n.p2pRobotActiveOrder('99')), findsNothing);
           expect(find.text(l10n.p2pCommonRetry), findsNothing);
           await scene.pumpFor(const Duration(seconds: 65));
@@ -613,6 +653,174 @@ void main() {
           },
         );
       }
+
+      testWidgets(
+        '« Retry » pressed while the other coordinator is still read: kept, the silent one read once more when that read is over, then the robot bound',
+        (tester) async {
+          final reading = Completer<void>();
+          final templeHost = FakeRobotCoordinators.hostOf('temple', _net);
+          final lakeHost = FakeRobotCoordinators.hostOf('lake', _net);
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            coordinators: () => [_tagOf('temple'), _tagOf('lake')],
+            links: () => [
+              WordsNoteLink.internal(0, 0, _tagOf('temple')),
+              WordsNoteLink.internal(0, 0, _tagOf('lake')),
+            ],
+            known: [
+              (0, 'temple', {'active_order_id': 4242}, 0),
+            ],
+            // temple slow to answer, lake offline at once.
+            before: (robots) {
+              robots.holdByHost[templeHost] = reading;
+              robots.scriptByHost[lakeHost] = [RobotReply.unreachable];
+            },
+          );
+          final l10n = scene.l10n;
+          await scene.pumpFor(const Duration(seconds: 2));
+          expect(scene.inPanel(l10n.p2pRobotLookingForOrders), findsOneWidget);
+          final retry = find.text(l10n.p2pCommonRetry);
+          expect(retry, findsOneWidget);
+          scene.expectBelow(l10n.p2pCommonRetry, lake);
+          await tester.ensureVisible(retry);
+          await tester.tap(retry);
+          await scene.pumpFor(const Duration(seconds: 2));
+          expect(scene.received(), {
+            'temple': ['short'],
+            'lake': ['short'],
+          }, reason: 'kept while temple is read');
+          reading.complete();
+          await scene.pumpFor(const Duration(seconds: 3));
+          expect(scene.received(), {
+            'temple': ['short'],
+            'lake': ['short', 'short'],
+          });
+          scene.expectTitle(plural: false);
+          expect(
+            scene.inPanel(l10n.p2pRobotActiveOrder('4242')),
+            findsOneWidget,
+          );
+          expect(await scene.bindings(), [(0, 'temple')]);
+          await scene.pumpFor(const Duration(seconds: 30));
+          expect(scene.received()['lake'], ['short', 'short'], reason: 'once');
+          scene.expectNoFirstContact();
+          await scene.close();
+        },
+      );
+
+      testWidgets(
+        'one does not know it while the other is still read: « Does not know this robot » under it, no button; « Still waiting for … » under the other after 30 s; that one offline, nothing bound',
+        (tester) async {
+          final reading = Completer<void>();
+          final templeHost = FakeRobotCoordinators.hostOf('temple', _net);
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            coordinators: () => [_tagOf('temple'), _tagOf('lake')],
+            links: () => [
+              WordsNoteLink.internal(0, 0, _tagOf('temple')),
+              WordsNoteLink.internal(0, 0, _tagOf('lake')),
+            ],
+            known: [
+              (0, 'temple', {'active_order_id': 4242}, 0),
+            ],
+            before: (robots) {
+              robots.holdByHost[templeHost] = reading;
+              robots.scriptByHost[templeHost] = [RobotReply.unreachable];
+            },
+          );
+          final l10n = scene.l10n;
+          await scene.pumpFor(const Duration(seconds: 2));
+          scene.expectTitle(plural: true);
+          // lake answered: it does not know the robot, in grey, no button.
+          expect(scene.inPanel(l10n.p2pRobotUnknownTitle), findsOneWidget);
+          scene.expectBelow(l10n.p2pRobotUnknownTitle, lake);
+          expect(
+            tester
+                .widget<Text>(scene.inPanel(l10n.p2pRobotUnknownTitle))
+                .style
+                ?.color,
+            isNot(
+              tester
+                  .widget<Text>(scene.inPanel(l10n.p2pRobotLookingForOrders))
+                  .style
+                  ?.color,
+            ),
+          );
+          expect(find.text(l10n.p2pCommonRetry), findsNothing);
+          expect(
+            scene.inPanel(l10n.p2pRobotStillWaiting(temple)),
+            findsNothing,
+          );
+          // temple still read 30 s later: « Still waiting for … », as for one coordinator (functional review of PR 353, C2).
+          await scene.pumpFor(const Duration(seconds: 31));
+          expect(
+            scene.inPanel(l10n.p2pRobotStillWaiting(temple)),
+            findsOneWidget,
+          );
+          scene.expectBelow(l10n.p2pRobotStillWaiting(temple), temple);
+          expect(scene.inPanel(l10n.p2pRobotStillWaiting(lake)), findsNothing);
+          // temple offline: its « Retry », lake's answer kept, nothing bound.
+          reading.complete();
+          await scene.pumpFor(const Duration(seconds: 2));
+          expect(
+            scene.inPanel(l10n.p2pRobotStillWaiting(temple)),
+            findsNothing,
+          );
+          expect(find.text(l10n.p2pCommonRetry), findsOneWidget);
+          expect(scene.inPanel(l10n.p2pRobotUnknownTitle), findsOneWidget);
+          expect(await scene.bindings(), isEmpty);
+          expect(scene.received(), {
+            'temple': ['short'],
+            'lake': ['short'],
+          });
+          scene.expectNoFirstContact();
+          expect(await scene.inUse(), contains(0));
+          await scene.close();
+        },
+      );
+
+      testWidgets(
+        'the one that does not know it is where the note says the trade is in progress: nothing bound, « Does not know this robot » with « Retry », which reads it alone again (security review of PR 353, C1)',
+        (tester) async {
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            coordinators: () => [_tagOf('temple'), _tagOf('lake')],
+            links: () => [
+              WordsNoteLink.internal(0, 0, _tagOf('temple'), open: true),
+              WordsNoteLink.internal(0, 0, _tagOf('lake')),
+            ],
+            known: [
+              (0, 'lake', {'last_order_id': 1717}, 0),
+            ],
+          );
+          final l10n = scene.l10n;
+          await scene.pumpFor(const Duration(seconds: 2));
+          scene.expectTitle(plural: true);
+          scene.expectBelow(l10n.p2pRobotUnknownTitle, temple);
+          scene.expectBelow(lake, l10n.p2pRobotUnknownTitle);
+          scene.expectBelow(l10n.p2pRobotLastOrder('1717'), lake);
+          final retry = find.text(l10n.p2pCommonRetry);
+          expect(retry, findsOneWidget);
+          scene.expectBelow(l10n.p2pCommonRetry, l10n.p2pRobotUnknownTitle);
+          scene.expectBelow(lake, l10n.p2pCommonRetry);
+          expect(await scene.bindings(), isEmpty);
+          await tester.ensureVisible(retry);
+          await tester.tap(retry);
+          await scene.pumpFor(const Duration(seconds: 2));
+          expect(scene.received(), {
+            'temple': ['short', 'short'],
+            'lake': ['short'],
+          });
+          expect(await scene.bindings(), isEmpty);
+          expect(find.text(l10n.p2pCommonRetry), findsOneWidget);
+          scene.expectNoFirstContact();
+          expect(await scene.inUse(), contains(0));
+          await scene.close();
+        },
+      );
 
       testWidgets(
         'a robot in conflict that the Garage does not show is read by no one, in the background either',
