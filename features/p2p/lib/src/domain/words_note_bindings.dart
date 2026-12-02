@@ -9,6 +9,7 @@ import 'garage_key_fingerprint.dart';
 import 'garage_keyring.dart';
 import 'network_garage_key.dart';
 import 'p2p_failure.dart';
+import 'p2p_tor_state.dart';
 import 'repositories/trade_record_repository.dart' show NoteBinding;
 import 'repositories/words_note_repository.dart';
 import 'robot_binding.dart';
@@ -27,9 +28,10 @@ const wordsNoteRobotReadSpread = Duration(seconds: 40);
 ///
 /// - **Which robots**: those of a key of this device on the network read, an internal Garage Key activated on it (its index and the fingerprint recorded when it was activated) or the external Garage Key of its vault slot, named by a link of either network's notes, by the key's number (an internal key of the link's network with that fingerprint) or by `x` and the first 16 characters of the key's fingerprint, whatever the key. A link for a key this device does not have does nothing.
 /// - **Before any request**, each link of a robot without a binding that [WordsNoteLinks.linksOf] finds bindable binds it again ([WordsNoteRepository.restoreBinding], the third writer of `robot_bindings`, beside the bind of `FetchRobotUsecase` and the reservation of a new trade's robot), provenance `acknowledged`, and marks the links that produced it; a conflict, a handle without a valid identity, an alias the embedded list no longer has, a coordinator changed or one of the other network binds nothing and sends nothing. A bound robot keeps its binding, whatever a link says.
-/// - **Read in the background**: each robot bound again from a note and marked in progress, not seen without an active order and not set aside, once per run of the app, one at a time, in a random order, each after a wait of [wordsNoteRobotReadGap] to that plus [wordsNoteRobotReadSpread] drawn at random, by `ReadRobotOnCoordinatorUsecase`, the read of the Garage's panel, at the coordinator of its binding only; its sessions closed after it. That read records a `RobotUnknown` (the binding set aside) and a robot seen without an active order (`closed_seen_at`).
+/// - **Read in the background**: each robot bound again from a note and marked in progress, not seen without an active order and not set aside, once per run of the app, one at a time, in a random order, each after a wait of [wordsNoteRobotReadGap] to that plus [wordsNoteRobotReadSpread] drawn at random and once Tor is ready, by `ReadRobotOnCoordinatorUsecase`, the read of the Garage's panel, at the coordinator of its binding only; its sessions closed after it. That read records a `RobotUnknown` (the binding set aside) and a robot seen without an active order (`closed_seen_at`).
 /// - The links are kept whatever the majority of the reading that gave them: a valid note is authentic, and the majority only keeps a write from carrying less than the relays hold, and the lookup of a robot the note says nothing of (step 8) from concluding too early.
-/// - Nothing here waits for a coordinator, delays a trade, or reaches a screen; the log holds counts and fixed words only.
+/// - **When**: after each reading of the note, after a reading that did not get as far (Tor not ready, no relay), and when the keys change without a reading ([keysChanged]: an external key imported, an internal key activated); each pass ends with [passes], which the Garage's panel follows.
+/// - Nothing here waits for a coordinator, delays a trade, or reaches a screen but through [passes]; the log holds counts and fixed words only.
 final class WordsNoteBindings {
   final WordsNoteRepository _notes;
 
@@ -66,6 +68,13 @@ final class WordsNoteBindings {
   final Future<void> Function(Duration wait) _delay;
   final double Function() _random;
 
+  /// The reports of the embedded Tor, which every background read waits for to be ready; `null` where nothing reports it (Tor taken as ready).
+  final Stream<P2pTorReport> Function()? _torReports;
+
+  /// The networks of each pass ended, for the Garage's panel, which reads where its robot stands again (#81).
+  final StreamController<RobosatsNetwork> _passes =
+      StreamController<RobosatsNetwork>.broadcast(sync: false);
+
   /// The owner of the background reads, released after each.
   final RobotCallOwner _owner = RobotCallOwner();
 
@@ -86,7 +95,14 @@ final class WordsNoteBindings {
     required this._clock,
     required this._delay,
     required this._random,
+    this._torReports,
   });
+
+  /// A pass over the links of a network ended, bindings written or not: the Garage's panel of a robot reads where it stands again, with no request of its own unless the robot is now bound.
+  Stream<RobosatsNetwork> get passes => _passes.stream;
+
+  /// The keys of [network] changed without a reading (an external Garage Key imported, an internal one activated): the links already kept act for them at once, from the book alone, with no relay read. It never fails.
+  void keysChanged(RobosatsNetwork network) => unawaited(linksRead(network));
 
   /// The links of [network] were read and kept: the robots of this device's keys they name are bound again where [WordsNoteLinks.linksOf] says so, then the robots bound again from a note and marked in progress are read in the background. It never fails; a book that cannot be read binds nothing.
   Future<void> linksRead(RobosatsNetwork network) async {
@@ -96,6 +112,7 @@ final class WordsNoteBindings {
       if (error is! Exception) Zone.current.handleUncaughtError(error, trace);
       log.fine('P2P words note links: not bound again');
     }
+    _passes.add(network);
   }
 
   Future<void> _bindAgain(RobosatsNetwork network) async {
@@ -263,6 +280,15 @@ final class WordsNoteBindings {
                   (wordsNoteRobotReadSpread.inMilliseconds * _random()).floor(),
             ),
       );
+      // Never a read before Tor is ready: a pass whose Tor never gets ready leaves its robots to a later pass.
+      if (!await _torReady()) {
+        log.fine('P2P words note links: Tor not ready, robots not read');
+        _scheduled
+          ..remove(slot)
+          ..removeAll(_queue);
+        _queue.clear();
+        return;
+      }
       final NetworkRobot robot;
       switch (await _robotOf(slot)) {
         case Ok(:final value):
@@ -276,6 +302,19 @@ final class WordsNoteBindings {
       } finally {
         await _release.execute(robot, owner: _owner);
       }
+    }
+  }
+
+  /// Whether the embedded Tor is ready, waiting for it as long as its reports go on; `true` where nothing reports it, `false` when its reports end without « ready ».
+  Future<bool> _torReady() async {
+    final reports = _torReports;
+    if (reports == null) return true;
+    try {
+      return await reports().any(
+        (report) => report.state == P2pTorState.ready,
+      );
+    } on Exception {
+      return false;
     }
   }
 }

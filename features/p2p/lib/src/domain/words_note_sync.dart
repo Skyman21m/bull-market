@@ -144,9 +144,13 @@ final class WordsNoteSync {
   void tradeConfirmed(TradeRecord record) =>
       unawaited(_guarded(_write(record.robot.network, _WriteTrigger.trade)));
 
-  /// « New internal Garage Key » activated a key on [network]: the note, which carries the highest key, is written in the background, once a reading of this run reached a majority.
-  void keyActivated(RobosatsNetwork network) =>
-      unawaited(_guarded(_write(network, _WriteTrigger.newKey)));
+  /// « New internal Garage Key » activated a key on [network]: the links already kept act for it at once, with no relay read ([_linksRead]), and the note, which carries the highest key, is written in the background, once a reading of this run reached a majority.
+  void keyActivated(RobosatsNetwork network) {
+    if (_linksRead case final linksRead?) {
+      unawaited(_guarded(linksRead(network)));
+    }
+    unawaited(_guarded(_write(network, _WriteTrigger.newKey)));
+  }
 
   /// Before the robot of a new trade on [network] is reserved: the reading of this run, started when there is none or when the last one ended more than [noteReadFreshness] ago, waited for until it reached a majority or ended, at most [newTradeNoteWait]. It never fails.
   Future<void> beforeNewTrade(RobosatsNetwork network) async {
@@ -174,7 +178,7 @@ final class WordsNoteSync {
     // Whatever the reading gives or throws, it ends: an Error is reported to the zone, and the reading then reached no majority.
     unawaited(
       _guarded(
-        _readOnce(network, reading).timeout(
+        _readThenAct(network, reading).timeout(
           _passDeadline,
           onTimeout: () =>
               log.fine('P2P words note: reading past its deadline, ended'),
@@ -184,32 +188,39 @@ final class WordsNoteSync {
     return reading;
   }
 
-  Future<void> _readOnce(RobosatsNetwork network, _Reading reading) async {
+  /// The reading of [network], then, when it did not get as far as the links (no note key, Tor not ready, no relay, the book unreadable, past its deadline), the links already kept acting all the same, from the book alone ([_linksRead]): they need no relay, and their reads wait for Tor themselves.
+  Future<void> _readThenAct(RobosatsNetwork network, _Reading reading) async {
+    if (await _readOnce(network, reading)) return;
+    if (_linksRead case final linksRead?) await linksRead(network);
+  }
+
+  /// The reading of [network]; `true` once the links it kept acted.
+  Future<bool> _readOnce(RobosatsNetwork network, _Reading reading) async {
     final WordsNoteKeys keys;
     switch (await _keys.keysOf(network)) {
       case Ok(:final value):
         keys = value;
       case Err():
         log.fine('P2P words note: no note key, not read');
-        return;
+        return false;
     }
     // A pass ended past its deadline records nothing when it comes back.
-    if (reading.isEnded) return;
+    if (reading.isEnded) return false;
     final clock = Stopwatch()..start();
     if (!await _torReady()) {
       log.fine('P2P words note: Tor not ready, not read');
-      return;
+      return false;
     }
     clock.reset();
     final relays = nostrRelaysOfNetwork(_federation, network);
-    if (relays.isEmpty) return;
+    if (relays.isEmpty) return false;
     final WordsNoteStanding standing;
     switch (await _notes.standingOf(network)) {
       case Ok(:final value):
         standing = value;
       case Err():
         log.fine('P2P words note: storage unreadable, not read');
-        return;
+        return false;
     }
     final startedAt = _clock();
     final full = isFullReading(standing, startedAt);
@@ -236,13 +247,18 @@ final class WordsNoteSync {
       answers++;
       if (settled || answers * 2 <= relays.length) return;
       settled = true;
-      // A strict majority answered in full: the links read so far are recorded first, so that a new trade waiting for the note never takes their robots (#81, design note § 4: a robot of a link is in use), then that trade goes on; what the relays left give is still kept below.
-      await _keepLinks(network, List.of(notes));
+      // A strict majority answered in full: the links read so far are recorded first, and again those of the notes that came while they were written, until none is left, so that a new trade waiting for the note never takes their robots (#81, design note § 4: a robot of a link is in use); then that trade goes on. What the relays still to answer give is kept below.
+      var kept = 0;
+      while (kept < notes.length) {
+        final batch = notes.sublist(kept);
+        kept = notes.length;
+        await _keepLinks(network, batch);
+      }
       reading.letTradesGo();
     }
 
     await Future.wait([for (final relay in relays) readOne(relay)]);
-    if (reading.isEnded) return;
+    if (reading.isEnded) return false;
     final majority = answers * 2 > relays.length;
     final merged = WordsNote.merge(notes);
     final kept = await _keep(network, notes, merged);
@@ -263,6 +279,7 @@ final class WordsNoteSync {
       '${majority ? '' : ', no majority'}',
     );
     reading.end(majority: majority, at: _clock());
+    return true;
   }
 
   /// The links of the valid [notes], each with the identity its own note gave the handle, recorded; a link recorded already is kept.

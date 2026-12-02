@@ -67,9 +67,9 @@ abstract interface class WordsNoteRepository {
   /// Binds [robot] again to [coordinator], the identity of the link's tag [tag], when its index has no binding on either network: the third writer of `robot_bindings`, beside the bind of `FetchRobotUsecase` and the reservation of a new trade's robot, and only `WordsNoteBindings` calls it (design note § 4, « What a link does on a device »).
   ///
   /// The binding's provenance is `acknowledged`: the robot's credential went to that coordinator before, from another installation, so it may live elsewhere too, and a binding of that provenance never takes a pending take or make (`TradeRecordRepository.recordPendingTake`). It needs no history of the key, which a reinstall loses.
-  /// Then, only when this call wrote the binding, the links that name the robot with that tag are marked as having produced it (`produced_binding`).
+  /// The links that name the robot with that tag are marked as producing it (`produced_binding`) first, by a statement that marks them only while the robot has no binding; then the binding is written.
   /// `true` when this call wrote the binding; `false` when the index was bound already, to whatever coordinator, and nothing was written. [coordinator] must be on the robot's network, and [tag] its hash, or nothing is written and it is a [P2pStorageFailure].
-  /// It returns only once the binding is on disk; a crash between the two statements leaves a binding whose links are not marked, which then counts as a binding made on this device.
+  /// It returns only once the binding is on disk; a crash between the two statements leaves marked links without a binding, which change nothing until the next pass writes it: never a binding bound again without its mark.
   @useResult
   Future<Result<bool, P2pFailure>> restoreBinding(
     RobotSlot robot,

@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:primitives/primitives.dart';
-import 'package:robosats/robosats.dart' show Coordinator, CoordinatorFailure;
+import 'package:robosats/robosats.dart'
+    show Coordinator, CoordinatorFailure, RobosatsNetwork;
 
 import '../domain/network_garage_key.dart';
 import '../domain/p2p_failure.dart';
@@ -45,6 +46,13 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   /// How long a request runs before the panel says it is still waiting.
   final Duration _stillWaitingAfter;
 
+  /// The passes of `WordsNoteBindings` over the links of the note of the words, by network (#81): a robot shown without a coordinator reads where it stands again after each pass of its network; `null` where nothing reads the note.
+  final Stream<RobosatsNetwork>? _notePasses;
+  StreamSubscription<RobosatsNetwork>? _passes;
+
+  /// A pass ended while the panel was busy: where the robot stands is read again once it is done.
+  bool _passMissed = false;
+
   /// The panel says that a request is still waiting once it has run this long.
   static const stillWaitingAfter = Duration(seconds: 30);
 
@@ -69,6 +77,7 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
     this._listHosts,
     this._acknowledge, {
     this._stillWaitingAfter = RobotCoordinatorCubit.stillWaitingAfter,
+    this._notePasses,
   }) : super(const RobotStandingReading());
 
   /// Follows Tor and reads where the robot stands: when the panel is shown.
@@ -77,7 +86,20 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   Future<void> load() async {
     if (isClosed) return;
     _torReports ??= _watchTor.execute().listen(_onTor);
+    _passes ??= _notePasses?.listen(_onNotePass);
     await _settle();
+  }
+
+  /// A pass over the links of the note of the words of [network] ended: a robot of that network still shown without a coordinator reads where it stands again (its binding may be back, or a link may now name it), sending nothing unless it is now bound; a panel busy reads it again once done.
+  void _onNotePass(RobosatsNetwork network) {
+    if (isClosed || network != _key.network) return;
+    if (_working) {
+      _passMissed = true;
+      return;
+    }
+    if (state case RobotWithoutCoordinator() || RobotStandingReading()) {
+      unawaited(_settle());
+    }
   }
 
   /// The coordinators « Select Host » lists for this robot's network, in the order of the federation.
@@ -237,7 +259,15 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
       }
     } finally {
       _working = false;
+      _afterMissedPass();
     }
+  }
+
+  /// A pass that ended while the panel was busy: where a robot still shown without a coordinator stands is read again.
+  void _afterMissedPass() {
+    if (!_passMissed || isClosed) return;
+    _passMissed = false;
+    if (state case RobotWithoutCoordinator()) unawaited(_settle());
   }
 
   /// The robot read back from [coordinator], the coordinator of its binding; [ReadRobotOnCoordinatorUsecase] reads the binding again and sends nothing to any other.
@@ -345,6 +375,8 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
     _stillWaiting?.cancel();
     unawaited(_torReports?.cancel());
     _torReports = null;
+    unawaited(_passes?.cancel());
+    _passes = null;
     await super.close();
     // Closed first, so that an answer arriving during the release is ignored.
     if (_robot() case Ok(value: final robot)) {

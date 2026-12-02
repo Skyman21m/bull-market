@@ -256,7 +256,7 @@ final class P2pLocator {
       locator.registerLazySingleton<WordsNoteRepository>(
         () => WordsNoteRepositoryImpl(locator()),
       );
-      // What the links read do (#81, the second half of step 5): the robots of this device's keys bound again before any request, the second writer of `robot_bindings`, and those marked in progress read at their coordinator in the background, one at a time, each after a wait drawn at random. One for the feature: the robots it read in a run are its memory.
+      // What the links read do (#81, the second half of step 5): the robots of this device's keys bound again before any request, the third writer of `robot_bindings`, and those marked in progress read at their coordinator in the background, one at a time, each after a wait drawn at random. One for the feature: the robots it read in a run are its memory.
       locator.registerLazySingleton<WordsNoteBindings>(() {
         final waits = locator<P2pWaits>();
         return WordsNoteBindings(
@@ -286,6 +286,10 @@ final class P2pLocator {
             return done.future;
           },
           random: waits.random,
+          // Each background read waits for Tor to be ready.
+          torReports: locator.isRegistered<WatchP2pTorStateUsecase>()
+              ? locator<WatchP2pTorStateUsecase>().execute
+              : null,
         );
       });
       locator.registerLazySingleton<WordsNoteSync>(
@@ -338,6 +342,10 @@ final class P2pLocator {
         locator(),
         locator(),
         notes: locator.isRegistered<WordsNoteRepository>() ? locator() : null,
+        // A robot without a binding waits for the note of the words of this run, as a new trade does (#81).
+        noteRead: locator.isRegistered<WordsNoteSync>()
+            ? locator<WordsNoteSync>().beforeNewTrade
+            : null,
         clock: clock,
       ),
     );
@@ -362,7 +370,14 @@ final class P2pLocator {
       () => HasGarageKeyUsecase(locator()),
     );
     locator.registerFactory<ImportGarageKeyUsecase>(
-      () => ImportGarageKeyUsecase(locator(), locator()),
+      () => ImportGarageKeyUsecase(
+        locator(),
+        locator(),
+        // The links of the note of the words act for the key imported, where the relays were lent (#81).
+        imported: locator.isRegistered<WordsNoteBindings>()
+            ? locator<WordsNoteBindings>().keysChanged
+            : null,
+      ),
     );
     locator.registerFactory<ReadGarageKeyUsecase>(
       () => ReadGarageKeyUsecase(locator()),
@@ -434,6 +449,10 @@ final class P2pLocator {
         locator(),
         locator(),
         locator(),
+        // The passes over the links of the note of the words, where the relays were lent (#81): a robot shown without a coordinator reads where it stands again after each.
+        notePasses: locator.isRegistered<WordsNoteBindings>()
+            ? locator<WordsNoteBindings>().passes
+            : null,
       ),
     );
     // One for the feature, so that a copied key is cleared even after the screen that copied it is gone.

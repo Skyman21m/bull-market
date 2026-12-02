@@ -86,11 +86,19 @@ final class WordsNoteRepositoryImpl implements WordsNoteRepository {
       'ON CONFLICT (key_fingerprint, robot_index) DO NOTHING '
       'RETURNING robot_index';
 
-  /// The links of a robot with one tag marked as having produced its binding: `?4` the handle, `?5` the alias, `?6` the hash.
+  /// The links of a robot with one tag marked as producing its binding, only while the robot has no binding, before [_restoreSql] writes it: `?1` to `?3` as in [_namingSql], `?4` the handle, `?5` the alias, `?6` the hash, `?7` the key's fingerprint again for the binding. Written out in full, so that the architecture test pins it as it is.
+  ///
+  /// So no crash leaves a binding written again without its mark: a mark without its binding changes nothing (a robot without a binding is read by no one, and the next pass writes the binding), while a binding without its mark would count as made here.
   static const String _producedSql =
       'UPDATE words_note_links SET produced_binding = 1 '
       'WHERE produced_binding = 0 AND handle = ?4 AND coordinator_alias = ?5 '
-      'AND coordinator_hash = ?6 AND $_namingSql';
+      'AND coordinator_hash = ?6 AND robot_index = ?1 AND (key_ref = ?2 '
+      'OR key_ref IN (SELECT CAST(key_index AS TEXT) FROM derived_garage_keys '
+      'WHERE derived_garage_keys.network = words_note_links.network '
+      'AND derived_garage_keys.key_fingerprint = ?3)) '
+      'AND NOT EXISTS (SELECT 1 FROM robot_bindings '
+      'WHERE robot_bindings.key_fingerprint = ?7 '
+      'AND robot_bindings.robot_index = ?1)';
 
   /// The time of a `RobotUnknown`, set once, on the links of a robot with one tag that produced its binding: `?4` the hash, `?5` the time.
   static const String _robotUnknownSql =
@@ -301,6 +309,19 @@ final class WordsNoteRepositoryImpl implements WordsNoteRepository {
       return const Err(P2pStorageFailure());
     }
     try {
+      // The links marked first, while the robot has no binding: a crash before the binding is written leaves a mark the next pass completes.
+      await _database.customUpdate(
+        _producedSql,
+        variables: [
+          ..._naming(robot),
+          Variable.withString(tag.handle),
+          Variable.withString(tag.alias),
+          Variable.withString(tag.hash),
+          Variable.withString(robot.keyFingerprint.hex),
+        ],
+        updates: {_database.storedWordsNoteLinks},
+        updateKind: UpdateKind.update,
+      );
       final written = await _database.customWriteReturning(
         _restoreSql,
         variables: [
@@ -316,20 +337,8 @@ final class WordsNoteRepositoryImpl implements WordsNoteRepository {
         updates: {_database.robotBindings},
         updateKind: UpdateKind.insert,
       );
-      // The statement returns the row only when it wrote it: bound already, to whatever coordinator, nothing is marked.
-      if (written.isEmpty) return const Ok(false);
-      await _database.customUpdate(
-        _producedSql,
-        variables: [
-          ..._naming(robot),
-          Variable.withString(tag.handle),
-          Variable.withString(tag.alias),
-          Variable.withString(tag.hash),
-        ],
-        updates: {_database.storedWordsNoteLinks},
-        updateKind: UpdateKind.update,
-      );
-      return const Ok(true);
+      // The statement returns the row only when it wrote it: bound already, to whatever coordinator, the mark was not written either.
+      return Ok(written.isNotEmpty);
     } on Exception {
       return const Err(P2pStorageFailure());
     }
