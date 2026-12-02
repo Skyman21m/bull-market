@@ -1,6 +1,7 @@
 import 'package:meta/meta.dart';
 import 'package:primitives/primitives.dart';
-import 'package:robosats/robosats.dart' show RobosatsNetwork;
+import 'package:robosats/robosats.dart'
+    show RobosatsNetwork, WordsNoteCoordinator;
 
 import '../garage_key_fingerprint.dart';
 import '../p2p_failure.dart';
@@ -71,4 +72,14 @@ abstract interface class RobotBindingRepository {
   /// It reads only: a database that cannot be read is a [P2pStorageFailure], and so is a row this code never writes (a value of another type, a NULL the schema forbids, an origin, network or provenance outside the constraints, or a time no `DateTime` holds), never read as a free robot or a known history.
   @useResult
   Future<Result<RobotStanding, P2pFailure>> standingOf(RobotSlot robot);
+
+  /// The identity tags of the links of the note of the words read that name [robot] (#81), read only while its index has no binding, on either network, by one statement: empty when the robot has a binding, or when no link names it; a link whose note gave its handle no tag gives none.
+  ///
+  /// The links name the robot as [bind] finds them: by its index and `x` and the start of its key's fingerprint, or by the number of an internal Garage Key activated with that fingerprint on the link's network.
+  /// It is the guard of the read of a robot without a binding (`FetchRobotUsecase.readWithoutBinding`, #349), its only reader: the binding and the links are read at the same moment.
+  /// It reads only: a database that cannot be read, or a tag this code never writes, is a [P2pStorageFailure].
+  @useResult
+  Future<Result<List<WordsNoteCoordinator>, P2pFailure>> tagsNamingUnbound(
+    RobotSlot robot,
+  );
 }

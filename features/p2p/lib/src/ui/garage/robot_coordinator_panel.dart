@@ -120,7 +120,11 @@ class _RobotCoordinatorPanelState extends State<RobotCoordinatorPanel> {
               RobotReadingNote() => const _ReadingNote(),
               RobotNamedAtSeveral(:final coordinators) => _NamedAtSeveral(
                 coordinators: coordinators,
+                lastOrdersShown: widget.lastOrdersShown,
+                ordersNotServed: widget.ordersNotServed,
               ),
+              // Every coordinator the note names said it does not know the robot (#349): the panel of a robot no coordinator knows, without « Select Host », since a link places it.
+              RobotKnownNowhere() => _Line(l10n.p2pRobotNoCoordinator),
               RobotStandingUnreadable(:final failure, :final lastAttempt) =>
                 switch (lastAttempt) {
                   // No request was made: nothing was sent.
@@ -390,6 +394,14 @@ class _OnCoordinator extends StatelessWidget {
               },
             ),
           ],
+          // A coordinator the note names for a robot in conflict does not know it (#349): an answer, with no button.
+          RobotUnknownAtNamed() => [
+            _Line(
+              l10n.p2pRobotUnknownTitle,
+              color: colors.textMuted,
+              live: true,
+            ),
+          ],
           // A binding bound again from the note of the words whose coordinator does not know the robot (#345): « Retry » only while the note says its trade is in progress, and it reads the robot there again, never a first contact.
           RobotUnknownToNoteCoordinator(:final inProgress) => [
             _NoteAlert(
@@ -626,21 +638,33 @@ class _ReadingNote extends StatelessWidget {
   );
 }
 
-/// The coordinators the note of the words names for a robot without a binding (#345, display only): one row each, its image and its name, or the alias the note gives without an image when the list no longer has it; nothing under them, and no button.
+/// The coordinators the note of the words names for a robot without a binding (#345): one row each, its image and its name, or the alias the note gives without an image when the list no longer gives it that very identity; under each one read (#349), what it says of the robot, as under the coordinator of a binding, with « Retry » after a failure that allows it; nothing under the others.
 class _NamedAtSeveral extends StatelessWidget {
   final List<RobotNamedCoordinator> coordinators;
+  final Set<(String, int)> lastOrdersShown;
+  final Set<(String, int)> ordersNotServed;
 
-  const _NamedAtSeveral({required this.coordinators});
+  const _NamedAtSeveral({
+    required this.coordinators,
+    required this.lastOrdersShown,
+    required this.ordersNotServed,
+  });
 
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       for (final (i, named) in coordinators.indexed) ...[
-        if (i > 0) const Gap(BullSpacing.sm),
-        switch (named.listed) {
-          final listed? => _CoordinatorRow(coordinator: listed),
-          null => _AliasRow(alias: named.alias),
+        if (i > 0) const Gap(BullSpacing.md),
+        switch ((named.listed, named.activity)) {
+          (final listed?, final activity?) => _OnCoordinator(
+            coordinator: listed,
+            activity: activity,
+            lastOrdersShown: lastOrdersShown,
+            ordersNotServed: ordersNotServed,
+          ),
+          (final listed?, null) => _CoordinatorRow(coordinator: listed),
+          (null, _) => _AliasRow(alias: named.alias),
         },
       ],
     ],

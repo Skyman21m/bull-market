@@ -7,7 +7,8 @@ import 'package:p2p/src/domain/p2p_failure.dart';
 import 'package:p2p/src/domain/repositories/robot_binding_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:primitives/primitives.dart';
-import 'package:robosats/robosats.dart' show RobosatsNetwork;
+import 'package:robosats/robosats.dart'
+    show RobosatsNetwork, WordsNoteCoordinator;
 
 import 'fakes.dart';
 
@@ -166,6 +167,24 @@ final class RecordingBindings implements RobotBindingRepository {
               GarageKeyHistory.unknown,
         ),
       ),
+    };
+  }
+
+  /// The identity tags of the links of the note of the words that name each robot, for [tagsNamingUnbound]: none unless a test sets them.
+  final Map<(GarageKeyFingerprint, int), List<WordsNoteCoordinator>> noteTags =
+      {};
+
+  @override
+  Future<Result<List<WordsNoteCoordinator>, P2pFailure>> tagsNamingUnbound(
+    RobotSlot robot,
+  ) async {
+    calls.add(('tagsNamingUnbound', robot, null));
+    await _slowRead();
+    final slot = (robot.keyFingerprint, robot.accountIndex);
+    return switch (readFailure) {
+      final failure? => Err(failure),
+      null when _bindings.containsKey(slot) => const Ok([]),
+      null => Ok([...?noteTags[slot]]),
     };
   }
 

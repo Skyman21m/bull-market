@@ -16,8 +16,8 @@ import 'robot_binding.dart';
 abstract final class WordsNoteLinks {
   /// What the links read that name one robot say of it, for a robot of [network] bound to [bound] (or to none): the rule of « What a link does on a device » (design note § 4), in its order.
   ///
-  /// - A bound robot keeps its binding: [RobotLinkBound], with whether a link of the binding's identity produced it, whether that binding was set aside by a `RobotUnknown`, whether such a link says in progress, whether the robot was seen without an active order, and whether a link names another identity.
-  /// - Two handles: [RobotLinksInConflict], with the aliases their tags give, each with its coordinator of the list when the list gives it the very identity of a tag.
+  /// - A bound robot keeps its binding: [RobotLinkBound], with whether a link of the binding's identity produced it, whether that binding was set aside by a `RobotUnknown`, whether such a link says in progress, whether the robot was seen without an active order, and whether a link names another identity, but a link set aside when the robot, placed at several coordinators, was bound at the one that alone knew it (#349).
+  /// - Two handles: [RobotLinksInConflict], with the aliases their tags give, each with its coordinator of the list when the list gives it the very identity of a tag; always, whatever the links say, a link set aside included (#349: such a robot is bound in the same transaction).
   /// - One handle without a valid tag in a note that gave it, or with two tags (a handle two notes give two identities names nobody): [RobotLinkWithoutIdentity].
   /// - An alias the embedded list does not have, or without an onion address on the link's network: [RobotLinkCoordinatorGone], with whether a link says in progress.
   /// - An alias the list gives an identity of another full hash: [RobotLinkCoordinatorChanged], with whether a link says in progress.
@@ -37,12 +37,15 @@ abstract final class WordsNoteLinks {
           for (final link in links)
             if (link.coordinator == tag) link,
       ];
+      // A link of another identity whose coordinator answered `RobotUnknown` while the coordinator of this binding knew the robot, which the note placed at both, set aside when the binding was written (#349), no longer places the robot elsewhere.
       return RobotLinkBound(
         restored: same.any((link) => link.restored),
         setAside: same.any((link) => link.restored && link.setAside),
         open: same.any((link) => link.link.open),
         seenClosed: links.any((link) => link.seenClosed),
-        others: same.length != links.length,
+        others: links.any(
+          (link) => !same.contains(link) && (link.restored || !link.setAside),
+        ),
       );
     }
     if ({for (final link in links) link.link.handle}.length > 1) {

@@ -6,6 +6,7 @@ import '../p2p_failure.dart';
 import '../repositories/robot_binding_repository.dart';
 import '../robot_binding.dart';
 import '../robot_key_compute_port.dart';
+import '../words_note_links.dart';
 
 /// What one request of [FetchRobotUsecase] is for a robot: a first contact, which sends a key pair and creates the robot on a coordinator that does not know it, or a read back, which sends no key and creates nothing.
 ///
@@ -60,7 +61,7 @@ final class RobotReadBack extends RobotContact {
 /// Makes a robot of this device known to a coordinator, or reads it back, and checks that the coordinator describes that very robot, only if the robot is bound to that coordinator.
 ///
 /// The rule « one robot, one coordinator » of AGENTS.md is checked here, at every request, never in a screen: the token hash is the whole credential of a robot and the same on every coordinator.
-/// Only `PutRobotOnCoordinatorUsecase` and `ReadRobotOnCoordinatorUsecase` call it, through the places of `RobotRequestLimiter`.
+/// Only `PutRobotOnCoordinatorUsecase` and `ReadRobotOnCoordinatorUsecase` call [execute], through the places of `RobotRequestLimiter`; the read without a binding of a robot the note of the words places at several coordinators ([readWithoutBinding], #349) has its own one caller.
 final class FetchRobotUsecase {
   final CoordinatorClient _client;
   final RobotBindingRepository _bindings;
@@ -126,11 +127,7 @@ final class FetchRobotUsecase {
           pgpKey: pgpKey,
         );
       case RobotReadBack():
-        answer = await _client.fetchKnownRobot(
-          coordinator,
-          robot.network,
-          identity: robot.identity,
-        );
+        return _readBack(coordinator, robot);
     }
     return switch (answer) {
       Err(:final failure) => Ok(Err(failure)),
@@ -140,6 +137,52 @@ final class FetchRobotUsecase {
       ),
     };
   }
+
+  /// `/api/robot/` of [coordinator] for [robot], with the short header, **without a binding** (#349, decided on 2026-12-02): the one exception to « Both kinds of request send the token hash, so both bind » above, for a robot the note of the words places at this very coordinator while the robot has no binding, as when the note places it at two coordinators.
+  ///
+  /// It is allowed only when, in one read of the database ([RobotBindingRepository.tagsNamingUnbound]), the robot has no binding, on either network, and a link of the note names it with the identity of [coordinator] on the robot's network, as the embedded federation list gives it, compared by its full SHA-256; otherwise nothing is sent and nothing is written:
+  /// - a coordinator without an onion address on the robot's network: [CoordinatorNotOnNetwork];
+  /// - a [coordinator] that is not the one the embedded list gives its alias, on that network, with the very same identity: [RobotCoordinatorChangedFailure];
+  /// - a robot with a binding, or no link naming it with that full identity (an alias the list no longer has, an identity changed, or one written wrong never matches): [RobotBoundToAnotherCoordinatorFailure];
+  /// - a database that cannot be read: [P2pStorageFailure].
+  ///
+  /// It writes no binding, sends no key and never creates the robot: a coordinator that does not know it answers [RobotUnknown]; what it learns is the robot's token hash, which the note says it received from another installation.
+  /// The robot comes back only with a key pair its token proves, away from the UI isolate, as every read back ([RobotPgpKeyNotProven] otherwise): a coordinator that received only the token hash cannot make that pair, so cannot make it look as though it knows the robot.
+  /// Only `ReadRobotAtNamedCoordinatorsUsecase` calls it, through the places of `RobotRequestLimiter`: `robot_bindings_architecture_test.dart` pins its one caller.
+  Future<Result<Result<CoordinatorRobot, CoordinatorFailure>, P2pFailure>>
+  readWithoutBinding(Coordinator coordinator, NetworkRobot robot) async {
+    final identity = CoordinatorIdentity.of(coordinator, robot.network);
+    if (identity == null) return const Ok(Err(CoordinatorNotOnNetwork()));
+    final listed = switch (Federation.robosats.byAlias(
+      coordinator.shortAlias,
+    )) {
+      final known? => CoordinatorIdentity.of(known, robot.network),
+      null => null,
+    };
+    if (listed != identity) return const Err(RobotCoordinatorChangedFailure());
+    final tag = WordsNoteLinks.tagOf(identity);
+    if (tag == null) return const Err(RobotBoundToAnotherCoordinatorFailure());
+    switch (await _bindings.tagsNamingUnbound(robot.slot)) {
+      case Err(:final failure):
+        return Err(failure);
+      case Ok(:final value) when !value.any((named) => named.hash == tag.hash):
+        return const Err(RobotBoundToAnotherCoordinatorFailure());
+      case Ok():
+        return _readBack(coordinator, robot);
+    }
+  }
+
+  /// [robot] read back from [coordinator] with the short header, which sends no key, its pair proven by its token: the request itself, whatever allowed it.
+  Future<Result<Result<CoordinatorRobot, CoordinatorFailure>, P2pFailure>>
+  _readBack(Coordinator coordinator, NetworkRobot robot) async =>
+      switch (await _client.fetchKnownRobot(
+        coordinator,
+        robot.network,
+        identity: robot.identity,
+      )) {
+        Err(:final failure) => Ok(Err(failure)),
+        Ok(value: final unproven) => await _proven(unproven),
+      };
 
   /// The pair of [contact]: the one made for it at its first request, or a new one made now for its robot, away from the UI isolate.
   ///

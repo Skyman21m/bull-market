@@ -10,9 +10,9 @@ import 'p2p_database.dart';
 
 /// What this device read and wrote of the note of the words, in the feature's database (schema 12, #81).
 ///
-/// Every statement commits on its own, synced to disk, before its future completes; no transaction is opened (none in the feature). A [P2pStorageFailure] for any [Exception] the database throws, or for a row this code never writes.
+/// Every statement commits on its own, synced to disk, before its future completes, but those of [restoreBinding], which commit together in the one transaction of the feature (security review of PR 350, R8): it returns only after the commit, and nothing is sent from inside it. A [P2pStorageFailure] for any [Exception] the database throws, or for a row this code never writes.
 /// The triggers of `words_notes.drift` refuse, whatever the code, any delete, a second insert of a row (`INSERT OR REPLACE` included), a row moved, a key number lowered or cleared, and a time or the digest cleared.
-/// It writes `robot_bindings` in one statement only, [_restoreSql], which binds a robot again from a link (step 5 of the design note, second half), and only for `WordsNoteBindings`; it names `derived_garage_keys` only to find the links of a robot ([_namingSql]) and never names `trades`.
+/// It writes `robot_bindings` in one statement only, [_restoreSql], which binds a robot again from a link (step 5 of the design note, second half), for `WordsNoteBindings` and, a robot the note placed at several coordinators that one of them only knew, for `ReadRobotAtNamedCoordinatorsUsecase` (#349); it names `derived_garage_keys` only to find the links of a robot ([_namingSql]) and never names `trades`.
 final class WordsNoteRepositoryImpl implements WordsNoteRepository {
   /// The row of a network made when missing; when it exists, `words_note_readings_inserted_once` makes it write nothing.
   static const String _ensureSql =
@@ -105,6 +105,13 @@ final class WordsNoteRepositoryImpl implements WordsNoteRepository {
       'UPDATE words_note_links SET robot_unknown_at = ?5 '
       'WHERE produced_binding = 1 AND robot_unknown_at IS NULL '
       'AND coordinator_hash = ?4 AND $_namingSql';
+
+  /// The time of a `RobotUnknown`, set once, on the links of a robot with one tag that produced no binding, while another coordinator the note named knew the robot (#349): `?4` the handle, `?5` the alias, `?6` the hash, `?7` the time. Only [restoreBinding] runs it, in the transaction that binds the robot at that other coordinator.
+  static const String _setAsideSql =
+      'UPDATE words_note_links SET robot_unknown_at = ?7 '
+      'WHERE produced_binding = 0 AND robot_unknown_at IS NULL '
+      'AND handle = ?4 AND coordinator_alias = ?5 AND coordinator_hash = ?6 '
+      'AND $_namingSql';
 
   /// The time the robot was seen without an active order, set once, on the links of a robot with one tag: `?4` the hash, `?5` the time.
   static const String _seenClosedSql =
@@ -301,44 +308,70 @@ final class WordsNoteRepositoryImpl implements WordsNoteRepository {
     CoordinatorIdentity coordinator,
     WordsNoteCoordinator tag, {
     required DateTime at,
+    Iterable<WordsNoteCoordinator> setAside = const [],
   }) async {
-    // The identity of the tag, on the robot's network, at a time the table holds, or nothing is written.
+    final others = [...setAside];
+    // The identity of the tag, on the robot's network, at a time the table holds, and no link set aside with that very tag, or nothing is written.
     if (coordinator.network != robot.network ||
         _tagOf(coordinator)?.hash != tag.hash ||
-        !_isTime(at.millisecondsSinceEpoch)) {
+        !_isTime(at.millisecondsSinceEpoch) ||
+        others.any((other) => other.hash == tag.hash)) {
       return const Err(P2pStorageFailure());
     }
     try {
-      // The links marked first, while the robot has no binding: a crash before the binding is written leaves a mark the next pass completes.
-      await _database.customUpdate(
-        _producedSql,
-        variables: [
-          ..._naming(robot),
-          Variable.withString(tag.handle),
-          Variable.withString(tag.alias),
-          Variable.withString(tag.hash),
-          Variable.withString(robot.keyFingerprint.hex),
-        ],
-        updates: {_database.storedWordsNoteLinks},
-        updateKind: UpdateKind.update,
+      // One transaction around the three steps (security review of PR 350, R8, #352): a crash, a refusal or a binding written meanwhile leaves no mark without its binding, and no binding without its marks.
+      return Ok(
+        await _database.transaction(() async {
+          // The other links of a robot the note placed at several coordinators, whose coordinators answered `RobotUnknown` (#349).
+          for (final other in others) {
+            await _database.customUpdate(
+              _setAsideSql,
+              variables: [
+                ..._naming(robot),
+                Variable.withString(other.handle),
+                Variable.withString(other.alias),
+                Variable.withString(other.hash),
+                Variable.withInt(at.millisecondsSinceEpoch),
+              ],
+              updates: {_database.storedWordsNoteLinks},
+              updateKind: UpdateKind.update,
+            );
+          }
+          // The links of the tag marked, while the robot has no binding.
+          await _database.customUpdate(
+            _producedSql,
+            variables: [
+              ..._naming(robot),
+              Variable.withString(tag.handle),
+              Variable.withString(tag.alias),
+              Variable.withString(tag.hash),
+              Variable.withString(robot.keyFingerprint.hex),
+            ],
+            updates: {_database.storedWordsNoteLinks},
+            updateKind: UpdateKind.update,
+          );
+          final written = await _database.customWriteReturning(
+            _restoreSql,
+            variables: [
+              Variable.withString(_networkValue(robot.network)),
+              Variable.withString(robot.keyFingerprint.hex),
+              Variable.withInt(robot.accountIndex),
+              Variable.withString(coordinator.alias),
+              Variable.withString(coordinator.onion),
+              Variable.withString(coordinator.nodeKeys.join(',')),
+              Variable.withString(coordinator.nostrKey),
+              Variable.withInt(at.millisecondsSinceEpoch),
+            ],
+            updates: {_database.robotBindings},
+            updateKind: UpdateKind.insert,
+          );
+          // The statement returns the row only when it wrote it: bound already, to whatever coordinator, everything this transaction wrote is rolled back.
+          if (written.isEmpty) throw const _BoundAlready();
+          return true;
+        }),
       );
-      final written = await _database.customWriteReturning(
-        _restoreSql,
-        variables: [
-          Variable.withString(_networkValue(robot.network)),
-          Variable.withString(robot.keyFingerprint.hex),
-          Variable.withInt(robot.accountIndex),
-          Variable.withString(coordinator.alias),
-          Variable.withString(coordinator.onion),
-          Variable.withString(coordinator.nodeKeys.join(',')),
-          Variable.withString(coordinator.nostrKey),
-          Variable.withInt(at.millisecondsSinceEpoch),
-        ],
-        updates: {_database.robotBindings},
-        updateKind: UpdateKind.insert,
-      );
-      // The statement returns the row only when it wrote it: bound already, to whatever coordinator, the mark was not written either.
-      return Ok(written.isNotEmpty);
+    } on _BoundAlready {
+      return const Ok(false);
     } on Exception {
       return const Err(P2pStorageFailure());
     }
@@ -589,4 +622,9 @@ final class _RowOf {
 
   @override
   int get hashCode => Object.hash(key, robot, handle, alias, hash, open);
+}
+
+/// The binding of [WordsNoteRepositoryImpl.restoreBinding] was not written, the robot bound already: what the transaction wrote is rolled back.
+final class _BoundAlready implements Exception {
+  const _BoundAlready();
 }

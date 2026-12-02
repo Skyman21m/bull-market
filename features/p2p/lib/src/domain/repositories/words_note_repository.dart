@@ -64,18 +64,20 @@ abstract interface class WordsNoteRepository {
     RobotSlot robot,
   );
 
-  /// Binds [robot] again to [coordinator], the identity of the link's tag [tag], when its index has no binding on either network: the third writer of `robot_bindings`, beside the bind of `FetchRobotUsecase` and the reservation of a new trade's robot, and only `WordsNoteBindings` calls it (design note § 4, « What a link does on a device »).
+  /// Binds [robot] again to [coordinator], the identity of the link's tag [tag], when its index has no binding on either network: the third writer of `robot_bindings`, beside the bind of `FetchRobotUsecase` and the reservation of a new trade's robot, called by `WordsNoteBindings` (design note § 4, « What a link does on a device ») and, with [setAside], by `ReadRobotAtNamedCoordinatorsUsecase` (#349).
   ///
   /// The binding's provenance is `acknowledged`: the robot's credential went to that coordinator before, from another installation, so it may live elsewhere too, and a binding of that provenance never takes a pending take or make (`TradeRecordRepository.recordPendingTake`). It needs no history of the key, which a reinstall loses.
-  /// The links that name the robot with that tag are marked as producing it (`produced_binding`) first, by a statement that marks them only while the robot has no binding; then the binding is written.
-  /// `true` when this call wrote the binding; `false` when the index was bound already, to whatever coordinator, and nothing was written. [coordinator] must be on the robot's network, and [tag] its hash, or nothing is written and it is a [P2pStorageFailure].
-  /// It returns only once the binding is on disk; a crash between the two statements leaves marked links without a binding, which change nothing until the next pass writes it: never a binding bound again without its mark.
+  /// [setAside] are the tags of the other links of a robot the note placed at several coordinators, whose coordinators answered `RobotUnknown` while [coordinator] knew the robot (#349): their links, which produced no binding, get the time of that `RobotUnknown` (`robot_unknown_at`), once; none for a link of one robot.
+  /// The links of [setAside] are set aside first, then the links that name the robot with [tag] are marked as producing the binding (`produced_binding`), by a statement that marks them only while the robot has no binding; then the binding is written: all in one transaction, so that a crash leaves either everything or nothing, and a binding written meanwhile by another writer leaves nothing either.
+  /// `true` when this call wrote the binding; `false` when the index was bound already, to whatever coordinator, and nothing was written. [coordinator] must be on the robot's network, [tag] its hash, and no tag of [setAside] that hash, or nothing is written and it is a [P2pStorageFailure].
+  /// It returns only once the transaction is committed, the binding on disk.
   @useResult
   Future<Result<bool, P2pFailure>> restoreBinding(
     RobotSlot robot,
     CoordinatorIdentity coordinator,
     WordsNoteCoordinator tag, {
     required DateTime at,
+    Iterable<WordsNoteCoordinator> setAside = const [],
   });
 
   /// Records, once, that the coordinator of [tag] answered `RobotUnknown` for [robot], on the links that name the robot with that tag and produced its binding: the binding is set aside (no more automatic reads, never a first contact, never a new trade). A binding not produced by a link is not touched.
@@ -105,7 +107,7 @@ final class StoredWordsNoteLink {
   /// `produced_binding`: the link bound its robot again on this device.
   final bool restored;
 
-  /// `robot_unknown_at` is set: the coordinator of the binding it produced answered `RobotUnknown`.
+  /// `robot_unknown_at` is set: the coordinator of the binding it produced answered `RobotUnknown`; or, for a link that produced no binding, its coordinator answered `RobotUnknown` while the other coordinator the note named knew the robot, which was bound there (#349).
   final bool setAside;
 
   /// `closed_seen_at` is set: this device saw the robot without an active order.

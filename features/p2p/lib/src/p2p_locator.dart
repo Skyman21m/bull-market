@@ -76,6 +76,7 @@ import 'domain/usecases/new_garage_key_usecase.dart';
 import 'domain/usecases/open_map_tiles_usecase.dart';
 import 'domain/usecases/put_robot_on_coordinator_usecase.dart';
 import 'domain/usecases/read_garage_key_usecase.dart';
+import 'domain/usecases/read_robot_at_named_coordinators_usecase.dart';
 import 'domain/usecases/read_robot_on_coordinator_usecase.dart';
 import 'domain/usecases/read_robot_standing_usecase.dart';
 import 'domain/usecases/release_robot_usecase.dart';
@@ -359,6 +360,19 @@ final class P2pLocator {
         clock: clock,
       ),
     );
+    // A robot the note of the words places at several coordinators, without a binding, read at each of them (#349): only where the relays were lent, and only the Garage's panel calls it.
+    if (locator.isRegistered<WordsNoteRepository>()) {
+      locator.registerFactory<ReadRobotAtNamedCoordinatorsUsecase>(
+        () => ReadRobotAtNamedCoordinatorsUsecase(
+          locator(),
+          locator(),
+          locator(),
+          locator(),
+          Federation.robosats,
+          clock: clock,
+        ),
+      );
+    }
     locator.registerFactory<ReleaseRobotUsecase>(
       () => ReleaseRobotUsecase(locator(), locator()),
     );
@@ -456,6 +470,10 @@ final class P2pLocator {
         // Whether the note of the words of the robot's network is being read, where the relays were lent (#345): a robot the device knows nothing of says « Reading your robots' backup… » meanwhile, 40 s at most.
         noteReading: locator.isRegistered<WordsNoteSync>()
             ? locator<WordsNoteSync>().readingUnderway
+            : null,
+        // A robot the note of the words places at several coordinators, read at each of them, where the relays were lent (#349).
+        readAtNamed: locator.isRegistered<ReadRobotAtNamedCoordinatorsUsecase>()
+            ? locator()
             : null,
       ),
     );

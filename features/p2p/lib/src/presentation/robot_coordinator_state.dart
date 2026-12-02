@@ -53,21 +53,29 @@ final class RobotReadingNote extends RobotCoordinatorState {
 }
 
 /// A coordinator the note of the words names for a robot in conflict (#345): its alias as the note's tag gives it, and the coordinator of that alias as the federation list of the app gives it, only when the list gives it the very identity of the tag (security review of PR 350, R2): otherwise the alias alone, without an image.
+///
+/// [activity] is what the panel does with that coordinator (#349): `null` for one the list does not give that very identity, which is never asked; otherwise the read of the robot there, without a binding, and what it answered, as for the coordinator of a binding.
 final class RobotNamedCoordinator {
   final String alias;
   final Coordinator? listed;
+  final RobotActivity? activity;
 
-  const RobotNamedCoordinator(this.alias, this.listed);
+  const RobotNamedCoordinator(this.alias, this.listed, {this.activity});
 
   @override
-  String toString() => 'RobotNamedCoordinator($alias)';
+  String toString() => 'RobotNamedCoordinator($alias, $activity)';
 }
 
-/// The links of the note of the words name the robot, which has no binding, at several coordinators (#345, decided on 2026-12-02, display only): the panel lists them, from the note alone, under « Coordinators that know your robot: »; nothing is read or sent, and there is no button.
+/// The links of the note of the words name the robot, which has no binding, at several coordinators (#345, decided on 2026-12-02): the panel lists them under « Coordinators that know your robot: », and under each one the list gives with the very identity of the note, what it says of the robot, read there without a binding (#349): « Looking for orders! », its active or last order, that it does not know the robot, or its failure with « Retry ». No alert, no other button.
 final class RobotNamedAtSeveral extends RobotCoordinatorState {
   final List<RobotNamedCoordinator> coordinators;
 
   const RobotNamedAtSeveral(this.coordinators);
+}
+
+/// Every coordinator the note of the words names for the robot, which has no binding, was read and answered that it does not know it (#349): the panel of a robot no coordinator knows, without « Select Host », since a link places the robot and no first contact is ever made for it; the robot stays out of new trades.
+final class RobotKnownNowhere extends RobotCoordinatorState {
+  const RobotKnownNowhere();
 }
 
 /// No coordinator received the robot from this device: « Select Host » may put it on one, on the user's request.
@@ -191,6 +199,11 @@ final class RobotUnknownToNoteCoordinator extends RobotActivity {
   final bool inProgress;
 
   const RobotUnknownToNoteCoordinator({required this.inProgress});
+}
+
+/// A coordinator the note of the words names for a robot in conflict answered that it does not know the robot (`RobotUnknown`, #349): an answer, not a failure; no button.
+final class RobotUnknownAtNamed extends RobotActivity {
+  const RobotUnknownAtNamed();
 }
 
 /// A request is running: [kind] says which, and [slow] that it has run for a while, which the panel says.
