@@ -474,7 +474,9 @@ void main() {
           expect(find.text(_coordinator('lake').longAlias), findsOneWidget);
           expect(
             tester.getTopLeft(find.text('Temple of Sats')).dy,
-            lessThan(tester.getTopLeft(find.text(_coordinator('lake').longAlias)).dy),
+            lessThan(
+              tester.getTopLeft(find.text(_coordinator('lake').longAlias)).dy,
+            ),
           );
           for (final absent in [
             l10n.p2pRobotSelectHost,
@@ -566,10 +568,7 @@ void main() {
             find.text(l10n.p2pRobotChangedInProgressTitle(name)),
             findsOneWidget,
           );
-          expect(
-            find.text(l10n.p2pRobotChangedInProgressLine),
-            findsOneWidget,
-          );
+          expect(find.text(l10n.p2pRobotChangedInProgressLine), findsOneWidget);
           expect(find.text(l10n.p2pRobotChangedTitle), findsNothing);
           expect(find.text(l10n.p2pCommonRetry), findsNothing);
           await scene.openDetail(l10n.p2pRobotChangedInProgressDetail(name));
@@ -587,68 +586,77 @@ void main() {
       );
     });
 
-    group('a coordinator that does not know the robot the note placed there, in $lang', () {
-      testWidgets(
-        'no trade in progress: the orange alert, its detail, no « Retry »; one read there, never again of the app\'s own accord, never a first contact',
-        (tester) async {
-          final scene = await _Scene.open(
-            tester,
-            locale: locale,
-            coordinators: () => [_tagOf('temple')],
-            links: () => [WordsNoteLink.internal(0, 0, _tagOf('temple'))],
-          );
-          final l10n = scene.l10n;
-          await scene.pumpFor(const Duration(seconds: 3));
-          expect(find.text(l10n.p2pRobotUnknownTitle), findsOneWidget);
-          expect(find.text(l10n.p2pRobotUnknownLine), findsOneWidget);
-          expect(find.text('Temple of Sats'), findsWidgets);
-          expect(find.text(l10n.p2pCommonRetry), findsNothing);
-          expect(
-            find.text(l10n.p2pRobotNotCreated('Temple of Sats')),
-            findsNothing,
-          );
-          await scene.openDetail(l10n.p2pRobotUnknownDetail);
-          await scene.pumpFor(const Duration(seconds: 65));
-          expect(scene.received(), {'temple': 1});
-          expect(scene.robots.firstContacts, isEmpty);
-          await scene.close();
-        },
-      );
+    group(
+      'a coordinator that does not know the robot the note placed there, in $lang',
+      () {
+        testWidgets(
+          'no trade in progress: the orange alert, its detail, no « Retry »; one read there, never again of the app\'s own accord, never a first contact',
+          (tester) async {
+            final scene = await _Scene.open(
+              tester,
+              locale: locale,
+              coordinators: () => [_tagOf('temple')],
+              links: () => [WordsNoteLink.internal(0, 0, _tagOf('temple'))],
+            );
+            final l10n = scene.l10n;
+            await scene.pumpFor(const Duration(seconds: 3));
+            expect(find.text(l10n.p2pRobotUnknownTitle), findsOneWidget);
+            expect(find.text(l10n.p2pRobotUnknownLine), findsOneWidget);
+            expect(find.text('Temple of Sats'), findsWidgets);
+            expect(find.text(l10n.p2pCommonRetry), findsNothing);
+            expect(
+              find.text(l10n.p2pRobotNotCreated('Temple of Sats')),
+              findsNothing,
+            );
+            await scene.openDetail(l10n.p2pRobotUnknownDetail);
+            await scene.pumpFor(const Duration(seconds: 65));
+            expect(scene.received(), {'temple': 1});
+            expect(scene.robots.firstContacts, isEmpty);
+            await scene.close();
+          },
+        );
 
-      testWidgets(
-        'a trade in progress: the red alert, its detail, « Retry » reads it there again, never a first contact',
-        (tester) async {
-          final scene = await _Scene.open(
-            tester,
-            locale: locale,
-            coordinators: () => [_tagOf('temple')],
-            links: () => [
-              WordsNoteLink.internal(0, 0, _tagOf('temple'), open: true),
-            ],
-          );
-          final l10n = scene.l10n;
-          await scene.pumpFor(const Duration(seconds: 3));
-          expect(find.text(l10n.p2pRobotUnknownTitle), findsOneWidget);
-          expect(find.text(l10n.p2pRobotUnknownInProgressLine), findsOneWidget);
-          expect(find.text(l10n.p2pRobotHostDetails('Temple of Sats')), findsNothing);
-          await scene.openDetail(
-            l10n.p2pRobotUnknownInProgressDetail('Temple of Sats'),
-          );
-          // The background read of a binding set aside sends nothing.
-          await scene.pumpFor(const Duration(seconds: 65));
-          expect(scene.received(), {'temple': 1});
-          final retry = find.text(l10n.p2pCommonRetry);
-          await tester.ensureVisible(retry);
-          await tester.tap(retry);
-          await scene.pumpFor(const Duration(seconds: 2));
-          expect(scene.received(), {'temple': 2});
-          expect(find.text(l10n.p2pRobotUnknownTitle), findsOneWidget);
-          expect(find.text(l10n.p2pGarageBuildingRobot), findsNothing);
-          expect(scene.robots.firstContacts, isEmpty);
-          await scene.close();
-        },
-      );
-    });
+        testWidgets(
+          'a trade in progress: the red alert, its detail, « Retry » reads it there again, never a first contact',
+          (tester) async {
+            final scene = await _Scene.open(
+              tester,
+              locale: locale,
+              coordinators: () => [_tagOf('temple')],
+              links: () => [
+                WordsNoteLink.internal(0, 0, _tagOf('temple'), open: true),
+              ],
+            );
+            final l10n = scene.l10n;
+            await scene.pumpFor(const Duration(seconds: 3));
+            expect(find.text(l10n.p2pRobotUnknownTitle), findsOneWidget);
+            expect(
+              find.text(l10n.p2pRobotUnknownInProgressLine),
+              findsOneWidget,
+            );
+            expect(
+              find.text(l10n.p2pRobotHostDetails('Temple of Sats')),
+              findsNothing,
+            );
+            await scene.openDetail(
+              l10n.p2pRobotUnknownInProgressDetail('Temple of Sats'),
+            );
+            // The background read of a binding set aside sends nothing.
+            await scene.pumpFor(const Duration(seconds: 65));
+            expect(scene.received(), {'temple': 1});
+            final retry = find.text(l10n.p2pCommonRetry);
+            await tester.ensureVisible(retry);
+            await tester.tap(retry);
+            await scene.pumpFor(const Duration(seconds: 2));
+            expect(scene.received(), {'temple': 2});
+            expect(find.text(l10n.p2pRobotUnknownTitle), findsOneWidget);
+            expect(find.text(l10n.p2pGarageBuildingRobot), findsNothing);
+            expect(scene.robots.firstContacts, isEmpty);
+            await scene.close();
+          },
+        );
+      },
+    );
   }
 }
 

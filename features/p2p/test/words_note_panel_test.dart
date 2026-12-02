@@ -130,12 +130,17 @@ void main() {
 
   Future<RobotCoordinatorCubit> showPanel(
     WidgetTester tester,
-    int index,
-  ) async {
+    int index, {
+    Future<void>? Function(RobosatsNetwork network)? noteReading,
+    double width = 390,
+    double textScale = 1,
+  }) async {
     tester.view
-      ..physicalSize = const Size(390 * 3, 844 * 3)
+      ..physicalSize = Size(width * 3, 844 * 3)
       ..devicePixelRatio = 3;
     addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final cubit = RobotCoordinatorCubit(
       internalKey,
       index,
@@ -150,6 +155,7 @@ void main() {
       ListRobotHostsUsecase(Federation.robosats, phone.limiter),
       AcknowledgeGarageKeyHistoryUsecase(phone.bindingsRepository),
       notePasses: phone.bindings.passes,
+      noteReading: noteReading,
     );
     await tester.pumpWidget(
       MaterialApp(
@@ -336,4 +342,100 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  group('320 points, text ×3: nothing overflows, every word on the screen (#345)', () {
+    final lake = identityOf('lake');
+    final otherLake = CoordinatorIdentity(
+      network: network,
+      alias: 'lake',
+      onion: 'http://${'a' * 56}.onion',
+      nodeKeys: lake.nodeKeys,
+      nostrKey: lake.nostrKey,
+    );
+    for (final (name, index, links, detail) in [
+      ('while the note is read', 6, () => <WordsNoteLinkRead>[], false),
+      (
+        'a conflict',
+        1,
+        () => [
+          linkRead(1, tagOf(identityOf('temple'))),
+          linkRead(1, tagOf(identityOf('lake'))),
+        ],
+        false,
+      ),
+      (
+        'a coordinator changed, no trade',
+        4,
+        () => [linkRead(4, tagOf(otherLake))],
+        true,
+      ),
+      (
+        'a coordinator changed, a trade in progress',
+        4,
+        () => [linkRead(4, tagOf(otherLake), open: true)],
+        true,
+      ),
+      (
+        'a coordinator that does not know the robot, no trade',
+        0,
+        () => [linkRead(0, tagOf(identityOf('temple')))],
+        true,
+      ),
+      (
+        'a coordinator that does not know the robot, a trade in progress',
+        0,
+        () => [linkRead(0, tagOf(identityOf('temple')), open: true)],
+        true,
+      ),
+    ]) {
+      testWidgets(name, (tester) async {
+        await book(tester, links());
+        await real(tester, () async {
+          await phone.bindings.linksRead(network);
+          if (index == 0) await phone.read.execute(robotAt(0));
+        });
+        final reading = Completer<void>();
+        await showPanel(
+          tester,
+          index,
+          noteReading: (_) => reading.isCompleted ? null : reading.future,
+          width: 320,
+          textScale: 3,
+        );
+        if (index == 6) {
+          expect(find.text(l10n(tester).p2pRobotReadingBackup), findsOneWidget);
+          expect(find.text(l10n(tester).p2pRobotSelectHost), findsNothing);
+        } else {
+          expect(find.text(l10n(tester).p2pRobotReadingBackup), findsNothing);
+        }
+        if (detail) {
+          final toggle = find.byKey(RobotCoordinatorPanel.noteAlertToggle);
+          await tester.ensureVisible(toggle);
+          await tester.tap(
+            find.descendant(of: toggle, matching: find.byType(TextButton)),
+          );
+          await settle(tester);
+          expect(
+            find.byKey(RobotCoordinatorPanel.noteAlertDetail),
+            findsOneWidget,
+          );
+        }
+        // Every text of the panel within the screen's width.
+        for (final element in find
+            .descendant(
+              of: find.byType(RobotCoordinatorPanel),
+              matching: find.byType(RichText),
+            )
+            .evaluate()) {
+          if (element.renderObject case final RenderBox box) {
+            final right = box.localToGlobal(Offset(box.size.width, 0)).dx;
+            expect(right, lessThanOrEqualTo(320 + 0.01));
+          }
+        }
+        expect(tester.takeException(), isNull);
+        reading.complete();
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+  });
 }
