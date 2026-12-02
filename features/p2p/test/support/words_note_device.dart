@@ -16,6 +16,7 @@ import 'package:p2p/src/domain/trade_record.dart';
 import 'package:p2p/src/domain/usecases/close_robot_sessions_usecase.dart';
 import 'package:p2p/src/domain/usecases/fetch_robot_usecase.dart';
 import 'package:p2p/src/domain/usecases/put_robot_on_coordinator_usecase.dart';
+import 'package:p2p/src/domain/usecases/read_robot_at_named_coordinators_usecase.dart';
 import 'package:p2p/src/domain/usecases/read_robot_on_coordinator_usecase.dart';
 import 'package:p2p/src/domain/usecases/read_robot_standing_usecase.dart';
 import 'package:p2p/src/domain/usecases/release_robot_usecase.dart';
@@ -57,6 +58,9 @@ final class WordsNoteDevice {
   late final ReadRobotOnCoordinatorUsecase read;
   late final PutRobotOnCoordinatorUsecase put;
   late final ReadRobotStandingUsecase standing;
+
+  /// The read of a robot the note places at several coordinators, at each of them, without a binding (#349).
+  late final ReadRobotAtNamedCoordinatorsUsecase readAtNamed;
   late final WordsNoteBindings bindings;
   final List<Future<void>> _waits = [];
 
@@ -99,6 +103,14 @@ final class WordsNoteDevice {
       clock: now,
     );
     standing = ReadRobotStandingUsecase(bindingsRepository, notes: notes);
+    readAtNamed = ReadRobotAtNamedCoordinatorsUsecase(
+      fetch,
+      bindingsRepository,
+      notes,
+      limiter,
+      Federation.robosats,
+      clock: now,
+    );
     bindings = WordsNoteBindings(
       notes: notes,
       activated: book.activatedKeys,

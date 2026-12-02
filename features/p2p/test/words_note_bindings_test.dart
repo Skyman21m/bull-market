@@ -1034,7 +1034,14 @@ final class _GatedNotes implements WordsNoteRepository {
     CoordinatorIdentity coordinator,
     WordsNoteCoordinator tag, {
     required DateTime at,
-  }) => _inner.restoreBinding(robot, coordinator, tag, at: at);
+    Iterable<WordsNoteCoordinator> setAside = const [],
+  }) => _inner.restoreBinding(
+    robot,
+    coordinator,
+    tag,
+    at: at,
+    setAside: setAside,
+  );
 
   @override
   Future<Result<void, P2pFailure>> recordRobotUnknown(

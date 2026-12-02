@@ -147,6 +147,10 @@ Object generateByTearOff() => RobotPgpKey.generate;
 /// The robot request of the feature, torn off: it binds and checks, but goes around the places and the retries of the robot use cases.
 Object fetchByUseCaseTearOff(FetchRobotUsecase usecase) => usecase.execute;
 
+/// The read of a robot without a binding (#349), torn off elsewhere than in its one caller.
+Object readUnboundByTearOff(FetchRobotUsecase usecase) =>
+    usecase.readWithoutBinding;
+
 /// The sessions of a robot closed through the port itself, not after its requests have ended (review of step 3).
 Future<void> closeByPort(
   CoordinatorSessionsPort sessions,

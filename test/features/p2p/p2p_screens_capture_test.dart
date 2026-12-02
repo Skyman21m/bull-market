@@ -2110,7 +2110,7 @@ void main() {
     );
   }
 
-  // The robot panel after a restore from the note of the words (#345, decided on 2026-12-02), on testnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), the note's relays quiet until the end and links recorded as a reading records them (test values): robot 0 while the note is read, then a robot the note places at two coordinators, a coordinator changed without and with a trade in progress, a coordinator that does not know the robot without and with a trade in progress, each detail open. In each language, on a phone of 360 × 640 points, then of 320 × 568 points with the text twice as large. Nothing is read of a real relay or coordinator; the coordinators of the test answer that they do not know any robot.
+  // The robot panel after a restore from the note of the words (#345, decided on 2026-12-02), on testnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), the note's relays quiet until the end and links recorded as a reading records them (test values): robot 0 while the note is read, then a robot the note places at two coordinators that both know it, each with its order (#349), a coordinator changed without and with a trade in progress, a coordinator that does not know the robot without and with a trade in progress, each detail open, and a robot the note places at two coordinators that neither knows (#349). In each language, on a phone of 360 × 640 points, then of 320 × 568 points with the text twice as large. Nothing is read of a real relay or coordinator; the coordinators of the test answer that they do not know any robot but robot 1, which temple and lake keep with its own pair, made in the test.
   for (final locale in const [Locale('fr'), Locale('en')]) {
     for (final (size, scale, label) in const [
       (Size(720, 1280), 1.0, '360x640'),
@@ -2294,10 +2294,59 @@ void main() {
                   changedOnion: null,
                   open: true,
                 ),
+                // Robot 6 at two coordinators that do not know it (#349).
+                (
+                  key: 0,
+                  robot: 6,
+                  alias: 'temple',
+                  changedOnion: null,
+                  open: false,
+                ),
+                (
+                  key: 0,
+                  robot: 6,
+                  alias: 'lake',
+                  changedOnion: null,
+                  open: false,
+                ),
               ],
             ),
           );
           await settle();
+
+          // Robot 1 kept by temple, with an order in progress, and by lake, with its last order, each with the robot's own pair (#349).
+          final identity1 = switch (key0.deriveIdentity(1)) {
+            Ok(:final value) => value,
+            Err() => throw StateError('no robot 1'),
+          };
+          final pair1 = switch (await tester.runAsync(
+            () async => RobotPgpKey.generate(identity1),
+          )) {
+            Ok(:final value) => value,
+            _ => throw StateError('no pair'),
+          };
+          for (final (alias, fields) in [
+            ('temple', {'active_order_id': 4242}),
+            ('lake', {'last_order_id': 1717}),
+          ]) {
+            robots.kept[(alias, identity1.sessionKey)] = {
+              'public_key': pair1.publicKey.armored,
+              'encrypted_private_key': pair1.encryptedPrivateKeyArmored,
+              'nostr_pubkey': identity1.nostrKeyPair().publicKeyHex,
+              ...fields,
+            };
+          }
+
+          /// [finder] shown, the reads of the robot and the proofs of its pair, away from the UI isolate, done.
+          Future<void> shownAfterReads(Finder finder, String what) async {
+            for (var i = 0; i < 60 && finder.evaluate().isEmpty; i++) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 200)),
+              );
+              await settle();
+            }
+            needed(finder, what);
+          }
 
           Future<void> nextRobot() async {
             final next = find.byTooltip(l10n.p2pGarageNextAccount);
@@ -2334,19 +2383,22 @@ void main() {
             }
           }
 
-          // 2: robot 1, at two coordinators.
+          // 2: robot 1, at two coordinators that both know it, each read without a binding (#349).
           await nextRobot();
+          await shownAfterReads(
+            find.text(l10n.p2pRobotLastOrder('1717')),
+            'conflict, both read',
+          );
+          needed(find.text(l10n.p2pRobotActiveOrder('4242')), 'temple order');
           await show(
             needed(find.text(l10n.p2pRobotCoordinatorsTitle), 'conflict'),
           );
-          await capture('2-conflit');
-          final lakeRow = find.text(
-            Federation.robosats.byAlias('lake')?.longAlias ?? 'lake',
-          );
-          if (tester.getBottomLeft(lakeRow).dy >
+          await capture('2-conflit-les-deux');
+          final lakeOrder = find.text(l10n.p2pRobotLastOrder('1717'));
+          if (tester.getBottomLeft(lakeOrder).dy >
               tester.view.physicalSize.height / 2 - 80) {
-            await show(lakeRow, alignment: 0.8);
-            await capture('2-conflit-suite');
+            await show(lakeOrder, alignment: 0.8);
+            await capture('2-conflit-les-deux-suite');
           }
 
           final lake = Federation.robosats.byAlias('lake')?.longAlias ?? 'lake';
@@ -2374,6 +2426,17 @@ void main() {
             l10n.p2pRobotUnknownInProgressDetail('Temple of Sats'),
             last: l10n.p2pCommonRetry,
           );
+          // 5: robot 6, at two coordinators that neither knows (#349): the panel of a robot no coordinator knows, without « Select Host ».
+          await nextRobot();
+          await shownAfterReads(
+            find.text(l10n.p2pRobotNoCoordinator),
+            'conflict, known nowhere',
+          );
+          if (find.text(l10n.p2pRobotSelectHost).evaluate().isNotEmpty) {
+            throw StateError('« Select Host » for a robot a link places');
+          }
+          await show(find.text(l10n.p2pRobotCoordinatorTitle));
+          await capture('5-conflit-aucun');
 
           // The note answered, the app gone, and the passes of the notes past their deadline (7 min 36 s), so that no timer of theirs is left.
           relays.answer();

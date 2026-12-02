@@ -281,6 +281,7 @@ void main() {
             'proveByTearOff': {'UnprovenCoordinatorRobot.prove'},
             'generateByTearOff': {'RobotPgpKey.generate'},
             'fetchByUseCaseTearOff': {'FetchRobotUsecase.execute'},
+            'readUnboundByTearOff': {'FetchRobotUsecase.readWithoutBinding'},
             'closeByPort': {'CoordinatorSessionsPort.closeRobotSessions'},
             'firstContactOutsidePut': {'RobotContact.firstContact'},
             'reserveByTearOff': {'TradeRecordRepository.reserveForNewTrade'},
@@ -310,11 +311,20 @@ void main() {
           'lib/src/domain/usecases/put_robot_on_coordinator_usecase.dart',
           'lib/src/domain/usecases/read_robot_on_coordinator_usecase.dart',
         });
+        // The read without a binding of a robot the note of the words places at several coordinators (#349, an exception to « One robot, one coordinator »): one caller, the use case that reads it at each coordinator the note names, through the same places; its guard, the binding and the links read in one statement, has that one reader too.
+        expect(referring((r) => r == 'FetchRobotUsecase.readWithoutBinding'), {
+          _readAtNamed,
+        });
+        expect(
+          referring((r) => r == 'RobotBindingRepository.tagsNamingUnbound'),
+          {'lib/src/domain/usecases/fetch_robot_usecase.dart'},
+        );
         // Its own file and the composition, which builds it, name it too.
         expect(referring((r) => r == 'type FetchRobotUsecase'), {
           'lib/src/domain/usecases/fetch_robot_usecase.dart',
           'lib/src/domain/usecases/put_robot_on_coordinator_usecase.dart',
           'lib/src/domain/usecases/read_robot_on_coordinator_usecase.dart',
+          _readAtNamed,
           'lib/src/p2p_locator.dart',
         });
       },
@@ -446,9 +456,10 @@ void main() {
       expect(referring((r) => r == 'RobotBindingRepository.bind'), {
         'lib/src/domain/usecases/fetch_robot_usecase.dart',
       });
-      // The bindings have three writers, each named: the bind of that use case, the reservation of a new trade's robot (below), and the binding written again from a link of the note of the words, which `WordsNoteBindings` alone asks for (#81, second half of step 5, design note § 4); any other file that names the member fails here.
+      // The bindings have three writers, each named: the bind of that use case, the reservation of a new trade's robot (below), and the binding written again from a link of the note of the words, which `WordsNoteBindings` asks for (#81, second half of step 5, design note § 4) and the read of a robot the note places at several coordinators, when one of them alone knows it (#349); any other file that names the member fails here.
       expect(referring((r) => r == 'WordsNoteRepository.restoreBinding'), {
         'lib/src/domain/words_note_bindings.dart',
+        _readAtNamed,
       });
       // What the Garage's robot panel reads of the note of the words (#345): whether a reading runs, read only, which the locator alone hands to the robot cubit.
       expect(referring((r) => r == 'WordsNoteSync.readingUnderway'), {
@@ -949,6 +960,11 @@ void main() {
           _makeOrderUseCase,
           bindings,
         });
+        // The read of a robot the note of the words places at several coordinators, at each of them, without a binding (#349): the panel's cubit alone, for the robot it shows.
+        expect(
+          referring((r) => r == 'ReadRobotAtNamedCoordinatorsUsecase.execute'),
+          {cubit},
+        );
         // And the take (#87) and the make (#179), which put the fresh robot they reserved on the order's coordinator before their pending record: its first contact, through the same use case.
         expect(referring((r) => r == 'PutRobotOnCoordinatorUsecase.execute'), {
           cubit,
@@ -1075,7 +1091,8 @@ void main() {
     expect(_publicSurface(unit.declarations.whereType<ClassDeclaration>().single), [
       'field static const stillWaitingAfter',
       // `noteReading` is `WordsNoteSync.readingUnderway`, read only (#345), and its bound (`newTradeNoteWait`).
-      'constructor RobotCoordinatorCubit(this._key, this._index, this._readStanding, this._putOnCoordinator, this._readOnCoordinator, this._release, this._watchTor, this._listHosts, this._acknowledge, {this._stillWaitingAfter = RobotCoordinatorCubit.stillWaitingAfter, this._notePasses, this._noteReading, this._noteReadingWait = newTradeNoteWait})',
+      // `readAtNamed` reads a robot the note of the words places at several coordinators at each of them (#349).
+      'constructor RobotCoordinatorCubit(this._key, this._index, this._readStanding, this._putOnCoordinator, this._readOnCoordinator, this._release, this._watchTor, this._listHosts, this._acknowledge, {this._stillWaitingAfter = RobotCoordinatorCubit.stillWaitingAfter, this._notePasses, this._noteReading, this._noteReadingWait = newTradeNoteWait, this._readAtNamed})',
       'method Future<void> load()',
       'method List<RobotHost> hosts()',
       'method Future<void> putOn(Coordinator coordinator)',
@@ -1108,6 +1125,64 @@ class RobotCoordinatorCubit {
       ],
     );
   });
+
+  test(
+    'the use case that sends a robot request has two ways in, and only they reach its request (security review of PR 353, R6)',
+    () {
+      // A new public member of `FetchRobotUsecase` calling its unguarded read back would be a third way to a coordinator, beside the bind of `execute` and the guard of `readWithoutBinding` (#349): the pins by name above would not see it (attack X5).
+      List<String> surfaceAndReaders(String source) {
+        final unit = parseString(content: source).unit;
+        final usecase = unit.declarations
+            .whereType<ClassDeclaration>()
+            .singleWhere(
+              (declaration) =>
+                  declaration.namePart.typeName.lexeme == 'FetchRobotUsecase',
+            );
+        final readers = <String>[];
+        for (final member in switch (usecase.body) {
+          BlockClassBody(:final members) => members,
+          _ => const <ClassMember>[],
+        }) {
+          final names = <String>{};
+          member.accept(_IdentifierNames(names));
+          if (names.contains('_readBack')) {
+            readers.add(switch (member) {
+              MethodDeclaration(:final name) => 'reads back: ${name.lexeme}',
+              _ => 'reads back: ${member.toSource()}',
+            });
+          }
+        }
+        return [..._publicSurface(usecase), ...readers];
+      }
+
+      final source = File(
+        'lib/src/domain/usecases/fetch_robot_usecase.dart',
+      ).readAsStringSync();
+      expect(surfaceAndReaders(source), [
+        'constructor FetchRobotUsecase(this._client, this._bindings, this._keys)',
+        'method static bool answeredBusy(Result<Result<CoordinatorRobot, CoordinatorFailure>, P2pFailure> result)',
+        'method Future<Result<Result<CoordinatorRobot, CoordinatorFailure>, P2pFailure>> execute(Coordinator coordinator, RobotContact contact)',
+        'method Future<Result<Result<CoordinatorRobot, CoordinatorFailure>, P2pFailure>> readWithoutBinding(Coordinator coordinator, NetworkRobot robot)',
+        'reads back: execute',
+        'reads back: readWithoutBinding',
+      ]);
+      // The attack X5 of the review: a public `peek` that reads back without a guard.
+      final attacked = source.replaceFirst(
+        '  /// [robot] read back from [coordinator] with the short header',
+        '  Future<Object> peek(Coordinator coordinator, NetworkRobot robot) =>\n'
+            '      _readBack(coordinator, robot);\n\n'
+            '  /// [robot] read back from [coordinator] with the short header',
+      );
+      expect(attacked, isNot(source));
+      expect(
+        surfaceAndReaders(attacked),
+        containsAll([
+          'method Future<Object> peek(Coordinator coordinator, NetworkRobot robot)',
+          'reads back: peek',
+        ]),
+      );
+    },
+  );
 
   test('only the data layer and the composition reach the database', () {
     expect(
@@ -2189,23 +2264,55 @@ class RobotCoordinatorCubit {
     },
   );
 
-  test('nothing in the feature opens a database transaction', () {
-    // A reservation or a pending take that answered success inside a transaction is undone by its rollback, after its robot may have been sent: it could then go to a second coordinator (review of #102, R1).
-    // By name, so that a torn-off `transaction` counts as a call (second review of #102).
-    bool opensOne(_Facts facts) => facts.names.any(
-      {'transaction', 'beginTransaction', 'TransactionExecutor'}.contains,
-    );
-    expect(where(opensOne), isEmpty);
-    // The check sees a call, a tear-off and the lower-level way in.
-    for (final source in [
-      'Future<void> f(GeneratedDatabase d) => d.transaction(() async {});',
-      'Future<void> f(GeneratedDatabase d) { final run = d.transaction; return run(() async {}); }',
-      'Object f(QueryExecutor e) => e.beginTransaction();',
-      'Object f(TransactionExecutor e) => e;',
-    ]) {
-      expect(opensOne(_Facts.of(source)), isTrue, reason: source);
-    }
-  });
+  test(
+    'nothing in the feature opens a database transaction but the binding written again from the note',
+    () {
+      // A reservation or a pending take that answered success inside a transaction is undone by its rollback, after its robot may have been sent: it could then go to a second coordinator (review of #102, R1).
+      // By name, so that a torn-off `transaction` counts as a call (second review of #102).
+      bool opensOne(_Facts facts) => facts.names.any(
+        {'transaction', 'beginTransaction', 'TransactionExecutor'}.contains,
+      );
+      // The one exception (security review of PR 350, R8, #352; #349): the links set aside, the links marked and the binding written again from the note commit together, and `restoreBinding` returns only after the commit, nothing sent from inside it.
+      const notes = 'lib/src/data/words_note_repository_impl.dart';
+      expect(where(opensOne), {notes});
+      final repository = libraries[notes] ?? fail('no repository of the note');
+      expect(
+        {
+          for (final MapEntry(key: method, value: names)
+              in repository.namesByMethod.entries)
+            if (names.any(
+              {
+                'transaction',
+                'beginTransaction',
+                'TransactionExecutor',
+              }.contains,
+            ))
+              method,
+        },
+        {'restoreBinding'},
+      );
+      expect(
+        repository.calls.where((call) => call.startsWith('transaction(')),
+        hasLength(1),
+      );
+      expect(
+        repository.names.intersection({
+          'beginTransaction',
+          'TransactionExecutor',
+        }),
+        isEmpty,
+      );
+      // The check sees a call, a tear-off and the lower-level way in.
+      for (final source in [
+        'Future<void> f(GeneratedDatabase d) => d.transaction(() async {});',
+        'Future<void> f(GeneratedDatabase d) { final run = d.transaction; return run(() async {}); }',
+        'Object f(QueryExecutor e) => e.beginTransaction();',
+        'Object f(TransactionExecutor e) => e;',
+      ]) {
+        expect(opensOne(_Facts.of(source)), isTrue, reason: source);
+      }
+    },
+  );
 
   test('a trade record is changed only by its two changes, and never deleted', () {
     // A record is written before the take's request and kept: only a pending take turns taken or closed, and a taken trade closed, each time set once (#85, design note § 3.5, § 4.5).
@@ -2562,6 +2669,24 @@ class RobotCoordinatorCubit {
       'AND derived_garage_keys.key_fingerprint = ?))) '
       'ON CONFLICT (key_fingerprint, robot_index) DO NOTHING',
     );
+    // The guard of the read without a binding (#349): the tags of the links that name the robot, read only while it has no binding, in one statement.
+    expect(
+      repository.constants['_unboundTagsSql'],
+      'SELECT coordinator_alias, coordinator_hash FROM words_note_links '
+      'WHERE robot_index = ?1 AND (key_ref = ?2 OR key_ref IN (SELECT '
+      'CAST(key_index AS TEXT) FROM derived_garage_keys '
+      'WHERE derived_garage_keys.network = words_note_links.network '
+      'AND derived_garage_keys.key_fingerprint = ?3)) '
+      'AND NOT EXISTS (SELECT 1 FROM robot_bindings '
+      'WHERE robot_bindings.key_fingerprint = ?4 '
+      'AND robot_bindings.robot_index = ?1)',
+    );
+    expect(
+      (repository.callsByMethod['tagsNamingUnbound'] ?? const <String>[]).where(
+        (call) => call.startsWith('custom'),
+      ),
+      [startsWith('customSelect(_unboundTagsSql,')],
+    );
     // After that insert, only when it wrote nothing and found no binding, the links are read to say why (a robot a link of the note of the words names, #81); never the history.
     expect(
       repository.constants['_namedSql'],
@@ -2831,6 +2956,8 @@ const _watched = {
       'recordGeneratedKey',
       'recordImportedKey',
       'recordAcknowledgedKey',
+      // The guard of the read without a binding (#349).
+      'tagsNamingUnbound',
     },
   ),
   // The trade records and the reservation of a robot for a new trade (#85): who may reserve a robot, write a record of each origin, or change one.
@@ -2915,7 +3042,9 @@ const _watched = {
   // The keys of the words (#81): who activates one.
   'GarageKeyBookRepository': ('package:p2p/', {'activate'}),
   'NewGarageKeyUsecase': ('package:p2p/', {'execute'}),
-  'FetchRobotUsecase': ('package:p2p/', {'execute'}),
+  'FetchRobotUsecase': ('package:p2p/', {'execute', 'readWithoutBinding'}),
+  // The read of a robot the note of the words places at several coordinators, at each of them (#349).
+  'ReadRobotAtNamedCoordinatorsUsecase': ('package:p2p/', {'execute'}),
   'CloseRobotSessionsUsecase': ('package:p2p/', {'execute'}),
   'CoordinatorSessionsPort': ('package:p2p/', {'closeRobotSessions'}),
   'RobotContact': ('package:p2p/', {'firstContact'}),
@@ -3277,6 +3406,10 @@ const _panel = 'lib/src/ui/garage/robot_coordinator_panel.dart';
 const _tradeUseCases = 'lib/src/domain/usecases/trade/';
 const _takeOrderUseCase = '${_tradeUseCases}take_order_usecase.dart';
 const _makeOrderUseCase = '${_tradeUseCases}make_order_usecase.dart';
+
+/// The read of a robot the note of the words places at several coordinators, at each of them, without a binding (#349): the one caller of that read.
+const _readAtNamed =
+    'lib/src/domain/usecases/read_robot_at_named_coordinators_usecase.dart';
 const _recoverTradeUseCase = '${_tradeUseCases}recover_trade_usecase.dart';
 
 /// The public members of [declaration] (constructors, fields, methods, getters and setters whose names do not start with `_`), each as `<kind> <source without body>`.
@@ -3561,3 +3694,22 @@ final _schema8RebuildTexts = {
   ..._schema8Rebuild,
   for (final parts in _schema8RebuildParts) ...parts,
 };
+
+/// Collects every simple identifier under a node, by name.
+final class _IdentifierNames extends RecursiveAstVisitor<void> {
+  final Set<String> _names;
+
+  _IdentifierNames(this._names);
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    _names.add(node.name);
+    super.visitSimpleIdentifier(node);
+  }
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    _names.add(node.methodName.name);
+    super.visitMethodInvocation(node);
+  }
+}

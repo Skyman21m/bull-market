@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:primitives/primitives.dart';
-import 'package:robosats/robosats.dart' show RobosatsNetwork;
+import 'package:robosats/robosats.dart'
+    show RobosatsNetwork, WordsNoteCoordinator;
 
 import '../domain/garage_key_fingerprint.dart';
 import '../domain/p2p_failure.dart';
@@ -44,6 +45,17 @@ final class RobotBindingRepositoryImpl implements RobotBindingRepository {
       'AND (key_ref = ? OR key_ref IN (SELECT CAST(key_index AS TEXT) '
       'FROM derived_garage_keys WHERE derived_garage_keys.network = words_note_links.network '
       'AND derived_garage_keys.key_fingerprint = ?))) AS named';
+
+  /// The identity tags of the links of the note of the words that name one robot, as [_bindIfFreshSql] finds them, read only while its index has no binding, on either network (#349): `?1` to `?3` as in [_namedSql], `?4` the key's fingerprint again for the binding.
+  static const String _unboundTagsSql =
+      'SELECT coordinator_alias, coordinator_hash FROM words_note_links '
+      'WHERE robot_index = ?1 AND (key_ref = ?2 OR key_ref IN (SELECT '
+      'CAST(key_index AS TEXT) FROM derived_garage_keys '
+      'WHERE derived_garage_keys.network = words_note_links.network '
+      'AND derived_garage_keys.key_fingerprint = ?3)) '
+      'AND NOT EXISTS (SELECT 1 FROM robot_bindings '
+      'WHERE robot_bindings.key_fingerprint = ?4 '
+      'AND robot_bindings.robot_index = ?1)';
 
   /// Whether any robot index of a key is bound, whatever the network, and the origin of the key on one network, absent when none is recorded, in one statement.
   static const String _exposureSql =
@@ -256,6 +268,47 @@ final class RobotBindingRepositoryImpl implements RobotBindingRepository {
     } on Exception {
       return const Err(P2pStorageFailure());
     }
+  }
+
+  @override
+  Future<Result<List<WordsNoteCoordinator>, P2pFailure>> tagsNamingUnbound(
+    RobotSlot robot,
+  ) async {
+    final List<QueryRow> rows;
+    try {
+      rows = await _database
+          .customSelect(
+            _unboundTagsSql,
+            variables: [
+              ..._naming(robot),
+              Variable.withString(robot.keyFingerprint.hex),
+            ],
+            readsFrom: {
+              _database.storedWordsNoteLinks,
+              _database.derivedGarageKeys,
+              _database.robotBindings,
+            },
+          )
+          .get();
+    } on Exception {
+      return const Err(P2pStorageFailure());
+    }
+    final tags = <WordsNoteCoordinator>[];
+    for (final row in rows) {
+      final alias = row.data['coordinator_alias'];
+      final hash = row.data['coordinator_hash'];
+      if (alias is! String || hash is! String) {
+        return const Err(P2pStorageFailure());
+      }
+      // A link whose note gave its handle no tag names no identity.
+      if (alias.isEmpty && hash.isEmpty) continue;
+      try {
+        tags.add(WordsNoteCoordinator(alias: alias, hash: hash));
+      } on ArgumentError {
+        return const Err(P2pStorageFailure());
+      }
+    }
+    return Ok(tags);
   }
 
   /// The standing the row of [_standingSql] gives for a robot of [network], or a [P2pStorageFailure] for a row this code never writes.

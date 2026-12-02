@@ -17,6 +17,7 @@ import '../domain/tor_wait.dart';
 import '../domain/usecases/acknowledge_garage_key_history_usecase.dart';
 import '../domain/usecases/list_robot_hosts_usecase.dart';
 import '../domain/usecases/put_robot_on_coordinator_usecase.dart';
+import '../domain/usecases/read_robot_at_named_coordinators_usecase.dart';
 import '../domain/usecases/read_robot_on_coordinator_usecase.dart';
 import '../domain/usecases/read_robot_standing_usecase.dart';
 import '../domain/usecases/release_robot_usecase.dart';
@@ -54,6 +55,9 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   /// A pass ended while the panel was busy: where the robot stands is read again once it is done.
   bool _passMissed = false;
 
+  /// « Retry » pressed under a coordinator of a robot in conflict while the other coordinator was still being read (#349, functional review of PR 353, C1): the coordinators whose read failed are read again once that pass is done, once.
+  bool _retryMissed = false;
+
   /// `WordsNoteSync.readingUnderway` (#345): the reading of the note of the words of a network while a new trade would still wait for it, or `null`; `null` where nothing reads the note.
   final Future<void>? Function(RobosatsNetwork network)? _noteReading;
 
@@ -67,6 +71,15 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
 
   /// What the links of the note of the words said of the robot at the last read of where it stands, when it is bound (#345): a `RobotUnknown` of a binding bound again from a note, and a coordinator changed, are said with whether the note says the trade is in progress.
   RobotLinkBound? _boundLinks;
+
+  /// The read of a robot the note of the words places at several coordinators, at each of them, without a binding (#349); `null` where nothing reads the note, and such a robot is only listed.
+  final ReadRobotAtNamedCoordinatorsUsecase? _readAtNamed;
+
+  /// What each coordinator of such a robot answered in this display of the panel, by alias: « Retry » reads again only those whose answer is not settled.
+  final Map<String, RobotNamedAnswer> _namedAnswers = {};
+
+  /// What the panel showed once such a robot was read in this display: shown again, with no request, after a pass of the links; read again only on « Retry » (#349, once per display).
+  RobotCoordinatorState? _conflictShown;
 
   /// The panel says that a request is still waiting once it has run this long.
   static const stillWaitingAfter = Duration(seconds: 30);
@@ -95,6 +108,7 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
     this._notePasses,
     this._noteReading,
     this._noteReadingWait = newTradeNoteWait,
+    this._readAtNamed,
   }) : super(const RobotStandingReading());
 
   /// Follows Tor and reads where the robot stands: when the panel is shown.
@@ -118,7 +132,8 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
         case RobotWithoutCoordinator() ||
             RobotStandingReading() ||
             RobotReadingNote() ||
-            RobotNamedAtSeveral()) {
+            RobotNamedAtSeveral() ||
+            RobotKnownNowhere()) {
       unawaited(_settle());
     }
   }
@@ -170,12 +185,19 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   /// « Retry » after a failure: the database read again, or the robot read back from the coordinator of its binding, or the robot put on that same coordinator again when it said it does not know the robot or refused its key as too recent (`PutRobotOnCoordinatorUsecase` reads a bound robot back first, and makes a first contact only when the coordinator does not know it).
   ///
   /// For a binding bound again from the note of the words whose coordinator does not know the robot (#345), only when the note says its trade is in progress: the put, which reads it back there and never makes a first contact for such a binding, shown as a read; ignored otherwise.
+  /// For a robot the note places at several coordinators (#349): the coordinators whose read failed with « Retry » shown are read again, without a binding, the others' answers kept; pressed while the other coordinator is still being read, it is kept and done once that read is over (functional review of PR 353, C1).
   Future<void> retry() async {
-    if (isClosed || _working) return;
+    if (isClosed) return;
+    if (_working) {
+      if (_retriesConflict(state)) _retryMissed = true;
+      return;
+    }
     switch (state) {
       // The failed first contact, if any, stays with the robot until its standing can be read.
       case RobotStandingUnreadable(:final lastAttempt):
-        await _settle(attempt: lastAttempt);
+        await _settle(attempt: lastAttempt, again: true);
+      case final RobotNamedAtSeveral shown when _retriesConflict(shown):
+        await _settle(again: true);
       case RobotOnCoordinator(
         :final coordinator,
         activity: RobotFailed(:final problem),
@@ -214,13 +236,38 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
         } else {
           emit(RobotOnCoordinator(coordinator, RobotWaitingForTor(_tor)));
         }
+      // A robot the note places at several coordinators, waiting for Tor to read it there (#349).
+      case RobotNamedAtSeveral(:final coordinators)
+          when coordinators.any((line) => line.activity is RobotWaitingForTor):
+        if (_tor == TorWait.ready) {
+          if (_working) {
+            _passMissed = true;
+          } else {
+            unawaited(_settle(again: true));
+          }
+        } else {
+          emit(
+            RobotNamedAtSeveral([
+              for (final line in coordinators)
+                line.activity is RobotWaitingForTor
+                    ? RobotNamedCoordinator(
+                        line.alias,
+                        line.listed,
+                        activity: RobotWaitingForTor(_tor),
+                      )
+                    : line,
+            ]),
+          );
+        }
       case _:
         return;
     }
   }
 
   /// Reads where the robot stands and shows it, with [attempt] when a first contact just failed; a robot bound to a coordinator of its network is read back once Tor is ready, unless [attempt] says why its last request failed.
-  Future<void> _settle({RobotAttempt? attempt}) async {
+  ///
+  /// A robot the note of the words places at several coordinators is read at each of them once per display of the panel, and again only when [again] (« Retry », Tor become ready).
+  Future<void> _settle({RobotAttempt? attempt, bool again = false}) async {
     if (isClosed) return;
     _working = true;
     try {
@@ -259,12 +306,7 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
             emit(RobotOnOtherNetwork(network));
           case RobotLinksInConflict(:final coordinators)
               when coordinators.length > 1:
-            emit(
-              RobotNamedAtSeveral([
-                for (final each in coordinators)
-                  RobotNamedCoordinator(each.alias, each.verified),
-              ]),
-            );
+            await _readConflict(coordinators, again: again);
           // Nothing on the device places the robot while the note is read: no « Select Host » until it got as far as a new trade waits for, 40 s at most. Never over a first contact that just failed, whose request may have left: the panel says what it got.
           case RobotWithoutLink() when attempt == null && _readsNote():
             emit(const RobotReadingNote());
@@ -315,8 +357,30 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
       }
     } finally {
       _working = false;
-      _afterMissedPass();
+      if (!_afterMissedRetry()) _afterMissedPass();
     }
+  }
+
+  /// Whether « Retry » of [shown] reads again coordinators of a robot in conflict: one of its lines failed with « Retry » shown, or does not know the robot where the note says its trade is in progress.
+  static bool _retriesConflict(RobotCoordinatorState shown) => switch (shown) {
+    RobotNamedAtSeveral(:final coordinators) => coordinators.any(
+      (line) => switch (line.activity) {
+        RobotFailed(:final problem) => problem.wayOut != RobotWayOut.none,
+        RobotUnknownAtNamed(:final retry) => retry,
+        _ => false,
+      },
+    ),
+    _ => false,
+  };
+
+  /// « Retry » pressed under a robot in conflict while the panel was busy: its failed coordinators read again now, once, where the robot stands read first, which also covers a pass of the links missed meanwhile. Whether it did.
+  bool _afterMissedRetry() {
+    if (!_retryMissed || isClosed) return false;
+    _retryMissed = false;
+    if (!_retriesConflict(state)) return false;
+    _passMissed = false;
+    unawaited(_settle(again: true));
+    return true;
   }
 
   /// A pass that ended while the panel was busy: where a robot still shown without a coordinator stands is read again.
@@ -326,10 +390,153 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
     if (state
         case RobotWithoutCoordinator() ||
             RobotReadingNote() ||
-            RobotNamedAtSeveral()) {
+            RobotNamedAtSeveral() ||
+            RobotKnownNowhere()) {
       unawaited(_settle());
     }
   }
+
+  /// A robot without a binding that the note of the words places at the coordinators [named] (#345): each the list gives with the very identity of the note is read there, with the short header and without a binding, once per display of the panel and again on « Retry » ([again]), each line showing its answer as it comes (#349); a robot one of them alone knows is bound there by the use case, and shown as any robot on its coordinator, from that very read.
+  ///
+  /// Where nothing reads the note, the coordinators are only listed. Called from [_settle], whose work this is.
+  Future<void> _readConflict(
+    List<RobotNamedIdentity> named, {
+    required bool again,
+  }) async {
+    final readAtNamed = _readAtNamed;
+    if (readAtNamed == null) {
+      emit(
+        RobotNamedAtSeveral([
+          for (final each in named)
+            RobotNamedCoordinator(each.alias, each.verified),
+        ]),
+      );
+      return;
+    }
+    if (_conflictShown case final shown? when !again) {
+      emit(shown);
+      return;
+    }
+    _conflictShown = null;
+    final lines = {
+      for (final each in named)
+        each.alias: RobotNamedCoordinator(
+          each.alias,
+          each.verified,
+          activity: switch ((each.verified, _namedAnswers[each.alias])) {
+            (null, _) => null,
+            (_, final answer?) when answer.settled => _activityOf(answer),
+            _ when _tor != TorWait.ready => RobotWaitingForTor(_tor),
+            _ => const RobotContacting(RobotContactKind.read),
+          },
+        ),
+    };
+    RobotNamedAtSeveral shownNow() => RobotNamedAtSeveral([...lines.values]);
+    emit(shownNow());
+    if (_tor != TorWait.ready) return;
+    // « Still waiting for {coordinator}. » under each line still read after the same wait as for one coordinator (functional review of PR 353, C2).
+    _stillWaiting?.cancel();
+    _stillWaiting = Timer(_stillWaitingAfter, () {
+      if (isClosed || state is! RobotNamedAtSeveral) return;
+      var changed = false;
+      for (final alias in [...lines.keys]) {
+        final line = lines[alias];
+        if (line == null) continue;
+        if (line.activity case RobotContacting(:final kind, slow: false)) {
+          lines[alias] = RobotNamedCoordinator(
+            line.alias,
+            line.listed,
+            activity: RobotContacting(kind, slow: true),
+          );
+          changed = true;
+        }
+      }
+      if (changed) emit(shownNow());
+    });
+    final NetworkRobot robot;
+    switch (_robot()) {
+      case Ok(:final value):
+        robot = value;
+      case Err(:final failure):
+        emit(RobotStandingUnreadable(failure));
+        return;
+    }
+    final read = await readAtNamed.execute(
+      robot,
+      owner: _calls,
+      kept: [..._namedAnswers.values],
+      onAnswer: (answer) {
+        _namedAnswers[answer.alias] = answer;
+        final line = lines[answer.alias];
+        if (isClosed || line == null || state is! RobotNamedAtSeveral) return;
+        lines[answer.alias] = RobotNamedCoordinator(
+          line.alias,
+          line.listed,
+          activity: _activityOf(answer),
+        );
+        emit(shownNow());
+      },
+    );
+    _stillWaiting?.cancel();
+    if (isClosed) return;
+    switch (read) {
+      case RobotConflictBound(:final coordinator, :final face):
+        _namedAnswers.clear();
+        emit(RobotOnCoordinator(coordinator, RobotKnown(face)));
+      case RobotConflictAnswered(knownNowhere: true):
+        emit(_conflictShown = const RobotKnownNowhere());
+      case RobotConflictAnswered(:final answers):
+        for (final answer in answers) {
+          _namedAnswers[answer.alias] = answer;
+          if (lines[answer.alias] case final line?) {
+            lines[answer.alias] = RobotNamedCoordinator(
+              line.alias,
+              line.listed,
+              activity: _activityOf(answer),
+            );
+          }
+        }
+        emit(_conflictShown = shownNow());
+      // One coordinator alone knew the robot and its binding could not be written: the requests left, so the panel says that the records cannot be read, and « Retry » decides again from the answers kept, with no request.
+      case RobotConflictUnrecorded(:final coordinator):
+        emit(
+          RobotStandingUnreadable(
+            const P2pStorageFailure(),
+            lastAttempt: RobotAttempt(
+              coordinator,
+              const RobotRequestRefused(P2pStorageFailure()),
+            ),
+          ),
+        );
+      case RobotConflictNotRead(:final failure?):
+        emit(RobotStandingUnreadable(failure));
+      // No longer a robot the note places at several coordinators without a binding (bound meanwhile): where it stands is read again at the next pass or display; meanwhile the coordinators as the note names them.
+      case RobotConflictNotRead():
+        emit(
+          RobotNamedAtSeveral([
+            for (final each in named)
+              RobotNamedCoordinator(each.alias, each.verified),
+          ]),
+        );
+    }
+  }
+
+  /// What the panel shows of a coordinator's [answer] to the read without a binding: the robot it describes, that it does not know it, or why the read failed, as for a read back.
+  static RobotActivity _activityOf(RobotNamedAnswer answer) =>
+      switch (answer.shown) {
+        Ok(value: Ok(value: final face)) => RobotKnown(face),
+        Ok(value: Err(failure: RobotUnknown())) => RobotUnknownAtNamed(
+          retry: answer.inProgressThere,
+        ),
+        Ok(value: Err(:final failure)) => RobotFailed(
+          RobotRequestAnswered(failure),
+          kind: RobotContactKind.read,
+        ),
+        Err(:final failure) => RobotFailed(
+          RobotRequestRefused(failure),
+          kind: RobotContactKind.read,
+        ),
+      };
 
   /// Whether the note of the words of the robot's network is being read and the panel still waits for it (#345): a reading not waited for yet starts a wait of [_noteReadingWait] at most, after which, or once the reading got as far as a new trade waits for, the panel reads where the robot stands again.
   bool _readsNote() {
