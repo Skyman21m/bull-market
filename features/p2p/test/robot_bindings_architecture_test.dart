@@ -450,6 +450,10 @@ void main() {
       expect(referring((r) => r == 'WordsNoteRepository.restoreBinding'), {
         'lib/src/domain/words_note_bindings.dart',
       });
+      // What the Garage's robot panel reads of the note of the words (#345): whether a reading runs, read only, which the locator alone hands to the robot cubit.
+      expect(referring((r) => r == 'WordsNoteSync.readingUnderway'), {
+        'lib/src/p2p_locator.dart',
+      });
       // A binding bound again from a note set aside by a `RobotUnknown`, and a robot seen without an active order, are recorded by the rule the robot use cases share, from their own reads only.
       expect(
         referring(
@@ -1072,7 +1076,8 @@ void main() {
       _publicSurface(unit.declarations.whereType<ClassDeclaration>().single),
       [
         'field static const stillWaitingAfter',
-        'constructor RobotCoordinatorCubit(this._key, this._index, this._readStanding, this._putOnCoordinator, this._readOnCoordinator, this._release, this._watchTor, this._listHosts, this._acknowledge, {this._stillWaitingAfter = RobotCoordinatorCubit.stillWaitingAfter, this._notePasses})',
+        // `noteReading` is `WordsNoteSync.readingUnderway`, read only (#345), and its bound (`newTradeNoteWait`).
+        'constructor RobotCoordinatorCubit(this._key, this._index, this._readStanding, this._putOnCoordinator, this._readOnCoordinator, this._release, this._watchTor, this._listHosts, this._acknowledge, {this._stillWaitingAfter = RobotCoordinatorCubit.stillWaitingAfter, this._notePasses, this._noteReading, this._noteReadingWait = newTradeNoteWait})',
         'method Future<void> load()',
         'method List<RobotHost> hosts()',
         'method Future<void> putOn(Coordinator coordinator)',
