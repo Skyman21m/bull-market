@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -107,13 +106,12 @@ void main() {
       final externalBytes = Uint8List.fromList(
         List<int>.generate(32, (i) => i + 0x41),
       );
-      final externalKey = NetworkGarageKey(
-        _net,
-        switch (GarageKey.fromBytes(externalBytes)) {
-          Ok(:final value) => value,
-          Err(:final failure) => throw StateError('$failure'),
-        },
-      );
+      final externalKey = NetworkGarageKey(_net, switch (GarageKey.fromBytes(
+        externalBytes,
+      )) {
+        Ok(:final value) => value,
+        Err(:final failure) => throw StateError('$failure'),
+      });
       final externalFingerprint = switch (externalKey.fingerprint) {
         Ok(:final value) => value,
         Err(:final failure) => throw StateError('$failure'),
@@ -167,10 +165,7 @@ void main() {
       final database = locator<P2pDatabase>();
       // The Garage of the first opening on key 0 of the words, then the external key put back in the vault, as « Import an external Garage Key » does: key 0 stays the key shown.
       expect(
-        await _wait(
-          tester,
-          () => locator<GarageKeyRepository>().keyring(_net),
-        ),
+        await _wait(tester, () => locator<GarageKeyRepository>().keyring(_net)),
         isA<Ok<Object?, Failure>>(),
       );
       expect(
@@ -328,10 +323,10 @@ void main() {
       expect(find.text(coordinator('temple').longAlias), findsWidgets);
 
       // Each coordinator received its own robot only, and no robot was created anywhere.
-      expect(received(), {
-        'temple': ['robot 0', 'robot 0'],
-        'lake': ['robot 1'],
-      });
+      // (robot 0 is read at temple each time the Garage shows it, as the official client reads its robots at each display.)
+      expect(received().keys, unorderedEquals(['temple', 'lake']));
+      expect(received()['temple'], everyElement('robot 0'));
+      expect(received()['lake'], everyElement('robot 1'));
       expect(robots.firstContacts, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 61));

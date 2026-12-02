@@ -11,7 +11,6 @@ import 'package:p2p/src/data/p2p_database.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/trade_robots.dart';
 import 'package:p2p/testing.dart';
-import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart';
 import 'package:secrets/secrets.dart' show Secrets;
 import 'package:secrets/testing.dart';
@@ -121,7 +120,8 @@ void main() {
       // The first new trade of the key, at lake.
       final reserved = await _wait(
         tester,
-        () => locator<TradeRobots>().robotForNewTrade(_net, coordinator('lake')),
+        () =>
+            locator<TradeRobots>().robotForNewTrade(_net, coordinator('lake')),
       );
       final index = switch (reserved) {
         Ok(:final value) => value.robot.accountIndex,

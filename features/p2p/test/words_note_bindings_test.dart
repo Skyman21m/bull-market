@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
@@ -207,11 +206,16 @@ void main() {
         await phone.bindings.linksRead(network);
         await phone.bindings.backgroundReads();
 
-        expect(await phone.bindingRows(), [
-          (5, 'temple', 'generated'),
-        ], reason: 'robot 5 keeps its binding; nothing else is bound');
+        expect(
+          await phone.bindingRows(),
+          [(5, 'temple', 'generated')],
+          reason: 'robot 5 keeps its binding; nothing else is bound',
+        );
         expect(received(), isEmpty);
-        expect(await phone.noteLinksOf(robotAt(1)), const RobotLinksInConflict());
+        expect(
+          await phone.noteLinksOf(robotAt(1)),
+          const RobotLinksInConflict(),
+        );
         expect(
           await phone.noteLinksOf(robotAt(2)),
           const RobotLinkWithoutIdentity(),
@@ -390,11 +394,19 @@ void main() {
         });
         expect(
           await phone.noteLinksOf(robotAt(1)),
-          isA<RobotLinkBound>().having((l) => l.seenClosed, 'seen closed', true),
+          isA<RobotLinkBound>().having(
+            (l) => l.seenClosed,
+            'seen closed',
+            true,
+          ),
         );
         expect(
           await phone.noteLinksOf(robotAt(2)),
-          isA<RobotLinkBound>().having((l) => l.seenClosed, 'seen closed', false),
+          isA<RobotLinkBound>().having(
+            (l) => l.seenClosed,
+            'seen closed',
+            false,
+          ),
         );
         // The next read of robot 1, by the Garage, records nothing more: `closed_seen_at` is set once.
         await phone.read.execute(robotAt(1));
@@ -489,14 +501,20 @@ void main() {
       ]);
       expect(relays.published.length, before + 6);
 
-      // Then nothing moves: a binding bound again is not a new link, and the openings write nothing more.
+      // Then nothing moves: the second phone reads the first's last note once (robot 2 comes back to it as a link of its own binding, written already), and from then on no opening writes, and no link or binding is added: a binding bound again is not a new link.
+      for (final phone in [first, second]) {
+        phone.sync().opened(network);
+        await phone.settled();
+      }
       final settled = relays.published.length;
       final links = [
         for (final phone in [first, second]) (await phone.links()).length,
       ];
-      for (final phone in [first, second]) {
-        phone.sync().opened(network);
-        await phone.settled();
+      for (var round = 0; round < 2; round++) {
+        for (final phone in [first, second]) {
+          phone.sync().opened(network);
+          await phone.settled();
+        }
       }
       expect(relays.published.length, settled);
       expect([
@@ -652,10 +670,11 @@ final class _Device {
   Future<bool> reserved(
     NetworkRobot robot,
     CoordinatorIdentity coordinator,
-  ) async => switch (await records.reserveForNewTrade(robot.slot, coordinator)) {
-    Ok(:final value) => value != null,
-    Err(:final failure) => throw StateError('$failure'),
-  };
+  ) async =>
+      switch (await records.reserveForNewTrade(robot.slot, coordinator)) {
+        Ok(:final value) => value != null,
+        Err(:final failure) => throw StateError('$failure'),
+      };
 
   Future<Set<int>> inUse(GarageKeyFingerprint key) async =>
       switch (await records.newTradeStandingOf(RobosatsNetwork.mainnet, key)) {
@@ -682,12 +701,13 @@ final class _Device {
 
   /// The bindings of the book, by robot index: the coordinator's alias and the provenance.
   Future<List<(int, String, String)>> bindingRows() async => [
-    for (final row in await database
-        .customSelect(
-          'SELECT robot_index, coordinator_alias, provenance FROM robot_bindings '
-          'ORDER BY robot_index',
-        )
-        .get())
+    for (final row
+        in await database
+            .customSelect(
+              'SELECT robot_index, coordinator_alias, provenance FROM robot_bindings '
+              'ORDER BY robot_index',
+            )
+            .get())
       (
         row.read<int>('robot_index'),
         row.read<String>('coordinator_alias'),
