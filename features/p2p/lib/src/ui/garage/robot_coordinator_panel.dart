@@ -560,7 +560,6 @@ class _Changed extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.bull;
     final l10n = P2pLocalizations.of(context);
     final listed = this.listed;
     final name = listed == null
