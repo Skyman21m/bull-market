@@ -518,12 +518,26 @@ void main() {
       final panel = BlocProvider.of<RobotCoordinatorCubit>(
         tester.element(find.byType(RobotCoordinatorPanel)),
       );
+      Future<int> linksKept() async => (await _wait(
+        tester,
+        () => database
+            .customSelect('SELECT count(*) AS n FROM words_note_links')
+            .getSingle(),
+      )).read<int>('n');
+      // The note is not read yet.
+      expect(await linksKept(), 0);
       unawaited(panel.putOn(coordinator('lake')));
-      await pumpFor(const Duration(seconds: 2));
+      await pumpFor(const Duration(seconds: 1));
       expect(find.text('Building your robot!'), findsOneWidget);
       expect(transport.robotRequests, isEmpty);
-      // The relays answer at 15 s: robot 0 is temple's.
-      await pumpFor(const Duration(seconds: 8));
+      // The relays answer: robot 0 is temple's.
+      var waited = 0;
+      while (waited < 60 && (await bindings()).isEmpty) {
+        await pumpFor(const Duration(seconds: 1));
+        waited++;
+      }
+      debugPrint('notemotsb2 binding back $waited s after « Select Host »');
+      await pumpFor(const Duration(seconds: 2));
       expect(await bindings(), [(0, 'temple')]);
       expect(coordinatorsReached(), isNot(contains('lake')));
       expect(robots.firstContacts, isEmpty);

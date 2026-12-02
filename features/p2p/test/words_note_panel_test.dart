@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -107,23 +108,25 @@ void main() {
       (await tester.runAsync(run)) as T;
 
   /// A new book with key 0, the links of [links] recorded.
-  Future<void> book(WidgetTester tester, List<WordsNoteLinkRead> links) =>
-      real(tester, () async {
-        phone = await WordsNoteDevice(
-          P2pDatabase.forTesting(NativeDatabase.memory()),
-          coordinators,
-          FakeNoteRelays(),
-          pairs,
-          () => throw StateError('no note in this test'),
-          now: () => now,
-          internalKey: internalKey,
-          externalKey: externalKey,
-          // No background read in these tests: the panel's reads alone, and the one a test makes itself.
-          delay: (_) => Completer<void>().future,
-        ).withInternalKey();
-        addTearDown(phone.database.close);
-        if (links.isNotEmpty) await phone.recordLinks(links);
-      });
+  Future<void> book(
+    WidgetTester tester,
+    List<WordsNoteLinkRead> links,
+  ) => real(tester, () async {
+    phone = await WordsNoteDevice(
+      P2pDatabase.forTesting(NativeDatabase.memory()),
+      coordinators,
+      FakeNoteRelays(),
+      pairs,
+      () => throw StateError('no note in this test'),
+      now: () => now,
+      internalKey: internalKey,
+      externalKey: externalKey,
+      // No background read in these tests: the panel's reads alone, and the one a test makes itself.
+      delay: (_) => Completer<void>().future,
+    ).withInternalKey();
+    addTearDown(phone.database.close);
+    if (links.isNotEmpty) await phone.recordLinks(links);
+  });
 
   Future<RobotCoordinatorCubit> showPanel(
     WidgetTester tester,
