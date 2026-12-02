@@ -121,7 +121,7 @@ final class WordsNoteSync {
     required this._bindings,
     required this._activated,
     required this._activateUpTo,
-    Future<void> Function(RobosatsNetwork network)? linksRead,
+    this._linksRead,
     required this._federation,
     required this._clock,
     this._torReports,
@@ -130,8 +130,7 @@ final class WordsNoteSync {
     this._newTradeWait = newTradeNoteWait,
     this._torWait = noteTorWait,
     Duration? passDeadline,
-  }) : _linksRead = linksRead,
-       _readDeadline = readDeadline ?? noteReadDeadline,
+  }) : _readDeadline = readDeadline ?? noteReadDeadline,
        _passDeadline = passDeadline ?? wordsNotePassDeadline;
 
   /// The P2P tab of [network] is shown: at the first time in this run, in the background, the note is read, then written when it has something a restore would lose and what it holds changed since the last write accepted, or that write is more than [wordsNoteRewriteAfter] old.

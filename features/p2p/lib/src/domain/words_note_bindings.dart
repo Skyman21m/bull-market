@@ -166,7 +166,8 @@ final class WordsNoteBindings {
       }
     }
     final counts = <String, int>{};
-    void count(String word) => counts.update(word, (n) => n + 1, ifAbsent: () => 1);
+    void count(String word) =>
+        counts.update(word, (n) => n + 1, ifAbsent: () => 1);
     final toRead = <RobotSlot>[];
     for (final MapEntry(key: (fingerprint, robot), value: links)
         in named.entries) {
@@ -247,14 +248,16 @@ final class WordsNoteBindings {
     if (_reading || _queue.isEmpty) return;
     _reading = true;
     unawaited(
-      _readQueue().then(
-        (_) {},
-        onError: (Object error, StackTrace trace) {
-          if (error is! Exception) {
-            Zone.current.handleUncaughtError(error, trace);
-          }
-        },
-      ).whenComplete(() => _reading = false),
+      _readQueue()
+          .then(
+            (_) {},
+            onError: (Object error, StackTrace trace) {
+              if (error is! Exception) {
+                Zone.current.handleUncaughtError(error, trace);
+              }
+            },
+          )
+          .whenComplete(() => _reading = false),
     );
   }
 
@@ -268,8 +271,7 @@ final class WordsNoteBindings {
         wordsNoteRobotReadGap +
             Duration(
               milliseconds:
-                  (wordsNoteRobotReadSpread.inMilliseconds * _random())
-                      .floor(),
+                  (wordsNoteRobotReadSpread.inMilliseconds * _random()).floor(),
             ),
       );
       final NetworkRobot robot;

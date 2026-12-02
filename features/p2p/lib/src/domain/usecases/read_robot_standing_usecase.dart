@@ -21,10 +21,9 @@ final class ReadRobotStandingUsecase {
 
   const ReadRobotStandingUsecase(
     this._bindings, {
-    WordsNoteRepository? notes,
-    Federation federation = Federation.robosats,
-  }) : _notes = notes,
-       _federation = federation;
+    this._notes,
+    this._federation = Federation.robosats,
+  });
 
   /// The standing of [robot], on the network of the key it was derived from, which [robot] carries with the key's fingerprint and never gives apart.
   ///

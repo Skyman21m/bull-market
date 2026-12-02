@@ -375,7 +375,9 @@ final class RobotLinkToBind extends RobotNoteLinks {
 
   @override
   bool operator ==(Object other) =>
-      other is RobotLinkToBind && other.identity == identity && other.tag == tag;
+      other is RobotLinkToBind &&
+      other.identity == identity &&
+      other.tag == tag;
 
   @override
   int get hashCode => Object.hash(identity, tag);

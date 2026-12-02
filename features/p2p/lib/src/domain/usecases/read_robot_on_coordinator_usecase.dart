@@ -32,10 +32,9 @@ final class ReadRobotOnCoordinatorUsecase {
     this._bindings,
     this._limiter,
     this._federation, {
-    WordsNoteRepository? notes,
+    this._notes,
     DateTime Function()? clock,
-  }) : _notes = notes,
-       _clock = clock ?? DateTime.now;
+  }) : _clock = clock ?? DateTime.now;
 
   /// [robot] read back from its coordinator with the short header, its key pair proven by its token, through the places of the coordinator in [RobotRequestLimiter].
   ///
@@ -110,16 +109,14 @@ final class ReadRobotOnCoordinatorUsecase {
       }
       // Bound again from a note and set aside by a `RobotUnknown` of its coordinator: never read again of the app's own accord, the answer recorded said again, nothing sent.
       if (links != null && links.setAside) return const Ok(Err(RobotUnknown()));
-      final read = switch (await requests.send(
+      final Result<Result<CoordinatorRobot, CoordinatorFailure>, P2pFailure>
+      read = switch (await requests.send(
         robot.network,
         coordinator,
         () => _fetch.execute(coordinator, RobotContact.readBack(robot)),
         isBusy: FetchRobotUsecase.answeredBusy,
       )) {
-        Err(:final failure) || Ok(value: Err(:final failure)) =>
-          Err<Result<CoordinatorRobot, CoordinatorFailure>, P2pFailure>(
-            failure,
-          ),
+        Err(:final failure) || Ok(value: Err(:final failure)) => Err(failure),
         Ok(value: Ok(value: final answer)) => Ok(answer),
       };
       if ((_notes, links, read) case (

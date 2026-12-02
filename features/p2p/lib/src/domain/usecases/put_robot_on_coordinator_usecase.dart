@@ -30,10 +30,9 @@ final class PutRobotOnCoordinatorUsecase {
     this._fetch,
     this._bindings,
     this._limiter, {
-    WordsNoteRepository? notes,
+    this._notes,
     DateTime Function()? clock,
-  }) : _notes = notes,
-       _clock = clock ?? DateTime.now;
+  }) : _clock = clock ?? DateTime.now;
 
   /// [robot] put on [coordinator], through the places of the coordinator in [RobotRequestLimiter], and what the coordinator then says of the robot.
   ///
