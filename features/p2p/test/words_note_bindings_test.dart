@@ -759,12 +759,14 @@ void main() {
         final phone = await device().withInternalKey();
         keptBy(robotAt(2), 'temple', {'active_order_id': 88});
         final relaysOfNet = nostrRelaysOfNetwork(Federation.robosats, network);
-        final first = noteOfLinks([
-          WordsNoteLink.internal(0, 2, tag('temple'), open: true),
-        ], [tag('temple')]);
-        final contrary = noteOfLinks([
-          WordsNoteLink.internal(0, 2, tag('lake'), open: true),
-        ], [tag('lake')]);
+        final first = noteOfLinks(
+          [WordsNoteLink.internal(0, 2, tag('temple'), open: true)],
+          [tag('temple')],
+        );
+        final contrary = noteOfLinks(
+          [WordsNoteLink.internal(0, 2, tag('lake'), open: true)],
+          [tag('lake')],
+        );
         final slow = Completer<void>();
         for (final (i, relay) in relaysOfNet.indexed) {
           relays.on(relay).add(i < 5 ? first : contrary);
