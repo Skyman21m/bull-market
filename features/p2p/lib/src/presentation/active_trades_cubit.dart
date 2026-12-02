@@ -7,14 +7,20 @@ import 'package:robosats/robosats.dart';
 
 import '../domain/p2p_failure.dart';
 import '../domain/trade/active_trade.dart';
+import '../domain/trade/trade_status.dart';
+import '../domain/trade/trade_watch.dart';
 import '../domain/trade_record.dart';
 import '../domain/usecases/trade/list_active_trades_usecase.dart';
+import 'trade_panel.dart';
 
 /// [ListActiveTradesUsecase.execute], which the locator gives the cubit.
 typedef ActiveTradesLister =
     Stream<Result<List<ActiveTrade>, P2pFailure>> Function(
       RobosatsNetwork network,
     );
+
+/// `WatchTradeUsecase.lastStored`, which the locator gives the cubit: the newest status this run of the app stored for a trade while it goes on, in memory only (#152).
+typedef ActiveTradeLastStored = TradeSeen? Function(TradeRecord record);
 
 /// The active trades of a network, from the device's records only, for the « Order » entry of the P2P tab (#88).
 @immutable
@@ -81,10 +87,26 @@ final class ActiveTradesUnreadable extends ActiveTradesState {
 class ActiveTradesCubit extends Cubit<ActiveTradesState> {
   final RobosatsNetwork network;
   final ActiveTradesLister _list;
+  final ActiveTradeLastStored? _lastStored;
   StreamSubscription<Result<List<ActiveTrade>, P2pFailure>>? _subscription;
 
-  ActiveTradesCubit(this.network, this._list)
-    : super(const ActiveTradesLoading());
+  ActiveTradesCubit(this.network, this._list, {ActiveTradeLastStored? lastStored})
+    : _lastStored = lastStored,
+      super(const ActiveTradesLoading());
+
+  /// The bond [trade] waits for, as its trade screen's title writes it (« Lock {amountSats} Sats to TAKE order », `TradeContract.titleSats`, the coordinator's `bond_satoshis` of the read kept), for the card above the book (#346): from the status this run of the app stored for the trade ([ActiveTradeLastStored]), in memory only, nothing read or sent. Only a status marked stored, waiting for the taker bond, of the read whose deadline the stored trail holds ([ActiveTrade.takerBondDeadline]); `null` otherwise, as after a restart of the app, which forgets it: the database keeps no amount of a bond. Never an estimate.
+  Sats? takerBondOf(ActiveTrade trade) {
+    final deadline = trade.takerBondDeadline;
+    final kept = _lastStored?.call(trade.record);
+    if (deadline == null || kept == null || !kept.stored) return null;
+    final status = kept.status;
+    if (status is! WaitingForTakerBond ||
+        status.trail.deadline?.microsecondsSinceEpoch !=
+            deadline.microsecondsSinceEpoch) {
+      return null;
+    }
+    return TradeContract(kept, order: kept.order).titleSats;
+  }
 
   /// Starts listing: a new list after each write of the records.
   void start() {

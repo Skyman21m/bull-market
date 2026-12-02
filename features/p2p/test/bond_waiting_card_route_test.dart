@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+
+import 'package:drift/native.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -89,23 +92,36 @@ final class _Coordinators implements CoordinatorTransport {
   }
 }
 
+/// What outlives a run of the app: the clock, the language, the database file.
+final class _World {
+  DateTime clock;
+  final Locale locale;
+  final File? file;
+
+  _World(this.clock, this.locale, this.file);
+}
+
 /// The app over the scripted coordinator, on the book.
 final class _App {
   final WidgetTester tester;
   final ScriptedCoordinator coordinator;
   final _Coordinators transport;
   final P2pLocalizations l10n;
-  final DateTime Function() clock;
-  final void Function(Duration) advance;
+  final _World world;
+  final GetIt locator;
 
   _App(
     this.tester,
     this.coordinator,
     this.transport,
     this.l10n,
-    this.clock,
-    this.advance,
+    this.world,
+    this.locator,
   );
+
+  DateTime clock() => world.clock;
+
+  void advance(Duration by) => world.clock = world.clock.add(by);
 
   Completer<void> _gate = Completer();
 
@@ -222,11 +238,13 @@ final class _App {
     expect(coordinator.holdsPreTake(preTaker), isTrue);
   }
 
+  /// The app on the book, over a database in memory, or in a file of its own ([onDisk]) when the test starts it again ([relaunch]).
   static Future<_App> start(
     WidgetTester tester,
     Locale locale, {
     Size size = const Size(390, 844),
     double scale = 1,
+    bool onDisk = false,
   }) async {
     tester.view
       ..physicalSize = size * 3
@@ -235,57 +253,80 @@ final class _App {
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     FakeSecureStoragePlatform().install();
-    var clock = DateTime.utc(2026, 12, 2, 9);
+    File? file;
+    if (onDisk) {
+      final directory = await tester.runAsync(
+        () => Directory.systemTemp.createTemp('lot15-bond-card-'),
+      );
+      if (directory == null) throw StateError('no directory');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      file = File('${directory.path}/p2p.sqlite');
+    }
+    final world = _World(DateTime.utc(2026, 12, 2, 9), locale, file);
+    // The bond the coordinator asks, its `bond_satoshis`, 3 % of 134,850 sats rounded down, 4,045; the order's own figures rounded, 4,046: an estimate never makes the coordinator's figure.
     final coordinator =
         ScriptedCoordinator(
             network: _net,
             robots: TradeHarness.robotsOf(_net),
-            clock: () => clock,
+            clock: () => world.clock,
           )
           ..currency = 1
           ..premium = 3.5
-          ..satoshisNow = 134834
-          ..price = double.parse((1e10 / 134834).toStringAsPrecision(5))
+          ..satoshisNow = 134850
+          ..price = double.parse((1e10 / 134850).toStringAsPrecision(5))
           ..description = null;
-    final transport = _Coordinators(coordinator);
+    return _run(tester, world, coordinator, _Coordinators(coordinator), first: true);
+  }
+
+  static Future<_App> _run(
+    WidgetTester tester,
+    _World world,
+    ScriptedCoordinator coordinator,
+    _Coordinators transport, {
+    bool first = false,
+  }) async {
     final wallet = FakeP2pWalletPort(Ok(Sats.fromInt(5000000)))
       ..rate = P2pWalletRateRead(_bull);
     final locator = GetIt.asNewInstance();
     addTearDown(locator.reset);
     final tor = StreamController<P2pTorState>.broadcast();
     addTearDown(tor.close);
+    final file = world.file;
     setUpP2pForTesting(
       locator,
       transport: transport,
       torStates: () => tor.stream,
-      clock: () => clock,
+      clock: () => world.clock,
       garageKeys: Secrets(scratchDirectory: () async => '.').garageKeys(),
       robotKeys: HarnessKeys(),
       bolt11Decoder: coordinator.decoder,
       wallet: wallet,
+      databaseOpener: file == null ? null : () => NativeDatabase(file),
     );
     final router = GoRouter(
       initialLocation: P2pFeature.path,
       routes: [const P2pFeature().route(locator, network: (_) => _net)],
     );
-    final fingerprint = switch (GarageKeyFingerprint.of(tradeKey)) {
-      Ok(:final value) => value,
-      Err(:final failure) => throw StateError('$failure'),
-    };
-    await tester.runAsync(() async {
-      expect(
-        await locator<GarageKeyRepository>().import(_net, tradeKey),
-        isA<Ok>(),
-      );
-      expect(
-        await locator<RobotBindingRepository>().recordGeneratedKey(
-          _net,
-          fingerprint,
-        ),
-        isA<Ok>(),
-      );
-    });
-    await tester.pumpWidget(routerHarness(router, locale: locale));
+    if (first) {
+      final fingerprint = switch (GarageKeyFingerprint.of(tradeKey)) {
+        Ok(:final value) => value,
+        Err(:final failure) => throw StateError('$failure'),
+      };
+      await tester.runAsync(() async {
+        expect(
+          await locator<GarageKeyRepository>().import(_net, tradeKey),
+          isA<Ok>(),
+        );
+        expect(
+          await locator<RobotBindingRepository>().recordGeneratedKey(
+            _net,
+            fingerprint,
+          ),
+          isA<Ok>(),
+        );
+      });
+    }
+    await tester.pumpWidget(routerHarness(router, locale: world.locale));
     tor.add(P2pTorState.ready);
     await settle(tester);
     await settle(tester);
@@ -293,10 +334,19 @@ final class _App {
       tester,
       coordinator,
       transport,
-      lookupP2pLocalizations(locale),
-      () => clock,
-      (by) => clock = clock.add(by),
+      lookupP2pLocalizations(world.locale),
+      world,
+      locator,
     );
+  }
+
+  /// The app stopped and started again over the same database file: its screens gone, its composition reset, nothing of its memory kept; the coordinator, the keystore and the clock the world's.
+  Future<_App> relaunch() async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester);
+    await tester.runAsync(locator.reset);
+    await tester.pump(const Duration(seconds: 61));
+    return _run(tester, world, coordinator, transport);
   }
 
   Future<void> close() async {
@@ -313,7 +363,7 @@ void main() {
 
     group('$code, the card of a bond that waits (#346)', () {
       testWidgets(
-        'a take sent from a page left: the book shows the card, with the title of the taker bond, the time left of the trade screen, the order and its coordinator, and no amount; nothing is asked of a coordinator while it shows; a tap opens the trade, whose « Order » tab counts down the same time; the trade screen left, the card again; the bond locked and read, no card',
+        'a take sent from a page left: the book shows the card, with the bond screen\'s title and the coordinator\'s amount, the time left of the trade screen, the order and its coordinator; nothing is asked of a coordinator while it shows; a tap opens the trade, whose title says the same amount before any read and whose « Order » tab counts down the same time; the trade screen left, the card again; the bond locked and read, no card',
         (tester) async {
           final app = await _App.start(tester, locale);
           await app.takeAndLeave();
@@ -328,23 +378,13 @@ void main() {
           );
           final texts = app.cardTexts();
           debugPrint('CARD $code: $texts');
-          expect(texts.first, l10n.p2pTakerBond);
+          // The coordinator's bond, its `bond_satoshis` and its invoice's amount: 4,045 sats, where the order's own figures rounded would say 4,046.
+          final bond = app.coordinator.bondOf(robot)?.facts.amount;
+          expect(bond?.value.toInt(), 4045);
+          final sats = app.formats.sats(4045);
+          expect(texts.first, l10n.p2pTradeTitleLockBond(sats));
           expect(texts.last, where);
           expect(texts, hasLength(3));
-          // No amount: the device holds no bond invoice, and the card reads none (the bond screen's title comes from its read).
-          final bond = app.coordinator.bondOf(robot)?.facts.amount;
-          expect(bond, isNotNull);
-          final sats = app.formats.sats(bond?.value.toInt() ?? 0);
-          for (final text in texts) {
-            expect(text.contains(sats), isFalse, reason: text);
-          }
-          expect(
-            find.descendant(
-              of: app.card,
-              matching: find.textContaining(l10n.p2pTradeTitleLockBond(sats)),
-            ),
-            findsNothing,
-          );
 
           // Ticking, nothing asked of any coordinator: 30 s on the book.
           final before = app.transport.all.length;
@@ -357,7 +397,8 @@ void main() {
           expect(later, isNot(first));
           debugPrint('CARD $code: $first, 30 s later $later');
 
-          // A tap opens the trade, the app's clock still: its « Order » tab counts down the time the card showed.
+          // A tap opens the trade, the app's clock still, the coordinator's answers held: its title says the card's amount before any read (the status kept in memory, #152), its « Order » tab counts down the time the card showed.
+          app.hold();
           await tester.tap(app.card);
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 100));
@@ -366,6 +407,7 @@ void main() {
             await tester.pump(const Duration(milliseconds: 250));
           }
           expect(find.byType(TradeScreen), findsOneWidget);
+          // Its read is held at the coordinator: the amount is the status kept.
           expect(title, findsOneWidget);
           await tester.tap(
             find
@@ -385,6 +427,7 @@ void main() {
             findsOneWidget,
           );
 
+          await app.release();
           // The trade screen left, its bond still waiting: the card again.
           GoRouter.of(tester.element(find.byType(TradeScreen))).pop();
           await settle(tester);
@@ -450,6 +493,42 @@ void main() {
         },
       );
 
+      testWidgets(
+        'after a restart while the bond waits: the card again, its title without an amount, no figure, the same deadline; the trade screen it opens gives the amount after its read',
+        (tester) async {
+          var app = await _App.start(tester, locale, onDisk: true);
+          await app.takeAndLeave();
+          final l10n = app.l10n;
+          final before = app.cardTexts();
+          expect(before.first, l10n.p2pTradeTitleLockBond(app.formats.sats(4045)));
+          app = await app.relaunch();
+          await app.waitFor(app.card);
+          final texts = app.cardTexts();
+          debugPrint('RESTART $code: before $before, after $texts');
+          expect(texts.first, l10n.p2pBookBondWaitingTitle);
+          // No figure of the bond, neither the coordinator's nor an estimate.
+          for (final text in texts) {
+            for (final sats in [4045, 4046]) {
+              expect(
+                text.contains(app.formats.sats(sats)),
+                isFalse,
+                reason: text,
+              );
+            }
+          }
+          expect(texts.last, before.last);
+          // The same deadline: the countdown of the stored trail, the clock having moved by the waits of the restart.
+          expect(texts[1], isNot(app.formats.countdown(Duration.zero)));
+          await tester.tap(app.card);
+          final title = find.textContaining(
+            l10n.p2pTradeTitleLockBond(app.formats.sats(4045)),
+          );
+          await app.waitFor(title);
+          expect(find.byType(TradeScreen), findsOneWidget);
+          await app.close();
+        },
+      );
+
       testWidgets('no trade waits: no card, nothing asked', (tester) async {
         final app = await _App.start(tester, locale);
         await app.waitFor(find.byType(OfferRow));
@@ -505,61 +584,102 @@ void main() {
     });
   }
 
-  // A small phone, the text ×3, in French: nothing overflows, the card moves the book down and covers none of it, and the book stays usable under it: an order opened from it.
-  testWidgets(
-    'fr, 320 × 568, the text ×3: the card above the book, nothing overflows, the book usable under it',
-    (tester) async {
-      const locale = Locale('fr');
-      final app = await _App.start(tester, locale);
-      await app.takeAndLeave();
-      tester.view.physicalSize = const Size(320, 568) * 3;
-      tester.platformDispatcher.textScaleFactorTestValue = 3;
-      await settle(tester);
-      expect(tester.takeException(), isNull);
-      expect(app.card, findsOneWidget);
-      final card = tester.getRect(app.card);
-      final screen = Offset.zero & const Size(320, 568);
-      final books = find.descendant(
-        of: find.byType(BookView),
-        matching: find.byType(Scrollable),
-      );
-      final book = tester.getRect(books.first);
-      debugPrint('SMALL: card $card, book $book, texts ${app.cardTexts()}');
-      expect(screen.contains(card.topLeft), isTrue);
-      expect(card.right, lessThanOrEqualTo(320));
-      expect(card.bottom, lessThanOrEqualTo(book.top));
-      expect(book.height, greaterThan(0));
-      // At most half the room under the entries: its content scrolls inside its frame, the title first.
-      final room = tester.getRect(find.byType(BookView)).bottom - card.top;
-      expect(card.height, lessThanOrEqualTo(room / 2 + 1));
-      expect(
-        tester.getRect(find.text(app.l10n.p2pTakerBond)).top,
-        greaterThanOrEqualTo(card.top),
-      );
-      // An order of the book, scrolled into the book's view under the card, and opened by a tap on its part in view.
-      Rect? inView() {
-        final rows = find.byType(OfferRow);
-        for (var k = 0; k < rows.evaluate().length; k++) {
-          final part = tester.getRect(rows.at(k)).intersect(book);
-          if (part.width > 0 && part.height > 4) return part;
-        }
-        return null;
-      }
-
-      for (var i = 0; i < 60 && inView() == null; i++) {
-        await tester.drag(books.first, const Offset(0, -40));
+  // A small phone, the text ×3: nothing overflows, the card moves the book down and covers none of it; its countdown, above its title when it no longer fits beside it, is whole in the card's frame, with the bond screen's long title as with the title without an amount (after a restart); a scroll bar shows that the card scrolls; the book stays usable under it: an order opened from it.
+  for (final locale in const [Locale('en'), Locale('fr')]) {
+    final code = locale.languageCode;
+    testWidgets(
+      '$code, 320 × 568, the text ×3: the countdown whole in the card, above its title, with the long title and after a restart; nothing overflows; the book usable under the card',
+      (tester) async {
+        var app = await _App.start(tester, locale, onDisk: true);
+        await app.takeAndLeave();
+        tester.view.physicalSize = const Size(320, 568) * 3;
+        tester.platformDispatcher.textScaleFactorTestValue = 3;
         await settle(tester);
-      }
-      final part = inView();
-      debugPrint('SMALL: an order in view at $part');
-      expect(part, isNotNull);
-      if (part != null) {
-        expect(part.top, greaterThanOrEqualTo(card.bottom));
-        await tester.tapAt(part.center);
-      }
-      await settle(tester);
-      expect(find.byType(OrderDetailsScreen), findsOneWidget);
-      await app.close();
-    },
-  );
+
+        Future<void> countdownInView(String title) async {
+          expect(tester.takeException(), isNull);
+          expect(app.card, findsOneWidget);
+          final card = tester.getRect(app.card);
+          final texts = app.cardTexts();
+          debugPrint('SMALL $code: card $card, texts $texts');
+          expect(texts, contains(title));
+          final time = find.descendant(
+            of: app.card,
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is WordFitText &&
+                  RegExp(r'^\d+ ?h ').hasMatch(widget.text),
+            ),
+          );
+          final clock = tester.getRect(time);
+          final heading = tester.getRect(
+            find.descendant(of: app.card, matching: find.text(title)),
+          );
+          debugPrint('SMALL $code: countdown $clock, title $heading');
+          // Whole in the frame, above the title.
+          expect(clock.top, greaterThanOrEqualTo(card.top));
+          expect(clock.bottom, lessThanOrEqualTo(card.bottom));
+          expect(clock.bottom, lessThanOrEqualTo(heading.top));
+          // The card's content is taller than its frame: a scroll bar says so.
+          final inside = find.descendant(
+            of: app.card,
+            matching: find.byType(Scrollable),
+          );
+          expect(
+            tester.state<ScrollableState>(inside).position.maxScrollExtent,
+            greaterThan(0),
+          );
+          expect(
+            find.descendant(of: app.card, matching: find.byType(Scrollbar)),
+            findsOneWidget,
+          );
+          // At most half the room under the entries, above the book.
+          final room = tester.getRect(find.byType(BookView)).bottom - card.top;
+          expect(card.height, lessThanOrEqualTo(room / 2 + 1));
+        }
+
+        await countdownInView(
+          app.l10n.p2pTradeTitleLockBond(app.formats.sats(4045)),
+        );
+        app = await app.relaunch();
+        await app.waitFor(app.card);
+        await settle(tester);
+        await countdownInView(app.l10n.p2pBookBondWaitingTitle);
+
+        final card = tester.getRect(app.card);
+        final books = find.descendant(
+          of: find.byType(BookView),
+          matching: find.byType(Scrollable),
+        );
+        final book = tester.getRect(books.first);
+        debugPrint('SMALL $code: book $book');
+        expect(card.bottom, lessThanOrEqualTo(book.top));
+        expect(book.height, greaterThan(0));
+        // An order of the book, scrolled into the book's view under the card, and opened by a tap on its part in view.
+        Rect? inView() {
+          final rows = find.byType(OfferRow);
+          for (var k = 0; k < rows.evaluate().length; k++) {
+            final part = tester.getRect(rows.at(k)).intersect(book);
+            if (part.width > 0 && part.height > 4) return part;
+          }
+          return null;
+        }
+
+        for (var i = 0; i < 60 && inView() == null; i++) {
+          await tester.drag(books.first, const Offset(0, -40));
+          await settle(tester);
+        }
+        final part = inView();
+        debugPrint('SMALL $code: an order in view at $part');
+        expect(part, isNotNull);
+        if (part != null) {
+          expect(part.top, greaterThanOrEqualTo(card.bottom));
+          await tester.tapAt(part.center);
+        }
+        await settle(tester);
+        expect(find.byType(OrderDetailsScreen), findsOneWidget);
+        await app.close();
+      },
+    );
+  }
 }

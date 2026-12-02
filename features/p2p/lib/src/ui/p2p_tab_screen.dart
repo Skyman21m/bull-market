@@ -1,12 +1,14 @@
 import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart';
 
 import '../../generated/l10n/p2p_localizations.dart';
 import '../domain/map_tiles.dart';
 import '../domain/p2p_shuffle.dart';
 import '../domain/tor_wait.dart';
+import '../domain/trade/active_trade.dart';
 import '../domain/trade_record.dart';
 import '../presentation/active_trades_cubit.dart';
 import '../presentation/book_cubit.dart';
@@ -49,6 +51,9 @@ class P2pTabScreen extends StatelessWidget {
   /// The active trades of the network, for the card of a bond that waits ([BondWaitingCard], #346): `null` while they are read, when they cannot be read, or where the feature holds no trade, and then no card.
   final ActiveTradesListed? activeTrades;
 
+  /// The bond a trade waits for, as its trade screen's title writes it, when this run of the app holds it: the title of the card of a bond that waits.
+  final Sats? Function(ActiveTrade trade)? takerBondOf;
+
   /// Opens one trade, as « Order » opens it: the tap on the card of a bond that waits.
   final ValueChanged<TradeRecord>? onOpenTrade;
 
@@ -76,6 +81,7 @@ class P2pTabScreen extends StatelessWidget {
     required this.garage,
     this.onOpenTrades,
     this.activeTrades,
+    this.takerBondOf,
     this.onOpenTrade,
     this.onCreate,
     this.waitingForTrades = false,
@@ -126,6 +132,7 @@ class P2pTabScreen extends StatelessWidget {
                           activeTrades: activeTrades,
                           now: now,
                           onOpen: onOpenTrade,
+                          takerBondOf: takerBondOf,
                         ),
                       ),
                     // The gap under the entries, which shows the wait of a tap on an order for the active trades' read (#207).

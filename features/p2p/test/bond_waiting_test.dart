@@ -1,4 +1,6 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:p2p/generated/l10n/p2p_localizations.dart';
 import 'package:p2p/src/domain/garage_key_fingerprint.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/trade/active_trade.dart';
@@ -6,9 +8,12 @@ import 'package:p2p/src/domain/trade/trade_edges.dart';
 import 'package:p2p/src/domain/trade/trade_storable.dart';
 import 'package:p2p/src/domain/trade_record.dart';
 import 'package:p2p/src/presentation/active_trades_cubit.dart';
+import 'package:p2p/src/presentation/p2p_formats.dart';
+import 'package:p2p/src/ui/bond_waiting_card.dart';
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart';
 
+import 'support/harness.dart';
 import 'support/trade_harness.dart' show tradeKey;
 
 /// Which trade the card above the book shows (#346): a trade taken here whose stored trail stands at the bond step, while the trade screen's countdown of its deadline would show a second or more; the one whose time runs out first when several wait. From the records only: nothing here reads a coordinator.
@@ -118,5 +123,71 @@ void main() {
     expect(listed.bondWaiting(now.add(const Duration(seconds: 45))), later);
     expect(listed.bondWaiting(now.add(const Duration(minutes: 3))), isNull);
     expect(const ActiveTradesListed([]).bondWaiting(now), isNull);
+  });
+
+  // Several trades: the card shows the bond whose time runs out first, which is not the first of the list, and a tap gives that trade, never another (review of #346, C3). The amount is the shown trade's own, when this run holds it.
+  testWidgets(
+    'the card of several trades: its tap opens the trade it shows, with that trade\'s amount',
+    (tester) async {
+      final chatting = at(TradePosition.chatting, index: 0);
+      final later = at(TradePosition.bondStep, index: 1);
+      final sooner = at(
+        TradePosition.bondStep,
+        index: 2,
+        left: const Duration(seconds: 40),
+      );
+      final opened = <TradeRecord>[];
+      final asked = <ActiveTrade>[];
+      var clock = now;
+      await tester.pumpWidget(
+        harness(
+          BondWaitingCard(
+            activeTrades: ActiveTradesListed([chatting, later, sooner]),
+            now: () => clock,
+            onOpen: opened.add,
+            takerBondOf: (trade) {
+              asked.add(trade);
+              return Sats.fromInt(trade.record.orderId * 100);
+            },
+          ),
+        ),
+      );
+      final l10n = lookupP2pLocalizations(const Locale('en'));
+      expect(
+        find.text(l10n.p2pTradeTitleLockBond(P2pFormats(l10n).sats(4200))),
+        findsOneWidget,
+      );
+      expect(asked.toSet(), {sooner});
+      await tester.tap(find.byKey(BondWaitingCard.cardKey));
+      await tester.pump();
+      expect(opened, [sooner.record]);
+      // Its time over, the other one, opened in turn.
+      clock = clock.add(const Duration(seconds: 45));
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+        find.text(l10n.p2pTradeTitleLockBond(P2pFormats(l10n).sats(4100))),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(BondWaitingCard.cardKey));
+      await tester.pump();
+      expect(opened, [sooner.record, later.record]);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('without the amount, the title without one', (tester) async {
+    await tester.pumpWidget(
+      harness(
+        BondWaitingCard(
+          activeTrades: ActiveTradesListed([at(TradePosition.bondStep)]),
+          now: () => now,
+          onOpen: (_) {},
+          takerBondOf: (_) => null,
+        ),
+      ),
+    );
+    final l10n = lookupP2pLocalizations(const Locale('en'));
+    expect(find.text(l10n.p2pBookBondWaitingTitle), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }
