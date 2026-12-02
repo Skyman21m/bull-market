@@ -265,8 +265,8 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
                   RobotNamedCoordinator(alias, hosts.listed(alias)),
               ]),
             );
-          // Nothing on the device places the robot while the note is read: no « Select Host » until it got as far as a new trade waits for, 40 s at most.
-          case RobotWithoutLink() when _readsNote():
+          // Nothing on the device places the robot while the note is read: no « Select Host » until it got as far as a new trade waits for, 40 s at most. Never over a first contact that just failed, whose request may have left: the panel says what it got.
+          case RobotWithoutLink() when attempt == null && _readsNote():
             emit(const RobotReadingNote());
           case final links:
             emit(
