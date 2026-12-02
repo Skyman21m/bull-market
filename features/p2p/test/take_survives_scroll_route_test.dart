@@ -670,6 +670,77 @@ void main() {
       });
     }
 
+    // The order's page left while the order is read (#341), by the system's back: the read that ends during the page's way out never opens a dialog over the page under it, never sends a take; the robot reserved is forgotten with the page, as before: « Take Order » again on the order makes a robot anew.
+    group('$code, the order\'s page left while the order is read (#341)', () {
+      for (final (what, description, key) in const [
+        ('something to read, the external key', _description, _Key.external),
+        ('nothing to read, the external key', null, _Key.external),
+        ('nothing to read, the words key', null, _Key.words),
+      ]) {
+        testWidgets(
+          '$what: nothing opens over the book, nothing is sent',
+          (tester) async {
+            final app = await _App.start(
+              tester,
+              locale,
+              description: description,
+              key: key,
+            );
+            final take = await app.size(320, 568, 3);
+            app.hold();
+            await tester.tapAt(take.center);
+            await app.pass(const Duration(milliseconds: 50));
+            await app.until(TakeStep.readingOrder);
+            final robots = app.robotRequests();
+            // The system's back, then the coordinator's answers let go while the page goes out.
+            await tester.binding.handlePopRoute();
+            await tester.pump();
+            await app.release();
+            var dialogs = 0;
+            var reminders = 0;
+            var trades = 0;
+            for (var i = 0; i < 60; i++) {
+              await app.pass(const Duration(milliseconds: 16));
+              dialogs += app.dialog.evaluate().length;
+              reminders += app.reminder.evaluate().length;
+              trades += find.byType(TradeScreen).evaluate().length;
+            }
+            await settle(tester);
+            debugPrint(
+              'LEFT $code $what: frames with a dialog $dialogs, with « Store your garage key » $reminders, with a trade $trades; takes ${app.takes.length}; order page ${find.byType(OrderDetailsScreen).evaluate().length}, book ${find.byType(OfferRow).evaluate().length}',
+            );
+            expect(find.byType(OrderDetailsScreen), findsNothing);
+            expect(find.byType(OfferRow), findsWidgets);
+            expect(dialogs, 0);
+            expect(reminders, 0);
+            expect(trades, 0);
+            expect(app.takes, isEmpty);
+            // The robot forgotten with the page: the order taken again makes a robot anew.
+            tester.platformDispatcher.textScaleFactorTestValue = 1;
+            tester.view.physicalSize = const Size(390 * 3, 3200 * 3);
+            await settle(tester);
+            await tester.tap(find.byType(OfferRow).first);
+            await settle(tester);
+            await app.waitFor(find.text(app.l10n.p2pTakeOrder));
+            await tester.tap(app.takeOrder);
+            for (var i = 0; i < 40; i++) {
+              if (app.dialog.evaluate().isNotEmpty ||
+                  app.reminder.evaluate().isNotEmpty ||
+                  find.byType(TradeScreen).evaluate().isNotEmpty) {
+                break;
+              }
+              await app.pass(const Duration(milliseconds: 250));
+            }
+            debugPrint(
+              'LEFT $code $what, taken again: robot requests $robots then ${app.robotRequests()}',
+            );
+            expect(app.robotRequests(), greaterThan(robots));
+            await app.close();
+          },
+        );
+      }
+    });
+
     group('$code, the order\'s page, 320 × 568, the text ×3', () {
       for (final key in _Key.values) {
         testWidgets(
