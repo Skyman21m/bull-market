@@ -19,6 +19,7 @@ import 'package:p2p/src/ui/create_order_screen.dart';
 import 'package:p2p/src/ui/trade/active_trades_sheet.dart';
 import 'package:p2p/src/ui/trade/pending_make_lines.dart';
 import 'package:p2p/testing.dart';
+import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
 import 'package:robosats/robosats.dart';
 import 'package:secrets/secrets.dart' show Secrets;
 import 'package:secrets/testing.dart';
@@ -217,6 +218,8 @@ final class _Form {
   Future<void> press({bool done = true}) async {
     await tap(inForm(find.text('Create order')));
     await settle(tester);
+    // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+    await tester.pump(MovedTapGuard.afterMove);
     await tap(find.text(done ? 'Done' : 'Go back'));
     await settle(tester);
     await settle(tester);
@@ -535,6 +538,8 @@ void main() {
         form.coordinator
           ..holdMake = held.future
           ..refuseNextMake(1004);
+        // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+        await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(find.text('Done'));
         for (var i = 0; i < 4; i++) {
           await settle(tester);

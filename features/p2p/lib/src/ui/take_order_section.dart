@@ -16,6 +16,7 @@ import '../presentation/take_amount_input.dart';
 import '../presentation/take_order_cubit.dart';
 import '../presentation/trade_l10n.dart';
 import 'take_read_dialog.dart';
+import 'take_steps_card.dart';
 import 'widgets/garage_key_backup.dart';
 import 'widgets/no_robot_dialog.dart';
 import 'widgets/store_token_dialog.dart';
@@ -27,7 +28,7 @@ typedef OnTaken = void Function(TradeRecord record, {String? freshRobot});
 /// « Take Order » at the foot of the order details, as the official client's take button (`components/OrderDetails/TakeButton.tsx` at commit ff1998c).
 ///
 /// - A range order first asks its amount: « Amount {{currencyCode}} », « Too low » / « Too high » under the field, « Take Order » disabled with « You must specify an amount first » until the amount fits, then « You will receive {{satoshis}} Sats (Approx) » for a sell order, whose taker buys, or « You will send {{satoshis}} Sats (Approx) » for a buy order, whose taker sells (`TakeButton.tsx:289-292`: the same figure, only the words change).
-/// - On press, « You do not have a Garage Key » without a key, else the order is read: the robot that will take it reads it, then its price is compared with the Bull wallet's (#249), while the button shows that it runs, a bar runs under it with a line that says each step (the order checked with the coordinator, the robot built, « Building your robot! » in the reference's words, the order read by the robot) and, after 30 s, that it still waits, as the robot panel of the Garage does. The button stays busy until the price's verdict is known (#319).
+/// - On press, « You do not have a Garage Key » without a key, else the order is read: the robot that will take it reads it, then its price is compared with the Bull wallet's (#249). From the press to the trade's screen, [TakeStepsCard] stands in place of the button (#330, decided on 2026-12-01, on mock-ups): the steps (the order checked with the coordinator, the robot built, « Building your robot! » in the reference's words, the order read by the robot, the take sent), each ticked once done, a spinner on the one that runs, and, after 30 s, that it still waits, as the robot panel of the Garage does; the page scrolls by itself to show it. The order is read until the price's verdict is known (#319).
 /// - Then, decided on 2026-11-28, on mock-ups (#319): with nothing to read ([TakeReady.somethingToRead]), the take is sent at once, after « Store your garage key » when the trade uses the external Garage Key (#318), and its trade opens at the bond's page: « Take Order » is then the only confirmation, nothing being paid before that page. With something to read, [TakeReadDialog] shows it over the page; its « Continue » goes on the same way, and its « Go back », a tap outside it or a system back abandons the read, as « Go back » or a tap outside « Store your garage key » does: nothing is sent, and « Take Order » can be pressed again.
 /// - « The order changed. » says, while the order is read again because the confirmation found it changed, that it is read again; the new read then shows in the dialog, never confirmed by itself. When the take was sent, [onTaken] opens its trade.
 /// - An order found gone is said so, and « Take Order » stays disabled.
@@ -77,12 +78,24 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
   /// Whether « Take Order » is being pressed (the vault read): a second press meanwhile opens nothing more.
   bool _asking = false;
 
-  /// « Take Order », whose place on the screen the dialog before the take is given (security review of #319, C4).
+  /// « Take Order », whose place on the screen at its press the dialog before the take is given (security review of #319, C4).
   final _takeOrderKey = GlobalKey();
 
-  /// Where « Take Order » stands on the screen now, `null` when it is not laid out: where the user pressed it, and may press again while the order is read.
-  Rect? _takeOrderRect() =>
-      switch (_takeOrderKey.currentContext?.findRenderObject()) {
+  /// The steps of the take, in place of « Take Order » while it runs (#330), whose place on the screen when the dialog opens it is given too.
+  final _stepsKey = GlobalKey();
+
+  /// Why the last take did not happen, under the button: brought into view once after the steps go on a failure, while the page still followed them (#330, functional review of PR 336, C1).
+  final _problemKey = GlobalKey();
+
+  /// The rows of the steps last shown, `null` while « Take Order » is: kept for an open trade found on this device, which sends no take ([TakeStepRows.of]).
+  TakeStepRows? _shownRows;
+
+  /// Where « Take Order » stood on the screen when it was last pressed, `null` when it was not laid out: the place a finger that taps again while the order is read taps, the page scrolling under it to show the steps (#330).
+  Rect? _pressedAt;
+
+  /// Where what [key] holds stands on the screen now, `null` when it is not laid out.
+  static Rect? _rectOf(GlobalKey key) =>
+      switch (key.currentContext?.findRenderObject()) {
         final RenderBox box when box.attached && box.hasSize =>
           box.localToGlobal(Offset.zero) & box.size,
         _ => null,
@@ -118,6 +131,8 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
   /// The amount field is locked from the press, and the amount is read from it just before the preparation starts, which locks it for good: the amount prepared is the one shown (security review of #133). « Password » is locked from the press too: the password sent is the one typed then.
   Future<void> _press() async {
     if (_asking) return;
+    // Where the finger is, in the screen's coordinates: it does not follow the page when the page scrolls to show the steps.
+    _pressedAt = _rectOf(_takeOrderKey);
     setState(() => _asking = true);
     try {
       if (!widget.canTake) {
@@ -164,7 +179,9 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
         order: widget.order,
         takerFee: widget.takerFee,
         now: widget.now,
-        takeOrderAt: _takeOrderRect(),
+        takeOrderAt: _pressedAt,
+        // The steps as they stand when the dialog opens, the frame shown being the read's last: « Take Order » itself, should they not be laid out.
+        stepsAt: _rectOf(_stepsKey) ?? _rectOf(_takeOrderKey),
       );
       if (!mounted || !_stillReady(cubit, prepared)) return;
       if (!go) {
@@ -173,6 +190,25 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
       }
     }
     await _send(cubit, prepared);
+  }
+
+  /// Why the last take did not happen brought into view: its end, if it is below the view, then its start, if it is above it; « Take Order » when no line is laid out.
+  void _revealProblem() {
+    if (!mounted) return;
+    final shown = _problemKey.currentContext ?? _takeOrderKey.currentContext;
+    if (shown == null) return;
+    unawaited(
+      Scrollable.ensureVisible(
+        shown,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ),
+    );
+    unawaited(
+      Scrollable.ensureVisible(
+        shown,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      ),
+    );
   }
 
   /// Whether [prepared] is still the read ready to send.
@@ -237,46 +273,24 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
           },
         ),
     ];
-    // Busy from the press to the trade's screen, but while the read waits for the user, in the dialog or « Store your garage key »: disabled then.
-    final Widget button = TradeButton(
-      key: _takeOrderKey,
-      label: l10n.p2pTakeOrder,
-      busy:
-          state is TakePreparing ||
-          state is TakeConfirming ||
-          state is TakeSent,
-      onPressed: ready && state is TakeIdle && !state.orderGone && !_asking
-          ? () => unawaited(_press())
-          : null,
-    );
     final coordinator = CoordinatorText.of(
       order.coordinator.longAlias,
       maxCodePoints: CoordinatorText.name,
     );
-    final (bool running, bool slow, TakeStep? step) = switch (state) {
-      TakePreparing(:final slow, :final step) => (true, slow, step),
-      TakeConfirming(:final slow, :final step) => (true, slow, step),
-      _ => (false, false, null),
-    };
+    // From the press to the trade's screen, the steps in place of the button, the read waiting for the user (the dialog, « Store your garage key ») included (#330).
+    final rows = TakeStepRows.of(state, before: _shownRows);
+    _shownRows = rows;
+    final Widget button = rows != null
+        ? TakeStepsCard(key: _stepsKey, rows: rows, coordinator: coordinator)
+        : TradeButton(
+            key: _takeOrderKey,
+            label: l10n.p2pTakeOrder,
+            onPressed:
+                ready && state is TakeIdle && !state.orderGone && !_asking
+                ? () => unawaited(_press())
+                : null,
+          );
     final under = <Widget>[
-      if (running) ...[
-        // What a screen reader says of the step while it runs: the button pressed, in progress.
-        Semantics(
-          container: true,
-          liveRegion: true,
-          child: LinearProgressIndicator(
-            color: context.bull.primary,
-            semanticsLabel: l10n.p2pTakeOrder,
-          ),
-        ),
-        // The confirmation found the order changed: read again, said at once.
-        if (state case TakePreparing(changed: true))
-          _Line(l10n.p2pTakeOrderChangedRead, live: true),
-        // What the step that runs is doing, read out when it changes.
-        if (step != null)
-          _Line(step.toText(context, coordinator: coordinator), live: true),
-        if (slow) _Line(l10n.p2pRobotStillWaiting(coordinator), live: true),
-      ],
       if (protected && _passwordMissing)
         _Line(
           l10n.p2pTakePasswordMissing,
@@ -285,6 +299,7 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
         )
       else if (state case TakeIdle(:final problem?))
         _Line(
+          key: _problemKey,
           problem.toText(context, coordinator: coordinator),
           color: context.bull.error,
           live: true,
@@ -315,9 +330,17 @@ class _TakeOrderSectionState extends State<TakeOrderSection> {
       // A read as it comes, from a preparation: never again for the same read, whose « Retry » gives another state of it.
       listenWhen: (previous, current) =>
           current is TakeSent ||
-          (current is TakeReady && previous is! TakeReady),
+          (current is TakeReady && previous is! TakeReady) ||
+          (current is TakeIdle &&
+              current.problem != null &&
+              previous is! TakeIdle),
       listener: (_, state) {
         switch (state) {
+          // A step failed: the steps go, « Take Order » and why come back. While the page still followed the steps, why is brought into view once, its start at the top should it be taller than the view (a large text on a small phone, where the page had scrolled far down the steps); never once the user scrolled the page.
+          case TakeIdle() when TakeStepsCard.follows(_stepsKey):
+            WidgetsBinding.instance.addPostFrameCallback(
+              (_) => _revealProblem(),
+            );
           case TakeSent(:final record, :final prepared):
             widget.onTaken(record, freshRobot: prepared?.freshRobot);
           case final TakeReady ready:
@@ -545,7 +568,7 @@ class _Line extends StatelessWidget {
   final Color? color;
   final bool live;
 
-  const _Line(this.text, {this.color, this.live = false});
+  const _Line(this.text, {super.key, this.color, this.live = false});
 
   @override
   Widget build(BuildContext context) => Semantics(

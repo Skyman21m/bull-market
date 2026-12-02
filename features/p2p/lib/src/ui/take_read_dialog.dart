@@ -38,8 +38,11 @@ class TakeReadDialog extends StatelessWidget {
   final double takerFee;
   final DateTime Function() now;
 
-  /// Where « Take Order » stood on the screen when the dialog opened, `null` when it was not laid out: « Continue » never takes a tap that touched down there ([continueTakes], security review of #319, C4).
+  /// Where « Take Order » stood on the screen when it was pressed, `null` when it was not laid out: « Continue » never takes a tap that touched down there ([continueTakes], security review of #319, C4).
   final Rect? takeOrderAt;
+
+  /// Where the steps of the take stood on the screen when the dialog opened, in place of « Take Order » (#330), `null` when they were not laid out: « Continue » does not take a tap that touched down there either, while it keeps a way out ([continueTakes]).
+  final Rect? stepsAt;
 
   const TakeReadDialog({
     super.key,
@@ -48,6 +51,7 @@ class TakeReadDialog extends StatelessWidget {
     required this.takerFee,
     required this.now,
     this.takeOrderAt,
+    this.stepsAt,
   });
 
   /// The smallest height of a target the app's buttons give, the band of « Continue » left outside where « Take Order » stood for the rule to hold ([continueTakes]).
@@ -56,32 +60,45 @@ class TakeReadDialog extends StatelessWidget {
   /// The smallest height the content keeps above « Continue » and « Go back » while they stay in view: two of the app's targets, room for a few lines at a large text. Under it, as in a landscape view with a large text, the buttons scroll with the content (#328).
   static const double minContent = 2 * minTarget;
 
-  /// Whether « Continue », at [button] on the screen, takes a press while the fingers on it touched down at [downs] (none for a press with no touch: a screen reader's action, a key), « Take Order » having stood at [takeOrderAt] (security review of #319, C4).
+  /// Whether « Continue », at [button] on the screen, takes a press while the fingers on it touched down at [downs] (none for a press with no touch: a screen reader's action, a key), « Take Order » having stood at [takeOrderAt] when it was pressed and the steps of the take at [stepsAt] when the dialog opened (security review of #319, C4; #330).
   ///
-  /// The rule is a place, never a time: a tap is not taken while any finger on « Continue » touched down where « Take Order » stood, whatever the size of the screen and of the text, the language and the rhythm of the taps, since a finger that taps again where it pressed « Take Order » while the order is read has read nothing of the dialog; a second finger put elsewhere on « Continue » does not lift it (#328). A press with no touch, from a screen reader or a key, is always taken: it is aimed at « Continue » itself.
-  /// No dead end: the rule holds only while « Continue » keeps, outside that place, a band of at least [minTarget] by [minTarget] that runs across it: above or under that place across its whole width, or beside it across its whole height (#328: measured, never assumed); otherwise it does not hold at all in this dialog, and the place of the buttons (« Go back » at the very bottom) and the guard of « Continue » are what protect.
+  /// The rule is a place, never a time: a tap is not taken while any finger on « Continue » touched down in the place kept, whatever the size of the screen and of the text, the language and the rhythm of the taps, since a finger that taps again where it pressed « Take Order » while the order is read has read nothing of the dialog; a second finger put elsewhere on « Continue » does not lift it (#328). A press with no touch, from a screen reader or a key, is always taken: it is aimed at « Continue » itself.
+  /// The place kept (#330): the steps stand in place of « Take Order » from its press, taller than it, and the page scrolls under the finger to show them; the finger stays where it pressed « Take Order ». The place is the smallest rectangle that holds both [takeOrderAt] and [stepsAt]; where it would leave « Continue » no way out, [takeOrderAt] alone, the place of the finger; where that too would leave none, no place, as before. Either one alone when the other is `null`.
+  /// No dead end: a place is kept only while « Continue » keeps, outside it, a band of at least [minTarget] by [minTarget] that runs across it: above or under that place across its whole width, or beside it across its whole height (#328: measured, never assumed); otherwise the rule does not hold at all in this dialog, and the place of the buttons (« Go back » at the very bottom) and the guard of « Continue » are what protect.
   static bool continueTakes({
     required Rect button,
     required Rect? takeOrderAt,
+    Rect? stepsAt,
     required Iterable<Offset> downs,
   }) {
-    if (takeOrderAt == null) return true;
-    if (!downs.any(takeOrderAt.contains)) return true;
-    if (!button.overlaps(takeOrderAt)) return true;
-    // The bands of « Continue » left free where « Take Order » did not stand: above and under it across the button's whole width, beside it across its whole height.
+    final places = [
+      if ((takeOrderAt, stepsAt) case (final pressed?, final steps?))
+        pressed.expandToInclude(steps),
+      ?(takeOrderAt ?? stepsAt),
+    ];
+    for (final place in places) {
+      if (leavesWayOut(button: button, place: place)) {
+        return !downs.any(place.contains);
+      }
+    }
+    return true;
+  }
+
+  /// Whether « Continue », at [button], keeps outside [place] a band of at least [minTarget] by [minTarget] that runs across it, or stands outside it ([continueTakes]).
+  static bool leavesWayOut({required Rect button, required Rect place}) {
+    if (!button.overlaps(place)) return true;
+    // The bands of « Continue » left free outside the place: above and under it across the button's whole width, beside it across its whole height.
     double band(double free, double whole) => free.clamp(0.0, whole);
-    final above = band(takeOrderAt.top - button.top, button.height);
-    final under = band(button.bottom - takeOrderAt.bottom, button.height);
-    final left = band(takeOrderAt.left - button.left, button.width);
-    final right = band(button.right - takeOrderAt.right, button.width);
+    final above = band(place.top - button.top, button.height);
+    final under = band(button.bottom - place.bottom, button.height);
+    final left = band(place.left - button.left, button.width);
+    final right = band(button.right - place.right, button.width);
     bool usable(double across, double along) =>
         across >= minTarget && along >= minTarget;
-    final free =
-        usable(above, button.width) ||
+    return usable(above, button.width) ||
         usable(under, button.width) ||
         usable(left, button.height) ||
         usable(right, button.height);
-    return !free;
   }
 
   /// « Continue ».
@@ -109,6 +126,7 @@ class TakeReadDialog extends StatelessWidget {
     required double takerFee,
     required DateTime Function() now,
     Rect? takeOrderAt,
+    Rect? stepsAt,
   }) async {
     final cubit = context.read<TakeOrderCubit>();
     final colors = context.bull;
@@ -141,6 +159,7 @@ class TakeReadDialog extends StatelessWidget {
                     takerFee: takerFee,
                     now: now,
                     takeOrderAt: takeOrderAt,
+                    stepsAt: stepsAt,
                   ),
                 ),
               ),
@@ -252,6 +271,7 @@ class TakeReadDialog extends StatelessWidget {
           key: ObjectKey(state.price),
           child: _AwayFrom(
             takeOrderAt: takeOrderAt,
+            stepsAt: stepsAt,
             builder: (context, away) => MovedTapGuard(
               key: continueButton,
               builder: (context, guard) => TradeButton(
@@ -273,16 +293,21 @@ class TakeReadDialog extends StatelessWidget {
   }
 }
 
-/// « Continue » kept from a tap while a finger on it touched down where « Take Order » stood ([TakeReadDialog.continueTakes]): every touch on the button is read as it lands, one per pointer, before the button sees its tap, and forgotten once it ends (#328); a press with no touch (a screen reader's action, a key) has none, and is taken.
+/// « Continue » kept from a tap while a finger on it touched down where « Take Order » was pressed or the steps stood ([TakeReadDialog.continueTakes]): every touch on the button is read as it lands, one per pointer, before the button sees its tap, and forgotten once it ends (#328); a press with no touch (a screen reader's action, a key) has none, and is taken.
 class _AwayFrom extends StatefulWidget {
   final Rect? takeOrderAt;
+  final Rect? stepsAt;
   final Widget Function(
     BuildContext context,
     VoidCallback? Function(VoidCallback? onPressed) away,
   )
   builder;
 
-  const _AwayFrom({required this.takeOrderAt, required this.builder});
+  const _AwayFrom({
+    required this.takeOrderAt,
+    required this.stepsAt,
+    required this.builder,
+  });
 
   @override
   State<_AwayFrom> createState() => _AwayFromState();
@@ -301,6 +326,7 @@ class _AwayFromState extends State<_AwayFrom> {
             if (!TakeReadDialog.continueTakes(
               button: button,
               takeOrderAt: widget.takeOrderAt,
+              stepsAt: widget.stepsAt,
               downs: _downs.values,
             )) {
               return;

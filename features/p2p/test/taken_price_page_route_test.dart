@@ -18,6 +18,7 @@ import 'package:p2p/src/domain/trade/trade_tolerances.dart';
 import 'package:p2p/src/presentation/p2p_formats.dart';
 import 'package:p2p/src/presentation/take_order_cubit.dart';
 import 'package:p2p/src/ui/search_order_dialog.dart';
+import 'package:p2p/src/ui/take_order_section.dart';
 import 'package:p2p/src/ui/take_read_dialog.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/src/ui/unlisted_order_screen.dart';
@@ -288,6 +289,8 @@ final class _Journey {
       await tap(continueButton);
       await settle(tester);
     }
+    // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+    await tester.pump(MovedTapGuard.afterMove);
     await tap(find.text(l10n.p2pCommonDone));
     await settle(tester);
     await waitFor(find.byType(TradeScreen));
@@ -565,7 +568,7 @@ void main() {
           expect(find.byType(StoreTokenDialog), findsNothing);
           expect(journey.takes, isEmpty);
           final cubit = BlocProvider.of<TakeOrderCubit>(
-            tester.element(find.text(journey.l10n.p2pTakeOrder)),
+            tester.element(find.byType(TakeOrderSection)),
           );
           expect(cubit.state, isA<TakePreparing>());
           held.complete();
@@ -947,6 +950,8 @@ void main() {
           await journey.tap(journey.continueButton);
           await settle(tester);
           expect(find.byType(StoreTokenDialog), findsOneWidget);
+          // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+          await tester.pump(MovedTapGuard.afterMove);
           await journey.tap(find.text(l10n.p2pCommonDone));
           await journey.waitFor(find.byType(TradeScreen));
           expect(journey.takes, hasLength(1));
@@ -1149,6 +1154,8 @@ void main() {
           expect(find.byType(StoreTokenDialog), findsOneWidget);
           // The second cause: the robot's read at « Done » finds another description.
           journey.coordinator.description = 'Revolut only.';
+          // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+          await tester.pump(MovedTapGuard.afterMove);
           await journey.tap(find.text(journey.l10n.p2pCommonDone));
           await settle(tester);
           await journey.waitFor(find.text('Revolut only.'));
@@ -1157,7 +1164,7 @@ void main() {
           expect(find.byType(TradeScreen), findsNothing);
           expect(
             BlocProvider.of<TakeOrderCubit>(
-              tester.element(find.text(journey.l10n.p2pTakeOrder)),
+              tester.element(find.byType(TakeOrderSection)),
             ).state,
             isA<TakeReady>().having((s) => s.changed, 'found changed', isTrue),
           );

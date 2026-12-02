@@ -1047,6 +1047,8 @@ void main() {
         await app.settle();
         await _tap(tester, inForm(find.text('Create order')));
         await app.settle();
+        // « Done » of « Store your garage key » once its guard is over (#330, security review of PR 336, C1).
+        await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(find.text('Done'));
         await app.settle(16);
         expect(app.makes, hasLength(2));
