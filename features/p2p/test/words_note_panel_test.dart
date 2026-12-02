@@ -136,10 +136,12 @@ void main() {
     int index, {
     Future<void>? Function(RobosatsNetwork network)? noteReading,
     double width = 390,
+    double height = 844,
     double textScale = 1,
+    bool readsAtNamed = false,
   }) async {
     tester.view
-      ..physicalSize = Size(width * 3, 844 * 3)
+      ..physicalSize = Size(width * 3, height * 3)
       ..devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
@@ -159,6 +161,8 @@ void main() {
       AcknowledgeGarageKeyHistoryUsecase(phone.bindingsRepository),
       notePasses: phone.bindings.passes,
       noteReading: noteReading,
+      // The read of a robot in conflict at each coordinator the note names (#349), in the tests that ask for it.
+      readAtNamed: readsAtNamed ? phone.readAtNamed : null,
     );
     await tester.pumpWidget(
       MaterialApp(
@@ -601,6 +605,100 @@ void main() {
           }
           expect(tester.takeException(), isNull);
           reading.complete();
+          await tester.pumpWidget(const SizedBox.shrink());
+        });
+      }
+    },
+  );
+
+  group(
+    '320 × 568, text ×3: a robot read at the two coordinators the note names (#349)',
+    () {
+      for (final (name, robot, lake, expected) in [
+        ('both know it', 2, RobotReply.keep, 'Last order #1717'),
+        ('neither knows it', 1, RobotReply.keep, null),
+        ('one silent, with « Retry »', 2, RobotReply.unreachable, null),
+      ]) {
+        testWidgets(name, (tester) async {
+          if (robot == 2 && lake == RobotReply.keep) {
+            coordinators.keepFor(
+              robotAt(2).identity,
+              'lake',
+              network,
+              pairs[robotAt(2).identity.hashId] ??
+                  (throw StateError('no pair')),
+            );
+            coordinators
+                .kept[(
+                  FakeRobotCoordinators.hostOf('lake', network),
+                  robotAt(2).identity.sessionKey,
+                )]
+                ?.addAll({'last_order_id': 1717});
+            // The order of each answer as each coordinator keeps it.
+            coordinators.fields.remove(robotAt(2).identity.sessionKey);
+            coordinators
+                .kept[(
+                  FakeRobotCoordinators.hostOf('temple', network),
+                  robotAt(2).identity.sessionKey,
+                )]
+                ?.addAll({'active_order_id': 4242});
+          }
+          coordinators.scriptByHost[FakeRobotCoordinators.hostOf(
+            'lake',
+            network,
+          )] = [
+            lake,
+          ];
+          await book(tester, [
+            linkRead(robot, tagOf(identityOf('temple'))),
+            linkRead(robot, tagOf(identityOf('lake'))),
+          ]);
+          await real(tester, () => phone.bindings.linksRead(network));
+          await showPanel(
+            tester,
+            robot,
+            width: 320,
+            height: 568,
+            textScale: 3,
+            readsAtNamed: true,
+          );
+          await real(
+            tester,
+            () => Future<void>.delayed(const Duration(milliseconds: 300)),
+          );
+          await settle(tester);
+          final text = l10n(tester);
+          switch (name) {
+            case 'both know it':
+              expect(find.text(text.p2pRobotCoordinatorsTitle), findsOneWidget);
+              expect(
+                find.text(text.p2pRobotActiveOrder('4242')),
+                findsOneWidget,
+              );
+              expect(find.text(expected ?? ''), findsOneWidget);
+            case 'neither knows it':
+              expect(find.text(text.p2pRobotCoordinatorTitle), findsOneWidget);
+              expect(find.text(text.p2pRobotNoCoordinator), findsOneWidget);
+              expect(find.text(text.p2pRobotSelectHost), findsNothing);
+            default:
+              expect(find.text(text.p2pRobotCoordinatorsTitle), findsOneWidget);
+              expect(find.text(text.p2pCommonRetry), findsOneWidget);
+          }
+          // Every text of the panel within the screen's width.
+          for (final element
+              in find
+                  .descendant(
+                    of: find.byType(RobotCoordinatorPanel),
+                    matching: find.byType(RichText),
+                  )
+                  .evaluate()) {
+            if (element.renderObject case final RenderBox box) {
+              final right = box.localToGlobal(Offset(box.size.width, 0)).dx;
+              expect(right, lessThanOrEqualTo(320 + 0.01));
+            }
+          }
+          expect(tester.takeException(), isNull);
+          expect(coordinators.firstContacts, isEmpty);
           await tester.pumpWidget(const SizedBox.shrink());
         });
       }

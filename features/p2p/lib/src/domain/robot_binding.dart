@@ -293,7 +293,7 @@ final class RobotWithoutLink extends RobotNoteLinks {
   int get hashCode => (RobotWithoutLink).hashCode;
 }
 
-/// The links of an unbound robot name it with two handles: no binding, and no read of the app's own accord.
+/// The links of an unbound robot name it with two handles: no binding written by the links and no read in the background; the Garage's panel of the robot shown reads it at each coordinator a verified identity names, without a binding (#349).
 final class RobotLinksInConflict extends RobotNoteLinks {
   /// The coordinators the links' identity tags name, once per alias, in the order of their handles (#345: the panel names them, from the note alone); a handle without a valid tag names none.
   final List<RobotNamedIdentity> coordinators;
@@ -445,7 +445,7 @@ final class RobotLinkBound extends RobotNoteLinks {
   /// This device saw the robot without an active order.
   final bool seenClosed;
 
-  /// A link names the robot with another handle or identity than its binding's.
+  /// A link names the robot with another handle or identity than its binding's, but a link set aside when the robot, placed at several coordinators, was bound at the one that alone knew it (#349).
   final bool others;
 
   const RobotLinkBound({

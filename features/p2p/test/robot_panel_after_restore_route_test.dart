@@ -37,7 +37,7 @@ import 'support/robot_coordinators.dart';
 
 /// The Garage's robot panel after a restore from the note of the words (#345, decided on 2026-12-02), on the app's real composition: `P2pFeature().route` over `setUpP2pForTesting`, relays and coordinators played in memory (never real ones), the keys of the public test phrase « abandon ×11 about » derived by the real package, in English and in French.
 ///
-/// Four states: while the note is read (and its end: the robot found, nothing in the note, the wait of 40 s past); a robot the note places at two coordinators, shown from the note alone with no request at all; a coordinator changed, without and with a trade in progress; a coordinator that does not know a robot the note placed there, without and with a trade in progress. The robot requests are counted per coordinator, and no first contact is ever made.
+/// Four states: while the note is read (and its end: the robot found, nothing in the note, the wait of 40 s past); a robot the note places at two coordinators, an alias the list no longer has shown without an image (its read at each coordinator, #349, is `robot_conflict_read_route_test.dart`); a coordinator changed, without and with a trade in progress; a coordinator that does not know a robot the note placed there, without and with a trade in progress. The robot requests are counted per coordinator, and no first contact is ever made.
 const _net = RobosatsNetwork.mainnet;
 
 /// The `no_screenshot` plugin behind the Garage's `PrivacyScreen`.
@@ -532,55 +532,9 @@ void main() {
     });
 
     group('a robot the note places at two coordinators, in $lang', () {
+      // The read of such a robot at each coordinator, and its four outcomes (#349): `robot_conflict_read_route_test.dart`.
       testWidgets(
-        'both named under the plural title, from the note alone: no request to any coordinator, no binding, no button, and never taken by a new trade',
-        (tester) async {
-          final scene = await _Scene.open(
-            tester,
-            locale: locale,
-            coordinators: () => [_tagOf('temple'), _tagOf('lake')],
-            links: () => [
-              WordsNoteLink.internal(0, 0, _tagOf('temple'), open: true),
-              WordsNoteLink.internal(0, 0, _tagOf('lake')),
-            ],
-            known: [
-              (0, 'temple', {'active_order_id': 4242}),
-            ],
-          );
-          final l10n = scene.l10n;
-          await scene.pumpFor(const Duration(seconds: 2));
-          expect(find.text(l10n.p2pRobotCoordinatorsTitle), findsOneWidget);
-          expect(find.text(l10n.p2pRobotCoordinatorTitle), findsNothing);
-          expect(find.text('Temple of Sats'), findsOneWidget);
-          expect(find.text(_coordinator('lake').longAlias), findsOneWidget);
-          expect(
-            tester.getTopLeft(find.text('Temple of Sats')).dy,
-            lessThan(
-              tester.getTopLeft(find.text(_coordinator('lake').longAlias)).dy,
-            ),
-          );
-          for (final absent in [
-            l10n.p2pRobotSelectHost,
-            l10n.p2pCommonRetry,
-            l10n.p2pRobotBoundElsewhere,
-            l10n.p2pRobotNoCoordinator,
-            l10n.p2pRobotActiveOrder('4242'),
-            l10n.p2pDetailShow,
-          ]) {
-            expect(find.text(absent), findsNothing, reason: absent);
-          }
-          // The background reads and the Garage's reads over a minute: still nothing reaches any coordinator.
-          await scene.pumpFor(const Duration(seconds: 65));
-          expect(scene.received(), isEmpty);
-          expect(scene.robots.firstContacts, isEmpty);
-          expect(await scene.bindings(), isEmpty);
-          expect(await scene.inUse(), contains(0));
-          await scene.close();
-        },
-      );
-
-      testWidgets(
-        'an alias the list no longer has: its name as the note gives it, without an image',
+        'an alias the list no longer has: its name as the note gives it, without an image, and no request for it (#349: temple alone is read)',
         (tester) async {
           final gone = WordsNoteCoordinator(alias: 'gone', hash: 'ab' * 32);
           final scene = await _Scene.open(
@@ -605,7 +559,9 @@ void main() {
             findsOneWidget,
             reason: 'temple only: gone has no image',
           );
-          expect(scene.received(), isEmpty);
+          expect(scene.received(), {'temple': 1});
+          expect(scene.robots.firstContacts, isEmpty);
+          expect(await scene.bindings(), isEmpty);
           await scene.close();
         },
       );
