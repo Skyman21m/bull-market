@@ -115,3 +115,11 @@ WHEN (OLD.terms_changed_at IS NOT NULL AND NEW.terms_changed_at IS NOT OLD.terms
 BEGIN
   SELECT RAISE(ABORT, 'the trace of terms shown otherwise is kept');
 END;
+
+-- Whether the bond of a take certainly never locked (schema 12, #273; design note `docs/design/phase-3-order-history.md` § 4): set only in the write that brings the trail to a taker's end out of the order, never on a trail already at that end (an end reached before schema 12 stays without it), then never changed nor cleared; the column's own CHECK keeps it at those two ends.
+CREATE TRIGGER IF NOT EXISTS trade_trails_bond_never_locked BEFORE UPDATE ON trade_trails
+WHEN (OLD.bond_never_locked IS NOT NULL AND NEW.bond_never_locked IS NOT OLD.bond_never_locked)
+  OR (OLD.bond_never_locked IS NULL AND NEW.bond_never_locked IS NOT NULL AND OLD.position IN ('publicAgain', 'notAvailable'))
+BEGIN
+  SELECT RAISE(ABORT, 'whether the bond never locked is set once');
+END;

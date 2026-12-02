@@ -18,7 +18,7 @@ final class NewGarageKeyUsecase {
 
   /// Activates the key after [after], the highest key of [network] the screen showed, and gives its index.
   ///
-  /// When [after] is no longer the highest (a second tap, or another screen first), nothing is activated: a [GarageKeyMissingFailure], and the Garage reads its keys again. Index 0x7fffffff has no next key ([GarageKeyLastIndexFailure]).
+  /// When [after] is no longer the highest (a second tap, or another screen first), nothing is activated: a [GarageKeyMissingFailure], and the Garage reads its keys again; but when only a reading of the note of the words moved it (#340), the key after the new highest is activated, after that reading. Index 0x7fffffff has no next key ([GarageKeyLastIndexFailure]).
   @useResult
   Future<Result<int, P2pFailure>> execute(
     RobosatsNetwork network, {

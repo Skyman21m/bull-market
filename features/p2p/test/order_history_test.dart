@@ -103,6 +103,58 @@ void main() {
     );
   });
 
+  group('the word for a take whose bond never locked (#273)', () {
+    test(
+      '« Bond not paid » only at the two ends out of the order, and only when the trail recorded that the bond never locked',
+      () {
+        const outOfTheOrder = {
+          TradePosition.publicAgain,
+          TradePosition.notAvailable,
+        };
+        for (final position in <TradePosition?>[
+          ...TradePosition.values,
+          null,
+        ]) {
+          for (final said in const [true, false, null]) {
+            expect(
+              OrderEnd.of(position, bondNeverLocked: said),
+              said == true && outOfTheOrder.contains(position)
+                  ? OrderEnd.bondNotPaid
+                  : OrderEnd.of(position),
+              reason: '${position?.name} $said',
+            );
+          }
+        }
+        // The trail that may have lost the bond, or does not say it: « End unknown », never an affirmative word.
+        for (final position in outOfTheOrder) {
+          expect(
+            OrderEnd.of(position, bondNeverLocked: false),
+            OrderEnd.unknown,
+          );
+          expect(OrderEnd.of(position), OrderEnd.unknown);
+        }
+      },
+    );
+
+    test(
+      'whether the Garage moves away from a robot does not depend on it: every position as before',
+      () {
+        // `OrderEnd.served`, position by position, as #251 decided it: a trade, a dispute, a cancellation or an end not known serves; an expiry and a take that never started (public again, out of reach) do not.
+        for (final position in <TradePosition?>[
+          ...TradePosition.values,
+          null,
+        ]) {
+          expect(OrderEnd.served(position), switch (position) {
+            TradePosition.expired ||
+            TradePosition.publicAgain ||
+            TradePosition.notAvailable => false,
+            _ => true,
+          }, reason: '${position?.name}');
+        }
+      },
+    );
+  });
+
   group('what counts as finished, and the order of the lines', () {
     final base = DateTime.utc(2026, 11, 20, 12);
 
@@ -336,6 +388,81 @@ void main() {
             'value',
             isEmpty,
           ),
+        );
+      },
+    );
+
+    test(
+      'what the trail recorded of the bond at an end out of the order, read with the records, and the history\'s word from it (#273)',
+      () async {
+        final notPaid = await records.taken(
+          robot(1),
+          orderId: 201,
+          position: 'publicAgain',
+          bondNeverLocked: true,
+        );
+        now = now.add(const Duration(hours: 1));
+        final mayHaveLost = await records.taken(
+          robot(2),
+          orderId: 202,
+          position: 'publicAgain',
+          bondNeverLocked: false,
+        );
+        now = now.add(const Duration(hours: 1));
+        final older = await records.taken(
+          robot(3),
+          orderId: 203,
+          position: 'publicAgain',
+        );
+        now = now.add(const Duration(hours: 1));
+        final outOfReach = await records.taken(
+          robot(4),
+          orderId: 204,
+          position: 'notAvailable',
+          bondNeverLocked: true,
+        );
+        // An order made here whose trail says it, which no path of this code writes (a damaged file): never the word (functional review of #344, R-4).
+        now = now.add(const Duration(hours: 1));
+        final made = await records.made(
+          robot(5),
+          orderId: 205,
+          position: 'notAvailable',
+          bondNeverLocked: true,
+        );
+        expect(await closed(), [
+          ClosedTrade(
+            notPaid,
+            TradePosition.publicAgain,
+            bondNeverLocked: true,
+          ),
+          ClosedTrade(
+            mayHaveLost,
+            TradePosition.publicAgain,
+            bondNeverLocked: false,
+          ),
+          ClosedTrade(older, TradePosition.publicAgain),
+          ClosedTrade(
+            outOfReach,
+            TradePosition.notAvailable,
+            bondNeverLocked: true,
+          ),
+          ClosedTrade(made, TradePosition.notAvailable),
+        ]);
+        final history = switch (await ListOrderHistoryUsecase(
+          trades,
+        ).execute(testnet).first) {
+          Ok(:final value) => value,
+          Err(:final failure) => fail('$failure'),
+        };
+        expect(
+          [for (final order in history) (order.record.orderId, order.end)],
+          [
+            (205, OrderEnd.unknown),
+            (204, OrderEnd.bondNotPaid),
+            (203, OrderEnd.unknown),
+            (202, OrderEnd.unknown),
+            (201, OrderEnd.bondNotPaid),
+          ],
         );
       },
     );

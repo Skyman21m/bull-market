@@ -61,6 +61,9 @@ enum TrailReplacementRefusal {
   /// It changes or clears the trace of terms shown otherwise once set, or sets it with another time than its own read's (schema 9, #231).
   termsTraceChanged,
 
+  /// It says whether the bond never locked at another position than a taker's end out of the order, sets it on a trail already at that end, or changes or clears it once set (schema 12, #273).
+  bondNeverLockedChanged,
+
   /// A value that is not one a trail writes (an unknown position).
   malformed,
 }
@@ -298,6 +301,9 @@ final class TradeTrailRecord {
   final double? termsChangedPremiumLow;
   final double? termsChangedPremiumHigh;
 
+  /// At a taker's end out of the order (`publicAgain`, `notAvailable`), whether this device knows the bond never locked (schema 12, #273): set in the write that reaches that end, never changed nor cleared afterwards; `null` at every other position and for an end reached before schema 12 kept it.
+  final bool? bondNeverLocked;
+
   const TradeTrailRecord({
     required this.version,
     required this.network,
@@ -322,6 +328,7 @@ final class TradeTrailRecord {
     this.termsChangedAtMicros,
     this.termsChangedPremiumLow,
     this.termsChangedPremiumHigh,
+    this.bondNeverLocked,
   });
 
   List<Object?> get _fields => [
@@ -348,6 +355,7 @@ final class TradeTrailRecord {
     termsChangedAtMicros,
     termsChangedPremiumLow,
     termsChangedPremiumHigh,
+    bondNeverLocked,
   ];
 
   /// Whether this record may replace [stored] as the trade's trail: see [whyNotReplace].
@@ -365,6 +373,7 @@ final class TradeTrailRecord {
   /// - the escrows of earlier contracts only grow, by the escrow hash held when `take` moves, in that very write, and an escrow hash pinned is never one of them; whether the contract was seen late is set in the write that moves `take`, true exactly when it moves to the chat or later, and kept while the contract lasts;
   /// - the trace of terms shown otherwise (schema 9, #231): its time, once set, is kept as it is, and is set only with this record's own read time; its lowest premium never goes up, its highest never down, neither is cleared, as the trigger `trade_trails_terms_trace` says;
   /// - the pre-take's last read stays set and does not move back, and its deadline stays set (the coordinator may move it either way);
+  /// - whether the bond never locked (schema 12, #273) is said only at `publicAgain` or `notAvailable`, set only in the write that reaches that end from another position, and never changed nor cleared once set, as the trigger `trade_trails_bond_never_locked` says;
   /// - the position stays, or moves along the edges of the trade ([TradeEdges.allows] for a taker, [TradeEdges.allowsMade] for a maker), or anywhere from the start of a trade whose history is unknown, or anywhere but out of an end when the new record records a breach (an unexpected edge is a breach the trail remembers); an end is never left.
   TrailReplacementRefusal? whyNotReplace(
     TradeTrailRecord stored, {
@@ -412,6 +421,14 @@ final class TradeTrailRecord {
         (keptHigh != null && (high == null || high < keptHigh))) {
       return TrailReplacementRefusal.termsTraceChanged;
     }
+    final kept = stored.bondNeverLocked;
+    final said = bondNeverLocked;
+    if ((kept != null && said != kept) ||
+        (said != null &&
+            (!_outOfTheOrder.contains(position) ||
+                (kept == null && _outOfTheOrder.contains(stored.position))))) {
+      return TrailReplacementRefusal.bondNeverLockedChanged;
+    }
     final seen = stored.bondStepSeenAtMicros;
     final nowSeen = bondStepSeenAtMicros;
     if ((seen != null && (nowSeen == null || nowSeen < seen)) ||
@@ -441,6 +458,9 @@ final class TradeTrailRecord {
         breached;
     return allowed ? null : TrailReplacementRefusal.positionMoved;
   }
+
+  /// The two ends of a take that left the order, where alone a trail says whether its bond never locked (schema 12, #273).
+  static const _outOfTheOrder = {'publicAgain', 'notAvailable'};
 
   /// Whether this record holds a contract, which only a maker's trail does.
   bool get _hasContract =>

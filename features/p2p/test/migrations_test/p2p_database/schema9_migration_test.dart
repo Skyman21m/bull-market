@@ -441,7 +441,7 @@ void main() {
         if (statement.startsWith(_payments)) continue;
         await fresh.customStatement(
           statement.startsWith(_trails)
-              ? '${statement.substring(0, statement.length - 1)}, NULL, NULL, NULL)'
+              ? '${statement.substring(0, statement.length - 1)}, NULL, NULL, NULL, NULL)'
               : statement,
         );
       }
@@ -648,6 +648,8 @@ const _stepKinds = [
   'trigger words_note_readings_inserted_once',
   'trigger words_note_readings_forward',
   'trigger derived_garage_keys_fingerprint_once',
+  'add trade_trails.bond_never_locked',
+  'trigger trade_trails_bond_never_locked',
 ];
 
 Future<int> _versionOf(GeneratedDatabase database) async =>

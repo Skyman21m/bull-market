@@ -911,7 +911,7 @@ void main() {
       for (final row
           in await database
               .customSelect(
-                "SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL AND (tbl_name IN ('trade_terms', 'trade_trails') OR name = 'trades_one_open_per_order') AND name <> 'trade_trails_terms_trace'",
+                "SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL AND (tbl_name IN ('trade_terms', 'trade_trails') OR name = 'trades_one_open_per_order') AND name NOT IN ('trade_trails_terms_trace', 'trade_trails_bond_never_locked')",
               )
               .get())
         row.read<String>('name'): row

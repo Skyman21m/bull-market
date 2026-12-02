@@ -55,9 +55,10 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
       'bond_hash, escrow_hash, deadline, bond_step_seen_at, '
       'bond_step_deadline, breached, history_unknown, take, take_deadline, '
       'taker_hash_id, taken_amount, earlier_escrows, seen_late, '
-      'terms_changed_at, terms_changed_premium_low, terms_changed_premium_high) '
+      'terms_changed_at, terms_changed_premium_low, terms_changed_premium_high, '
+      'bond_never_locked) '
       'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
-      '?, ?, ?) '
+      '?, ?, ?, ?) '
       'ON CONFLICT (key_fingerprint, robot_index) DO NOTHING '
       'RETURNING robot_index';
 
@@ -70,7 +71,8 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
       'bond_step_deadline = ?, breached = ?, history_unknown = ?, take = ?, '
       'take_deadline = ?, taker_hash_id = ?, taken_amount = ?, '
       'earlier_escrows = ?, seen_late = ?, terms_changed_at = ?, '
-      'terms_changed_premium_low = ?, terms_changed_premium_high = ? '
+      'terms_changed_premium_low = ?, terms_changed_premium_high = ?, '
+      'bond_never_locked = ? '
       'WHERE key_fingerprint = ? AND robot_index = ? AND version IS ? '
       'AND network IS ? AND coordinator_alias IS ? AND order_id IS ? '
       'AND role IS ? AND position IS ? AND read_at IS ? AND bond_hash IS ? '
@@ -79,7 +81,7 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
       'AND take IS ? AND take_deadline IS ? AND taker_hash_id IS ? '
       'AND taken_amount IS ? AND earlier_escrows IS ? AND seen_late IS ? '
       'AND terms_changed_at IS ? AND terms_changed_premium_low IS ? '
-      'AND terms_changed_premium_high IS ? '
+      'AND terms_changed_premium_high IS ? AND bond_never_locked IS ? '
       'RETURNING robot_index';
 
   /// The columns of the terms and of the trail, each named after its table.
@@ -124,7 +126,8 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
       'trade_trails.seen_late AS trail_seen_late, '
       'trade_trails.terms_changed_at AS trail_terms_changed_at, '
       'trade_trails.terms_changed_premium_low AS trail_terms_changed_premium_low, '
-      'trade_trails.terms_changed_premium_high AS trail_terms_changed_premium_high';
+      'trade_trails.terms_changed_premium_high AS trail_terms_changed_premium_high, '
+      'trade_trails.bond_never_locked AS trail_bond_never_locked';
 
   /// The terms and the trail of one robot's trade, in one statement that always gives one row: the columns of each absent when there is none.
   static const String _historySql =
@@ -189,7 +192,8 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
       'trade_trails.seen_late AS trail_seen_late, '
       'trade_trails.terms_changed_at AS trail_terms_changed_at, '
       'trade_trails.terms_changed_premium_low AS trail_terms_changed_premium_low, '
-      'trade_trails.terms_changed_premium_high AS trail_terms_changed_premium_high '
+      'trade_trails.terms_changed_premium_high AS trail_terms_changed_premium_high, '
+      'trade_trails.bond_never_locked AS trail_bond_never_locked '
       'FROM maker_terms LEFT JOIN trade_trails ON trade_trails.key_fingerprint = '
       'maker_terms.key_fingerprint AND trade_trails.robot_index = '
       'maker_terms.robot_index WHERE maker_terms.network = ? '
@@ -517,6 +521,7 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
     Variable<int>(trail.termsChangedAtMicros),
     Variable<double>(trail.termsChangedPremiumLow),
     Variable<double>(trail.termsChangedPremiumHigh),
+    Variable<bool>(trail.bondNeverLocked),
   ];
 
   /// What the columns of [data] hold of a trade's terms and trail, named `terms_` and `trail_` then their column.
@@ -618,6 +623,7 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
           column('terms_changed_at'),
           column('terms_changed_premium_low'),
           column('terms_changed_premium_high'),
+          _boolFrom(column('bond_never_locked')),
         )
         case (
           final int version,
@@ -643,6 +649,7 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
           final int? termsChangedAt,
           final double? termsChangedPremiumLow,
           final double? termsChangedPremiumHigh,
+          final bool? bondNeverLocked,
         )) {
       return TradeTrailRecord(
         version: version,
@@ -668,6 +675,7 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
         termsChangedAtMicros: termsChangedAt,
         termsChangedPremiumLow: termsChangedPremiumLow,
         termsChangedPremiumHigh: termsChangedPremiumHigh,
+        bondNeverLocked: bondNeverLocked,
       );
     }
     return null;

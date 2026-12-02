@@ -5092,6 +5092,7 @@ final class Schema12 extends i0.VersionedSchema {
     tradeTrailsClosed,
     tradeTrailsForward,
     tradeTrailsTermsTrace,
+    tradeTrailsBondNeverLocked,
     robotBindingsNetwork,
     tradesNeverDeleted,
     tradesSetOnce,
@@ -5317,7 +5318,7 @@ final class Schema12 extends i0.VersionedSchema {
     ),
     alias: null,
   );
-  late final Shape12 tradeTrails = Shape12(
+  late final Shape20 tradeTrails = Shape20(
     source: i0.VersionedTable(
       entityName: 'trade_trails',
       withoutRowId: false,
@@ -5375,6 +5376,7 @@ final class Schema12 extends i0.VersionedSchema {
         _column_67,
         _column_68,
         _column_69,
+        _column_89,
       ],
       attachedDatabase: database,
     ),
@@ -5787,6 +5789,10 @@ final class Schema12 extends i0.VersionedSchema {
     'CREATE TRIGGER IF NOT EXISTS trade_trails_terms_trace BEFORE UPDATE ON trade_trails WHEN(OLD.terms_changed_at IS NOT NULL AND NEW.terms_changed_at IS NOT OLD.terms_changed_at)OR(OLD.terms_changed_at IS NULL AND NEW.terms_changed_at IS NOT NULL AND NEW.terms_changed_at IS NOT NEW.read_at)OR(OLD.terms_changed_premium_low IS NOT NULL AND(NEW.terms_changed_premium_low IS NULL OR NEW.terms_changed_premium_low > OLD.terms_changed_premium_low))OR(OLD.terms_changed_premium_high IS NOT NULL AND(NEW.terms_changed_premium_high IS NULL OR NEW.terms_changed_premium_high < OLD.terms_changed_premium_high))BEGIN SELECT RAISE (ABORT, \'the trace of terms shown otherwise is kept\');END',
     'trade_trails_terms_trace',
   );
+  final i1.Trigger tradeTrailsBondNeverLocked = i1.Trigger(
+    'CREATE TRIGGER IF NOT EXISTS trade_trails_bond_never_locked BEFORE UPDATE ON trade_trails WHEN(OLD.bond_never_locked IS NOT NULL AND NEW.bond_never_locked IS NOT OLD.bond_never_locked)OR(OLD.bond_never_locked IS NULL AND NEW.bond_never_locked IS NOT NULL AND OLD.position IN (\'publicAgain\', \'notAvailable\'))BEGIN SELECT RAISE (ABORT, \'whether the bond never locked is set once\');END',
+    'trade_trails_bond_never_locked',
+  );
   final i1.Index robotBindingsNetwork = i1.Index(
     'robot_bindings_network',
     'CREATE UNIQUE INDEX IF NOT EXISTS robot_bindings_network ON robot_bindings (key_fingerprint, robot_index, network)',
@@ -5930,6 +5936,74 @@ i1.GeneratedColumn<String> _column_88(String aliasedName) =>
       type: i1.DriftSqlType.string,
       $customConstraints: 'NULL',
     );
+
+class Shape20 extends i0.VersionedTable {
+  Shape20({required super.source, required super.alias}) : super.aliased();
+  i1.GeneratedColumn<String> get keyFingerprint =>
+      columnsByName['key_fingerprint']! as i1.GeneratedColumn<String>;
+  i1.GeneratedColumn<int> get robotIndex =>
+      columnsByName['robot_index']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<int> get version =>
+      columnsByName['version']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<String> get network =>
+      columnsByName['network']! as i1.GeneratedColumn<String>;
+  i1.GeneratedColumn<String> get coordinatorAlias =>
+      columnsByName['coordinator_alias']! as i1.GeneratedColumn<String>;
+  i1.GeneratedColumn<int> get orderId =>
+      columnsByName['order_id']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<String> get role =>
+      columnsByName['role']! as i1.GeneratedColumn<String>;
+  i1.GeneratedColumn<String> get position =>
+      columnsByName['position']! as i1.GeneratedColumn<String>;
+  i1.GeneratedColumn<int> get readAt =>
+      columnsByName['read_at']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<String> get bondHash =>
+      columnsByName['bond_hash']! as i1.GeneratedColumn<String>;
+  i1.GeneratedColumn<String> get escrowHash =>
+      columnsByName['escrow_hash']! as i1.GeneratedColumn<String>;
+  i1.GeneratedColumn<int> get deadline =>
+      columnsByName['deadline']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<int> get bondStepSeenAt =>
+      columnsByName['bond_step_seen_at']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<int> get bondStepDeadline =>
+      columnsByName['bond_step_deadline']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<int> get breached =>
+      columnsByName['breached']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<int> get historyUnknown =>
+      columnsByName['history_unknown']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<int> get take =>
+      columnsByName['take']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<int> get takeDeadline =>
+      columnsByName['take_deadline']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<String> get takerHashId =>
+      columnsByName['taker_hash_id']! as i1.GeneratedColumn<String>;
+  i1.GeneratedColumn<double> get takenAmount =>
+      columnsByName['taken_amount']! as i1.GeneratedColumn<double>;
+  i1.GeneratedColumn<String> get earlierEscrows =>
+      columnsByName['earlier_escrows']! as i1.GeneratedColumn<String>;
+  i1.GeneratedColumn<int> get seenLate =>
+      columnsByName['seen_late']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<int> get termsChangedAt =>
+      columnsByName['terms_changed_at']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<double> get termsChangedPremiumLow =>
+      columnsByName['terms_changed_premium_low']! as i1.GeneratedColumn<double>;
+  i1.GeneratedColumn<double> get termsChangedPremiumHigh =>
+      columnsByName['terms_changed_premium_high']!
+          as i1.GeneratedColumn<double>;
+  i1.GeneratedColumn<int> get bondNeverLocked =>
+      columnsByName['bond_never_locked']! as i1.GeneratedColumn<int>;
+}
+
+i1.GeneratedColumn<int> _column_89(
+  String aliasedName,
+) => i1.GeneratedColumn<int>(
+  'bond_never_locked',
+  aliasedName,
+  true,
+  type: i1.DriftSqlType.int,
+  $customConstraints:
+      'NULL CHECK (bond_never_locked IS NULL OR(typeof(bond_never_locked) = \'integer\' AND bond_never_locked IN (0, 1) AND position IN (\'publicAgain\', \'notAvailable\')))',
+);
 i0.MigrationStepWithVersion migrationSteps({
   required Future<void> Function(i1.Migrator m, Schema2 schema) from1To2,
   required Future<void> Function(i1.Migrator m, Schema3 schema) from2To3,
