@@ -18,7 +18,11 @@ final class ImportGarageKeyUsecase {
   /// Told the network of each key stored (`WordsNoteBindings.keysChanged`, #81): the links of the note of the words already kept act for the key at once, with no relay read, since after a reinstall the key is imported after the note was read; `null` where nothing reads the note.
   final void Function(RobosatsNetwork network)? _imported;
 
-  const ImportGarageKeyUsecase(this._repository, this._bindings, {this._imported});
+  const ImportGarageKeyUsecase(
+    this._repository,
+    this._bindings, {
+    this._imported,
+  });
 
   /// Parses [text], the `robo1…` form of the key, records it as imported, then stores it.
   ///

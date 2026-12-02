@@ -1879,7 +1879,10 @@ class RobotCoordinatorCubit {
       isEmpty,
     );
     expect(
-      _namesBindingsOutsidePinned('DELETE FROM robot_bindings WHERE $naming', pinned),
+      _namesBindingsOutsidePinned(
+        'DELETE FROM robot_bindings WHERE $naming',
+        pinned,
+      ),
       isTrue,
     );
     expect(

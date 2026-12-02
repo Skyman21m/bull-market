@@ -370,13 +370,12 @@ void main() {
       }
 
       // The external key: the public example « abandon ×11 about », key 0 of testnet, pasted into the mainnet slot after the reinstall (never a wallet's).
-      final externalKey = NetworkGarageKey(
-        _net,
-        switch (GarageKey.parse(abandonTestnet0)) {
-          Ok(:final value) => value,
-          Err(:final failure) => throw StateError('$failure'),
-        },
-      );
+      final externalKey = NetworkGarageKey(_net, switch (GarageKey.parse(
+        abandonTestnet0,
+      )) {
+        Ok(:final value) => value,
+        Err(:final failure) => throw StateError('$failure'),
+      });
       final externalFingerprint = switch (externalKey.fingerprint) {
         Ok(:final value) => value,
         Err(:final failure) => throw StateError('$failure'),
@@ -534,7 +533,9 @@ void main() {
           .evaluate()
           .isNotEmpty;
       final active = find.text('Active order #4242').evaluate().isNotEmpty;
-      debugPrint('notemotsb2 panel after the note: elsewhere $elsewhere, active $active');
+      debugPrint(
+        'notemotsb2 panel after the note: elsewhere $elsewhere, active $active',
+      );
       expect(elsewhere || active, isTrue);
       expect(find.text('Building your robot!'), findsNothing);
 

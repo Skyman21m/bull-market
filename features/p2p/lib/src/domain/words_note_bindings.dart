@@ -310,9 +310,7 @@ final class WordsNoteBindings {
     final reports = _torReports;
     if (reports == null) return true;
     try {
-      return await reports().any(
-        (report) => report.state == P2pTorState.ready,
-      );
+      return await reports().any((report) => report.state == P2pTorState.ready);
     } on Exception {
       return false;
     }

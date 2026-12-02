@@ -3,27 +3,14 @@ import 'dart:math';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
-import 'package:p2p/src/data/garage_key_book_repository_impl.dart';
 import 'package:p2p/src/data/p2p_database.dart';
-import 'package:p2p/src/data/robot_binding_repository_impl.dart';
-import 'package:p2p/src/data/trade_record_repository_impl.dart';
-import 'package:p2p/src/data/words_note_repository_impl.dart';
 import 'package:p2p/src/domain/garage_key_fingerprint.dart';
 import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/p2p_failure.dart';
 import 'package:p2p/src/domain/p2p_tor_state.dart';
 import 'package:p2p/src/domain/repositories/words_note_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
-import 'package:p2p/src/domain/robot_request_limiter.dart';
-import 'package:p2p/src/domain/trade_record.dart';
-import 'package:p2p/src/domain/usecases/close_robot_sessions_usecase.dart';
-import 'package:p2p/src/domain/usecases/fetch_robot_usecase.dart';
 import 'package:p2p/src/domain/usecases/put_robot_on_coordinator_usecase.dart';
-import 'package:p2p/src/domain/usecases/read_robot_on_coordinator_usecase.dart';
-import 'package:p2p/src/domain/usecases/read_robot_standing_usecase.dart';
-import 'package:p2p/src/domain/usecases/release_robot_usecase.dart';
-import 'package:p2p/src/domain/words_note_bindings.dart';
-import 'package:p2p/src/domain/words_note_key_source.dart';
 import 'package:p2p/src/domain/words_note_links.dart';
 import 'package:p2p/src/domain/words_note_sync.dart';
 import 'package:primitives/primitives.dart';
@@ -185,15 +172,17 @@ void main() {
       );
 
   /// A note of [links] at the coordinators of [tags], as the first installation wrote it.
-  String noteOfLinks(List<WordsNoteLink> links, List<WordsNoteCoordinator> tags) =>
-      eventOf(
-        WordsNote.compose(
-          keysOfWords(),
-          WordsNoteContent(index: 0, coordinators: tags, links: links),
-          now: now.subtract(const Duration(days: 1)),
-          random: Random(links.length),
-        ),
-      );
+  String noteOfLinks(
+    List<WordsNoteLink> links,
+    List<WordsNoteCoordinator> tags,
+  ) => eventOf(
+    WordsNote.compose(
+      keysOfWords(),
+      WordsNoteContent(index: 0, coordinators: tags, links: links),
+      now: now.subtract(const Duration(days: 1)),
+      random: Random(links.length),
+    ),
+  );
 
   WordsNoteLinkRead linkRead(
     String key,
@@ -571,7 +560,9 @@ void main() {
       '« Select Host » while the note is read waits for it, and sends nothing to the coordinator chosen when the note places the robot elsewhere (P6)',
       () async {
         final note = Completer<void>();
-        final phone = await device(noteRead: (_) => note.future).withInternalKey();
+        final phone = await device(
+          noteRead: (_) => note.future,
+        ).withInternalKey();
         // The user's put of robot 0 at lake, while the note is still being read.
         final put = phone.put.execute(robotAt(0), coordinator('lake'));
         await pumpEventQueue();
@@ -705,12 +696,14 @@ void main() {
       () async {
         final phone = await device().withInternalKey();
         final relaysOfNet = nostrRelaysOfNetwork(Federation.robosats, network);
-        final early = noteOfLinks([
-          WordsNoteLink.internal(0, 1, tag('lake')),
-        ], [tag('lake')]);
-        final late = noteOfLinks([
-          WordsNoteLink.internal(0, 0, tag('temple'), open: true),
-        ], [tag('temple')]);
+        final early = noteOfLinks(
+          [WordsNoteLink.internal(0, 1, tag('lake'))],
+          [tag('lake')],
+        );
+        final late = noteOfLinks(
+          [WordsNoteLink.internal(0, 0, tag('temple'), open: true)],
+          [tag('temple')],
+        );
         final fifth = Completer<void>();
         final last = Completer<void>();
         for (final (i, relay) in relaysOfNet.indexed) {
@@ -780,16 +773,18 @@ void main() {
       () async {
         final tor = StreamController<P2pTorReport>.broadcast();
         addTearDown(tor.close);
-        final phone = await device(torReports: () => tor.stream).withInternalKey();
+        final phone = await device(
+          torReports: () => tor.stream,
+        ).withInternalKey();
         keptBy(robotAt(2), 'temple', {'active_order_id': 88});
         await phone.recordLinks([linkRead('0', 2, tag('temple'), open: true)]);
         await phone.bindings.linksRead(network);
         expect(await phone.bindingRows(), [(2, 'temple', 'acknowledged')]);
         await pumpEventQueue();
-        tor.add(const P2pTorReport(P2pTorState.connecting));
+        tor.add(P2pTorReport(P2pTorState.connecting));
         await pumpEventQueue();
         expect(received(), isEmpty);
-        tor.add(const P2pTorReport(P2pTorState.ready));
+        tor.add(P2pTorReport(P2pTorState.ready));
         await phone.bindings.backgroundReads();
         expect(received(), {
           'temple': ['i2'],
@@ -828,13 +823,13 @@ void main() {
     );
   });
 }
+
 /// The robots the note [event] links.
 Set<int> _robotsOf(String event, WordsNoteKeys keys) =>
     switch (WordsNote.read(keys, event)) {
       Ok(:final value) => {for (final link in value.links) link.robot},
       Err(:final failure) => throw StateError('$failure'),
     };
-
 
 /// Throws at the second of the two writes of a binding bound again from a link (the mark of its links, and the binding), whichever comes second, once: a crash between them.
 final class _CrashBetweenRestoreWrites extends QueryInterceptor {

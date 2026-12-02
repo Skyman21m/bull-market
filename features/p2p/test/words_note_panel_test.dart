@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -44,12 +43,11 @@ void main() {
   };
   final internalKey = NetworkGarageKey(network, keyOf(1));
   final externalKey = NetworkGarageKey(network, keyOf(0x41));
-  NetworkRobot robotAt(int index) => switch (internalKey.firstUsableRobot(
-    index,
-  )) {
-    Ok(:final value) when value.accountIndex == index => value,
-    _ => throw StateError('no robot $index'),
-  };
+  NetworkRobot robotAt(int index) =>
+      switch (internalKey.firstUsableRobot(index)) {
+        Ok(:final value) when value.accountIndex == index => value,
+        _ => throw StateError('no robot $index'),
+      };
   Coordinator coordinator(String alias) =>
       Federation.robosats.byAlias(alias) ?? (throw StateError(alias));
   CoordinatorIdentity identityOf(String alias) =>
@@ -125,7 +123,10 @@ void main() {
         if (links.isNotEmpty) await phone.recordLinks(links);
       });
 
-  Future<RobotCoordinatorCubit> showPanel(WidgetTester tester, int index) async {
+  Future<RobotCoordinatorCubit> showPanel(
+    WidgetTester tester,
+    int index,
+  ) async {
     tester.view
       ..physicalSize = const Size(390 * 3, 844 * 3)
       ..devicePixelRatio = 3;
@@ -181,9 +182,8 @@ void main() {
     return cubit;
   }
 
-  P2pLocalizations l10n(WidgetTester tester) => P2pLocalizations.of(
-    tester.element(find.byType(RobotCoordinatorPanel)),
-  );
+  P2pLocalizations l10n(WidgetTester tester) =>
+      P2pLocalizations.of(tester.element(find.byType(RobotCoordinatorPanel)));
 
   testWidgets(
     'bound again from a note and read at its coordinator: its active order',
@@ -193,7 +193,10 @@ void main() {
       ]);
       await real(tester, () => phone.bindings.linksRead(network));
       await showPanel(tester, 2);
-      expect(find.text(l10n(tester).p2pRobotActiveOrder('4242')), findsOneWidget);
+      expect(
+        find.text(l10n(tester).p2pRobotActiveOrder('4242')),
+        findsOneWidget,
+      );
       expect(find.text('Temple of Sats'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -218,10 +221,7 @@ void main() {
         await book(tester, links());
         await real(tester, () => phone.bindings.linksRead(network));
         await showPanel(tester, 1);
-        expect(
-          find.text(l10n(tester).p2pRobotBoundElsewhere),
-          findsOneWidget,
-        );
+        expect(find.text(l10n(tester).p2pRobotBoundElsewhere), findsOneWidget);
         expect(find.text(l10n(tester).p2pRobotNoCoordinator), findsNothing);
         expect(find.text(l10n(tester).p2pRobotSelectHost), findsNothing);
         expect(coordinators.requests, isEmpty);
@@ -253,7 +253,9 @@ void main() {
       await showPanel(tester, 4);
       expect(
         find.text(
-          l10n(tester).p2pRobotCoordinatorChanged(coordinator('lake').longAlias),
+          l10n(
+            tester,
+          ).p2pRobotCoordinatorChanged(coordinator('lake').longAlias),
         ),
         findsOneWidget,
       );
@@ -304,7 +306,10 @@ void main() {
       });
       await settle(tester);
       expect(find.text(l10n(tester).p2pRobotNoCoordinator), findsNothing);
-      expect(find.text(l10n(tester).p2pRobotActiveOrder('4242')), findsOneWidget);
+      expect(
+        find.text(l10n(tester).p2pRobotActiveOrder('4242')),
+        findsOneWidget,
+      );
       expect(find.text('Temple of Sats'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     },
