@@ -411,6 +411,14 @@ void main() {
               expect(expected, isNull, reason: name);
           }
         }
+        // A clock moved back: the end read before the last read of the pre-take says nothing of the time between them (security review of #344, R2).
+        final backwards = next(
+          bond,
+          await answer(orderJson(1)),
+          now: tradeNow.subtract(const Duration(minutes: 1)),
+        );
+        expect((backwards as PreTakeEnded).bondMayHaveBeenLost, isTrue);
+        expect(backwards.trail.bondNeverLocked, isFalse);
         // An end is never left, so what it said stays: a later read leaves the trail as it is.
         final ended = cases.first.$2;
         final reread = next(

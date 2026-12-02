@@ -395,9 +395,11 @@ final class GarageKeyRepositoryImpl implements GarageKeyRepository {
     return Ok(highest);
   }
 
-  /// Runs [run] once every activation asked before it on [network] has ended (#340), and gives what it gives; the activation asked after it waits for its end, even an error's.
+  /// Runs [run] once every activation asked before it on [network] has ended (#340), or once [activationTurnWait] has passed waiting for the last one (security review of #344, C2: one that never ends holds none of the next ones back for good), and gives what it gives; the activation asked after it waits for its end, even an error's.
   Future<T> _inTurn<T>(RobosatsNetwork network, Future<T> Function() run) {
-    final turn = (_turns[network] ?? Future<void>.value()).then((_) => run());
+    final turn = (_turns[network] ?? Future<void>.value())
+        .timeout(activationTurnWait, onTimeout: () {})
+        .then((_) => run());
     _turns[network] = turn.then<void>((_) {}, onError: (_) {});
     return turn;
   }

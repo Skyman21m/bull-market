@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:p2p/src/data/p2p_database.dart';
 import 'package:p2p/src/data/robot_binding_repository_impl.dart';
+import 'package:p2p/src/data/trade_payment_repository_impl.dart';
 import 'package:p2p/src/data/trade_record_repository_impl.dart';
 import 'package:p2p/src/data/trade_trail_repository_impl.dart';
 import 'package:p2p/src/domain/garage_key_fingerprint.dart';
@@ -12,6 +13,7 @@ import 'package:p2p/src/domain/p2p_failure.dart';
 import 'package:p2p/src/domain/repositories/trade_trail_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/trade/trade_edges.dart' show TradePosition;
+import 'package:p2p/src/domain/trade/trade_status.dart' show InvoiceStep;
 import 'package:p2p/src/domain/trade/trade_storable.dart';
 import 'package:p2p/src/domain/trade_record.dart';
 import 'package:primitives/primitives.dart';
@@ -490,7 +492,7 @@ void main() {
         Future<ClosedTrade> closedAt(
           String position, {
           bool? bondNeverLocked,
-          Object? raw,
+          InvoiceStep? paidHere,
         }) async {
           final trade = await recorded(
             trailOf(
@@ -499,6 +501,19 @@ void main() {
               bondNeverLocked: bondNeverLocked,
             ),
           );
+          // A payment this device started, as « Pay with this wallet » records it before the wallet is asked.
+          if (paidHere case final step?) {
+            expect(
+              await TradePaymentRepositoryImpl(database).recordStart(
+                trade,
+                step,
+                paymentHash: hashB,
+                at: testNow,
+                sats: Sats.fromInt(3207),
+              ),
+              isA<Ok<bool, P2pFailure>>(),
+            );
+          }
           final confirmed = switch (await trades.confirmTake(trade)) {
             Ok(:final value) => value,
             Err(:final failure) => fail('$failure'),
@@ -511,29 +526,68 @@ void main() {
           return read;
         }
 
-        for (final (name, position, said, expected) in [
+        for (final (name, position, said, expected, paidHere) in <(
+          String,
+          String,
+          bool?,
+          bool?,
+          InvoiceStep?,
+        )>[
           (
             'public again, the bond may have locked',
             'publicAgain',
             false,
             false,
+            null,
           ),
-          ('out of reach, the bond never locked', 'notAvailable', true, true),
+          (
+            'out of reach, the bond never locked',
+            'notAvailable',
+            true,
+            true,
+            null,
+          ),
           (
             'out of reach, the bond may have locked',
             'notAvailable',
             false,
             false,
+            null,
           ),
-          ('public again before schema 12 kept it', 'publicAgain', null, null),
-          ('an end of the trade', 'succeeded', null, null),
+          (
+            'public again before schema 12 kept it',
+            'publicAgain',
+            null,
+            null,
+            null,
+          ),
+          ('an end of the trade', 'succeeded', null, null, null),
+          // A payment of the bond started here outweighs the trail (security review of #344, C1); one of another step does not.
+          (
+            'public again, the bond said never locked, its payment started here',
+            'publicAgain',
+            true,
+            null,
+            InvoiceStep.bond,
+          ),
+          (
+            'out of reach, the bond said never locked, an escrow paid here',
+            'notAvailable',
+            true,
+            true,
+            InvoiceStep.escrow,
+          ),
         ]) {
           await database.close();
           database = P2pDatabase.forTesting(NativeDatabase.memory());
           bindings = bindingsInMemory(database: database);
           trades = TradeRecordRepositoryImpl(database, clock: () => testNow);
           trails = TradeTrailRepositoryImpl(database);
-          final read = await closedAt(position, bondNeverLocked: said);
+          final read = await closedAt(
+            position,
+            bondNeverLocked: said,
+            paidHere: paidHere,
+          );
           expect(read.bondNeverLocked, expected, reason: name);
           expect(read.lastPosition?.name, position, reason: name);
         }

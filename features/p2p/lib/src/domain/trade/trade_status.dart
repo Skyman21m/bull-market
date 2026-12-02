@@ -818,7 +818,7 @@ sealed class TradeStatus {
   /// Whether this robot's bond may have locked and been lost by the read at [now], when the trade last stood at [trail]'s position.
   ///
   /// - At the take: no (the first answer is the take's own). After recovery: it cannot be said.
-  /// - At the pre-take: only if the pre-take was last seen an escrow duration ago or more (less [TradeTolerances.coordinatorLoops]): the bond can lock up to that read, and a locked bond is lost at the earliest when a step is left undone that long (`api/logics.py:404-421`, `:445-458`).
+  /// - At the pre-take: only if the pre-take was last seen an escrow duration ago or more (less [TradeTolerances.coordinatorLoops]): the bond can lock up to that read, and a locked bond is lost by the reference's timers at the earliest when a step is left undone that long (`api/logics.py:404-421`, `:445-458`); and whenever the read at [now] is earlier than that last read of the pre-take, a clock moved back, which makes the time between them say nothing (security review of #344, R2).
   /// - At 6, 7 or 8: yes, since the order may have gone back to the book with the bond settled (a cancel or a timeout) before what followed.
   /// - Later: no; the bond is locked until the end, and settled only by a lost dispute, which its own status says.
   static bool _bondMayHaveBeenLost(
@@ -831,7 +831,7 @@ sealed class TradeStatus {
         return trail.historyUnknown;
       case TradePosition.bondStep || TradePosition.preTakeUnavailable:
         final seen = trail.bondStepSeenAt;
-        if (seen == null) return true;
+        if (seen == null || now.isBefore(seen)) return true;
         final earliestLoss = seen
             .add(terms.escrowDuration)
             .subtract(TradeTolerances.coordinatorLoops);

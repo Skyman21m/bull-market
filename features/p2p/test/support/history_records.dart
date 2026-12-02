@@ -127,6 +127,7 @@ final class HistoryRecords {
     TradeRole role = TradeRole.seller,
     String position = 'succeeded',
     bool closed = true,
+    bool? bondNeverLocked,
   }) async {
     final make = _value(
       await trades.recordPendingMake(await _reserve(robot, alias), role: role),
@@ -160,7 +161,16 @@ final class HistoryRecords {
     );
     var record = _value(await trades.confirmMake(make, orderId: orderId));
     _value(
-      await trails.storeTrail(record, _trail(alias, orderId, role, position)),
+      await trails.storeTrail(
+        record,
+        _trail(
+          alias,
+          orderId,
+          role,
+          position,
+          bondNeverLocked: bondNeverLocked,
+        ),
+      ),
     );
     if (closed) record = _value(await trades.closeTrade(record));
     return record;

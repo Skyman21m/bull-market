@@ -11,12 +11,15 @@ import 'package:p2p/generated/l10n/p2p_localizations.dart';
 import 'package:p2p/p2p.dart';
 import 'package:p2p/src/domain/garage_key_fingerprint.dart';
 import 'package:p2p/src/domain/order_history.dart' show ClosedTrade;
+import 'package:p2p/src/domain/p2p_failure.dart';
 import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/repositories/robot_binding_repository.dart';
+import 'package:p2p/src/domain/repositories/trade_payment_repository.dart';
 import 'package:p2p/src/domain/repositories/trade_record_repository.dart';
 import 'package:p2p/src/domain/repositories/trade_trail_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/trade/trade_edges.dart' show TradePosition;
+import 'package:p2p/src/domain/trade/trade_status.dart' show InvoiceStep;
 import 'package:p2p/src/presentation/coordinator_text.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
@@ -96,6 +99,15 @@ enum _Ending {
 
   /// The bond paid and locked (6), then the order public again without this robot: a taker's cancel at 6, its bond settled.
   paidThenGivenUp,
+
+  /// The bond's payment started from the wallet (its row of `trade_payments` written, as « Pay with this wallet » writes it), then the order public again without this robot and without 6 ever shown: a coordinator that keeps a bond it says it never got, or a bond paid too late through the swap service (security review of #344, C1).
+  paidFromWalletNeverShown,
+
+  /// Another robot's bond locks first (error 1044 to this one), read within minutes once the pre-take is certainly gone: `TakenByAnother`, its bond never locked (functional review of #344, R-2).
+  takenByAnotherSoon,
+
+  /// The same, read an escrow duration after the pre-take was last seen.
+  takenByAnotherLate,
 }
 
 void main() {
@@ -104,7 +116,22 @@ void main() {
 
     group('a take left before the trade, in the history, $code', () {
       for (final ending in _Ending.values) {
-        final notPaid = ending == _Ending.bondNeverPaid;
+        final notPaid =
+            ending == _Ending.bondNeverPaid ||
+            ending == _Ending.takenByAnotherSoon;
+        final position = switch (ending) {
+          _Ending.takenByAnotherSoon ||
+          _Ending.takenByAnotherLate => TradePosition.notAvailable,
+          _ => TradePosition.publicAgain,
+        };
+        // What the trail says of the bond, as the history reads it: the payment this device started outweighs it.
+        final read = switch (ending) {
+          _Ending.bondNeverPaid || _Ending.takenByAnotherSoon => true,
+          _Ending.paidFromWalletNeverShown => null,
+          _Ending.readLate ||
+          _Ending.paidThenGivenUp ||
+          _Ending.takenByAnotherLate => false,
+        };
         testWidgets(
           switch (ending) {
             _Ending.bondNeverPaid =>
@@ -113,6 +140,12 @@ void main() {
               'its bond never paid, the order public again, read an escrow duration later: « End unknown »',
             _Ending.paidThenGivenUp =>
               'its bond paid, then given up at 6, the order public again: « End unknown »',
+            _Ending.paidFromWalletNeverShown =>
+              'its bond paid from the wallet, 6 never shown, the order public again: « End unknown »',
+            _Ending.takenByAnotherSoon =>
+              'taken by another robot, read within minutes: « Bond not paid »',
+            _Ending.takenByAnotherLate =>
+              'taken by another robot, read an escrow duration later: « End unknown »',
           },
           (tester) async {
             tester.view
@@ -273,13 +306,60 @@ void main() {
                 // The taker's cancel at 6, as the reference does it: its bond settled, the order back in the book.
                 temple.backToPublic();
                 await pass(30);
+              case _Ending.paidFromWalletNeverShown:
+                // The payment of the bond recorded as « Pay with this wallet » records it (`PayBondFromWalletUsecase`): its start, then the wallet's id.
+                final paid = await tester.runAsync(() async {
+                  final open = switch (await locator<TradeRecordRepository>()
+                      .watchActiveTrades(_net)
+                      .first) {
+                    Ok(:final value) => value.single,
+                    final other => fail('$other'),
+                  };
+                  final hash =
+                      temple.bondOf(robot)?.facts.paymentHash ??
+                      fail('no bond');
+                  final payments = locator<TradePaymentRepository>();
+                  return (
+                    await payments.recordStart(
+                      open,
+                      InvoiceStep.bond,
+                      paymentHash: hash,
+                      at: now(),
+                      sats: Sats.fromInt(3207),
+                    ),
+                    await payments.recordWalletPayment(
+                      open,
+                      InvoiceStep.bond,
+                      paymentHash: hash,
+                      walletPaymentId: 'test-payment',
+                    ),
+                  );
+                });
+                expect(paid?.$1, isA<Ok<bool, P2pFailure>>());
+                expect(paid?.$2, isA<Ok<bool, P2pFailure>>());
+                // The coordinator shows the order public again, this robot no participant, 6 never shown.
+                temple.backToPublic();
+                await pass(30);
+              case _Ending.takenByAnotherSoon:
+                // Error 1044 from then on: the end once the pre-take is certainly gone (its deadline and the coordinator's loops).
+                temple.takenByAnother();
+                await pass(300);
+              case _Ending.takenByAnotherLate:
+                final held = Completer<void>();
+                temple.hold = held.future;
+                await pass(10);
+                temple.takenByAnother();
+                advance(const Duration(hours: 3));
+                temple.hold = null;
+                held.complete();
+                await pass(30);
             }
             // The record closed, its trail at the end out of the order, saying what the status said of the bond.
             final ended = (await closed()).singleWhere(
               (trade) => trade.record.orderId == temple.orderId,
             );
-            expect(ended.lastPosition, TradePosition.publicAgain);
-            expect(ended.bondNeverLocked, notPaid);
+            expect(ended.lastPosition, position);
+            expect(ended.bondNeverLocked, read);
 
             // The Garage, its history unfolded.
             router.go(P2pFeature.path);

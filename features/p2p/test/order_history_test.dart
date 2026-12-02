@@ -421,6 +421,14 @@ void main() {
           position: 'notAvailable',
           bondNeverLocked: true,
         );
+        // An order made here whose trail says it, which no path of this code writes (a damaged file): never the word (functional review of #344, R-4).
+        now = now.add(const Duration(hours: 1));
+        final made = await records.made(
+          robot(5),
+          orderId: 205,
+          position: 'notAvailable',
+          bondNeverLocked: true,
+        );
         expect(await closed(), [
           ClosedTrade(
             notPaid,
@@ -438,6 +446,7 @@ void main() {
             TradePosition.notAvailable,
             bondNeverLocked: true,
           ),
+          ClosedTrade(made, TradePosition.notAvailable),
         ]);
         final history = switch (await ListOrderHistoryUsecase(
           trades,
@@ -448,6 +457,7 @@ void main() {
         expect(
           [for (final order in history) (order.record.orderId, order.end)],
           [
+            (205, OrderEnd.unknown),
             (204, OrderEnd.bondNotPaid),
             (203, OrderEnd.unknown),
             (202, OrderEnd.unknown),

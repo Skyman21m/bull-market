@@ -2632,6 +2632,8 @@ final class _StringsOutside extends RecursiveAstVisitor<void> {
   }
 
   /// Adjacent strings as the one string they make, when it has no interpolation: `'robot_' 'bindings'` names the bindings though no part does (follow-up of the security review of #342).
+  ///
+  /// A fence of the source's text, literal and adjacent strings, not an analysis of what flows where: an empty interpolation (`'robot_${''}bindings'`), `+` and `.join()` still pass it, a limit known and kept (security review of #344, R5).
   @override
   void visitAdjacentStrings(AdjacentStrings node) {
     if (node.stringValue case final text?) _found.add(text);
