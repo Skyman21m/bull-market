@@ -257,10 +257,11 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
             emit(RobotCoordinatorChanged(alias, null, inProgress: open));
           case RobotLinkOnOtherNetwork(:final network):
             emit(RobotOnOtherNetwork(network));
-          case RobotLinksInConflict(:final named) when named.length > 1:
+          case RobotLinksInConflict(:final coordinators)
+              when coordinators.length > 1:
             emit(
               RobotNamedAtSeveral([
-                for (final each in named)
+                for (final each in coordinators)
                   RobotNamedCoordinator(each.alias, each.verified),
               ]),
             );

@@ -398,7 +398,10 @@ void main() {
         ]);
         await real(tester, () => phone.bindings.linksRead(network));
         await showPanel(tester, 1);
-        expect(find.text(l10n(tester).p2pRobotCoordinatorsTitle), findsOneWidget);
+        expect(
+          find.text(l10n(tester).p2pRobotCoordinatorsTitle),
+          findsOneWidget,
+        );
         expect(find.text('Temple of Sats'), findsNothing);
         expect(find.text('temple'), findsOneWidget);
         expect(find.text(coordinator('lake').longAlias), findsOneWidget);
@@ -443,7 +446,11 @@ void main() {
                 tag,
                 at: now,
               ),
-              isA<Ok<bool, P2pFailure>>().having((ok) => ok.value, 'written', isTrue),
+              isA<Ok<bool, P2pFailure>>().having(
+                (ok) => ok.value,
+                'written',
+                isTrue,
+              ),
             );
             if (seenClosed) {
               await phone.notes.recordSeenClosed(robotAt(4).slot, tag, at: now);
@@ -477,9 +484,7 @@ void main() {
         await book(tester, const []);
         await real(tester, () async {
           await phone.reserve(robotAt(4), otherLake);
-          await phone.recordLinks([
-            linkRead(4, tagOf(otherLake), open: true),
-          ]);
+          await phone.recordLinks([linkRead(4, tagOf(otherLake), open: true)]);
         });
         await showPanel(tester, 4);
         expectSingularTitle(tester);

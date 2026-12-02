@@ -241,8 +241,11 @@ void main() {
         expect(received(), isEmpty);
         expect(
           await phone.noteLinksOf(robotAt(1)),
-          // The aliases of the conflict, in the order of their handles (temple's starts with 6, lake's with e), for the panel (#345).
-          const RobotLinksInConflict(['temple', 'lake']),
+          // The coordinators of the conflict, in the order of their handles (temple's starts with 6, lake's with e), each the very identity of the list, for the panel (#345).
+          RobotLinksInConflict([
+            RobotNamedIdentity('temple', coordinator('temple')),
+            RobotNamedIdentity('lake', coordinator('lake')),
+          ]),
         );
         expect(
           await phone.noteLinksOf(robotAt(2)),

@@ -414,7 +414,8 @@ void main() {
             expect(
               reading.isNotEmpty || coordinator.isNotEmpty,
               isTrue,
-              reason: 'frame $frames: neither the reading line nor the coordinator',
+              reason:
+                  'frame $frames: neither the reading line nor the coordinator',
             );
             for (final other in [
               l10n.p2pRobotBoundElsewhere,
@@ -525,7 +526,6 @@ void main() {
         },
       );
     });
-
 
     group('a robot the note places at two coordinators, in $lang', () {
       testWidgets(
@@ -706,8 +706,8 @@ void main() {
             await scene.pumpFor(const Duration(seconds: 3));
             expect(find.text(l10n.p2pRobotUnknownTitle), findsOneWidget);
             expect(find.text(l10n.p2pRobotUnknownLine), findsOneWidget);
-          expect(scene.tone, AmountRowTone.warning);
-          scene.expectSingularTitle();
+            expect(scene.tone, AmountRowTone.warning);
+            scene.expectSingularTitle();
             expect(find.text('Temple of Sats'), findsWidgets);
             expect(find.text(l10n.p2pCommonRetry), findsNothing);
             expect(
@@ -736,9 +736,12 @@ void main() {
             final l10n = scene.l10n;
             await scene.pumpFor(const Duration(seconds: 3));
             expect(find.text(l10n.p2pRobotUnknownTitle), findsOneWidget);
-            expect(find.text(l10n.p2pRobotUnknownInProgressLine), findsOneWidget);
-          expect(scene.tone, AmountRowTone.alert);
-          scene.expectSingularTitle();
+            expect(
+              find.text(l10n.p2pRobotUnknownInProgressLine),
+              findsOneWidget,
+            );
+            expect(scene.tone, AmountRowTone.alert);
+            scene.expectSingularTitle();
             expect(
               find.text(l10n.p2pRobotHostDetails('Temple of Sats')),
               findsNothing,
@@ -752,11 +755,11 @@ void main() {
             final retry = find.text(l10n.p2pCommonRetry);
             await tester.ensureVisible(retry);
             await tester.tap(retry);
-          // While it reads: « Looking for orders! », never « Building your robot! ».
-          await tester.pump();
-          expect(find.text(l10n.p2pRobotLookingForOrders), findsOneWidget);
-          expect(find.text(l10n.p2pGarageBuildingRobot), findsNothing);
-          await scene.pumpFor(const Duration(seconds: 2));
+            // While it reads: « Looking for orders! », never « Building your robot! ».
+            await tester.pump();
+            expect(find.text(l10n.p2pRobotLookingForOrders), findsOneWidget);
+            expect(find.text(l10n.p2pGarageBuildingRobot), findsNothing);
+            await scene.pumpFor(const Duration(seconds: 2));
             expect(scene.received(), {'temple': 2});
             expect(find.text(l10n.p2pRobotUnknownTitle), findsOneWidget);
             expect(find.text(l10n.p2pGarageBuildingRobot), findsNothing);

@@ -296,26 +296,26 @@ final class RobotWithoutLink extends RobotNoteLinks {
 /// The links of an unbound robot name it with two handles: no binding, and no read of the app's own accord.
 final class RobotLinksInConflict extends RobotNoteLinks {
   /// The coordinators the links' identity tags name, once per alias, in the order of their handles (#345: the panel names them, from the note alone); a handle without a valid tag names none.
-  final List<RobotNamedIdentity> named;
+  final List<RobotNamedIdentity> coordinators;
 
-  const RobotLinksInConflict(this.named);
+  const RobotLinksInConflict(this.coordinators);
 
-  /// The aliases of [named], in their order.
-  List<String> get aliases => [for (final each in named) each.alias];
+  /// The aliases of [coordinators], in their order.
+  List<String> get aliases => [for (final each in coordinators) each.alias];
 
   @override
   bool operator ==(Object other) {
-    if (other is! RobotLinksInConflict || other.named.length != named.length) {
+    if (other is! RobotLinksInConflict || other.coordinators.length != coordinators.length) {
       return false;
     }
-    for (var i = 0; i < named.length; i++) {
-      if (other.named[i] != named[i]) return false;
+    for (var i = 0; i < coordinators.length; i++) {
+      if (other.coordinators[i] != coordinators[i]) return false;
     }
     return true;
   }
 
   @override
-  int get hashCode => Object.hashAll(named);
+  int get hashCode => Object.hashAll(coordinators);
 }
 
 /// A coordinator a tag of the note of the words names, for a robot in conflict (#345): the alias the tag gives, and the coordinator of the embedded list only when the list gives that alias, on the robot's network, the very identity of the tag, compared by its full SHA-256 (security review of PR 350, R2); an alias the list does not have, or whose identity there is another one (changed, or written wrong), has none, and is shown as the note gives it.
