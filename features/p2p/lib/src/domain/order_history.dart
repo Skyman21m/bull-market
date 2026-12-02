@@ -18,13 +18,20 @@ enum OrderEnd {
   /// 17 or 18: the order ended by a dispute's resolution, whoever won it; a dispute the coordinator ends by giving everything back is [cancelled], one it settles as a trade [traded].
   dispute,
 
-  /// Not known: this robot dropped out of the order (public again without it, or no longer shown to it), or the records do not say (no trail, a trail this code does not read back, a position that is no end).
+  /// A take whose bond this device knows never locked (#273, decided on 2026-12-02): this robot left the order at the pre-take (public again without it, or no longer shown to it), the end read less than the order's escrow duration after the last read of the pre-take, so nothing was taken from the user. Said only from what the stored trail recorded at that end ([ClosedTrade.bondNeverLocked]), never guessed.
+  bondNotPaid,
+
+  /// Not known: this robot dropped out of the order (public again without it, or no longer shown to it) without its trail recording that its bond never locked, or the records do not say (no trail, a trail this code does not read back, a position that is no end).
   unknown;
 
-  /// The end the last position of a finished order's stored trail says, [lastPosition] being `null` when no trail is stored or the one stored is not read back as that order's.
+  /// The end the last position of a finished order's stored trail says, [lastPosition] being `null` when no trail is stored or the one stored is not read back as that order's, and [bondNeverLocked] what that trail recorded of the bond at a taker's end out of the order.
   ///
-  /// Only the five ends that say how the order ended are given a word that affirms it; `publicAgain` and `notAvailable`, where only this robot's own part is known to have ended, are [unknown], as every position that is no end.
-  static OrderEnd of(TradePosition? lastPosition) => switch (lastPosition) {
+  /// Only the five ends that say how the order ended are given a word that affirms it, and [bondNotPaid] when the trail at `publicAgain` or `notAvailable` recorded that the bond never locked (`true`); every other `publicAgain` and `notAvailable`, where only this robot's own part is known to have ended and its bond may have been lost (`false`) or the trail does not say (`null`, an end reached before schema 12 kept it), is [unknown], as every position that is no end.
+  static OrderEnd of(TradePosition? lastPosition, {bool? bondNeverLocked}) =>
+      switch (lastPosition) {
+    TradePosition.publicAgain || TradePosition.notAvailable
+        when bondNeverLocked == true =>
+      bondNotPaid,
     TradePosition.succeeded => traded,
     TradePosition.expired => expired,
     TradePosition.cancelled => cancelled,
@@ -51,10 +58,10 @@ enum OrderEnd {
 
   /// Whether the robot of a finished order whose stored trail stops at [lastPosition] has served, so that the Garage moves away from it (#251, design note `docs/design/phase-3-fresh-robot.md` § 3): as the reference's `Slot.isReusable` reads it (`models/Slot.model.ts:293-309`, commit babf62e), a trade, a dispute, a cancellation or an end not known serves, an expiry does not.
   ///
-  /// The one distinction [of] does not make: `publicAgain` and `notAvailable`, a take that never started (a pre-take that ran out, was cancelled, or lost to another taker), have not served, as the reference leaves no last order on a pre-taker (`api/logics.py:1205-1219`, `:1326`); every other [unknown] has. Nothing the history shows depends on it.
+  /// The one distinction [of] does not make: `publicAgain` and `notAvailable`, a take that never started (a pre-take that ran out, was cancelled, or lost to another taker), have not served, as the reference leaves no last order on a pre-taker (`api/logics.py:1205-1219`, `:1326`); every other [unknown] has. Nothing the history shows depends on it, and it does not depend on what the trail recorded of the bond (#273): [of] is asked without it, so never [bondNotPaid].
   static bool served(TradePosition? lastPosition) => switch (of(lastPosition)) {
     traded || cancelled || dispute => true,
-    expired => false,
+    expired || bondNotPaid => false,
     unknown =>
       lastPosition != TradePosition.publicAgain &&
           lastPosition != TradePosition.notAvailable,
@@ -69,16 +76,20 @@ final class ClosedTrade {
   /// The position of the stored trail, or `null` when none is stored or the one stored is not read back as the trail of [record]'s order (another type than this code writes, a version or position it does not know, another order, coordinator, network or role).
   final TradePosition? lastPosition;
 
-  const ClosedTrade(this.record, this.lastPosition);
+  /// What that trail recorded of the bond at a taker's end out of the order (schema 12, #273): `true` when the bond never locked, `false` when it may have, `null` when the trail does not say (another position, no trail read back, or an end reached before schema 12 kept it).
+  final bool? bondNeverLocked;
+
+  const ClosedTrade(this.record, this.lastPosition, {this.bondNeverLocked});
 
   @override
   bool operator ==(Object other) =>
       other is ClosedTrade &&
       other.record == record &&
-      other.lastPosition == lastPosition;
+      other.lastPosition == lastPosition &&
+      other.bondNeverLocked == bondNeverLocked;
 
   @override
-  int get hashCode => Object.hash(record, lastPosition);
+  int get hashCode => Object.hash(record, lastPosition, bondNeverLocked);
 
   /// Its type only: never the order's number, its coordinator or its robot (design note § 6).
   @override
@@ -124,11 +135,16 @@ abstract final class OrderHistory {
     GarageKeyFingerprint? key,
   ]) {
     final orders = <FinishedOrder>[
-      for (final ClosedTrade(:record, :lastPosition) in closed)
+      for (final ClosedTrade(:record, :lastPosition, :bondNeverLocked)
+          in closed)
         if ((record.closedAt, record.confirmedAt) case (final endedAt?, _?)
             when (key == null || record.robot.keyFingerprint == key) &&
                 record.origin != TradeOrigin.recovered)
-          FinishedOrder._(record, OrderEnd.of(lastPosition), endedAt),
+          FinishedOrder._(
+            record,
+            OrderEnd.of(lastPosition, bondNeverLocked: bondNeverLocked),
+            endedAt,
+          ),
     ];
     orders.sort((a, b) {
       final byEnd = b.endedAt.compareTo(a.endedAt);

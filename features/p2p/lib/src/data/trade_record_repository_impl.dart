@@ -162,7 +162,7 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
       'SELECT * FROM trades WHERE network = ? AND order_id IS NOT NULL '
       'ORDER BY taken_at, key_fingerprint, robot_index';
 
-  /// Every closed record of one network that has an order id, with the columns of its trail that say which order it is of and where it stopped, named `trail_` then their column, absent when no trail is stored (#253).
+  /// Every closed record of one network that has an order id, with the columns of its trail that say which order it is of, where it stopped and, since #273, whether its bond never locked, named `trail_` then their column, absent when no trail is stored (#253).
   static const String _closedSql =
       'SELECT trades.*, trade_trails.key_fingerprint AS trail_key_fingerprint, '
       'trade_trails.version AS trail_version, '
@@ -170,7 +170,8 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
       'trade_trails.coordinator_alias AS trail_coordinator_alias, '
       'trade_trails.order_id AS trail_order_id, '
       'trade_trails.role AS trail_role, '
-      'trade_trails.position AS trail_position '
+      'trade_trails.position AS trail_position, '
+      'trade_trails.bond_never_locked AS trail_bond_never_locked '
       'FROM trades LEFT JOIN trade_trails '
       'ON trade_trails.key_fingerprint = trades.key_fingerprint '
       'AND trade_trails.robot_index = trades.robot_index '
@@ -628,8 +629,16 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
             for (final row in rows) {
               switch (_recordFrom(row.data, prefix: '')) {
                 case final record?:
+                  final position = _lastPositionFrom(row.data, record);
                   closed.add(
-                    ClosedTrade(record, _lastPositionFrom(row.data, record)),
+                    ClosedTrade(
+                      record,
+                      position,
+                      bondNeverLocked: _bondNeverLockedFrom(
+                        row.data,
+                        position,
+                      ),
+                    ),
                   );
                 case null:
                   sink.add(const Err(P2pStorageFailure()));
@@ -682,6 +691,16 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
     }
     return null;
   }
+
+  /// Whether the bond never locked, as the column `trail_bond_never_locked` of [data] says it (#273): only for a trail read back as the record's order ([position] not `null`) at a taker's end out of the order, and only for the 0 or 1 this code writes; `null` for anything else, which the history never reads as « Bond not paid ».
+  static bool? _bondNeverLockedFrom(
+    Map<String, Object?> data,
+    TradePosition? position,
+  ) => switch ((position, data['trail_bond_never_locked'])) {
+    (TradePosition.publicAgain || TradePosition.notAvailable, 1) => true,
+    (TradePosition.publicAgain || TradePosition.notAvailable, 0) => false,
+    _ => null,
+  };
 
   /// The records [sql] selects on [network], each read back as [_recordFrom] reads it: a new list after each write of the records.
   Stream<Result<List<TradeRecord>, P2pFailure>> _watchRecords(
