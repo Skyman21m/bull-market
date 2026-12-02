@@ -311,6 +311,65 @@ final class GarageKeyRepositoryImpl implements GarageKeyRepository {
   }
 
   @override
+  Future<Result<int, P2pFailure>> activateUpTo(
+    RobosatsNetwork network,
+    int index,
+  ) async {
+    if (index < 0 || index > 0x7fffffff) {
+      throw ArgumentError.value(index, 'index');
+    }
+    final List<ActivatedGarageKey> keys;
+    switch (await _activated(network)) {
+      case Ok(:final value):
+        keys = value;
+      case Err(:final failure):
+        return Err(failure);
+    }
+    var highest = keys.last.index;
+    if (index <= highest) return Ok(highest);
+    // The words must still give back the highest key recorded: a key after another wallet's is never activated.
+    if (await derived(network, highest) case Err(:final failure)) {
+      return Err(failure);
+    }
+    final bound = highest + maxKeysActivatedAtOnce;
+    final target = index < bound ? index : bound;
+    while (highest < target) {
+      final next = highest + 1;
+      final NetworkGarageKey key;
+      switch (await _derive(network, next)) {
+        case Ok(:final value):
+          key = value;
+        case Err(:final failure):
+          return Err(failure);
+      }
+      final GarageKeyFingerprint fingerprint;
+      switch (key.fingerprint) {
+        case Ok(:final value):
+          fingerprint = value;
+        case Err(:final failure):
+          return Err(failure);
+      }
+      switch (await _book.activate(network, next, fingerprint)) {
+        case Ok(value: true):
+          highest = next;
+        // Another call activated it, or a later one, first: what is recorded now decides.
+        case Ok(value: false):
+          switch (await _book.activatedKeys(network)) {
+            case Ok(value: [..., final last]) when last.index >= next:
+              highest = last.index;
+            case Ok():
+              return const Err(GarageKeyMissingFailure());
+            case Err(:final failure):
+              return Err(failure);
+          }
+        case Err(:final failure):
+          return Err(failure);
+      }
+    }
+    return Ok(highest);
+  }
+
+  @override
   Future<Result<void, P2pFailure>> select(
     RobosatsNetwork network,
     GarageKeySelection selection,

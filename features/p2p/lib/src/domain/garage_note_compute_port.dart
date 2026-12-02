@@ -4,7 +4,22 @@ import 'package:robosats/robosats.dart'
         AccountIndexOutOfRange,
         GarageRecoveryReading,
         NostrKeyPair,
-        OutgoingGarageRecoveryNote;
+        OutgoingGarageRecoveryNote,
+        OutgoingWordsNote,
+        WordsNote,
+        WordsNoteContent,
+        WordsNoteKeys,
+        WordsNoteNotAWrapOfW,
+        WordsNoteReading,
+        WordsNoteRefusal,
+        WordsNoteRumorNotANote,
+        WordsNoteRumorUndecryptable,
+        WordsNoteSealNotOfN,
+        WordsNoteSealSignature,
+        WordsNoteTooLong,
+        WordsNoteWrapRecipient,
+        WordsNoteWrapSignature,
+        WordsNoteWrapUndecryptable;
 
 import 'p2p_failure.dart';
 
@@ -36,4 +51,63 @@ abstract interface class GarageNoteComputePort {
     List<String> events, {
     required Duration limit,
   });
+
+  /// The notes of the words among [events], the events one relay answered, read with [keys] as `WordsNote.readAll` reads them, each refusal counted by the check that made it ([WordsNoteRelayReading.of]); one call per relay.
+  ///
+  /// The work is stopped when it takes longer than [limit], which gives a [RobotKeyComputeFailure], as does work that could not be started: nothing was read (#81, security review of #335, R1: a relay that answers events of W with a false signature costs their verification, about 15 ms each).
+  /// What crosses to the other isolate is the three keys of the note, for the time of the work.
+  Future<Result<WordsNoteRelayReading, RobotKeyComputeFailure>> readWordsNotes(
+    WordsNoteKeys keys,
+    List<String> events, {
+    required Duration limit,
+  });
+
+  /// The note of the words of [content] by [keys], written at [now], as `WordsNote.compose` builds it with a secure source of randomness; a [RobotKeyComputeFailure] when the work could not be started.
+  Future<Result<OutgoingWordsNote, RobotKeyComputeFailure>> composeWordsNote(
+    WordsNoteKeys keys,
+    WordsNoteContent content, {
+    required DateTime now,
+  });
+}
+
+/// What the events of one relay held of the note of the words: the valid notes, and how many events each check of the reader refused, by a fixed word per check (for the P2P log: counts only, never an event).
+final class WordsNoteRelayReading {
+  final List<WordsNoteReading> notes;
+
+  /// The refusals by the word of their check ([refusalWord]), only the checks that refused something.
+  final Map<String, int> refusals;
+
+  WordsNoteRelayReading(
+    Iterable<WordsNoteReading> notes,
+    Map<String, int> refusals,
+  ) : notes = List.unmodifiable(notes),
+      refusals = Map.unmodifiable(refusals);
+
+  /// The events of one relay read with [keys]: `WordsNote.readAll`, each refusal counted.
+  factory WordsNoteRelayReading.of(WordsNoteKeys keys, List<String> events) {
+    final refusals = <String, int>{};
+    final notes = WordsNote.readAll(
+      keys,
+      events,
+      onRefusal: (refusal) => refusals.update(
+        refusalWord(refusal),
+        (n) => n + 1,
+        ifAbsent: () => 1,
+      ),
+    );
+    return WordsNoteRelayReading(notes, refusals);
+  }
+
+  /// The fixed word of the check that made [refusal], for a log line.
+  static String refusalWord(WordsNoteRefusal refusal) => switch (refusal) {
+    WordsNoteTooLong() => 'tooLong',
+    WordsNoteNotAWrapOfW() => 'notAWrapOfW',
+    WordsNoteWrapSignature() => 'wrapSignature',
+    WordsNoteWrapRecipient() => 'wrapRecipient',
+    WordsNoteWrapUndecryptable() => 'wrapUndecryptable',
+    WordsNoteSealNotOfN() => 'sealNotOfN',
+    WordsNoteSealSignature() => 'sealSignature',
+    WordsNoteRumorUndecryptable() => 'rumorUndecryptable',
+    WordsNoteRumorNotANote() => 'rumorNotANote',
+  };
 }

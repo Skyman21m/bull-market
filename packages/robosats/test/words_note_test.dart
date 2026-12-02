@@ -1584,6 +1584,28 @@ void main() {
         );
       },
     );
+
+    test(
+      'readAll tells each refusal by its check when asked, a duplicate excepted, and reads the same',
+      () {
+        final refused = <WordsNoteRefusal>[];
+        final damaged = (jsonDecode(baseWrap) as Map<String, Object?>)
+          ..['sig'] = '0' * 128;
+        final readings = WordsNote.readAll(mainnet, [
+          baseWrap,
+          'not json',
+          baseWrap,
+          jsonEncode(damaged),
+          '$baseWrap${' ' * WordsNote.maxEventLength}',
+        ], onRefusal: refused.add);
+        expect([for (final reading in readings) reading.index], [2]);
+        expect(refused.map((refusal) => refusal.runtimeType), [
+          WordsNoteNotAWrapOfW,
+          WordsNoteWrapSignature,
+          WordsNoteTooLong,
+        ]);
+      },
+    );
   });
 
   group('tiers and window', () {

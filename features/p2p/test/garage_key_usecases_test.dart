@@ -107,6 +107,15 @@ final class _RecordingRepository implements GarageKeyRepository {
   }
 
   @override
+  Future<Result<int, P2pFailure>> activateUpTo(
+    RobosatsNetwork network,
+    int index,
+  ) async {
+    calls.add('activateUpTo ${network.name} $index');
+    return _answer(index);
+  }
+
+  @override
   Future<Result<void, P2pFailure>> select(
     RobosatsNetwork network,
     GarageKeySelection selection,
@@ -376,5 +385,24 @@ void main() {
         expect(repository.calls, [call, call]);
       });
     }
+
+    test(
+      '« New internal Garage Key » tells the note of the words of each key activated, never of a refusal (#81)',
+      () async {
+        final told = <RobosatsNetwork>[];
+        final newKey = NewGarageKeyUsecase(repository, activated: told.add);
+        expect(
+          await newKey.execute(RobosatsNetwork.mainnet, after: 2),
+          isA<Ok<int, P2pFailure>>(),
+        );
+        expect(told, [RobosatsNetwork.mainnet]);
+        repository.failure = const GarageKeyLockedFailure();
+        expect(
+          await newKey.execute(RobosatsNetwork.mainnet, after: 3),
+          isA<Err<int, P2pFailure>>(),
+        );
+        expect(told, [RobosatsNetwork.mainnet]);
+      },
+    );
   });
 }

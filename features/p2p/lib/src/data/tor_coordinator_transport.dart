@@ -66,6 +66,9 @@ const maxRelayReadBytes = 8 * 1024 * 1024;
 /// Tor sessions of their own that relay calls may hold at once ([TorCoordinatorTransport.readOnOwnSession], [TorCoordinatorTransport.publishOnOwnSession]), apart from [maxRobotSessions]: one per coordinator relay of the network with the most (six on mainnet), so that a note is read from, or written to, every relay at once. A call beyond waits for a place within its own deadline, the first come first served, and gives [NostrRelayBusy] or an empty read when none frees in time.
 const maxOwnRelaySessions = 6;
 
+/// Tor sessions of their own that the calls of the note of the words may hold at once ([TorCoordinatorTransport.wordsNoteLane], #81), apart from [maxOwnRelaySessions] and from [maxRobotSessions]: one per coordinator relay of the network with the most (six on mainnet), so that the note of the words never waits for a place the RoboSats recovery note holds, nor takes one from it (security review of the first half of step 5, C1: the RoboSats note's floor guards the robot of a new trade, and must reach its majority within the same 40 seconds). With both notes read at once, at most twelve such sessions are open together, each for one call of a few seconds.
+const maxWordsNoteRelaySessions = 6;
+
 /// Places for robot Tor sessions, all coordinators together: one per coordinator and robot, so a few robots on every coordinator of a network.
 ///
 /// A session holds a place from the moment it starts to open until it is closed, the sessions replaced after a connection failure included while a request still uses them.
@@ -164,13 +167,12 @@ final class TorCoordinatorTransport
   final bool Function(String host) _acceptsHost;
   final int _placesPerCoordinator;
   final Duration _readDeadline;
-  final int _ownPlaces;
 
-  /// The relay calls on a session of their own that hold a place, opening, open or closing: at most [_ownPlaces].
-  int _ownInUse = 0;
+  /// The places of the relay calls on a session of their own of the RoboSats recovery note ([publishOnOwnSession], [readOnOwnSession]).
+  final _RelayPlaces _ownPlaces;
 
-  /// The relay calls waiting for a place on a session of their own, the first come first served.
-  final List<Completer<bool>> _ownWaiting = [];
+  /// The places of the calls of the note of the words ([wordsNoteLane]), apart: neither ever waits for the other.
+  final _RelayPlaces _wordsPlaces;
 
   /// The sessions of their own of the relay calls running, with their clients: [closeSessions] closes them.
   final Set<_OwnSession> _ownSessions = {};
@@ -223,7 +225,7 @@ final class TorCoordinatorTransport
   /// [deadline] bounds a whole request, [attemptTimeout] the connection, the upload and every wait for data of one attempt, [closeTimeout] the close of one Tor session.
   /// [acceptsHost] decides which hosts may be reached, `.onion` hosts only by default, so that tests can reach a loopback server.
   /// [placesPerCoordinator] replaces [maxRobotSessionsPerCoordinator], so that the tests of [maxRobotSessions] can put every place on one loopback server.
-  /// [readDeadline] replaces [relayReadDeadline], [ownPlaces] replaces [maxOwnRelaySessions].
+  /// [readDeadline] replaces [relayReadDeadline], [ownPlaces] replaces [maxOwnRelaySessions], [wordsPlaces] replaces [maxWordsNoteRelaySessions].
   @visibleForTesting
   TorCoordinatorTransport.withSeams({
     required this._openSession,
@@ -237,9 +239,11 @@ final class TorCoordinatorTransport
     publicationTimer,
     Duration? readDeadline,
     int? ownPlaces,
+    int? wordsPlaces,
   }) : _publicationTimer = publicationTimer ?? Timer.new,
        _readDeadline = readDeadline ?? relayReadDeadline,
-       _ownPlaces = ownPlaces ?? maxOwnRelaySessions,
+       _ownPlaces = _RelayPlaces(ownPlaces ?? maxOwnRelaySessions),
+       _wordsPlaces = _RelayPlaces(wordsPlaces ?? maxWordsNoteRelaySessions),
        _deadline = deadline ?? coordinatorRequestDeadline,
        _attemptTimeout = attemptTimeout ?? torConnectDeadline,
        _closeTimeout = closeTimeout ?? torSessionCloseTimeout,
@@ -363,9 +367,19 @@ final class TorCoordinatorTransport
   Future<NostrRelayOutcome> publishOnOwnSession(
     Uri relay,
     NostrRelayPublication message,
+  ) => _publishOwn(relay, message, _ownPlaces);
+
+  /// The calls of the note of the words (#81): the same publication and read on sessions of their own, with places of their own ([maxWordsNoteRelaySessions]), so that they never delay the RoboSats recovery note's.
+  OwnSessionNostrRelayTransport get wordsNoteLane => _WordsNoteLane(this);
+
+  Future<NostrRelayOutcome> _publishOwn(
+    Uri relay,
+    NostrRelayPublication message,
+    _RelayPlaces places,
   ) => _ownSessionCall<NostrRelayOutcome>(
     relay,
     _deadline,
+    places: places,
     timedOut: const NostrRelayTimedOut(),
     failed: const NostrRelayFailed(),
     busy: const NostrRelayBusy(),
@@ -394,17 +408,29 @@ final class TorCoordinatorTransport
   /// Reads from [relay] the events of [filters] through a Tor session of its own, opened for this read and closed after it: see the class doc.
   ///
   /// The events received when the read stops short (its deadline, a bound, the relay closing) are given with the read marked incomplete.
+  ///
+  /// [maxEvents] lowers [maxRelayReadEvents] for this read, never raises it.
   @override
   Future<NostrRelayRead> readOnOwnSession(
     Uri relay,
+    List<NostrRelayFilter> filters, {
+    int? maxEvents,
+  }) => _readOwn(relay, filters, maxEvents, _ownPlaces);
+
+  Future<NostrRelayRead> _readOwn(
+    Uri relay,
     List<NostrRelayFilter> filters,
+    int? maxEvents,
+    _RelayPlaces places,
   ) {
+    final events = min(maxEvents ?? maxRelayReadEvents, maxRelayReadEvents);
     if (filters.isEmpty) {
       return Future.value(const NostrRelayRead.none('noFilter'));
     }
     return _ownSessionCall<NostrRelayRead>(
       relay,
       _readDeadline,
+      places: places,
       // The read answers by itself when its deadline passes, with what it received: this answer is for a read that has not reached the relay by then.
       grace: _readGrace,
       timedOut: const NostrRelayRead.none('timedOut'),
@@ -422,7 +448,7 @@ final class TorCoordinatorTransport
           maxRelayReadBytes,
         )) {
           case _RelayUpgraded(:final socket):
-            return _readOn(socket, filters, deadline);
+            return _readOn(socket, filters, deadline, maxEvents: events);
           case _RelayNotUpgraded(attempt: _RelayAnswered(:final outcome)):
             return NostrRelayRead.none(outcome.label);
           case _RelayNotUpgraded(attempt: _RelayConnectFailed()):
@@ -441,6 +467,7 @@ final class TorCoordinatorTransport
   Future<T> _ownSessionCall<T>(
     Uri relay,
     Duration total, {
+    required _RelayPlaces places,
     Duration grace = Duration.zero,
     required T timedOut,
     required T failed,
@@ -458,6 +485,7 @@ final class TorCoordinatorTransport
     _runOwnSession<T>(
       relay,
       deadline,
+      places: places,
       timedOut: timedOut,
       failed: failed,
       busy: busy,
@@ -485,12 +513,13 @@ final class TorCoordinatorTransport
     });
   }
 
-  /// Takes a place among [maxOwnRelaySessions], opens a Tor session and its client for this call alone, runs [work] on that client, and closes them: the place is given back once the session is closed, or given up after [torSessionCloseTimeout].
+  /// Takes a place among [places], opens a Tor session and its client for this call alone, runs [work] on that client, and closes them: the place is given back once the session is closed, or given up after [torSessionCloseTimeout].
   ///
   /// The answer does not wait for the session to close.
   Future<T> _runOwnSession<T>(
     Uri relay,
     _Deadline deadline, {
+    required _RelayPlaces places,
     required T timedOut,
     required T failed,
     required T busy,
@@ -500,7 +529,7 @@ final class TorCoordinatorTransport
     // The relay of a coordinator, `getRelayUrl` of the reference: checked here as for [publish].
     if (!_isRelayUrl(relay)) return failed;
     final epoch = _epoch;
-    if (!await _takeOwnPlace(deadline)) {
+    if (!await places.take(deadline)) {
       return deadline.passed ? timedOut : busy;
     }
     TorSession? session;
@@ -536,7 +565,7 @@ final class TorCoordinatorTransport
       unawaited(
         closing.whenComplete(() {
           _ownSessions.remove(own);
-          _giveOwnPlaceBack();
+          places.giveBack();
         }),
       );
     }
@@ -551,32 +580,6 @@ final class TorCoordinatorTransport
       !relay.hasQuery &&
       !relay.hasFragment &&
       _acceptsHost(relay.host);
-
-  /// A place among [_ownPlaces] for a relay call, waited for at most until [deadline] passes: `false` when none freed in time.
-  Future<bool> _takeOwnPlace(_Deadline deadline) async {
-    if (_ownInUse < _ownPlaces && _ownWaiting.isEmpty) {
-      _ownInUse++;
-      return true;
-    }
-    final waiter = Completer<bool>();
-    _ownWaiting.add(waiter);
-    final timer = Timer(deadline.left, () {
-      if (_ownWaiting.remove(waiter)) waiter.complete(false);
-    });
-    final taken = await waiter.future;
-    timer.cancel();
-    return taken;
-  }
-
-  /// Gives the place of a relay call back, to the first call waiting for one if any.
-  void _giveOwnPlaceBack() {
-    if (_ownWaiting.isNotEmpty) {
-      // Handed over: the count stays.
-      _ownWaiting.removeAt(0).complete(true);
-      return;
-    }
-    _ownInUse--;
-  }
 
   /// Asks Tor for a session for one relay call, and waits for it at most until [deadline] passes: `null` when it stopped waiting. A session Tor gives after that is closed at once, unused.
   Future<TorSession?> _openOwn(_Deadline deadline) {
@@ -611,8 +614,9 @@ final class TorCoordinatorTransport
   Future<NostrRelayRead> _readOn(
     WebSocket socket,
     List<NostrRelayFilter> filters,
-    _Deadline deadline,
-  ) async {
+    _Deadline deadline, {
+    required int maxEvents,
+  }) async {
     final ids = <String>[];
     for (final filter in filters) {
       String id;
@@ -625,11 +629,17 @@ final class TorCoordinatorTransport
     final events = <String>[];
     var frames = 0;
     var closedByRelay = false;
+    NostrRelayRefusalReason? closedBecause;
     final done = Completer<NostrRelayRead>();
     void finish({required bool complete, required String label}) {
       if (!done.isCompleted) {
         done.complete(
-          NostrRelayRead(events: events, complete: complete, label: label),
+          NostrRelayRead(
+            events: events,
+            complete: complete,
+            label: label,
+            closedBecause: closedBecause,
+          ),
         );
       }
     }
@@ -661,7 +671,7 @@ final class TorCoordinatorTransport
             final event = message[2];
             if (event is! Map<String, Object?>) return;
             // A thousand events are kept, and an answer that ends there is whole (500 per request, the reference relay's bound); one more stops the read, incomplete (review of #302).
-            if (events.length >= maxRelayReadEvents) {
+            if (events.length >= maxEvents) {
               finish(complete: false, label: 'tooManyEvents');
               return;
             }
@@ -675,7 +685,13 @@ final class TorCoordinatorTransport
               );
             }
           case 'CLOSED':
-            if (pending.remove(id)) closedByRelay = true;
+            if (pending.remove(id)) {
+              closedByRelay = true;
+              // Only the prefix of the relay's message, as a fixed word (#81: a relay that asks for an authentication counts as one that did not answer, with a log line of its own).
+              closedBecause ??= NostrRelayRefusalReason.of(
+                message.length > 2 ? message[2] : null,
+              );
+            }
             if (pending.isEmpty) {
               finish(complete: false, label: 'closedByRelay');
             }
@@ -695,8 +711,12 @@ final class TorCoordinatorTransport
       }
       final read = await done.future.timeout(
         deadline.left,
-        onTimeout: () =>
-            NostrRelayRead(events: events, complete: false, label: 'timedOut'),
+        onTimeout: () => NostrRelayRead(
+          events: events,
+          complete: false,
+          label: 'timedOut',
+          closedBecause: closedBecause,
+        ),
       );
       // The subscriptions are closed, as the reference does (`CLOSE`), on a socket still open.
       if (socket.readyState == WebSocket.open) {
@@ -766,10 +786,15 @@ final class TorCoordinatorTransport
   /// The places of the relay calls on a session of their own that are taken, and the calls waiting for one, for tests.
   @visibleForTesting
   ({int inUse, int waiting, int open}) get ownSessionsForTesting => (
-    inUse: _ownInUse,
-    waiting: _ownWaiting.length,
+    inUse: _ownPlaces.inUse,
+    waiting: _ownPlaces.waiting.length,
     open: _ownSessions.length,
   );
+
+  /// The places of the note of the words that are taken, and its calls waiting for one, for tests.
+  @visibleForTesting
+  ({int inUse, int waiting}) get wordsNoteSessionsForTesting =>
+      (inUse: _wordsPlaces.inUse, waiting: _wordsPlaces.waiting.length);
 
   /// The counts behind the bounds, for tests.
   @visibleForTesting
@@ -1038,11 +1063,18 @@ final class TorCoordinatorTransport
   ) async {
     var frames = 0;
     final waiting = {...message.eventIds};
-    var refused = false;
+    NostrRelayRefusalReason? refused;
     final answered = Completer<NostrRelayOutcome>();
     void finish(NostrRelayOutcome outcome) {
       if (!answered.isCompleted) answered.complete(outcome);
     }
+
+    // A refusal seen wins over [otherwise], with the reason of the first event refused.
+    NostrRelayOutcome refusedOr(NostrRelayOutcome otherwise) =>
+        switch (refused) {
+          final reason? => NostrRelayRefused(reason),
+          null => otherwise,
+        };
 
     final subscription = socket.listen(
       (Object? frame) {
@@ -1054,20 +1086,13 @@ final class TorCoordinatorTransport
         if (frame is! String || frame.length > maxRelayFrameLength) return;
         final ok = NostrRelayOk.parse(frame);
         if (ok == null || !waiting.remove(ok.eventId)) return;
-        if (!ok.accepted) refused = true;
-        if (waiting.isEmpty) {
-          finish(
-            refused ? const NostrRelayRefused() : const NostrRelayAccepted(),
-          );
-        }
+        // The reason of the first event refused, a fixed word from the prefix of the relay's message (#81).
+        if (!ok.accepted) refused ??= ok.reason;
+        if (waiting.isEmpty) finish(refusedOr(const NostrRelayAccepted()));
       },
       // Closed by the relay, or broken, before every event was answered. Whatever reaches it ends the publication, an `Error` included, as in the read of a relay above (a declared exception to rule 11 of `AGENTS.md`, #314).
-      onError: (Object _) => finish(
-        refused ? const NostrRelayRefused() : const NostrRelayFailed(),
-      ),
-      onDone: () => finish(
-        refused ? const NostrRelayRefused() : const NostrRelayFailed(),
-      ),
+      onError: (Object _) => finish(refusedOr(const NostrRelayFailed())),
+      onDone: () => finish(refusedOr(const NostrRelayFailed())),
       cancelOnError: true,
     );
     deadline.watchSocket(socket);
@@ -2100,6 +2125,65 @@ final class _CappedSocket extends StreamView<Uint8List> implements Socket {
 
   @override
   void setRawOption(RawSocketOption option) => _inner.setRawOption(option);
+}
+
+/// The places of one kind of relay call on a session of its own: at most [capacity] at once, opening, open or closing; a call beyond waits, the first come first served, within its own deadline.
+final class _RelayPlaces {
+  final int capacity;
+
+  /// The calls that hold a place.
+  int inUse = 0;
+
+  /// The calls waiting for a place.
+  final List<Completer<bool>> waiting = [];
+
+  _RelayPlaces(this.capacity);
+
+  /// A place, waited for at most until [deadline] passes: `false` when none freed in time.
+  Future<bool> take(_Deadline deadline) async {
+    if (inUse < capacity && waiting.isEmpty) {
+      inUse++;
+      return true;
+    }
+    final waiter = Completer<bool>();
+    waiting.add(waiter);
+    final timer = Timer(deadline.left, () {
+      if (waiting.remove(waiter)) waiter.complete(false);
+    });
+    final taken = await waiter.future;
+    timer.cancel();
+    return taken;
+  }
+
+  /// Gives a place back, to the first call waiting for one if any.
+  void giveBack() {
+    if (waiting.isNotEmpty) {
+      // Handed over: the count stays.
+      waiting.removeAt(0).complete(true);
+      return;
+    }
+    inUse--;
+  }
+}
+
+/// The calls of the note of the words on the transport (#81): its publication and read, on sessions of their own, with the places of [TorCoordinatorTransport._wordsPlaces].
+final class _WordsNoteLane implements OwnSessionNostrRelayTransport {
+  final TorCoordinatorTransport _transport;
+
+  const _WordsNoteLane(this._transport);
+
+  @override
+  Future<NostrRelayOutcome> publishOnOwnSession(
+    Uri relay,
+    NostrRelayPublication message,
+  ) => _transport._publishOwn(relay, message, _transport._wordsPlaces);
+
+  @override
+  Future<NostrRelayRead> readOnOwnSession(
+    Uri relay,
+    List<NostrRelayFilter> filters, {
+    int? maxEvents,
+  }) => _transport._readOwn(relay, filters, maxEvents, _transport._wordsPlaces);
 }
 
 /// The Tor session and HTTP client of one relay call on a session of its own.

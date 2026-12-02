@@ -40,6 +40,21 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
       'UNION SELECT key_fingerprint FROM trades WHERE network = ? '
       'ORDER BY key_fingerprint';
 
+  /// Every binding of one network, with whether its robot has a trade record not closed, and one closed: what the note of the words carries (#81). It reads the bindings, never writes them.
+  static const String _noteBindingsSql =
+      'SELECT network, key_fingerprint, robot_index, coordinator_alias, '
+      'coordinator_onion, coordinator_node_keys, coordinator_nostr_key, '
+      'bound_at, provenance, EXISTS (SELECT 1 FROM trades '
+      'WHERE trades.key_fingerprint = robot_bindings.key_fingerprint '
+      'AND trades.robot_index = robot_bindings.robot_index '
+      'AND trades.closed_at IS NULL) AS trade_open, '
+      'EXISTS (SELECT 1 FROM trades '
+      'WHERE trades.key_fingerprint = robot_bindings.key_fingerprint '
+      'AND trades.robot_index = robot_bindings.robot_index '
+      'AND trades.closed_at IS NOT NULL) AS trade_closed '
+      'FROM robot_bindings WHERE network = ? '
+      'ORDER BY key_fingerprint, robot_index';
+
   /// Binds a robot for a new trade, only when its index has no binding and no trade, whatever the history of its key (decided on 2026-11-26, #81), with the provenance `generated` a reservation always writes; it returns the index only when it wrote the binding.
   ///
   /// So a binding made for a new trade is `generated`, and only such a binding, or one of a key drawn here, may take a pending take or make: a robot bound by « Select Host » after « Robots from elsewhere » (`acknowledged`) never does.
@@ -246,6 +261,54 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
       keys.add(fingerprint);
     }
     return Ok(keys);
+  }
+
+  @override
+  Future<Result<List<NoteBinding>, P2pFailure>> noteBindingsOf(
+    RobosatsNetwork network,
+  ) async {
+    final List<QueryRow> rows;
+    try {
+      rows = await _database
+          .customSelect(
+            _noteBindingsSql,
+            variables: [Variable.withString(_networkValue(network))],
+            readsFrom: {_database.robotBindings, _database.trades},
+          )
+          .get();
+    } on Exception {
+      return const Err(P2pStorageFailure());
+    }
+    final bindings = <NoteBinding>[];
+    for (final row in rows) {
+      final binding = _bindingFrom(row.data);
+      final fingerprint = switch (row.data['key_fingerprint']) {
+        final String hex => GarageKeyFingerprint.stored(hex),
+        _ => null,
+      };
+      final index = row.data['robot_index'];
+      final open = row.data['trade_open'];
+      final closed = row.data['trade_closed'];
+      if (binding == null ||
+          fingerprint == null ||
+          index is! int ||
+          index < 0 ||
+          index > 0x7fffffff ||
+          binding.coordinator.network != network ||
+          (open != 0 && open != 1) ||
+          (closed != 0 && closed != 1)) {
+        return const Err(P2pStorageFailure());
+      }
+      bindings.add(
+        NoteBinding(
+          RobotSlot(network, fingerprint, index),
+          binding.coordinator,
+          tradeOpen: open == 1,
+          tradeClosed: closed == 1,
+        ),
+      );
+    }
+    return Ok(bindings);
   }
 
   @override

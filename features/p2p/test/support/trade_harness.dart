@@ -297,6 +297,11 @@ final class _KillingRecords implements TradeRecordRepository {
   ) => _inner.keysInUse(network);
 
   @override
+  Future<Result<List<NoteBinding>, P2pFailure>> noteBindingsOf(
+    RobosatsNetwork network,
+  ) => _inner.noteBindingsOf(network);
+
+  @override
   Future<Result<TradeReservation?, P2pFailure>> reserveForNewTrade(
     RobotSlot robot,
     CoordinatorIdentity coordinator,

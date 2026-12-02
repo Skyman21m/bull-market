@@ -10,7 +10,7 @@ import 'package:p2p/p2p.dart'
 import 'package:primitives/primitives.dart';
 import 'package:secrets/secrets.dart';
 
-/// The P2P feature's Garage Key, derived from the words of the default Bitcoin wallet (#81, design note `docs/design/garage-key-from-the-words.md` § 1, § 2): the one place of the app that calls `secret.derive.garageKey`, as the custody gate checks (file, class, method and shape of the call).
+/// The P2P feature's Garage Key, derived from the words of the default Bitcoin wallet (#81, design note `docs/design/garage-key-from-the-words.md` § 1, § 2), and the key of its note of the words (§ 4): the one place of the app that calls `secret.derive.garageKey` and `secret.derive.wordsNoteKey`, each exactly once, as the custody gate checks (file, class, method and shape of the call).
 ///
 /// It finds the default wallet as the BIP85 use cases do (`DeriveNextBip85HexFromDefaultWalletUsecase`: the default Bitcoin wallets of an environment, the first one, its secret fetched by its fingerprint), the environment being the one of the network asked, which the P2P tab takes from the wallet's own setting: so a testnet key comes from the testnet wallet's words, and never from the mainnet one's.
 /// It never calls `secret.derive.bip85`, whose `hex` gives 32 bytes of the same shape from another path, and never draws a key: every case where the words cannot give it is a [P2pGarageKeyRefusal].
@@ -35,6 +35,46 @@ final class DerivedGarageKeyAdapter implements P2pGarageKeyPort {
         'must be between 0 and 0x7fffffff',
       );
     }
+    final Secret secret;
+    switch (await _defaultSecret(network)) {
+      case Ok(:final value):
+        secret = value;
+      case Err(:final failure):
+        return Err(failure);
+    }
+    return switch (await secret.derive.garageKey(
+      network: _slotOf(network),
+      index: index,
+    )) {
+      Ok(:final value) => Ok(value),
+      Err(:final failure) => Err(_refusalOf(failure)),
+    };
+  }
+
+  /// The key N of the note of the words (#81, design note § 4), from the same wallet's words as [garageKey]: the one place of the app that calls `secret.derive.wordsNoteKey`, as the custody gate checks. A passphrase or a secret without words is refused as for [garageKey], and the note is then absent.
+  @override
+  Future<Result<WordsNoteKeyMaterial, P2pGarageKeyRefusal>> wordsNoteKey(
+    RobosatsNetwork network,
+  ) async {
+    final Secret secret;
+    switch (await _defaultSecret(network)) {
+      case Ok(:final value):
+        secret = value;
+      case Err(:final failure):
+        return Err(failure);
+    }
+    return switch (await secret.derive.wordsNoteKey(
+      network: _slotOf(network),
+    )) {
+      Ok(:final value) => Ok(value),
+      Err(:final failure) => Err(_refusalOf(failure)),
+    };
+  }
+
+  /// The secret of the default Bitcoin wallet of the environment of [network], as the BIP85 use cases find it, or why it cannot be had.
+  Future<Result<Secret, P2pGarageKeyRefusal>> _defaultSecret(
+    RobosatsNetwork network,
+  ) async {
     final List<Wallet> wallets;
     switch (await _wallets().getWallets(
       onlyDefaults: true,
@@ -59,17 +99,7 @@ final class DerivedGarageKeyAdapter implements P2pGarageKeyPort {
         P2pGarageKeyRefusal(P2pGarageKeyRefusalReason.unreadable),
       );
     }
-    final Secret secret;
-    switch (await _secrets.fetch(id)) {
-      case Ok(:final value):
-        secret = value;
-      case Err(:final failure):
-        return Err(_refusalOf(failure));
-    }
-    return switch (await secret.derive.garageKey(
-      network: _slotOf(network),
-      index: index,
-    )) {
+    return switch (await _secrets.fetch(id)) {
       Ok(:final value) => Ok(value),
       Err(:final failure) => Err(_refusalOf(failure)),
     };

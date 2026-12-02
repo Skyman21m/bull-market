@@ -194,10 +194,12 @@ abstract final class WordsNote {
   /// The notes among [events], the JSON texts of the events one relay answered, read with [keys]: each as [read] reads it, duplicates dropped, at most [maxEvents] looked at, the refused ones left out without a word.
   ///
   /// The two conversation keys of V are computed once for the call.
+  /// [onRefusal], when given, is told the check that refused each event left out, a duplicate excepted, so that a caller can count the refusals by type (the P2P log, #81); it changes nothing of what is read.
   static List<WordsNoteReading> readAll(
     WordsNoteKeys keys,
-    Iterable<String> events,
-  ) {
+    Iterable<String> events, {
+    void Function(WordsNoteRefusal refusal)? onRefusal,
+  }) {
     final reader = _Reader(keys);
     final seen = <String>{};
     final notes = <WordsNoteReading>[];
@@ -205,8 +207,17 @@ abstract final class WordsNote {
     for (final text in events) {
       if (looked == maxEvents) break;
       looked++;
-      if (text.length > maxEventLength || !seen.add(text)) continue;
-      if (reader.read(text) case Ok(:final value)) notes.add(value);
+      if (text.length > maxEventLength) {
+        onRefusal?.call(const WordsNoteTooLong());
+        continue;
+      }
+      if (!seen.add(text)) continue;
+      switch (reader.read(text)) {
+        case Ok(:final value):
+          notes.add(value);
+        case Err(:final failure):
+          onRefusal?.call(failure);
+      }
     }
     return notes;
   }
