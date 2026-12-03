@@ -205,7 +205,7 @@ final class TradeReader {
     );
   }
 
-  /// [record] opened from what is stored: its terms restored ([TradeTerms.restore]) and its trail restored ([TradeTrail.restore]); a pending take without its terms or its first trail never sent its request ([TradeTakeNeverSent]); a recovered trade without a trail starts on [TradeTrail.recovered]; any other trade without a trail is refused, never restarted on a fresh trail.
+  /// [record] opened from what is stored: its terms restored ([TradeTerms.restore]) and its trail restored ([TradeTrail.restore]); a trade found again and taken over from the terms of its first read and its trail ([TradeTerms.restoreFound], #354); a pending take without its terms or its first trail never sent its request ([TradeTakeNeverSent]); a recovered trade without a trail starts on [TradeTrail.recovered]; any other trade without a trail is refused, never restarted on a fresh trail.
   /// A trade made here is opened from a maker's terms ([TradeTerms.restoreMade] of what `maker_terms` holds, #179), never from a taker's: a record of origin `madeHere` with terms in `trade_terms` is refused ([TradeRecordMalformed]); a confirmed make without its first trail (the app killed between its confirmation and that write, design note `docs/design/phase-3-making-an-order.md` § 3.4) starts on [TradeTrail.forConfirmedMake], whose first read can only be the make's own (0, 5 or 1043), since no invoice was ever shown for it.
   Future<TradeOpening> open(TradeRecord record) async {
     if (record.origin == TradeOrigin.madeHere) return _openMade(record);
@@ -218,6 +218,10 @@ final class TradeReader {
     }
     if (history.unreadable) {
       return const TradeNotRestorable(TradeRecordMalformed());
+    }
+    // A trade found again and taken over (#354) is opened from the terms of its first read, never from a taker's.
+    if (history.found case final found?) {
+      return _openFound(record, found, history);
     }
     final termsRecord = history.terms;
     // The take sends its request only once its terms and its first trail are written.
@@ -278,6 +282,74 @@ final class TradeReader {
     }
   }
 
+  /// [record], a trade found again and taken over (schema 14, #354), opened from [found], the terms of the first read of its take-over ([TradeTerms.restoreFound]), and its trail: only a record of origin `recovered` has such terms, never with a taker's too (the triggers `found_terms_of_their_trade`, `trade_terms_of_their_trade` and the take-over's one transaction), else [TradeRecordMalformed]; the trail is written in that very transaction, its history unknown (the trigger `trade_trails_of_their_trade` refuses a first trail of a take-over that says otherwise, so the wallet never pays on it), so a take-over without one is malformed too.
+  Future<TradeOpening> _openFound(
+    TradeRecord record,
+    FoundTermsRecord found,
+    StoredTradeHistory history,
+  ) async {
+    final storedTrail = history.trail;
+    if (record.origin != TradeOrigin.recovered ||
+        history.terms != null ||
+        storedTrail == null) {
+      return const TradeNotRestorable(TradeRecordMalformed());
+    }
+    final TradeTerms<FoundSide> terms;
+    switch (TradeTerms.restoreFound(found)) {
+      case Ok(:final value):
+        terms = value;
+      case Err(:final failure):
+        return TradeNotRestorable(failure);
+    }
+    if (terms.network != record.network ||
+        terms.coordinator.shortAlias != record.coordinatorAlias ||
+        terms.orderId != record.orderId ||
+        terms.role != record.role) {
+      return const TradeNotRestorable(TradeRecordOfAnotherTrade());
+    }
+    final TradeTrail trail;
+    switch (TradeTrail.restore(storedTrail, terms: terms, now: now())) {
+      case Ok(:final value):
+        trail = value;
+      case Err(:final failure):
+        return TradeNotRestorable(failure);
+    }
+    switch (await _robotAndCoordinator(record)) {
+      case Ok(value: (final robot, final coordinator)):
+        return TradeOpened(
+          OpenTrade(
+            record: record,
+            robot: robot,
+            coordinator: coordinator,
+            terms: terms,
+            seen: await _withPayout(
+              record,
+              TradeSeen(
+                TradeStatus.beforeFirstRead(trail),
+                order: null,
+                ownPremium: premiumOf(terms),
+              ),
+            ),
+          ),
+        );
+      case Err(:final failure):
+        return TradeNotOpened(failure);
+    }
+  }
+
+  /// The first trail of a trade found again whose robot is taken over (#354): [order], the first read of the take-over, answered at [at], read by the state machine over a fresh trail of [terms] whose history is unknown ([TradeTrail.recovered]), so that the trail stored with the record holds the position, the deadline and the hash of an invoice that read showed. Nothing is stored here: the take-over writes it with the record and the terms, in one transaction.
+  TradeTrail firstFoundTrail(
+    TradeTerms<FoundSide> terms,
+    CoordinatorOrder order, {
+    required DateTime at,
+  }) => TradeStatus.from(
+    previous: TradeStatus.beforeFirstRead(TradeTrail.recovered(terms, at)),
+    answer: TradeOrderRead(order),
+    terms: terms,
+    now: at,
+    reader: _invoices,
+  ).trail;
+
   /// [seen], for a buyer's trade [record], with where the payout of the contract its trail stands at came from ([TradeSeen.payout], #204): [PayoutTraceUnreadable] when the records cannot be read; [seen] as it is for a seller's trade, or without the repository.
   Future<TradeSeen> _withPayout(TradeRecord record, TradeSeen seen) async {
     final payouts = _payouts;
@@ -286,6 +358,10 @@ final class TradeReader {
       record,
       take: seen.status.trail.take,
     )) {
+      // A trade taken over (#354, PR A): a contract with no payout recorded may have had its payout given before the device that took the order was lost, from this wallet or another; where it came from is unknown, never « not given from Bull Market ».
+      Ok(value: PayoutNotGivenHere())
+          when record.origin == TradeOrigin.recovered =>
+        const PayoutUnrecorded(),
       Ok(:final value) => value,
       Err() => const PayoutTraceUnreadable(),
     });
@@ -607,6 +683,9 @@ final class TradeReader {
   /// The trade's own premium, from [terms] kept here ([TradeSeen.ownPremium]): `null` for an order priced in sats.
   static Premium? premiumOf(TradeTerms terms) => switch (terms.side) {
     TakenSide(explicitSatoshis: _?) => null,
+    // A trade taken over (#354): the premium its first read gave, none for an order priced in sats.
+    FoundSide(explicitSatoshis: _?) => null,
+    FoundSide(:final premium) => premium,
     _ => terms.premium,
   };
 

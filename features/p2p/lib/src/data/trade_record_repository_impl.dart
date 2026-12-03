@@ -11,18 +11,19 @@ import '../domain/p2p_failure.dart';
 import '../domain/repositories/trade_record_repository.dart';
 import '../domain/robot_binding.dart';
 import '../domain/trade/trade_edges.dart' show TradePosition;
-import '../domain/trade/trade_storable.dart' show TradeTrailRecord;
+import '../domain/trade/trade_storable.dart'
+    show FoundTermsRecord, TradeTrailRecord;
 import '../domain/trade_record.dart';
 import 'p2p_database.dart';
 
 /// The trade records of the robots, and the binding that reserves a robot for a new trade, in the feature's database.
 ///
-/// Each write is one statement, which SQLite runs atomically, and reads in the same statement everything that decides it: the robot's binding and record for [reserveForNewTrade], the robot's binding, its provenance and its record for a pending take or a pending make, the robot's binding and record for a recovered trade, the record's state for its changes.
+/// Each write is one statement, which SQLite runs atomically, but the take-over of a trade found again ([recordTakeOver], schema 14, #354), whose record, terms and first trail commit in one transaction, and reads in the same statement everything that decides it: the robot's binding and record for [reserveForNewTrade], the robot's binding, its provenance and its record for a pending take or a pending make, the robot's binding and record for a recovered trade, the record's state for its changes.
 /// So two connections, or two calls on one connection, never reserve one robot twice, record two trades of one robot, or move a closed record.
 /// A pending take needs the [TradeReservation] that only [reserveForNewTrade] gives, when it wrote the robot's binding.
 /// The primary key of `trades` (key fingerprint, robot index) refuses a second record of a robot, its foreign key a record of a robot without a binding on the record's network, and the triggers of `trades.drift` any update but the two times set once, any delete and a second insert of a robot (`INSERT OR REPLACE` included), whatever the code that writes.
 /// The only SQL that changes a row is [_confirmSql], [_closeSql], [_confirmMakeSql] and [_closePendingMakeSql], on `trades`; nothing deletes a row, and nothing changes a binding (`robot_bindings_architecture_test.dart`).
-/// No write may run inside a transaction, since a rollback would undo it after it answered success: nothing in the feature opens one (`robot_bindings_architecture_test.dart`).
+/// No write may run inside a transaction opened by a caller, since a rollback would undo it after it answered success: nothing in the feature opens one (`robot_bindings_architecture_test.dart`) but the binding written again from the note and [recordTakeOver], each around its own statements, returning only after the commit.
 /// It returns no row of the database: the domain types only, and a [P2pStorageFailure] for any [Exception] the database or the directory the shell gave throws, and for a row this code never writes.
 /// An [Error] is a bug (AGENTS.md, rule 11) and is not caught.
 final class TradeRecordRepositoryImpl implements TradeRecordRepository {
@@ -121,6 +122,30 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
       'AND coordinator_nostr_key = ? '
       'ON CONFLICT (key_fingerprint, robot_index) DO NOTHING '
       'RETURNING *';
+
+  /// The terms of a trade taken over (schema 14, #354), written once in the take-over's transaction: a second insert writes nothing (the trigger `found_terms_inserted_once`), so the row comes back only when this call wrote it.
+  static const String _recordFoundTermsSql =
+      'INSERT INTO found_terms (key_fingerprint, robot_index, version, '
+      'network, coordinator_alias, order_id, role, side, order_type, '
+      'currency_id, amount, is_range, premium_percent, explicit_satoshis, '
+      'bond_size_percent, escrow_seconds, read_at) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
+      'ON CONFLICT (key_fingerprint, robot_index) DO NOTHING '
+      'RETURNING robot_index';
+
+  /// The first trail of a trade taken over (schema 14, #354), written in the take-over's transaction: the very statement of the first trail of any trade (`TradeTrailRepositoryImpl`), a second insert writing nothing (the trigger `trade_trails_inserted_once`).
+  static const String _recordFirstTrailSql =
+      'INSERT INTO trade_trails (key_fingerprint, robot_index, version, '
+      'network, coordinator_alias, order_id, role, position, read_at, '
+      'bond_hash, escrow_hash, deadline, bond_step_seen_at, '
+      'bond_step_deadline, breached, history_unknown, take, take_deadline, '
+      'taker_hash_id, taken_amount, earlier_escrows, seen_late, '
+      'terms_changed_at, terms_changed_premium_low, terms_changed_premium_high, '
+      'bond_never_locked) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
+      '?, ?, ?, ?) '
+      'ON CONFLICT (key_fingerprint, robot_index) DO NOTHING '
+      'RETURNING robot_index';
 
   /// Records a pending make, with no order id (schema 8, #176), of a robot bound to that very coordinator on the reservation's network for a new trade (provenance `generated`), copying the network and the coordinator from the binding; it returns the row only when it wrote it.
   static const String _recordPendingMakeSql =
@@ -451,6 +476,127 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
     }
     return _writtenOrWhyNot(written, robot, coordinator, newTrade: false);
   }
+
+  @override
+  Future<Result<TradeRecord, P2pFailure>> recordTakeOver(
+    RobotSlot robot,
+    CoordinatorIdentity coordinator, {
+    required int orderId,
+    required TradeRole role,
+    required FoundTermsRecord terms,
+    required TradeTrailRecord trail,
+  }) async {
+    if (coordinator.network != robot.network) {
+      return const Err(RobotBoundToAnotherCoordinatorFailure());
+    }
+    final fingerprint = robot.keyFingerprint.hex;
+    final now = _clock().millisecondsSinceEpoch;
+    final robotVariables = [
+      Variable.withString(fingerprint),
+      Variable.withInt(robot.accountIndex),
+    ];
+    final TradeRecord? written;
+    try {
+      // The one transaction of the trades (security review of #354, PR A): the record, the terms of the first read and the first trail commit together or not at all, so that no recovered trade is ever left open without its terms, which the active trades would show as a trade that cannot be restored, and the robot, which serves once, lost for good. Nothing is sent from inside it, and the call returns only after the commit.
+      written = await _database.transaction(() async {
+        final records = await _database.customWriteReturning(
+          _recordRecoveredTradeSql,
+          variables: [
+            Variable.withInt(orderId),
+            Variable.withString(_roleValue(role)),
+            Variable.withInt(now),
+            Variable.withInt(now),
+            ...robotVariables,
+            Variable.withString(_networkValue(robot.network)),
+            ..._coordinatorVariables(coordinator),
+          ],
+          updates: {_database.trades},
+          updateKind: UpdateKind.insert,
+        );
+        // No record written (the robot already has one, or is not bound to that coordinator): nothing to undo, and the reason is read once the transaction is over.
+        if (records.isEmpty) return null;
+        final record = switch (records) {
+          [final row] => _recordFromRow(row),
+          _ => null,
+        };
+        if (record == null) throw const _TakeOverUndone();
+        final termsWritten = await _database.customWriteReturning(
+          _recordFoundTermsSql,
+          variables: [
+            ...robotVariables,
+            Variable.withInt(terms.version),
+            Variable.withString(terms.network),
+            Variable.withString(terms.coordinatorAlias),
+            Variable.withInt(terms.orderId),
+            Variable.withString(terms.role),
+            Variable.withString(terms.side),
+            Variable.withInt(terms.type),
+            Variable.withInt(terms.currencyId),
+            Variable.withReal(terms.amount),
+            Variable.withBool(terms.isRange),
+            Variable<double>(terms.premiumPercent),
+            Variable<int>(terms.explicitSatoshis),
+            Variable.withReal(terms.bondSizePercent),
+            Variable.withInt(terms.escrowSeconds),
+            Variable.withInt(terms.readAtMicros),
+          ],
+          updates: {_database.storedFoundTerms},
+          updateKind: UpdateKind.insert,
+        );
+        final trailWritten = await _database.customWriteReturning(
+          _recordFirstTrailSql,
+          variables: [
+            ...robotVariables,
+            Variable.withInt(trail.version),
+            Variable.withString(trail.network),
+            Variable.withString(trail.coordinatorAlias),
+            Variable.withInt(trail.orderId),
+            Variable.withString(trail.role),
+            ..._firstTrailVariables(trail),
+          ],
+          updates: {_database.storedTradeTrails},
+          updateKind: UpdateKind.insert,
+        );
+        // Terms or a trail that did not land: the record is undone with them.
+        if (termsWritten.length != 1 || trailWritten.length != 1) {
+          throw const _TakeOverUndone();
+        }
+        return record;
+      });
+    } on Exception {
+      return const Err(P2pStorageFailure());
+    }
+    if (written != null) return Ok(written);
+    return _writtenOrWhyNot(const [], robot, coordinator, newTrade: false);
+  }
+
+  /// The record a row of `trades` just written holds, as [_writtenOrWhyNot] reads it.
+  static TradeRecord? _recordFromRow(QueryRow row) =>
+      _recordFrom(row.data, prefix: '');
+
+  /// The values of a first trail after its trade's own columns, in the order of [_recordFirstTrailSql].
+  static List<Variable<Object>> _firstTrailVariables(TradeTrailRecord trail) =>
+      [
+        Variable.withString(trail.position),
+        Variable.withInt(trail.readAtMicros),
+        Variable<String>(trail.bondHash),
+        Variable<String>(trail.escrowHash),
+        Variable<int>(trail.deadlineMicros),
+        Variable<int>(trail.bondStepSeenAtMicros),
+        Variable<int>(trail.bondStepDeadlineMicros),
+        Variable.withBool(trail.breached),
+        Variable.withBool(trail.historyUnknown),
+        Variable.withInt(trail.take),
+        Variable<int>(trail.takeDeadlineMicros),
+        Variable<String>(trail.takerHashId),
+        Variable<double>(trail.takenAmount),
+        Variable.withString(trail.earlierEscrows),
+        Variable.withBool(trail.seenLate),
+        Variable<int>(trail.termsChangedAtMicros),
+        Variable<double>(trail.termsChangedPremiumLow),
+        Variable<double>(trail.termsChangedPremiumHigh),
+        Variable<bool>(trail.bondNeverLocked),
+      ];
 
   @override
   Future<Result<TradeRecord, P2pFailure>> recordFoundOrder(
@@ -1153,4 +1299,9 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
     TradeRole.buyer => 'buyer',
     TradeRole.seller => 'seller',
   };
+}
+
+/// The take-over's transaction undone (#354): a record written that this code does not read back, or terms or a first trail that did not land; thrown inside the transaction so that drift rolls it back, and caught as any [Exception] of the database ([P2pStorageFailure]). It holds no value of the file.
+final class _TakeOverUndone implements Exception {
+  const _TakeOverUndone();
 }

@@ -103,8 +103,11 @@ final class StoredMadeHistory {
 /// What is stored of one trade's terms and trail.
 @immutable
 final class StoredTradeHistory {
-  /// The terms, or `null` when none were written: a pending take whose request never left.
+  /// The terms, or `null` when none were written: a pending take whose request never left, or a trade taken over, whose terms are [found].
   final TradeTermsRecord? terms;
+
+  /// The terms of a trade found again and taken over (schema 14, #354), written with its record and its first trail; `null` for any other trade.
+  final FoundTermsRecord? found;
 
   /// The trail, or `null` when none was written.
   final TradeTrailRecord? trail;
@@ -117,6 +120,7 @@ final class StoredTradeHistory {
   const StoredTradeHistory({
     required this.terms,
     required this.trail,
+    this.found,
     this.unreadable = false,
   });
 
@@ -124,15 +128,16 @@ final class StoredTradeHistory {
   bool operator ==(Object other) =>
       other is StoredTradeHistory &&
       other.terms == terms &&
+      other.found == found &&
       other.trail == trail &&
       other.unreadable == unreadable;
 
   @override
-  int get hashCode => Object.hash(terms, trail, unreadable);
+  int get hashCode => Object.hash(terms, found, trail, unreadable);
 
   @override
   String toString() =>
-      'StoredTradeHistory(terms: ${terms != null}, trail: $trail, unreadable: $unreadable)';
+      'StoredTradeHistory(terms: ${terms != null}, found: ${found != null}, trail: $trail, unreadable: $unreadable)';
 }
 
 /// What a write of a trail did.

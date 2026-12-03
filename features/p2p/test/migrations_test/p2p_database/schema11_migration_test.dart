@@ -8,6 +8,7 @@ import 'package:test/test.dart';
 
 import 'generated/schema_v10.dart' as v10;
 import 'generated/schema_v8.dart' as v8;
+import 'schema14_objects.dart';
 import 'schema8_rows.dart';
 
 /// The step from schema 10 to schema 11 of `p2p.sqlite` (#81, design note `docs/design/garage-key-from-the-words.md` § 3, « As PR 3 built it »): one new table, what this device read of the recovery notes, and its three triggers; no row of schema 10 copied, changed or deleted, and no row written.
@@ -90,11 +91,13 @@ void main() {
       "INSERT INTO selected_garage_keys (network, key_index, last_internal_index) VALUES ('mainnet', 0, 0)",
     );
     await stepped.close();
+    final replaced = await triggersOf13();
     final ten = v10.DatabaseAtV10(
       NativeDatabase(
         file,
         setup: (raw) {
           for (final statement in [
+            ...schema14Removed(replaced),
             'DROP TRIGGER words_note_links_never_deleted',
             'DROP TRIGGER words_note_links_inserted_once',
             'DROP TRIGGER words_note_links_forward',
@@ -166,6 +169,8 @@ void main() {
         await tablesOf(migrated),
         [
           ...kept.keys,
+          // The terms of a take-over (schema 14, #354), empty.
+          'found_terms',
           'garage_recovery_notes',
           'words_note_links',
           'words_note_readings',

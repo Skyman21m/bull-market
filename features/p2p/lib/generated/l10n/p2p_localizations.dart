@@ -3542,7 +3542,7 @@ abstract class P2pLocalizations {
   /// **'Bull Market could not write its records on this device. Nothing was paid.'**
   String get p2pPayNotRecorded;
 
-  /// The panel of « Pay with this wallet » at status 3 (#100), the project's own text (RoboSats has no such panel: the owner's request), from the study of #100 § 4, not in the study's table: the other refusals of the wallet (no Instant payments wallet, unreadable, other network, too many coins, a quote no longer valid).
+  /// The panel of « Pay with this wallet » at status 3 (#100), the project's own text (RoboSats has no such panel: the owner's request), from the study of #100 § 4, not in the study's table: the other refusals of the wallet (no Instant payments wallet, unreadable, other network, too many coins, a quote no longer valid), and a trade found again and taken over after a reinstall (#359), which the wallet does not pay in this version.
   ///
   /// In en, this message translates to:
   /// **'This wallet cannot pay this bond now.'**
@@ -3703,7 +3703,7 @@ abstract class P2pLocalizations {
   /// **'The collateral of take {take} was being refunded, and was then kept by {coordinator}: check this order in the official RoboSats app.'**
   String p2pEscrowRefundUndoneKept(String take, String coordinator);
 
-  /// The panel of « Pay with this wallet » at status 6 and 7, the seller's escrow (#97), the project's own text (RoboSats has no such panel: the owner's request): as the bond's `p2pPayWalletUnavailable`; « collateral » as the reference's title of the escrow (« Lock {{amountSats}} Sats as collateral »), « garantie » in French as the project's (#96).
+  /// The panel of « Pay with this wallet » at status 6 and 7, the seller's escrow (#97), the project's own text (RoboSats has no such panel: the owner's request): as the bond's `p2pPayWalletUnavailable`; « collateral » as the reference's title of the escrow (« Lock {{amountSats}} Sats as collateral »), « garantie » in French as the project's (#96). Also shown for a seller's trade found again and taken over after a reinstall (#359), which the wallet does not pay in this version.
   ///
   /// In en, this message translates to:
   /// **'This wallet cannot pay this collateral now.'**
@@ -6530,7 +6530,7 @@ abstract class P2pLocalizations {
   /// **'This contract\'s payout invoice or address was not given from Bull Market: check where the sats will arrive.'**
   String get p2pPayoutTraceNotGivenHere;
 
-  /// Not in the RoboSats texts: the project's own (#204, schema 9), in the alert colour, before « Confirm … sent » of a buyer and in its dialog: a contract under way before this version recorded payouts, or records that cannot be read. Never said as « given elsewhere ». Nothing is blocked.
+  /// Not in the RoboSats texts: the project's own (#204, schema 9), in the alert colour, before « Confirm … sent » of a buyer and in its dialog: a contract under way before this version recorded payouts, records that cannot be read, or a buyer's trade found again and taken over after a reinstall (#359) with no payout given since (it may have been given before the reinstall). Never said as « given elsewhere ». Nothing is blocked.
   ///
   /// In en, this message translates to:
   /// **'Bull Market cannot tell whether this contract\'s payout invoice or address came from this wallet.'**

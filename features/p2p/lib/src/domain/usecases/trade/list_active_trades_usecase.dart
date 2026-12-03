@@ -143,11 +143,14 @@ final class ListActiveTradesUsecase {
     };
   }
 
-  /// Where [record], a trade taken here or taken over, stands by [history], restored as the watch restores it.
+  /// Where [record], a trade taken here or taken over, stands by [history], restored as the watch restores it: a trade found again and taken over from the terms of its first read and its trail (#354, `TradeReader.open`).
   ActiveTradeStanding _standingOf(
     TradeRecord record,
     StoredTradeHistory? history,
   ) {
+    if (history?.found case final found?) {
+      return _foundStandingOf(record, found, history);
+    }
     final terms = history?.terms;
     // The take sends its request only once its terms and its first trail are written.
     if (record.isPendingTake && (terms == null || history?.trail == null)) {
@@ -184,6 +187,44 @@ final class ListActiveTradesUsecase {
           : const ActiveTradeUnrestorable(TradeRecordMalformed());
     }
     return switch (TradeTrail.restore(trail, terms: restored, now: _clock())) {
+      Ok(:final value) => ActiveTradeAt(
+        value.position,
+        deadline: value.deadline,
+        breached: value.breached,
+        historyUnknown: value.historyUnknown,
+      ),
+      Err(:final failure) => ActiveTradeUnrestorable(failure),
+    };
+  }
+
+  /// Where [record], a trade found again and taken over (#354), stands by [found], the terms of its first read, and the trail [history] holds, both written with the record in one transaction: as `TradeReader.open` restores them, anything else being [ActiveTradeUnrestorable].
+  ActiveTradeStanding _foundStandingOf(
+    TradeRecord record,
+    FoundTermsRecord found,
+    StoredTradeHistory? history,
+  ) {
+    final trail = history?.trail;
+    if (history == null ||
+        history.unreadable ||
+        history.terms != null ||
+        trail == null ||
+        record.origin != TradeOrigin.recovered) {
+      return const ActiveTradeUnrestorable(TradeRecordMalformed());
+    }
+    final TradeTerms<FoundSide> terms;
+    switch (TradeTerms.restoreFound(found)) {
+      case Ok(:final value):
+        terms = value;
+      case Err(:final failure):
+        return ActiveTradeUnrestorable(failure);
+    }
+    if (terms.network != record.network ||
+        terms.coordinator.shortAlias != record.coordinatorAlias ||
+        terms.orderId != record.orderId ||
+        terms.role != record.role) {
+      return const ActiveTradeUnrestorable(TradeRecordOfAnotherTrade());
+    }
+    return switch (TradeTrail.restore(trail, terms: terms, now: _clock())) {
       Ok(:final value) => ActiveTradeAt(
         value.position,
         deadline: value.deadline,

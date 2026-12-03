@@ -824,3 +824,78 @@ class StoredWordsNoteReadings extends Table {
     'CHECK ((deposited_at IS NULL) = (deposit_digest IS NULL))',
   ];
 }
+
+/// The terms of each trade found again and taken over, `FoundTermsRecord` column for column (schema 14, #354; design note `docs/design/garage-key-from-the-words.md` § 7): what the first read of the take-over gave, as the coordinator described the order to its robot, written once with the record of the take-over and its first trail, in one transaction, and never changed nor deleted.
+///
+/// One row per trade, keyed as `trades` is (a foreign key to it). It holds nothing this device ever accepted: no book price, no fee announced, so no ceiling of a payment; `premium_percent` is absent only for an order priced in sats. The sides its rows may name are the trigger `found_terms_side_known`'s (`taker` only in this version), which a later version may replace without rebuilding the table, as `trades_found_end_known` (security review of PR 356, R5); the CHECK below keeps that a side is a text and the role it implies for each side.
+/// The triggers of `found_terms.drift` refuse any update, any delete, a second insert (`INSERT OR REPLACE` included), a side not listed, and terms of no open trade of origin `recovered` without an end, of a trade that has a taker's terms, or of another order, coordinator, network or role than the trade's, whatever the code that writes.
+/// Written only by the take-over's transaction (`TradeRecordRepositoryImpl.recordTakeOver`), read by `TradeTrailRepositoryImpl`.
+@DataClassName('FoundTermsRow')
+class StoredFoundTerms extends Table {
+  @override
+  String get tableName => 'found_terms';
+
+  /// The trade's robot, as `trades` keys it.
+  TextColumn get keyFingerprint => text()();
+  IntColumn get robotIndex => integer()();
+
+  /// `FoundTermsRecord.version`.
+  IntColumn get version => integer()();
+
+  /// The trade the terms belong to, which must be the trade of the row of `trades` they are keyed by: `RobosatsNetwork.name`, the coordinator's short alias, the order, `TradeRole.name`.
+  TextColumn get network => text()();
+  TextColumn get coordinatorAlias => text()();
+  IntColumn get orderId => integer()();
+  TextColumn get role => text()();
+
+  /// The robot's side in the order: `taker` (the trigger `found_terms_side_known`).
+  TextColumn get side => text()();
+
+  /// `OrderType.wire`: 0 buy, 1 sell.
+  IntColumn get orderType => integer()();
+  IntColumn get currencyId => integer()();
+
+  /// The fiat amount traded, in the order's currency: the fixed amount, or the amount the take of a range chose.
+  RealColumn get amount => real()();
+  BoolColumn get isRange => boolean()();
+
+  /// The premium the read gave, absent only for an order priced in sats.
+  RealColumn get premiumPercent => real().nullable()();
+
+  /// The sats of an order priced in sats, or absent.
+  IntColumn get explicitSatoshis => integer().nullable()();
+  RealColumn get bondSizePercent => real()();
+  IntColumn get escrowSeconds => integer()();
+
+  /// When the first read of the take-over was answered, in microseconds since the epoch, as the trails keep their times.
+  IntColumn get readAt => integer()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {keyFingerprint, robotIndex};
+
+  @override
+  List<String> get customConstraints => const [
+    // The storage class of each column this code writes, as for the terms of a take.
+    "CHECK (typeof(key_fingerprint) = 'text' AND typeof(robot_index) = 'integer' AND typeof(version) = 'integer' AND typeof(network) = 'text' AND typeof(coordinator_alias) = 'text' AND typeof(order_id) = 'integer' AND typeof(role) = 'text' AND typeof(side) = 'text' AND typeof(order_type) = 'integer' AND typeof(currency_id) = 'integer' AND typeof(is_range) = 'integer' AND (explicit_satoshis IS NULL OR typeof(explicit_satoshis) = 'integer') AND typeof(escrow_seconds) = 'integer' AND typeof(read_at) = 'integer')",
+    "CHECK (length(key_fingerprint) = 64 AND key_fingerprint NOT GLOB '*[^0-9a-f]*')",
+    'CHECK (robot_index BETWEEN 0 AND 2147483647)',
+    'CHECK (version >= 1)',
+    "CHECK (network IN ('mainnet', 'testnet'))",
+    'CHECK (length(coordinator_alias) > 0)',
+    'CHECK (order_id BETWEEN 1 AND 9007199254740992)',
+    "CHECK (role IN ('buyer', 'seller'))",
+    // The role a side implies: a taker of a sell order buys, of a buy order sells; a maker the other way (a side the trigger `found_terms_side_known` allows by a later version).
+    "CHECK ((side = 'taker' AND ((order_type = 1 AND role = 'buyer') OR (order_type = 0 AND role = 'seller'))) OR (side = 'maker' AND ((order_type = 0 AND role = 'buyer') OR (order_type = 1 AND role = 'seller'))))",
+    'CHECK (currency_id > 0)',
+    // The doubles as `TradeTerms` holds them, as for the terms of a take: real numbers, finite, in the bounds its checks give; the upper bounds written out.
+    "CHECK (typeof(amount) = 'real' AND amount > 0 AND amount < 1000000000000000)",
+    "CHECK (premium_percent IS NULL OR (typeof(premium_percent) = 'real' AND premium_percent >= -100 AND premium_percent < 1000000000000000))",
+    'CHECK (explicit_satoshis IS NULL OR explicit_satoshis BETWEEN 1 AND 2100000000000000)',
+    // A premium, but for an order priced in sats.
+    'CHECK (premium_percent IS NOT NULL OR explicit_satoshis IS NOT NULL)',
+    "CHECK (typeof(bond_size_percent) = 'real' AND bond_size_percent BETWEEN 2 AND 15)",
+    'CHECK (escrow_seconds BETWEEN 1800 AND 36000)',
+    'CHECK (read_at BETWEEN 0 AND 253402300799999999)',
+    'FOREIGN KEY (key_fingerprint, robot_index) REFERENCES trades (key_fingerprint, robot_index)',
+  ];
+}

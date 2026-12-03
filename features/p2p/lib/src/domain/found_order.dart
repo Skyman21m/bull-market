@@ -132,6 +132,13 @@ final class FoundOrderShown extends FoundOrderRead {
   const FoundOrderShown(this.view, {this.recorded, this.recordProblem});
 }
 
+/// The read showed an order still in progress that the robot takes, and took it over (#354, PR A): [record] is the trade now held, open, with its terms and first trail; the sheet gives way to the trade screen.
+final class FoundOrderTakenOver extends FoundOrderRead {
+  final TradeRecord record;
+
+  const FoundOrderTakenOver(this.record);
+}
+
 /// Nothing was sent, or the read could not be kept: no binding, another network, a coordinator changed, a key missing, the robot's places released.
 final class FoundOrderRefused extends FoundOrderRead {
   final P2pFailure failure;

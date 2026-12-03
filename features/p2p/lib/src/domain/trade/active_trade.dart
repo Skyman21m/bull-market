@@ -12,10 +12,10 @@ final class ActiveTrade {
 
   const ActiveTrade(this.record, this.standing);
 
-  /// The deadline of the bond this trade waits for (#346): for a trade taken here whose stored trail stands at the bond step (3), the deadline of the order read there (`expires_at`, the very one the trade screen counts down in its « Order » tab); `null` for any other trade, a trade made here or recovered included, and for a trail that holds no deadline. Read from the device only: whether the bond locked since is known only once a read of the trade, on its screen, is stored.
+  /// The deadline of the bond this trade waits for (#346): for a trade taken here, or taken over after it was found again (#354, PR A: as a trade taken here), whose stored trail stands at the bond step (3), the deadline of the order read there (`expires_at`, the very one the trade screen counts down in its « Order » tab); `null` for any other trade, a trade made here included, and for a trail that holds no deadline. Read from the device only: whether the bond locked since is known only once a read of the trade, on its screen, is stored.
   DateTime? get takerBondDeadline => switch (standing) {
     ActiveTradeAt(position: TradePosition.bondStep, :final deadline)
-        when record.origin == TradeOrigin.takenHere =>
+        when record.origin != TradeOrigin.madeHere =>
       deadline,
     _ => null,
   };

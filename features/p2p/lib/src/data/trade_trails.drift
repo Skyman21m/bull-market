@@ -37,8 +37,10 @@ BEGIN
 END;
 
 -- The terms belong to the open trade of their robot: the same order, coordinator, network and role, and a trade taken here or recovered (schema 8: a trade made here has its terms in `maker_terms`).
+-- Since schema 14 (#359), never for a trade taken over, whose terms are in `found_terms`: a robot has a taker's terms or found terms, never both (`found_terms_of_their_trade` refuses the other order). The step to schema 14 drops this trigger and makes it again; it is the last of the terms' triggers here as in a file of any version.
 CREATE TRIGGER IF NOT EXISTS trade_terms_of_their_trade BEFORE INSERT ON trade_terms
 WHEN NOT EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index AND network = NEW.network AND coordinator_alias = NEW.coordinator_alias AND order_id = NEW.order_id AND role = NEW.role AND origin IN ('takenHere', 'recovered') AND closed_at IS NULL)
+  OR EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = NEW.key_fingerprint AND found_terms.robot_index = NEW.robot_index)
 BEGIN
   SELECT RAISE(ABORT, 'terms of no open trade');
 END;
@@ -54,14 +56,6 @@ CREATE TRIGGER IF NOT EXISTS trade_trails_inserted_once BEFORE INSERT ON trade_t
 WHEN EXISTS (SELECT 1 FROM trade_trails WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index)
 BEGIN
   SELECT RAISE(IGNORE);
-END;
-
--- The trail belongs to the open trade of its robot, whose order id is known and whose terms are recorded: the same order, coordinator, network and role.
--- Since schema 8, the terms of a trade taken here or recovered are in `trade_terms`, those of a trade made here in `maker_terms`; a first trail is at the first contract, and a trail of a trade not made here never has one.
-CREATE TRIGGER IF NOT EXISTS trade_trails_of_their_trade BEFORE INSERT ON trade_trails
-WHEN NOT EXISTS (SELECT 1 FROM trades WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.network = NEW.network AND trades.coordinator_alias = NEW.coordinator_alias AND trades.order_id = NEW.order_id AND trades.role = NEW.role AND trades.closed_at IS NULL AND NEW.take = 0 AND ((trades.origin IN ('takenHere', 'recovered') AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM trade_terms WHERE trade_terms.key_fingerprint = trades.key_fingerprint AND trade_terms.robot_index = trades.robot_index)) OR (trades.origin = 'madeHere' AND EXISTS (SELECT 1 FROM maker_terms WHERE maker_terms.key_fingerprint = trades.key_fingerprint AND maker_terms.robot_index = trades.robot_index))))
-BEGIN
-  SELECT RAISE(ABORT, 'a trail of no open trade');
 END;
 
 -- The trail of a closed trade is never written again: a late write leaves it as it is.
@@ -122,4 +116,13 @@ WHEN (OLD.bond_never_locked IS NOT NULL AND NEW.bond_never_locked IS NOT OLD.bon
   OR (OLD.bond_never_locked IS NULL AND NEW.bond_never_locked IS NOT NULL AND OLD.position IN ('publicAgain', 'notAvailable'))
 BEGIN
   SELECT RAISE(ABORT, 'whether the bond never locked is set once');
+END;
+
+-- The trail belongs to the open trade of its robot, whose order id is known and whose terms are recorded: the same order, coordinator, network and role.
+-- Since schema 8, the terms of a trade taken here or recovered are in `trade_terms`, those of a trade made here in `maker_terms`; a first trail is at the first contract, and a trail of a trade not made here never has one.
+-- Since schema 14 (#354), a recovered trade taken over has its terms in `found_terms`, written in the transaction that writes this first trail, and its trail is a taker's whose history is unknown (`history_unknown = 1`, which `trade_trails_forward` then keeps: the wallet never pays on it, #359). The step to schema 14 drops this trigger and makes it again with this text, so it is the newest of the trails' triggers in a file of any version: here last, so that a new file has them in the same order (the order SQLite fires the triggers of one event in, newest first; `schema8_migration_test.dart`), the insert's two in the order they always had (this one fires before `trade_trails_inserted_once`).
+CREATE TRIGGER IF NOT EXISTS trade_trails_of_their_trade BEFORE INSERT ON trade_trails
+WHEN NOT EXISTS (SELECT 1 FROM trades WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.network = NEW.network AND trades.coordinator_alias = NEW.coordinator_alias AND trades.order_id = NEW.order_id AND trades.role = NEW.role AND trades.closed_at IS NULL AND NEW.take = 0 AND ((trades.origin IN ('takenHere', 'recovered') AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM trade_terms WHERE trade_terms.key_fingerprint = trades.key_fingerprint AND trade_terms.robot_index = trades.robot_index)) OR (trades.origin = 'recovered' AND NEW.history_unknown = 1 AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = trades.key_fingerprint AND found_terms.robot_index = trades.robot_index)) OR (trades.origin = 'madeHere' AND EXISTS (SELECT 1 FROM maker_terms WHERE maker_terms.key_fingerprint = trades.key_fingerprint AND maker_terms.robot_index = trades.robot_index))))
+BEGIN
+  SELECT RAISE(ABORT, 'a trail of no open trade');
 END;

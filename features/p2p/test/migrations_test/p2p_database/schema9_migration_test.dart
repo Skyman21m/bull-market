@@ -113,8 +113,8 @@ void main() {
 
       final migrated = P2pDatabase.forTesting(NativeDatabase(file));
       expect(await _versionOf(migrated), P2pDatabase.schema);
-      // Schema 10 (#81) adds three tables after this step, schema 11 (#81) one more, schema 12 (#81) two and schema 13 (#354) a column of the trades, which change no row of it: `schema10_migration_test.dart` to `schema13_migration_test.dart` play them.
-      expect(P2pDatabase.schema, 13);
+      // Schema 10 (#81) adds three tables after this step, schema 11 (#81) one more, schema 12 (#81) two, schema 13 (#354) a column of the trades and schema 14 (#354) the terms of a take-over, which change no row of it: `schema10_migration_test.dart` to `schema14_migration_test.dart` play them.
+      expect(P2pDatabase.schema, 14);
       await migrated.validateDatabaseSchema();
       expect(await _rowsOf(migrated, _schema8Columns), before);
       // The new columns of every older row: empty, « unknown » and « no trace recorded », never 0.
@@ -654,6 +654,17 @@ const _stepKinds = [
   'add trades.found_end',
   'trigger trades_found_end_once',
   'trigger trades_found_end_known',
+  // Then the step to schema 14 (#354, PR A): the terms of a take-over, a table and its five triggers, the take's terms' trigger made again with its narrowed text and the trails' first with its widened text, no row written.
+  'create found_terms',
+  'trigger found_terms_never_deleted',
+  'trigger found_terms_set_once',
+  'trigger found_terms_side_known',
+  'trigger found_terms_of_their_trade',
+  'trigger found_terms_inserted_once',
+  'drop trigger trade_terms_of_their_trade',
+  'trigger trade_terms_of_their_trade',
+  'drop trigger trade_trails_of_their_trade',
+  'trigger trade_trails_of_their_trade',
 ];
 
 Future<int> _versionOf(GeneratedDatabase database) async =>

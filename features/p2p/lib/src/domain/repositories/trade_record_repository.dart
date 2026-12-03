@@ -7,6 +7,7 @@ import '../garage_key_fingerprint.dart';
 import '../order_history.dart' show ClosedTrade;
 import '../p2p_failure.dart';
 import '../robot_binding.dart';
+import '../trade/trade_storable.dart' show FoundTermsRecord, TradeTrailRecord;
 import '../trade_record.dart';
 
 /// The trades of this device's robots, kept so that a trade survives the app being killed, and the binding that reserves a fresh robot for a new trade (design note `docs/design/phase-2-taking-an-order.md` § 3.3, § 3.5, § 4.5).
@@ -17,7 +18,7 @@ import '../trade_record.dart';
 /// It holds no secret: networks, key fingerprints, robot indexes, coordinators, order ids, sides, origins and times.
 ///
 /// Never call it inside a database transaction (`transaction(…)`): a reservation, a record or a change that answered success there is undone if the transaction rolls back, after its robot may have been sent to the coordinator, and a robot whose binding was undone could go to a second coordinator.
-/// Each method is one statement that commits on its own; `robot_bindings_architecture_test.dart` pins that nothing in the feature opens a transaction (drift gives no public way to tell, at run time, that a call runs inside one).
+/// Each method is one statement that commits on its own, but [recordTakeOver], whose statements commit together in a transaction of its own; `robot_bindings_architecture_test.dart` pins that nothing else in the feature opens a transaction but the note's (drift gives no public way to tell, at run time, that a call runs inside one).
 abstract interface class TradeRecordRepository {
   /// What a new trade on [network] may use of the key of [key]: its robot indexes already bound, on either network, recorded with a trade, or named by a link of the note of the words read on either network (schema 12, #81: a robot of a link is in use, whether or not the link bound it again), and the floor the key's recovery note gave, read on either network's relays (schema 11, #81). Where the key comes from does not matter (decided on 2026-11-26, #81).
   ///
@@ -112,6 +113,20 @@ abstract interface class TradeRecordRepository {
     CoordinatorIdentity coordinator, {
     required int orderId,
     required TradeRole role,
+  });
+
+  /// Records the take-over of the trade of order [orderId] on [coordinator] that [robot] takes, as [role] (schema 14, #354): the record, of origin `recovered`, open and confirmed at once, [terms], the terms of the first read of the take-over, and [trail], its first trail, in one transaction, so that no half-written take-over is ever left (an app killed in between leaves nothing). Only when the user opened « Active order #N » of a robot found again, which its read showed as the taker of an order still in progress.
+  ///
+  /// It writes under the very conditions of [recordRecoveredTrade] and refuses as it does: a robot that already has a record is a [TradeAlreadyRecordedFailure], one without a binding a [RobotNotBoundFailure], one bound to another coordinator or on another network a [RobotBoundToAnotherCoordinatorFailure], one bound to a coordinator that changed a [RobotCoordinatorChangedFailure]; terms or a trail the database refuses (of another trade, out of their bounds) undo the record, a [P2pStorageFailure].
+  /// Only `RecoverTradeUsecase` is to call it (`robot_bindings_architecture_test.dart`).
+  @useResult
+  Future<Result<TradeRecord, P2pFailure>> recordTakeOver(
+    RobotSlot robot,
+    CoordinatorIdentity coordinator, {
+    required int orderId,
+    required TradeRole role,
+    required FoundTermsRecord terms,
+    required TradeTrailRecord trail,
   });
 
   /// Records the order [orderId] on [coordinator] that [robot] took part in, as [role], of origin `recovered`, confirmed and closed at once, with the end the coordinator showed, [end] (schema 13, #354): only when the user opened the order of a robot found again and its read showed an end that leaves nothing due.

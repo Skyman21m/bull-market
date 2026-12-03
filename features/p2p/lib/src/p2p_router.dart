@@ -9,6 +9,7 @@ import 'package:robosats/robosats.dart';
 
 import 'domain/p2p_clock.dart';
 import 'domain/book_filter.dart';
+import 'domain/found_order.dart' show FoundOrderTakenOver;
 import 'domain/p2p_shuffle.dart';
 import 'domain/recovery_note_sync.dart';
 import 'domain/robot_binding.dart' show RobotSlot;
@@ -293,17 +294,32 @@ final class P2pRouter {
   }
 
   /// The read-only sheet of a found order (#354): its cubit, one per sheet, closed with it, which lets the robot's calls of the sheet go; nothing else is provided, so that no action of a trade can be reached from it.
+  ///
+  /// A read that took the trade over (#354, PR A) closes the sheet with the record it wrote, which the Garage then opens as any trade of this device: the trade screen, with nothing of the sheet's.
   @visibleForTesting
   static Widget foundOrderPage(GetIt locator, P2pFoundOrderRouteArgs args) =>
       BlocProvider(
         create: (_) =>
             locator<FoundOrderCubit>(param1: args.robot, param2: args.orderId)
               ..start(),
-        child: FoundOrderScreen(
-          coordinator: args.coordinator,
-          orderId: args.orderId,
-          network: args.robot.network,
-          now: locator<P2pClock>().now,
+        child: BlocListener<FoundOrderCubit, FoundOrderState>(
+          listenWhen: (_, state) => switch (state) {
+            FoundOrderReadDone(read: FoundOrderTakenOver()) => true,
+            _ => false,
+          },
+          listener: (context, state) {
+            if (state case FoundOrderReadDone(
+              read: FoundOrderTakenOver(:final record),
+            ) when context.canPop()) {
+              context.pop(record);
+            }
+          },
+          child: FoundOrderScreen(
+            coordinator: args.coordinator,
+            orderId: args.orderId,
+            network: args.robot.network,
+            now: locator<P2pClock>().now,
+          ),
         ),
       );
 
@@ -770,9 +786,9 @@ class _P2pPageState extends State<_P2pPage> {
 
   /// The page of the trade of [record], with the book the tab received for a maker's public order (#182), and the Garage when that page is left for it.
   ///
-  /// A found order recorded recovered (#354), from its line in the history, opens its read-only sheet instead: it holds no terms, so the trade screen could not show it, and must offer none of its actions.
+  /// A found order recorded recovered and closed (#354), from its line in the history, opens its read-only sheet instead: a found order at its end holds no terms, so the trade screen could not show it, and must offer none of its actions. A trade taken over and still open (#354, PR A) opens its trade screen, as any trade of this device.
   Future<void> _openTrade(BuildContext context, TradeRecord record) async {
-    if (record.origin == TradeOrigin.recovered) {
+    if (record.origin == TradeOrigin.recovered && !record.isActive) {
       final coordinator = Federation.robosats.byAlias(record.coordinatorAlias);
       if (coordinator == null) return;
       return _openFoundOrderSheet(
@@ -791,7 +807,7 @@ class _P2pPageState extends State<_P2pPage> {
     if (exit == P2pOrderExit.garage && mounted) _show(P2pDestination.garage);
   }
 
-  /// « Active order #N » and « Last order #N » of the Garage's robot panel (#354): the trade screen of a record this device made or took of that robot's order, as the « Last order #N » lines open it; the read-only sheet of the order otherwise, a found order already recorded included, and when the records cannot be read, which the sheet then says.
+  /// « Active order #N » and « Last order #N » of the Garage's robot panel (#354): the trade screen of a record this device made or took of that robot's order, as the « Last order #N » lines open it, or took over (PR A); the read-only sheet of the order otherwise, a found order already recorded at its end included, and when the records cannot be read, which the sheet then says. A sheet whose read took the trade over gives way to its trade screen.
   Future<void> _openFoundOrder(
     BuildContext context,
     RobotSlot robot,
@@ -804,7 +820,8 @@ class _P2pPageState extends State<_P2pPage> {
     );
     if (!mounted || !context.mounted) return;
     switch (held) {
-      case Ok(value: final record?) when record.origin != TradeOrigin.recovered:
+      case Ok(value: final record?)
+          when record.origin != TradeOrigin.recovered || record.isActive:
         return _openTrade(context, record);
       // Records that cannot be read: the sheet, whose read checks them first and says so, with « Retry » (functional review of PR 356, R5).
       case Ok() || Err():
@@ -815,11 +832,18 @@ class _P2pPageState extends State<_P2pPage> {
     }
   }
 
-  /// The read-only sheet of [args]' order (#354), above the tab.
+  /// The read-only sheet of [args]' order (#354), above the tab; when its read took the trade over (PR A), the trade screen of the record it wrote, in its place.
   Future<void> _openFoundOrderSheet(
     BuildContext context,
     P2pFoundOrderRouteArgs args,
-  ) => context.pushNamed<void>(P2pRouter.foundOrderName, extra: args);
+  ) async {
+    final taken = await context.pushNamed<TradeRecord>(
+      P2pRouter.foundOrderName,
+      extra: args,
+    );
+    if (taken == null || !mounted || !context.mounted) return;
+    return _openTrade(context, taken);
+  }
 
   /// The create form (#182), started from the book of the tab, and the Garage when it is left for it.
   Future<void> _openCreate(BuildContext context) async {

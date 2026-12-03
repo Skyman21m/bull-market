@@ -38,7 +38,9 @@ final class FoundOrderReadDone extends FoundOrderState {
 
   /// Whether « Retry » reads the order again: after a read that did not show it, never once it is shown.
   bool get mayRetry => switch (read) {
-    FoundOrderShown() || FoundOrderNotParticipant() => false,
+    FoundOrderShown() ||
+    FoundOrderNotParticipant() ||
+    FoundOrderTakenOver() => false,
     FoundOrderRefused() || FoundOrderNotRead() => true,
   };
 }

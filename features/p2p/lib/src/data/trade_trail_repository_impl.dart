@@ -16,7 +16,7 @@ import 'p2p_database.dart';
 ///
 /// Each write is one statement, which SQLite runs atomically: the terms are inserted once; a first trail is inserted once; a later trail replaces the stored one only while it is still the one [TradeTrailRecord.whyNotReplace] was asked about, every column compared in the statement's `WHERE`, so a write that lost a race to another writes nothing.
 /// The triggers of `trade_trails.drift` refuse, whatever the code, any update or delete of the terms, a second insert of either, terms or a trail of no open trade or of another trade, any delete of a trail, and any update of a trail that goes back (its trade, version, read, breach, history, pinned hashes, pre-take, or an end left); an update of the trail of a closed trade is ignored.
-/// This class is the only writer of the three tables (`robot_bindings_architecture_test.dart`), and opens no transaction.
+/// This class is the only writer of the three tables (`robot_bindings_architecture_test.dart`), but for the first trail of a trade taken over, written with its record and its terms in the take-over's one transaction (`TradeRecordRepositoryImpl.recordTakeOver`, schema 14, #354); it opens no transaction, and reads the terms of a trade taken over (`found_terms`), which it never writes.
 /// It returns no row of the database: the records only, and a [P2pStorageFailure] for any [Exception] the database or the directory the shell gave throws; an [Error] is a bug (AGENTS.md, rule 11) and is not caught.
 final class TradeTrailRepositoryImpl implements TradeTrailRepository {
   /// The terms of one trade, written once: a second insert writes nothing (the trigger `trade_terms_inserted_once`), so the row comes back only when this call wrote it.
@@ -129,21 +129,50 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
       'trade_trails.terms_changed_premium_high AS trail_terms_changed_premium_high, '
       'trade_trails.bond_never_locked AS trail_bond_never_locked';
 
-  /// The terms and the trail of one robot's trade, in one statement that always gives one row: the columns of each absent when there is none.
+  /// The columns of the terms of a trade taken over (schema 14, #354), each named `found_` then its column.
+  static const String _foundColumns =
+      'found_terms.key_fingerprint AS found_key_fingerprint, '
+      'found_terms.robot_index AS found_robot_index, '
+      'found_terms.version AS found_version, '
+      'found_terms.network AS found_network, '
+      'found_terms.coordinator_alias AS found_coordinator_alias, '
+      'found_terms.order_id AS found_order_id, '
+      'found_terms.role AS found_role, '
+      'found_terms.side AS found_side, '
+      'found_terms.order_type AS found_order_type, '
+      'found_terms.currency_id AS found_currency_id, '
+      'found_terms.amount AS found_amount, '
+      'found_terms.is_range AS found_is_range, '
+      'found_terms.premium_percent AS found_premium_percent, '
+      'found_terms.explicit_satoshis AS found_explicit_satoshis, '
+      'found_terms.bond_size_percent AS found_bond_size_percent, '
+      'found_terms.escrow_seconds AS found_escrow_seconds, '
+      'found_terms.read_at AS found_read_at';
+
+  /// The terms and the trail of one robot's trade, a take's terms or a take-over's (schema 14), in one statement that always gives one row: the columns of each absent when there is none.
   static const String _historySql =
-      'SELECT $_columns FROM (SELECT 1) '
+      'SELECT $_columns, $_foundColumns FROM (SELECT 1) '
       'LEFT JOIN trade_terms ON trade_terms.key_fingerprint = ? '
       'AND trade_terms.robot_index = ? '
       'LEFT JOIN trade_trails ON trade_trails.key_fingerprint = ? '
-      'AND trade_trails.robot_index = ?';
+      'AND trade_trails.robot_index = ? '
+      'LEFT JOIN found_terms ON found_terms.key_fingerprint = ? '
+      'AND found_terms.robot_index = ?';
 
-  /// The terms and the trails of one network: a trail is never written without its terms (the trigger `trade_trails_of_their_trade`).
+  /// The terms and the trails of one network, each robot that has a take's terms or a take-over's (schema 14) once, named `robot_` then its column: a trail is never written without its terms (the trigger `trade_trails_of_their_trade`).
   static const String _historiesSql =
-      'SELECT $_columns FROM trade_terms '
+      'SELECT robots.key_fingerprint AS robot_key_fingerprint, '
+      'robots.robot_index AS robot_robot_index, $_columns, $_foundColumns '
+      'FROM (SELECT key_fingerprint, robot_index FROM trade_terms '
+      'WHERE network = ?1 UNION SELECT key_fingerprint, robot_index '
+      'FROM found_terms WHERE network = ?1) AS robots '
+      'LEFT JOIN trade_terms ON trade_terms.key_fingerprint = '
+      'robots.key_fingerprint AND trade_terms.robot_index = robots.robot_index '
+      'LEFT JOIN found_terms ON found_terms.key_fingerprint = '
+      'robots.key_fingerprint AND found_terms.robot_index = robots.robot_index '
       'LEFT JOIN trade_trails ON trade_trails.key_fingerprint = '
-      'trade_terms.key_fingerprint AND trade_trails.robot_index = '
-      'trade_terms.robot_index WHERE trade_terms.network = ? '
-      'ORDER BY trade_terms.key_fingerprint, trade_terms.robot_index';
+      'robots.key_fingerprint AND trade_trails.robot_index = robots.robot_index '
+      'ORDER BY robots.key_fingerprint, robots.robot_index';
 
   /// The terms of the makes of one network and their trails (#179): a pending make has terms and no trail, a trail is never written without its terms (the trigger `trade_trails_of_their_trade`). The terms' columns keep their names, the trail's are named `trail_` then their column.
   static const String _madeHistoriesSql =
@@ -392,10 +421,12 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
             variables: [
               ..._robotVariables(trade.robot),
               ..._robotVariables(trade.robot),
+              ..._robotVariables(trade.robot),
             ],
             readsFrom: {
               _database.storedTradeTerms,
               _database.storedTradeTrails,
+              _database.storedFoundTerms,
             },
           )
           .getSingle();
@@ -412,7 +443,11 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
       .customSelect(
         _historiesSql,
         variables: [Variable.withString(network.name)],
-        readsFrom: {_database.storedTradeTerms, _database.storedTradeTrails},
+        readsFrom: {
+          _database.storedTradeTerms,
+          _database.storedTradeTrails,
+          _database.storedFoundTerms,
+        },
       )
       .watch()
       .transform(
@@ -424,11 +459,11 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
             final histories = <RobotSlot, StoredTradeHistory>{};
             for (final row in rows) {
               final data = row.data;
-              final key = switch (data['terms_key_fingerprint']) {
+              final key = switch (data['robot_key_fingerprint']) {
                 final String hex => GarageKeyFingerprint.stored(hex),
                 _ => null,
               };
-              final index = data['terms_robot_index'];
+              final index = data['robot_robot_index'];
               if (key == null || index is! int) {
                 sink.add(const Err(P2pStorageFailure()));
                 return;
@@ -524,18 +559,81 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
     Variable<bool>(trail.bondNeverLocked),
   ];
 
-  /// What the columns of [data] hold of a trade's terms and trail, named `terms_` and `trail_` then their column.
+  /// What the columns of [data] hold of a trade's terms, a take-over's terms (schema 14) and its trail, named `terms_`, `found_` and `trail_` then their column.
   static StoredTradeHistory _historyFrom(Map<String, Object?> data) {
     final termsPresent = data['terms_key_fingerprint'] != null;
+    final foundPresent = data['found_key_fingerprint'] != null;
     final trailPresent = data['trail_key_fingerprint'] != null;
     final terms = termsPresent ? _termsFrom(data) : null;
+    final found = foundPresent ? _foundFrom(data) : null;
     final trail = trailPresent ? _trailFrom(data) : null;
     return StoredTradeHistory(
       terms: terms,
+      found: found,
       trail: trail,
       unreadable:
-          (termsPresent && terms == null) || (trailPresent && trail == null),
+          (termsPresent && terms == null) ||
+          (foundPresent && found == null) ||
+          (trailPresent && trail == null),
     );
+  }
+
+  /// The terms of a trade taken over the columns `found_…` of [data] hold (schema 14, #354), or `null` for values of another type than this code writes.
+  static FoundTermsRecord? _foundFrom(Map<String, Object?> data) {
+    Object? column(String name) => data['found_$name'];
+    if ((
+          column('version'),
+          column('network'),
+          column('coordinator_alias'),
+          column('order_id'),
+          column('role'),
+          column('side'),
+          column('order_type'),
+          column('currency_id'),
+          column('amount'),
+          _boolFrom(column('is_range')),
+          column('premium_percent'),
+          column('explicit_satoshis'),
+          column('bond_size_percent'),
+          column('escrow_seconds'),
+          column('read_at'),
+        )
+        case (
+          final int version,
+          final String network,
+          final String alias,
+          final int orderId,
+          final String role,
+          final String side,
+          final int type,
+          final int currencyId,
+          final double amount,
+          final bool isRange,
+          final double? premium,
+          final int? explicit,
+          final double bondSize,
+          final int escrowSeconds,
+          final int readAt,
+        )) {
+      return FoundTermsRecord(
+        version: version,
+        network: network,
+        coordinatorAlias: alias,
+        orderId: orderId,
+        role: role,
+        side: side,
+        type: type,
+        currencyId: currencyId,
+        amount: amount,
+        isRange: isRange,
+        premiumPercent: premium,
+        explicitSatoshis: explicit,
+        bondSizePercent: bondSize,
+        escrowSeconds: escrowSeconds,
+        readAtMicros: readAt,
+      );
+    }
+    return null;
   }
 
   /// The terms the columns `terms_…` of [data] hold, or `null` for values of another type than this code writes.

@@ -337,6 +337,23 @@ final class _KillingRecords implements TradeRecordRepository {
   );
 
   @override
+  Future<Result<TradeRecord, P2pFailure>> recordTakeOver(
+    RobotSlot robot,
+    CoordinatorIdentity coordinator, {
+    required int orderId,
+    required TradeRole role,
+    required FoundTermsRecord terms,
+    required TradeTrailRecord trail,
+  }) => _inner.recordTakeOver(
+    robot,
+    coordinator,
+    orderId: orderId,
+    role: role,
+    terms: terms,
+    trail: trail,
+  );
+
+  @override
   Future<Result<TradeRecord, P2pFailure>> recordFoundOrder(
     RobotSlot robot,
     CoordinatorIdentity coordinator, {
