@@ -540,6 +540,52 @@ void main() {
       );
     });
 
+    group('the lookup after the panel\'s wait, in $lang', () {
+      testWidgets(
+        'temple knows the robot, the note placing it there comes after the 40 s of the panel: the lookup binds it to temple first, the note then agrees; no « Select Host », never a first contact (#360, functional review of PR 362, R5)',
+        (tester) async {
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            coordinators: () => [_tagOf('temple')],
+            links: () => [WordsNoteLink.internal(0, 0, _tagOf('temple'))],
+            relaysAfter: const Duration(seconds: 70),
+            known: [
+              (0, 'temple', {'last_order_id': 1717}),
+            ],
+          );
+          final l10n = scene.l10n;
+          var waited = 0;
+          while (waited < 60 &&
+              find.text(l10n.p2pRobotReadingBackup).evaluate().isNotEmpty) {
+            await scene.pumpFor(const Duration(seconds: 1));
+            waited++;
+          }
+          expect(waited, inInclusiveRange(31, 41));
+          await scene.pumpFor(const Duration(seconds: 3));
+          expect(await scene.bindings(), [(0, 'temple')]);
+          expect(find.text(l10n.p2pRobotCoordinatorTitle), findsOneWidget);
+          expect(find.text(l10n.p2pRobotSelectHost), findsNothing);
+          expect(scene.received(), {
+            for (final listed in Federation.robosats.on(_net))
+              listed.shortAlias: 1,
+          });
+          // The note arrives and places the robot at temple: the binding stays the one, no conflict, nothing more sent elsewhere.
+          await scene.pumpFor(const Duration(seconds: 40));
+          expect(await scene.bindings(), [(0, 'temple')]);
+          expect(find.text(l10n.p2pRobotSelectHost), findsNothing);
+          expect(find.text(l10n.p2pRobotCoordinatorsTitle), findsNothing);
+          final after = scene.received();
+          for (final listed in Federation.robosats.on(_net)) {
+            if (listed.shortAlias == 'temple') continue;
+            expect(after[listed.shortAlias], 1, reason: listed.shortAlias);
+          }
+          expect(scene.robots.firstContacts, isEmpty);
+          await scene.close();
+        },
+      );
+    });
+
     group('a robot the note places at two coordinators, in $lang', () {
       // The read of such a robot at each coordinator, and its four outcomes (#349): `robot_conflict_read_route_test.dart`.
       testWidgets(

@@ -343,6 +343,10 @@ void main() {
         });
         // What the lookups found is kept for the run by the lookup alone.
         expect(referring((r) => r == 'RobotLookupMemory.keep'), {_lookUp});
+        // « Retry » of a lookup still running asks again only through the run the panel's cubit started (functional review of PR 362, C3).
+        expect(referring((r) => r == 'RobotLookupRetries.ask'), {
+          'lib/src/presentation/robot_coordinator_cubit.dart',
+        });
       },
     );
 
@@ -3193,6 +3197,7 @@ const _watched = {
   // The lookup of a robot nothing places, at every coordinator, and what it keeps for the run (#360).
   'LookUpRobotUsecase': ('package:p2p/', {'execute', 'plan'}),
   'RobotLookupMemory': ('package:p2p/', {'keep'}),
+  'RobotLookupRetries': ('package:p2p/', {'ask'}),
   'CloseRobotSessionsUsecase': ('package:p2p/', {'execute'}),
   'CoordinatorSessionsPort': ('package:p2p/', {'closeRobotSessions'}),
   'RobotContact': ('package:p2p/', {'firstContact'}),

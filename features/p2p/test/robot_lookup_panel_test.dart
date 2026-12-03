@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:p2p/generated/l10n/p2p_localizations.dart';
@@ -61,7 +62,10 @@ void main() {
 
   late Map<RobotHashId, RobotPgpKey> pairs;
   setUpAll(() {
-    pairs = {robotAt(0).identity.hashId: pairOf(robotAt(0).identity)};
+    pairs = {
+      for (final robot in [robotAt(0), robotAt(1)])
+        robot.identity.hashId: pairOf(robot.identity),
+    };
   });
 
   late FakeRobotCoordinators coordinators;
@@ -77,13 +81,14 @@ void main() {
     memory = RobotLookupMemory();
   });
 
-  /// Robot 0 kept by [alias] with its own pair and [fields] in every answer of that coordinator.
-  void keptBy(String alias, Map<String, Object?> fields) {
+  /// Robot 0 kept by [alias] with its own pair, or robot [pairFrom]'s (a pair its token does not prove), and [fields] in every answer of that coordinator.
+  void keptBy(String alias, Map<String, Object?> fields, {int pairFrom = 0}) {
     coordinators.keepFor(
       robotAt(0).identity,
       alias,
       network,
-      pairs[robotAt(0).identity.hashId] ?? (throw StateError('no pair')),
+      pairs[robotAt(pairFrom).identity.hashId] ??
+          (throw StateError('no pair')),
     );
     coordinators.kept[(hostOf(alias), robotAt(0).identity.sessionKey)]?.addAll(
       fields,
@@ -144,6 +149,7 @@ void main() {
     double height = 844,
     double textScale = 1,
     bool torReady = true,
+    Locale locale = const Locale('en'),
   }) async {
     tester.view
       ..physicalSize = Size(width * 3, height * 3)
@@ -180,7 +186,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: testTheme,
-        locale: const Locale('en'),
+        locale: locale,
         localizationsDelegates: P2pLocalizations.localizationsDelegates,
         supportedLocales: P2pLocalizations.supportedLocales,
         home: Scaffold(
@@ -221,6 +227,21 @@ void main() {
     of: find.byType(RobotCoordinatorPanel),
     matching: find.text(text),
   );
+
+  /// The lines [richText] takes in the width it was given, or the lines [only] takes alone in that width and style: more than one for a word broken inside.
+  int linesOf(WidgetTester tester, Finder richText, {String? only}) {
+    final widget = tester.widget<RichText>(richText);
+    final box = tester.renderObject<RenderBox>(richText);
+    final style = widget.text.style;
+    final painter = TextPainter(
+      text: only == null ? widget.text : TextSpan(text: only, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: widget.textScaler,
+    )..layout(maxWidth: box.size.width + 0.01);
+    final lines = painter.computeLineMetrics().length;
+    painter.dispose();
+    return lines;
+  }
 
   testWidgets(
     'before two seconds: the title, one bar and the six coordinators, nothing under them, nothing sent; then one short request each, « Looking for orders! » under each; no coordinator knows the robot: the panel of today, « Select Host » enabled',
@@ -443,6 +464,191 @@ void main() {
       expect(inPanel(l10n(tester).p2pRobotSelectHost), findsOneWidget);
       expect(coordinators.requests, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    '« Retry » touched while the lookup runs: the line says « Looking for orders! » at once, and that coordinator alone is asked again at once (functional review of PR 362, C3)',
+    (tester) async {
+      coordinators.scriptByHost[hostOf('freeport')] = [RobotReply.notJson];
+      final slow = Completer<void>();
+      coordinators.holdByHost[hostOf('bazaar')] = slow;
+      await book(tester);
+      final cubit = await showPanel(tester, 0);
+      await pumpFor(tester, const Duration(seconds: 3));
+      final texts = l10n(tester);
+      final bad = texts.p2pRobotBadAnswer(coordinator('freeport').longAlias);
+      expect(inPanel(bad), findsOneWidget);
+      expect(received(), everyone());
+      final retry = find.byKey(RobotCoordinatorPanel.lookupRetryButton);
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      await tester.pump();
+      expect(inPanel(bad), findsNothing);
+      expect(inPanel(texts.p2pRobotLookingForOrders), findsNWidgets(2));
+      expect(retry, findsNothing);
+      await pumpFor(tester, const Duration(milliseconds: 500));
+      expect(received(), {...everyone(), 'freeport': 2});
+      expect(cubit.state, isA<RobotLookingUp>(), reason: 'bazaar still silent');
+      slow.complete();
+      await pumpFor(tester, const Duration(seconds: 1));
+      expect(cubit.state, isA<RobotWithoutCoordinator>());
+      expect((cubit.state as RobotWithoutCoordinator).lookedUp, isEmpty);
+      expect(received(), {...everyone(), 'freeport': 2});
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    '« Still waiting for … » under each coordinator still asked after 30 s',
+    (tester) async {
+      final hold = Completer<void>();
+      coordinators.hold = hold;
+      await book(tester);
+      await showPanel(tester, 0);
+      await pumpFor(tester, const Duration(seconds: 3));
+      final texts = l10n(tester);
+      expect(inPanel(texts.p2pRobotLookingForOrders), findsNWidgets(6));
+      await pumpFor(tester, const Duration(seconds: 31));
+      for (final each in six) {
+        expect(
+          inPanel(texts.p2pRobotStillWaiting(each.longAlias)),
+          findsOneWidget,
+          reason: each.longAlias,
+        );
+      }
+      expect(inPanel(texts.p2pRobotLookingForOrders), findsNothing);
+      hold.complete();
+      await pumpFor(tester, const Duration(seconds: 1));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  for (final locale in const [Locale('en'), Locale('fr')]) {
+    testWidgets(
+      'a coordinator that answers with a pair the token does not prove, none other knowing the robot: the lines alone, as for several; no « Retry » on that line, no « Select Host », nothing bound (decided on 2026-12-03), in ${locale.languageCode}',
+      (tester) async {
+        keptBy('temple', {'active_order_id': 4242}, pairFrom: 1);
+        await book(tester);
+        final cubit = await showPanel(tester, 0, locale: locale);
+        await pumpFor(tester, const Duration(seconds: 3));
+        final texts = l10n(tester);
+        expect(cubit.state, isA<RobotLookingUp>());
+        expect((cubit.state as RobotLookingUp).running, isFalse);
+        expect(inPanel(texts.p2pRobotCoordinatorsTitle), findsOneWidget);
+        expect(inPanel(texts.p2pRobotUnknownTitle), findsNWidgets(5));
+        for (final absent in [
+          texts.p2pRobotNoCoordinator,
+          texts.p2pRobotSelectHost,
+          texts.p2pCommonRetry,
+        ]) {
+          expect(inPanel(absent), findsNothing, reason: absent);
+        }
+        expect(find.byKey(RobotCoordinatorPanel.lookupRetryButton), findsNothing);
+        expect(find.byType(LinearProgressIndicator), findsNothing);
+        expect(await real(tester, phone.bindingRows), isEmpty);
+        expect(received(), everyone());
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      '320 × 568, text ×3, in ${locale.languageCode}: « Retry » drawn whole inside its button, each coordinator\'s name on one line, never broken inside (functional review of PR 362, C1, C2)',
+      (tester) async {
+        coordinators.scriptByHost[hostOf('freeport')] = [RobotReply.notJson];
+        await book(tester);
+        await showPanel(
+          tester,
+          0,
+          width: 320,
+          height: 568,
+          textScale: 3,
+          locale: locale,
+        );
+        await pumpFor(tester, const Duration(seconds: 3));
+        final button = find.byKey(RobotCoordinatorPanel.lookupRetryButton);
+        expect(button, findsOneWidget);
+        await tester.ensureVisible(button);
+        await tester.pump();
+        final label = find.descendant(
+          of: button,
+          matching: find.byType(RichText),
+        );
+        expect(label, findsOneWidget);
+        final frame = tester.getRect(button);
+        final drawn = tester.getRect(label);
+        expect(drawn.left, greaterThanOrEqualTo(frame.left - 0.01));
+        expect(drawn.right, lessThanOrEqualTo(frame.right + 0.01));
+        expect(drawn.top, greaterThanOrEqualTo(frame.top - 0.01));
+        expect(drawn.bottom, lessThanOrEqualTo(frame.bottom + 0.01));
+        expect(linesOf(tester, label), 1);
+        expect(
+          tester.widget<RichText>(label).text.toPlainText(),
+          l10n(tester).p2pCommonRetry,
+        );
+        for (final each in six) {
+          // A name of one word is drawn on one line; each word of a longer one is never broken inside.
+          final name = find.descendant(
+            of: find.text(each.longAlias),
+            matching: find.byType(RichText),
+          );
+          if (name.evaluate().isEmpty) continue;
+          for (final word in each.longAlias.split(' ')) {
+            expect(
+              linesOf(tester, name, only: word),
+              1,
+              reason: '$word of ${each.longAlias}',
+            );
+          }
+        }
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
+  testWidgets(
+    'a screen reader reads each line as one node, its name then what it said; only an answer is announced, « Looking for orders! » never; « Retry » a button of its own (functional review of PR 362, C5)',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      coordinators.scriptByHost[hostOf('freeport')] = [RobotReply.notJson];
+      final slow = Completer<void>();
+      coordinators.holdByHost[hostOf('bazaar')] = slow;
+      await book(tester);
+      await showPanel(tester, 0);
+      await pumpFor(tester, const Duration(seconds: 3));
+      final texts = l10n(tester);
+      SemanticsNode nodeOf(String alias) =>
+          tester.getSemantics(find.text(coordinator(alias).longAlias));
+      final lake = nodeOf('lake');
+      expect(
+        lake.label,
+        '${coordinator('lake').longAlias}\n${texts.p2pRobotUnknownTitle}',
+      );
+      expect(lake.hasFlag(SemanticsFlag.isLiveRegion), isTrue);
+      final bazaar = nodeOf('bazaar');
+      expect(
+        bazaar.label,
+        '${coordinator('bazaar').longAlias}\n${texts.p2pRobotLookingForOrders}',
+      );
+      expect(bazaar.hasFlag(SemanticsFlag.isLiveRegion), isFalse);
+      final freeport = nodeOf('freeport');
+      expect(
+        freeport.label,
+        '${coordinator('freeport').longAlias}\n${texts.p2pRobotBadAnswer(coordinator('freeport').longAlias)}',
+      );
+      expect(freeport.hasFlag(SemanticsFlag.isLiveRegion), isTrue);
+      final retry = tester.getSemantics(
+        find.byKey(RobotCoordinatorPanel.lookupRetryButton),
+      );
+      expect(retry.label, texts.p2pCommonRetry);
+      expect(retry.hasFlag(SemanticsFlag.isButton), isTrue);
+      expect(retry.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+      expect(retry, isNot(same(freeport)));
+      slow.complete();
+      await pumpFor(tester, const Duration(seconds: 1));
+      await tester.pumpWidget(const SizedBox.shrink());
+      semantics.dispose();
     },
   );
 

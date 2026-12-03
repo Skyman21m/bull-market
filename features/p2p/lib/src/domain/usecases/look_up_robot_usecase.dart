@@ -32,6 +32,14 @@ final class RobotLookupPlan {
       'RobotLookupPlan(${coordinators.length} coordinators, ${kept.length} kept)';
 }
 
+/// « Retry » of the lines of a lookup that is still running (functional review of PR 362, C3): the Garage's panel holds one for each run of [LookUpRobotUsecase.execute], which answers it while it runs.
+final class RobotLookupRetries {
+  bool Function(String alias)? _handler;
+
+  /// Asks again, at once, the coordinator of short alias [alias] of the running lookup, when its request failed and none of its own is in flight; whether it did (`false` once the lookup ended, or for any other line).
+  bool ask(String alias) => _handler?.call(alias) ?? false;
+}
+
 /// What a lookup of a robot on every coordinator gave, for the Garage's panel.
 sealed class RobotLookupRead {
   const RobotLookupRead();
@@ -166,11 +174,13 @@ final class LookUpRobotUsecase {
   /// [robot], of [key], looked up at every coordinator of its network that this run holds no settled answer of, as the type says; where it stands is read first ([plan]), and nothing is sent when it is not to be looked up ([RobotLookupNotRead]).
   ///
   /// A release of the robot by [owner] drops the requests still waiting, and nothing is bound then; one in flight runs to its end and its answer is kept for the run.
+  /// While it runs, [retries] may ask again a coordinator whose request failed (« Retry » of its line), at once; the outcome is decided once that request settled too.
   Future<RobotLookupRead> execute(
     NetworkGarageKey key,
     NetworkRobot robot, {
     RobotCallOwner? owner,
     void Function(RobotNamedAnswer answer)? onAnswer,
+    RobotLookupRetries? retries,
   }) async {
     final RobotLookupPlan plan;
     switch (await this.plan(key, robot)) {
@@ -184,15 +194,51 @@ final class LookUpRobotUsecase {
     final requests = _limiter.open(robot.identity.sessionKey, owner: owner);
     try {
       final answers = <String, RobotNamedAnswer>{...plan.kept};
-      await Future.wait([
-        for (final coordinator in plan.coordinators)
-          if (!answers.containsKey(coordinator.shortAlias))
-            _read(requests, robot, coordinator).then((answer) {
-              _memory.keep(robot.slot, answer);
-              answers[coordinator.shortAlias] = answer;
-              onAnswer?.call(answer);
-            }),
-      ]);
+      final inFlight = <String>{};
+      final pending = <Future<void>>{};
+      void ask(Coordinator coordinator) {
+        final alias = coordinator.shortAlias;
+        inFlight.add(alias);
+        late final Future<void> read;
+        read =
+            _read(requests, robot, coordinator)
+                .then((answer) {
+                  _memory.keep(robot.slot, answer);
+                  answers[alias] = answer;
+                  onAnswer?.call(answer);
+                })
+                .whenComplete(() {
+                  inFlight.remove(alias);
+                  pending.remove(read);
+                });
+        pending.add(read);
+      }
+
+      for (final coordinator in plan.coordinators) {
+        if (!answers.containsKey(coordinator.shortAlias)) ask(coordinator);
+      }
+      // « Retry » while the lookup runs (functional review of PR 362, C3): a coordinator whose request failed, none of its own in flight, is asked again at once; the outcome waits for that request too.
+      retries?._handler = (alias) {
+        if (inFlight.contains(alias)) return false;
+        final answer = answers[alias];
+        if (answer == null || answer.settled || _interrupted(answer)) {
+          return false;
+        }
+        for (final coordinator in plan.coordinators) {
+          if (coordinator.shortAlias == alias) {
+            ask(coordinator);
+            return true;
+          }
+        }
+        return false;
+      };
+      try {
+        while (pending.isNotEmpty) {
+          await Future.wait([...pending]);
+        }
+      } finally {
+        retries?._handler = null;
+      }
       final ordered = [
         for (final coordinator in plan.coordinators)
           ?answers[coordinator.shortAlias],

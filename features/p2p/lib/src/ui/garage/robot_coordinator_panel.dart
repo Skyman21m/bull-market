@@ -75,6 +75,9 @@ class RobotCoordinatorPanel extends StatefulWidget {
   static const lastOrderLink = ValueKey('robot-last-order-link');
   static const activeOrderLink = ValueKey('robot-active-order-link');
 
+  /// « Retry » under a line of a lookup of the robot at every coordinator (#360), for the tests.
+  static const lookupRetryButton = ValueKey('robot-lookup-retry');
+
   @override
   State<RobotCoordinatorPanel> createState() => _RobotCoordinatorPanelState();
 }
@@ -944,6 +947,11 @@ class _LookupRow extends StatelessWidget {
         false,
       ),
     };
+    // An answer is announced once, with the coordinator's name; « Looking for orders! » and « Still waiting » are not: the bar says the lookup runs (functional review of PR 362, C5).
+    final answered = switch (activity) {
+      RobotKnown() || RobotUnknownAtNamed() || RobotFailed() => true,
+      _ => false,
+    };
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -956,43 +964,99 @@ class _LookupRow extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                name,
-                style: text.bodyLarge?.copyWith(
-                  color: colors.text,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              if (said != null)
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    said,
-                    style: text.bodyMedium?.copyWith(
-                      color: color,
-                      fontWeight: bold ? FontWeight.w700 : null,
-                    ),
+              // One node for the line, its name then what it said, as `TwoLineAlert`; « Retry » a button of its own.
+              Semantics(
+                container: true,
+                liveRegion: answered,
+                label: said == null ? name : '$name\n$said',
+                child: ExcludeSemantics(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // A word never broken inside, at any text size (functional review of PR 362, C2).
+                      WordFitText(
+                        name,
+                        style: text.bodyLarge?.copyWith(
+                          color: colors.text,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (said != null)
+                        WordFitText(
+                          said,
+                          style: text.bodyMedium?.copyWith(
+                            color: color,
+                            fontWeight: bold ? FontWeight.w700 : null,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
+              ),
               if (retry) ...[
                 const Gap(BullSpacing.xs),
-                BullButton.small(
-                  label: l10n.p2pCommonRetry,
-                  iconData: Icons.refresh,
-                  iconFirst: true,
-                  compact: true,
-                  onPressed: onRetry,
-                  outlined: true,
-                  bgColor: colors.transparent,
-                  textColor: colors.primary,
-                  borderColor: colors.primary,
-                  textStyle: text.bodyMedium,
-                ),
+                _SmallRetryButton(onRetry: onRetry),
               ],
             ],
           ),
         ),
       ],
+    );
+  }
+}
+
+/// « Retry » under a line of a lookup: outlined in the primary colour, as small as its label, growing with it at any text size, its label never cut nor broken inside (functional review of PR 362, C1); `BullButton.small` keeps a fixed height.
+class _SmallRetryButton extends StatelessWidget {
+  final VoidCallback onRetry;
+
+  const _SmallRetryButton({required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.bull;
+    final label = P2pLocalizations.of(context).p2pCommonRetry;
+    final radius = BorderRadius.circular(BullRadius.xxs);
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Semantics(
+        container: true,
+        button: true,
+        label: label,
+        onTap: onRetry,
+        child: ExcludeSemantics(
+          child: InkWell(
+            key: RobotCoordinatorPanel.lookupRetryButton,
+            onTap: onRetry,
+            borderRadius: radius,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 40),
+              padding: const EdgeInsets.symmetric(
+                horizontal: BullSpacing.sm,
+                vertical: BullSpacing.xs,
+              ),
+              decoration: BoxDecoration(
+                border: Border.all(color: colors.primary),
+                borderRadius: radius,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.refresh, size: 20, color: colors.primary),
+                  const Gap(BullSpacing.xs),
+                  Flexible(
+                    child: WordFitText(
+                      label,
+                      style: Theme.of(
+                        context,
+                      ).textTheme.bodyMedium?.copyWith(color: colors.primary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

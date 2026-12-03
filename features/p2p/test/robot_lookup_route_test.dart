@@ -457,6 +457,38 @@ void main() {
         },
       );
 
+      testWidgets(
+        'a coordinator that answers with a pair the token does not prove, none other knowing the robot: the lines alone, without « No coordinator knows this robot yet. », « Select Host » or « Retry », nothing bound (decided on 2026-12-03)',
+        (tester) async {
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            // temple holds robot 0 with robot 1's pair.
+            known: [
+              (0, 'temple', {'active_order_id': 4242}, 1),
+            ],
+          );
+          final l10n = scene.l10n;
+          await scene.lookupShown();
+          await scene.pumpFor(const Duration(seconds: 4));
+          scene.expectTitle(plural: true);
+          expect(scene.inPanel(nameOf('temple')), findsOneWidget);
+          expect(scene.inPanel(l10n.p2pRobotUnknownTitle), findsNWidgets(5));
+          for (final absent in [
+            l10n.p2pRobotNoCoordinator,
+            l10n.p2pRobotSelectHost,
+            l10n.p2pCommonRetry,
+            l10n.p2pRobotActiveOrder('4242'),
+          ]) {
+            expect(scene.inPanel(absent), findsNothing, reason: absent);
+          }
+          expect(await scene.bindings(), isEmpty);
+          expect(scene.received(robot: 0), scene.everyone());
+          expect(scene.robots.firstContacts, isEmpty);
+          await scene.close();
+        },
+      );
+
       testWidgets('a robot left before two seconds is asked of nobody', (
         tester,
       ) async {
