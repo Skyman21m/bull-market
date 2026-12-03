@@ -3380,6 +3380,12 @@ abstract class P2pLocalizations {
   /// **'Check them, then confirm again.'**
   String get p2pPayConfirmAgainLine;
 
+  /// Not in the RoboSats texts: the project's own (#359, decided on 2026-12-03), on the confirmation of « Pay with this wallet » of a trade found again and taken over after a reinstall only, in the confirmation's alert line, above « Go back » and « Pay »; « it » is the invoice (a bond or a collateral). Why: the wallet is part of the app, and a reinstall erases the trace of a payment begun just before it, which the swap service gives no way to find again, so the app cannot tell whether this invoice was already paid.
+  ///
+  /// In en, this message translates to:
+  /// **'If you had paid it before reinstalling the app, do not pay it a second time.'**
+  String get p2pPayFoundPaidBefore;
+
   /// Not in the RoboSats texts: the project's own (#250; the wording the owner validated on 2026-11-24 for #250 (« Textes à valider », screen 1, the payment of the collateral, and of the bond in the same form); the English is composed on the model of the French, as #250 gives its examples): the bold line of a red block of a maker seller's confirmation (#188) when a read shows the order taken again while it is open: its « Pay » would pay nothing and is not offered; never shown with p2pPayConfirmAgainTitle.
   ///
   /// In en, this message translates to:
@@ -3542,7 +3548,7 @@ abstract class P2pLocalizations {
   /// **'Bull Market could not write its records on this device. Nothing was paid.'**
   String get p2pPayNotRecorded;
 
-  /// The panel of « Pay with this wallet » at status 3 (#100), the project's own text (RoboSats has no such panel: the owner's request), from the study of #100 § 4, not in the study's table: the other refusals of the wallet (no Instant payments wallet, unreadable, other network, too many coins, a quote no longer valid), and a trade found again and taken over after a reinstall (#359), which the wallet does not pay in this version.
+  /// The panel of « Pay with this wallet » at status 3 (#100), the project's own text (RoboSats has no such panel: the owner's request), from the study of #100 § 4, not in the study's table: the other refusals of the wallet (no Instant payments wallet, unreadable, other network, too many coins, a quote no longer valid), and a trade found again and taken over after a reinstall (#359) when another warning than its unknown history closes the wallet (its terms changed since the take-over, for example).
   ///
   /// In en, this message translates to:
   /// **'This wallet cannot pay this bond now.'**
@@ -3703,7 +3709,7 @@ abstract class P2pLocalizations {
   /// **'The collateral of take {take} was being refunded, and was then kept by {coordinator}: check this order in the official RoboSats app.'**
   String p2pEscrowRefundUndoneKept(String take, String coordinator);
 
-  /// The panel of « Pay with this wallet » at status 6 and 7, the seller's escrow (#97), the project's own text (RoboSats has no such panel: the owner's request): as the bond's `p2pPayWalletUnavailable`; « collateral » as the reference's title of the escrow (« Lock {{amountSats}} Sats as collateral »), « garantie » in French as the project's (#96). Also shown for a seller's trade found again and taken over after a reinstall (#359), which the wallet does not pay in this version.
+  /// The panel of « Pay with this wallet » at status 6 and 7, the seller's escrow (#97), the project's own text (RoboSats has no such panel: the owner's request): as the bond's `p2pPayWalletUnavailable`; « collateral » as the reference's title of the escrow (« Lock {{amountSats}} Sats as collateral »), « garantie » in French as the project's (#96). Also shown for a seller's trade found again and taken over after a reinstall (#359) when another warning than its unknown history closes the wallet (a collateral that is not the trade's sats, its terms changed since the take-over, for example).
   ///
   /// In en, this message translates to:
   /// **'This wallet cannot pay this collateral now.'**

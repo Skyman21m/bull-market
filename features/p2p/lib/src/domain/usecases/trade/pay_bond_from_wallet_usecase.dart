@@ -88,6 +88,28 @@ final class PayBondFromWalletUsecase {
       case Err(:final failure):
         return Err(failure);
     }
+    // A trade taken over (#359, PR B): a payment of its invoice the wallet made after the reinstall may be missing from this device's records of the trade; the wallet's own records are asked of the invoice's hash before it is offered. A payment whose funds may have left, or left signed, is never offered again: refused with that payment, which the panel then follows ([followBond] finds it by the same hash) as it follows a payment recorded here, the other wallet closed while it may be on its way. One that provably moved nothing (preparing, or ended with nothing sent) offers the wallet again, as the follow of a payment recorded here does. Records the wallet cannot read never offer it.
+    if (terms is TradeTerms<FoundSide>) {
+      switch (await _wallet.findPayment(offered.walletInvoice.paymentHash)) {
+        case Ok(value: null):
+          break;
+        case Ok(value: final found?)
+            when !found.progress.fundsMayHaveLeft &&
+                found.progress is! P2pWalletPaymentSigned:
+          break;
+        case Ok(value: final found?):
+          return Err(
+            BondPayWalletRefused(
+              P2pWalletPaymentExists(
+                progress: found.progress,
+                payment: found.payment,
+              ),
+            ),
+          );
+        case Err(:final failure):
+          return Err(BondPayWalletRefused(failure));
+      }
+    }
     // A maker seller's escrow (#187): never for a payment hash the trade, or another trade, saw before; earlier escrows not back are the confirmation's alert, never a refusal (the owner's decision of 2026-11-19).
     if (_isMakerEscrow(terms)) {
       switch (await _contractOf(
@@ -142,11 +164,14 @@ final class PayBondFromWalletUsecase {
     }
     final terms = trade.terms;
     if (terms is TradeTerms<TakenSide>) return _rateOfTake(trade, terms, quote);
+    if (terms is TradeTerms<FoundSide>) {
+      return _rateOfFound(trade, terms, quote);
+    }
     switch ((terms.side, step)) {
       case (TakenSide(), _):
         // Taken above: never here.
         return const Ok(null);
-      // A trade taken over (#354, PR A): never offered, so never quoted; nothing compared.
+      // Found above: never here.
       case (FoundSide(), _):
         return const Ok(null);
       case (MadeSide(:final maker), InvoiceStep.bond):
@@ -200,6 +225,35 @@ final class PayBondFromWalletUsecase {
         final rate = await _wallet.bitcoinRate(terms.network, terms.currency);
         return Ok(
           WalletRateCheck.ofTakerEscrow(
+            terms,
+            asked: quote.amount,
+            wallet: rate,
+          ),
+        );
+    }
+  }
+
+  /// [rateOfBond] for a trade found again and taken over (#359, PR B): as for a take ([_rateOfTake]), with the figures of the first read of the take-over, the coordinator's (its amount, premium and bond size, `found_terms`: nothing this device accepted before); `null` where they compare nothing: an order priced in sats, whose read gave no premium, and a buyer's escrow step (a buyer locks no escrow). A seller's escrow only for the escrow the trail pins ([BondPayInvoiceChanged] for a quote of another invoice, as for a take).
+  Future<Result<WalletRateCheck?, BondPayRefusal>> _rateOfFound(
+    OpenTrade trade,
+    TradeTerms<FoundSide> terms,
+    P2pWalletQuote quote,
+  ) async {
+    if (terms.readPremium == null) return const Ok(null);
+    switch (step) {
+      case InvoiceStep.bond:
+        final rate = await _wallet.bitcoinRate(terms.network, terms.currency);
+        return Ok(
+          WalletRateCheck.ofFoundBond(terms, asked: quote.amount, wallet: rate),
+        );
+      case InvoiceStep.escrow:
+        if (terms.role != TradeRole.seller) return const Ok(null);
+        if (trade.seen.status.trail.escrowHash != quote.invoice.paymentHash) {
+          return const Err(BondPayInvoiceChanged());
+        }
+        final rate = await _wallet.bitcoinRate(terms.network, terms.currency);
+        return Ok(
+          WalletRateCheck.ofFoundEscrow(
             terms,
             asked: quote.amount,
             wallet: rate,
@@ -412,10 +466,43 @@ final class PayBondFromWalletUsecase {
     switch (recorded) {
       case Err(:final failure):
         yield BondPaymentUnreadable(failure);
+      case Ok(value: null) when record.origin == TradeOrigin.recovered:
+        yield* _followFound(record);
       case Ok(value: null):
         yield const BondPaymentNone();
       case Ok(value: final payment?):
         yield* _follow(record, payment);
+    }
+  }
+
+  /// For a trade found again and taken over (#359, PR B) with no payment of [step] recorded on this device: the wallet's own payment of the step's invoice, by the payment hash its trail pins (a step never changes its invoice), found as [checkBond] finds it and followed as a recorded one is ([_watch]), so that a payment the wallet made after the reinstall is said, and the other wallet closed while it may be on its way; none for any other trade, or before the trail pins an invoice of [step].
+  Stream<BondPaymentWatch> _followFound(TradeRecord record) async* {
+    final String? hash;
+    switch (await _reader.open(record)) {
+      case TradeOpened(:final trade) when trade.terms is TradeTerms<FoundSide>:
+        final trail = trade.seen.status.trail;
+        hash = switch (step) {
+          InvoiceStep.bond => trail.bondHash,
+          InvoiceStep.escrow => trail.escrowHash,
+        };
+      case TradeOpened() || TradeNotRestorable() || TradeTakeNeverSent():
+        yield const BondPaymentNone();
+        return;
+      case TradeNotOpened(:final failure):
+        yield BondPaymentUnreadable(failure);
+        return;
+    }
+    if (hash == null) {
+      yield const BondPaymentNone();
+      return;
+    }
+    switch (await _wallet.findPayment(hash)) {
+      case Err(:final failure):
+        yield BondPaymentUnreadable(failure);
+      case Ok(value: null):
+        yield const BondPaymentNone();
+      case Ok(value: final found?):
+        yield* _watch(found);
     }
   }
 
@@ -528,6 +615,11 @@ final class PayBondFromWalletUsecase {
         take: payment.take,
       );
     }
+    yield* _watch(found);
+  }
+
+  /// [found] at once, then its progress at each change the wallet records; a refusal of the wallet ends it, unreadable.
+  Stream<BondPaymentWatch> _watch(P2pWalletPaymentFound found) async* {
     yield BondPaymentFollowed(found.payment, found.progress);
     await for (final progress in _wallet.watchPayment(found.payment)) {
       switch (progress) {
@@ -552,12 +644,23 @@ final class PayBondFromWalletUsecase {
     TradeTerms terms,
     TradeStatus status,
   ) {
-    // A trade found again and taken over (#354, PR A): never paid by the wallet in this version, whatever its status says; its terms hold no ceiling, the user having accepted nothing of it (the next pull request adds the payment with its confirmation).
-    if (terms is TradeTerms<FoundSide>) {
-      return const Err(BondPayNotOffered(WalletPaymentRefusal.checkFailed));
-    }
     final Sats accepted;
-    if (terms is TradeTerms<TakenSide>) {
+    // A trade found again and taken over (#359, PR B, decided on 2026-12-03: as the official client, which pays the invoice the coordinator shows): its taker's steps only, the bond at the pre-take and a seller's escrow at 6 and 7; no ceiling, the user having accepted nothing of it before, none invented: the invoice's own amount, the one the confirmation shows, which `walletPaymentFor` offers with its unknown history alone and nothing else.
+    if (terms is TradeTerms<FoundSide>) {
+      switch (step) {
+        case InvoiceStep.bond:
+          if (status is! WaitingForTakerBond) {
+            return const Err(BondPayNotAtBondStep());
+          }
+        case InvoiceStep.escrow:
+          if (terms.role != TradeRole.seller ||
+              (status is! WaitingForBoth && status is! WaitingForEscrow)) {
+            return const Err(BondPayNotAtBondStep());
+          }
+      }
+      final invoice = status.invoice;
+      accepted = invoice is CheckedInvoice ? invoice.amount : Sats.zero;
+    } else if (terms is TradeTerms<TakenSide>) {
       // A taker is never at a maker's step: its terms are paid at its own steps only.
       if (status is WaitingForMakerBond) {
         return const Err(BondPayNotAtBondStep());
@@ -589,6 +692,7 @@ final class PayBondFromWalletUsecase {
       status: status,
       step: step,
       now: _reader.now(),
+      terms: terms,
     )) {
       final WalletPaymentOffered offered => Ok(offered),
       WalletPaymentRefused(:final reason) => Err(BondPayNotOffered(reason)),
