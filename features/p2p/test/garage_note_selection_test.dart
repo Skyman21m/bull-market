@@ -58,9 +58,11 @@ void main() {
   setUpAll(() async {
     FakeSecureStoragePlatform().install();
     words = TestWordsPort(noteKey: true);
+    // Mainnet up to the bound of one reading above key 0, for the note that gives a key above it.
     await words.precompute([
-      for (final network in RobosatsNetwork.values)
-        for (var index = 0; index < 4; index++) (network, index),
+      for (var index = 0; index <= maxKeysActivatedAtOnce; index++)
+        (mainnet, index),
+      for (var index = 0; index < 4; index++) (testnet, index),
     ], noteKeys: RobosatsNetwork.values);
   });
 
@@ -80,6 +82,7 @@ void main() {
     bool noMajority = false,
     FakeNoteRelays? into,
     int seed = 3,
+    bool later = false,
   }) async {
     final relays = into ?? FakeNoteRelays();
     final all = nostrRelaysOfNetwork(Federation.robosats, network);
@@ -92,7 +95,8 @@ void main() {
         WordsNote.compose(
           WordsNoteKeys.fromNoteKey(material.bytes),
           WordsNoteContent(index: index),
-          now: at.subtract(const Duration(days: 2)),
+          // A note written two days before the restore; [later], one written now by another device, which a reading since the last one still reaches (a wrap is dated back two days at most).
+          now: later ? at : at.subtract(const Duration(days: 2)),
           random: Random(seed),
         ),
       );
@@ -161,7 +165,10 @@ void main() {
         );
         // A later note of another device moves nothing: the default ended.
         expect(
-          await readOnce(await relaysHolding(mainnet, 3, seed: 4), mainnet),
+          await readOnce(
+            await relaysHolding(mainnet, 3, seed: 4, later: true),
+            mainnet,
+          ),
           isTrue,
         );
         expect(await device.highest(mainnet), 3);
@@ -315,7 +322,7 @@ void main() {
         expect(await device.selection(mainnet), (0, 0));
         expect(changed, isEmpty);
         expect(
-          await readOnce(await relaysHolding(mainnet, 3), mainnet),
+          await readOnce(await relaysHolding(mainnet, 3, later: true), mainnet),
           isTrue,
         );
         expect(await device.highest(mainnet), 3);
