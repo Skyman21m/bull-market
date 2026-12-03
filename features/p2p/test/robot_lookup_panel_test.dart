@@ -685,25 +685,25 @@ void main() {
         lake.label,
         '${coordinator('lake').longAlias}\n${texts.p2pRobotUnknownTitle}',
       );
-      expect(lake, containsSemantics(isLiveRegion: true));
+      expect(lake, isSemantics(isLiveRegion: true));
       final bazaar = nodeOf('bazaar');
       expect(
         bazaar.label,
         '${coordinator('bazaar').longAlias}\n${texts.p2pRobotLookingForOrders}',
       );
-      expect(bazaar, containsSemantics(isLiveRegion: false));
+      expect(bazaar, isSemantics(isLiveRegion: false));
       final freeport = nodeOf('freeport');
       expect(
         freeport.label,
         '${coordinator('freeport').longAlias}\n${texts.p2pRobotBadAnswer(coordinator('freeport').longAlias)}',
       );
-      expect(freeport, containsSemantics(isLiveRegion: true));
+      expect(freeport, isSemantics(isLiveRegion: true));
       final retry = tester.getSemantics(
         find.byKey(RobotCoordinatorPanel.lookupRetryButton),
       );
       expect(
         retry,
-        containsSemantics(
+        isSemantics(
           label: texts.p2pCommonRetry,
           isButton: true,
           hasTapAction: true,
