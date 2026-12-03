@@ -22,9 +22,7 @@ final class OpeningRobotLookup {
     RobosatsNetwork network,
   )
   _keyForNewTrade;
-  final Stream<Result<GarageRecords, P2pFailure>> Function(
-    NetworkGarageKey key,
-  )
+  final Stream<Result<GarageRecords, P2pFailure>> Function(NetworkGarageKey key)
   _records;
   final GarageNavigation _navigation;
   final LookUpRobotUsecase Function() _lookUp;
@@ -40,28 +38,15 @@ final class OpeningRobotLookup {
   final Set<RobosatsNetwork> _opened = {};
 
   OpeningRobotLookup({
-    required Future<Result<NetworkGarageKey, P2pFailure>> Function(
-      RobosatsNetwork network,
-    )
-    keyForNewTrade,
-    required Stream<Result<GarageRecords, P2pFailure>> Function(
-      NetworkGarageKey key,
-    )
-    records,
-    required GarageNavigation navigation,
-    required LookUpRobotUsecase Function() lookUp,
-    required Duration noteWait,
-    Future<void>? Function(RobosatsNetwork network)? noteReading,
-    Stream<P2pTorReport> Function()? torReports,
+    required this._keyForNewTrade,
+    required this._records,
+    required this._navigation,
+    required this._lookUp,
+    required this._noteWait,
+    this._noteReading,
+    this._torReports,
     Future<void> Function(Duration wait)? delay,
-  }) : _keyForNewTrade = keyForNewTrade,
-       _records = records,
-       _navigation = navigation,
-       _lookUp = lookUp,
-       _noteWait = noteWait,
-       _noteReading = noteReading,
-       _torReports = torReports,
-       _delay = delay ?? Future<void>.delayed;
+  }) : _delay = delay ?? Future<void>.delayed;
 
   /// The P2P tab of [network] is shown: at the first time in this run, the robot the Garage would open on is looked up, in the background; later calls do nothing.
   void opened(RobosatsNetwork network) {

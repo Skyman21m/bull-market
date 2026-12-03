@@ -397,7 +397,7 @@ final class P2pLocator {
           keyForNewTrade: locator<GarageKeyRepository>().forNewTrade,
           records: locator<FollowTradesUsecase>().execute,
           navigation: locator<GarageNavigation>(),
-          lookUp: locator<LookUpRobotUsecase>,
+          lookUp: locator.call<LookUpRobotUsecase>,
           noteWait: newTradeNoteWait,
           noteReading: locator.isRegistered<WordsNoteSync>()
               ? locator<WordsNoteSync>().readingUnderway

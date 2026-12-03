@@ -681,8 +681,7 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
     );
     if (asking.isNotEmpty) {
       // Before it starts: the title, the bar and the coordinators, nothing under them but a request in flight; the robot shown for two seconds and Tor ready start it.
-      if (sending &&
-          ((!_shownLongEnough && !again) || _tor != TorWait.ready)) {
+      if (sending && ((!_shownLongEnough && !again) || _tor != TorWait.ready)) {
         emit(shownNow());
         return;
       }

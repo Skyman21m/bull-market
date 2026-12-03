@@ -6,7 +6,6 @@ import 'package:p2p/src/data/p2p_database.dart';
 import 'package:p2p/src/domain/garage_opening.dart';
 import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/opening_robot_lookup.dart';
-import 'package:p2p/src/domain/p2p_failure.dart';
 import 'package:p2p/src/domain/p2p_tor_state.dart';
 import 'package:p2p/src/domain/repositories/words_note_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
@@ -119,13 +118,7 @@ void main() {
     final opening = OpeningRobotLookup(
       keyForNewTrade: (network) async => Ok(key ?? internalKey),
       records: (key) => Stream.value(
-        Ok(
-          GarageRecords(
-            inProgress: const [],
-            closed: const [],
-            fresh: null,
-          ),
-        ),
+        Ok(GarageRecords(inProgress: const [], closed: const [], fresh: null)),
       ),
       navigation: GarageNavigation(),
       lookUp: () => LookUpRobotUsecase(
@@ -249,20 +242,23 @@ void main() {
     },
   );
 
-  test('before Tor is ready, nothing is sent; once it is, the lookup goes', () async {
-    final phone = await device();
-    final tor = StreamController<P2pTorReport>.broadcast();
-    addTearDown(tor.close);
-    final (:opening, :waits) = openingOf(phone, torReports: () => tor.stream);
-    opening.opened(network);
-    await pumpEventQueue(times: 200);
-    waits.single.$2.complete();
-    await pumpEventQueue(times: 400);
-    expect(coordinators.requests, isEmpty);
-    tor.add(P2pTorReport(P2pTorState.ready));
-    await pumpEventQueue(times: 400);
-    expect(received(), everyone());
-  });
+  test(
+    'before Tor is ready, nothing is sent; once it is, the lookup goes',
+    () async {
+      final phone = await device();
+      final tor = StreamController<P2pTorReport>.broadcast();
+      addTearDown(tor.close);
+      final (:opening, :waits) = openingOf(phone, torReports: () => tor.stream);
+      opening.opened(network);
+      await pumpEventQueue(times: 200);
+      waits.single.$2.complete();
+      await pumpEventQueue(times: 400);
+      expect(coordinators.requests, isEmpty);
+      tor.add(P2pTorReport(P2pTorState.ready));
+      await pumpEventQueue(times: 400);
+      expect(received(), everyone());
+    },
+  );
 
   test('on testnet: its two coordinators, one request each', () async {
     final testnetKey = NetworkGarageKey(RobosatsNetwork.testnet, keyOf(1));

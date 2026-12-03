@@ -219,18 +219,16 @@ final class _Scene {
         _ => throw StateError('no robot $index'),
       };
 
-  /// Pumps until the panel shows the coordinators of a lookup under the plural title, every one of them, ten seconds at most: the robot shown, before its lookup starts.
+  /// Pumps until the robot panel of the Garage shows its title, in the singular or the plural, ten seconds at most: the robot shown, its lookup, the tab's (#360, its second pull request), running or done.
   Future<void> lookupShown() async {
     for (var i = 0; i < 100; i++) {
-      if (inPanel(l10n.p2pRobotCoordinatorsTitle).evaluate().isNotEmpty &&
-          Federation.robosats
-              .on(_net)
-              .every((each) => inPanel(each.longAlias).evaluate().isNotEmpty)) {
+      if (inPanel(l10n.p2pRobotCoordinatorsTitle).evaluate().isNotEmpty ||
+          inPanel(l10n.p2pRobotCoordinatorTitle).evaluate().isNotEmpty) {
         return;
       }
       await tester.pump(const Duration(milliseconds: 100));
     }
-    fail('the coordinators of the lookup were never shown');
+    fail('the robot panel was never shown');
   }
 
   /// The robot of the next or the previous index, by its arrow.

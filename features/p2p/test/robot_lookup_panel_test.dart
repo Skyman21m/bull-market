@@ -668,6 +668,40 @@ void main() {
   );
 
   testWidgets(
+    'a lookup of the robot already in flight (the tab\'s, #360 PR 2): the panel says « Looking for orders! » under each coordinator at once, sends nothing of its own, and shows the outcome',
+    (tester) async {
+      final hold = Completer<void>();
+      coordinators.hold = hold;
+      await book(tester);
+      // The tab's lookup of robot 0, over the same run's memory, its six requests held.
+      unawaited(
+        LookUpRobotUsecase(
+          phone.fetch,
+          phone.bindingsRepository,
+          phone.limiter,
+          Federation.robosats,
+          memory,
+          standing: phone.records.newTradeStandingOf,
+          clock: () => now,
+        ).execute(internalKey, robotAt(0)),
+      );
+      await tester.pump();
+      await pumpFor(tester, const Duration(milliseconds: 200));
+      expect(received(), everyone());
+      final cubit = await showPanel(tester, 0);
+      await pumpFor(tester, const Duration(milliseconds: 500));
+      expect(cubit.state, isA<RobotLookingUp>());
+      expect(inPanel(l10n(tester).p2pRobotLookingForOrders), findsNWidgets(6));
+      expect(received(), everyone());
+      hold.complete();
+      await pumpFor(tester, const Duration(seconds: 1));
+      expect(cubit.state, isA<RobotWithoutCoordinator>());
+      expect(received(), everyone());
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
     'a screen reader reads each line as one node, its name then what it said; only an answer is announced, « Looking for orders! » never; « Retry » a button of its own (functional review of PR 362, C5)',
     (tester) async {
       final semantics = tester.ensureSemantics();
