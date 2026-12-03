@@ -1587,6 +1587,54 @@ void main() {
     );
 
     testWidgets(
+      'the robot that made an order in progress: its read is shown, never taken over, and nothing is even tried (#354, PR A: a creator keeps the sheet)',
+      (tester) async {
+        final scene = await _Scene.open(
+          tester,
+          locale: locale,
+          robotFields: {'active_order_id': 4242},
+        );
+        for (final buyOrder in [true, false]) {
+          scene.answer(
+            4242,
+            _caseOrder(
+              scene.robot0,
+              scene.peer,
+              id: 4242,
+              status: 9,
+              maker: true,
+              buyOrder: buyOrder,
+            ),
+          );
+          final read = await _wait(
+            tester,
+            () => scene.locator<RecoverTradeUsecase>().read(
+              scene.slot0,
+              4242,
+              owner: RobotCallOwner(),
+              stillShown: () => true,
+            ),
+          );
+          expect(
+            read,
+            isA<FoundOrderShown>()
+                .having(
+                  (shown) => shown.view,
+                  'view',
+                  isA<FoundOrderInProgress>(),
+                )
+                .having((shown) => shown.recorded, 'recorded', isNull)
+                .having((shown) => shown.recordProblem, 'problem', isNull),
+            reason: buyOrder ? 'buy order' : 'sell order',
+          );
+        }
+        expect(await scene.trades(), isEmpty);
+        expect(await scene.elsewhere(), 0);
+        await scene.close();
+      },
+    );
+
+    testWidgets(
       'records that cannot be read: the read sends nothing and says so, with « Retry »',
       (tester) async {
         final scene = await _Scene.open(tester, locale: locale);

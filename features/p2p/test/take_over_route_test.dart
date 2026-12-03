@@ -789,15 +789,18 @@ void main() {
         status: 15,
       );
       final slot = _Scene.robotOf(scene.key0, 0).slot;
+      final database = scene.locator<P2pDatabase>();
+      // Through drift's own insert, so that the records' watchers see it, as after the write of a found order.
       await _wait(
         tester,
-        () => scene.locator<P2pDatabase>().customStatement(
+        () => database.customInsert(
           'INSERT INTO trades (network, key_fingerprint, robot_index, '
           'coordinator_alias, coordinator_onion, order_id, role, origin, '
           'taken_at, confirmed_at, closed_at, found_end) SELECT network, '
           'key_fingerprint, robot_index, coordinator_alias, coordinator_onion, '
           "4242, 'buyer', 'recovered', 5, 5, 5, 'succeeded' FROM robot_bindings "
           "WHERE key_fingerprint = '${slot.keyFingerprint.hex}' AND robot_index = 0",
+          updates: {database.trades},
         ),
       );
       final before = await scene.trades();
