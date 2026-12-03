@@ -57,6 +57,31 @@ final class RobotBindingRepositoryImpl implements RobotBindingRepository {
       'WHERE robot_bindings.key_fingerprint = ?4 '
       'AND robot_bindings.robot_index = ?1)';
 
+  /// Whether one robot index has no binding, on either network, and no link of the note of the words read names it, as [_bindIfFreshSql] finds them, in one statement (#360): `?1` to `?3` as in [_namedSql].
+  static const String _unboundAndUnnamedSql =
+      'SELECT NOT EXISTS (SELECT 1 FROM robot_bindings '
+      'WHERE robot_bindings.key_fingerprint = ?3 '
+      'AND robot_bindings.robot_index = ?1) '
+      'AND NOT EXISTS (SELECT 1 FROM words_note_links WHERE robot_index = ?1 '
+      'AND (key_ref = ?2 OR key_ref IN (SELECT CAST(key_index AS TEXT) '
+      'FROM derived_garage_keys WHERE derived_garage_keys.network = words_note_links.network '
+      'AND derived_garage_keys.key_fingerprint = ?3))) AS free';
+
+  /// Binds a robot the lookup of a robot on every coordinator found at one coordinator alone (#360), provenance `acknowledged`, only when its index has no binding and no link of the note of the words read names it, as [_bindIfFreshSql] finds them; it reads no history of the key, and returns the index only when it wrote the binding.
+  ///
+  /// The `WHERE` also keeps SQLite from reading `ON CONFLICT` as a join constraint.
+  static const String _bindFoundSql =
+      'INSERT INTO robot_bindings (network, key_fingerprint, robot_index, '
+      'coordinator_alias, coordinator_onion, coordinator_node_keys, '
+      'coordinator_nostr_key, bound_at, provenance) '
+      "SELECT ?, ?, ?, ?, ?, ?, ?, ?, 'acknowledged' "
+      'WHERE NOT EXISTS (SELECT 1 FROM words_note_links WHERE robot_index = ? '
+      'AND (key_ref = ? OR key_ref IN (SELECT CAST(key_index AS TEXT) '
+      'FROM derived_garage_keys WHERE derived_garage_keys.network = words_note_links.network '
+      'AND derived_garage_keys.key_fingerprint = ?))) '
+      'ON CONFLICT (key_fingerprint, robot_index) DO NOTHING '
+      'RETURNING robot_index';
+
   /// Whether any robot index of a key is bound, whatever the network, and the origin of the key on one network, absent when none is recorded, in one statement.
   static const String _exposureSql =
       'SELECT EXISTS (SELECT 1 FROM robot_bindings WHERE key_fingerprint = ?) '
@@ -309,6 +334,66 @@ final class RobotBindingRepositoryImpl implements RobotBindingRepository {
       }
     }
     return Ok(tags);
+  }
+
+  @override
+  Future<Result<bool, P2pFailure>> unboundAndUnnamed(RobotSlot robot) async {
+    final QueryRow row;
+    try {
+      row = await _database
+          .customSelect(
+            _unboundAndUnnamedSql,
+            variables: _naming(robot),
+            readsFrom: {
+              _database.robotBindings,
+              _database.storedWordsNoteLinks,
+              _database.derivedGarageKeys,
+            },
+          )
+          .getSingle();
+    } on Exception {
+      return const Err(P2pStorageFailure());
+    }
+    return switch (row.data['free']) {
+      0 => const Ok(false),
+      1 => const Ok(true),
+      // A value SQLite never gives for this statement.
+      _ => const Err(P2pStorageFailure()),
+    };
+  }
+
+  @override
+  Future<Result<bool, P2pFailure>> bindFound(
+    RobotSlot robot,
+    CoordinatorIdentity coordinator, {
+    required DateTime at,
+  }) async {
+    // A coordinator of another network than the robot's is never written: the caller gives the identity of the robot's network.
+    if (coordinator.network != robot.network) {
+      return const Err(RobotBoundToAnotherCoordinatorFailure());
+    }
+    try {
+      final written = await _database.customWriteReturning(
+        _bindFoundSql,
+        variables: [
+          Variable.withString(_networkValue(robot.network)),
+          Variable.withString(robot.keyFingerprint.hex),
+          Variable.withInt(robot.accountIndex),
+          Variable.withString(coordinator.alias),
+          Variable.withString(coordinator.onion),
+          Variable.withString(coordinator.nodeKeys.join(',')),
+          Variable.withString(coordinator.nostrKey),
+          Variable.withInt(at.millisecondsSinceEpoch),
+          ..._naming(robot),
+        ],
+        updates: {_database.robotBindings},
+        updateKind: UpdateKind.insert,
+      );
+      // The statement returns the row only when it wrote it.
+      return Ok(written.isNotEmpty);
+    } on Exception {
+      return const Err(P2pStorageFailure());
+    }
   }
 
   /// The standing the row of [_standingSql] gives for a robot of [network], or a [P2pStorageFailure] for a row this code never writes.

@@ -55,6 +55,8 @@ final class RobotReadingNote extends RobotCoordinatorState {
 /// A coordinator the note of the words names for a robot in conflict (#345): its alias as the note's tag gives it, and the coordinator of that alias as the federation list of the app gives it, only when the list gives it the very identity of the tag (security review of PR 350, R2): otherwise the alias alone, without an image.
 ///
 /// [activity] is what the panel does with that coordinator (#349): `null` for one the list does not give that very identity, which is never asked; otherwise the read of the robot there, without a binding, and what it answered, as for the coordinator of a binding.
+///
+/// The lines of a lookup of the robot at every coordinator (#360, [RobotLookingUp]) are made of it too: each coordinator of the list, [activity] `null` before it is asked.
 final class RobotNamedCoordinator {
   final String alias;
   final Coordinator? listed;
@@ -78,6 +80,25 @@ final class RobotKnownNowhere extends RobotCoordinatorState {
   const RobotKnownNowhere();
 }
 
+/// The robot, which nothing on the device places, looked up at every coordinator of its network (#360, step 8 of the design note, decided on 2026-12-01 with no button): the panel lists them under « Coordinators that know your robot: », the reference's title, in the compact form of the mock-ups decided on 2026-12-03 (one line per coordinator, its image and its name, what it says under the name; one bar under the title while requests run or are about to).
+///
+/// Before the lookup starts (the robot shown for less than two seconds, or Tor not ready yet) the lines say nothing; then « Looking for orders! » under each coordinator asked, and its answer as it comes: its active or last order, that it does not know the robot, or its failure with « Retry ». Several coordinators that know the robot keep this state once every request settled, [running] false: nothing is bound. No alert, no other button.
+final class RobotLookingUp extends RobotCoordinatorState {
+  final List<RobotNamedCoordinator> coordinators;
+
+  /// Whether the lookup runs or is about to: the bar under the title.
+  final bool running;
+
+  /// Where Tor stands: a lookup waits for it to be ready, and says so.
+  final TorWait tor;
+
+  RobotLookingUp(
+    Iterable<RobotNamedCoordinator> coordinators, {
+    required this.running,
+    required this.tor,
+  }) : coordinators = List.unmodifiable(coordinators);
+}
+
 /// No coordinator received the robot from this device: « Select Host » may put it on one, on the user's request.
 final class RobotWithoutCoordinator extends RobotCoordinatorState {
   /// Whether the history of the robot's key must be acknowledged before the robot can go anywhere: « Select Host » asks it first, « Robots from elsewhere », once per key and network.
@@ -95,12 +116,16 @@ final class RobotWithoutCoordinator extends RobotCoordinatorState {
   /// Whether a link of the note of the words read names the robot without binding it (#81, design note § 4: a handle without a valid identity, or a binding still to be written; a conflict is [RobotNamedAtSeveral]): the robot lives on a coordinator already, so the panel says so with the text of a robot bound elsewhere, offers no « Select Host », and it is sent nowhere from here.
   final bool namedByNote;
 
+  /// The coordinators of a lookup that found the robot nowhere while one of them did not answer (#360): their lines, the one that failed with « Retry », above the text of a robot no coordinator knows and « Select Host », since a silent coordinator counts as one that does not know the robot, as for the official client; empty when every coordinator answered that it does not know the robot, or when no lookup ran, and the panel is the one of today.
+  final List<RobotNamedCoordinator> lookedUp;
+
   const RobotWithoutCoordinator({
     required this.needsAcknowledgement,
     required this.tor,
     this.lastAttempt,
     this.acknowledgementFailure,
     this.namedByNote = false,
+    this.lookedUp = const [],
   });
 
   /// Whether « Select Host » may be pressed now: Tor is ready, and no link of the note of the words names the robot; for a key whose history needs the acknowledgement, it asks that first.
@@ -116,6 +141,7 @@ final class RobotWithoutCoordinator extends RobotCoordinatorState {
     lastAttempt: lastAttempt,
     acknowledgementFailure: acknowledgementFailure,
     namedByNote: namedByNote,
+    lookedUp: lookedUp,
   );
 
   /// This state with the acknowledgement refused by [failure]: still needed, nothing recorded.
@@ -126,6 +152,7 @@ final class RobotWithoutCoordinator extends RobotCoordinatorState {
         lastAttempt: lastAttempt,
         acknowledgementFailure: failure,
         namedByNote: namedByNote,
+        lookedUp: lookedUp,
       );
 }
 

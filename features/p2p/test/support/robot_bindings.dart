@@ -189,6 +189,39 @@ final class RecordingBindings implements RobotBindingRepository {
   }
 
   @override
+  Future<Result<bool, P2pFailure>> unboundAndUnnamed(RobotSlot robot) async {
+    calls.add(('unboundAndUnnamed', robot, null));
+    await _slowRead();
+    final slot = (robot.keyFingerprint, robot.accountIndex);
+    return switch (readFailure) {
+      final failure? => Err(failure),
+      null =>
+        Ok(!_bindings.containsKey(slot) && (noteTags[slot]?.isEmpty ?? true)),
+    };
+  }
+
+  @override
+  Future<Result<bool, P2pFailure>> bindFound(
+    RobotSlot robot,
+    CoordinatorIdentity coordinator, {
+    required DateTime at,
+  }) async {
+    calls.add(('bindFound', robot, coordinator));
+    if (_result case Err(:final failure)) return Err(failure);
+    final slot = (robot.keyFingerprint, robot.accountIndex);
+    if (_bindings.containsKey(slot) || (noteTags[slot]?.isNotEmpty ?? false)) {
+      return const Ok(false);
+    }
+    _bound.add(robot.keyFingerprint);
+    _bindings[slot] = RobotBinding(
+      coordinator,
+      at,
+      BindingProvenance.acknowledged,
+    );
+    return const Ok(true);
+  }
+
+  @override
   Future<Result<GarageKeyExposure, P2pFailure>> exposureOf(
     RobosatsNetwork network,
     GarageKeyFingerprint key,

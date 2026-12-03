@@ -125,7 +125,12 @@ class _RobotCoordinatorPanelState extends State<RobotCoordinatorPanel> {
         children: [
           // A word never broken inside: with a large text on a narrow phone the longest word is shrunk to the line, never cut nor elided (follow-ups of #270, #273 and #283). In the plural, the reference's own title, for the coordinators the note of the words names (#345).
           BlocSelector<RobotCoordinatorCubit, RobotCoordinatorState, bool>(
-            selector: (state) => state is RobotNamedAtSeveral,
+            // And for the coordinators of a lookup (#360).
+            selector: (state) => switch (state) {
+              RobotNamedAtSeveral() || RobotLookingUp() => true,
+              RobotWithoutCoordinator(:final lookedUp) => lookedUp.isNotEmpty,
+              _ => false,
+            },
             builder: (context, several) => Semantics(
               header: true,
               child: WordFitText(
@@ -188,9 +193,31 @@ class _RobotCoordinatorPanelState extends State<RobotCoordinatorPanel> {
                     ],
                   ),
                 },
+              // A robot nothing places, looked up at every coordinator (#360): the compact lines, one bar.
+              RobotLookingUp(:final coordinators, :final running, :final tor) =>
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (running) ...[
+                      const _Progress(),
+                      const Gap(BullSpacing.sm),
+                    ],
+                    if (tor != TorWait.ready) ...[
+                      _TorLine(tor: tor),
+                      const Gap(BullSpacing.sm),
+                    ],
+                    _LookupLines(
+                      coordinators: coordinators,
+                      ordersNotServed: widget.ordersNotServed,
+                      onRetry: context.read<RobotCoordinatorCubit>().retry,
+                    ),
+                  ],
+                ),
               final RobotWithoutCoordinator state => _WithoutCoordinator(
                 state: state,
                 onSelectHost: _selectHost,
+                onRetry: context.read<RobotCoordinatorCubit>().retry,
+                ordersNotServed: widget.ordersNotServed,
               ),
               RobotOnCoordinator(:final coordinator, :final activity) =>
                 _OnCoordinator(
@@ -285,7 +312,16 @@ class _WithoutCoordinator extends StatelessWidget {
   final RobotWithoutCoordinator state;
   final VoidCallback onSelectHost;
 
-  const _WithoutCoordinator({required this.state, required this.onSelectHost});
+  /// « Retry » under a line of a lookup that failed (#360).
+  final VoidCallback onRetry;
+  final Set<(String, int)> ordersNotServed;
+
+  const _WithoutCoordinator({
+    required this.state,
+    required this.onSelectHost,
+    required this.onRetry,
+    required this.ordersNotServed,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -298,6 +334,15 @@ class _WithoutCoordinator extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // A lookup that found the robot nowhere while a coordinator did not answer (#360): its lines first, the one that failed with « Retry ».
+        if (state.lookedUp.isNotEmpty) ...[
+          _LookupLines(
+            coordinators: state.lookedUp,
+            ordersNotServed: ordersNotServed,
+            onRetry: onRetry,
+          ),
+          const Gap(BullSpacing.md),
+        ],
         _Line(l10n.p2pRobotNoCoordinator),
         if (attempt != null) ...[
           const Gap(BullSpacing.xs),
@@ -778,6 +823,179 @@ class _AliasRow extends StatelessWidget {
       context,
     ).textTheme.headlineLarge?.copyWith(color: context.bull.text),
   );
+}
+
+/// The coordinators of a lookup of the robot at every coordinator (#360), in the compact form of the mock-ups decided on 2026-12-03: one line each, its image and its name, what it says under the name in a smaller text, nothing before it is asked; under all of them, once, the reference's sentence on a robot involved in a trade when a coordinator that knows the robot says so.
+class _LookupLines extends StatelessWidget {
+  final List<RobotNamedCoordinator> coordinators;
+  final Set<(String, int)> ordersNotServed;
+  final VoidCallback onRetry;
+
+  const _LookupLines({
+    required this.coordinators,
+    required this.ordersNotServed,
+    required this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final (i, line) in coordinators.indexed)
+        if (line.listed case final listed?) ...[
+          if (i > 0) const Gap(BullSpacing.sm),
+          _LookupRow(
+            coordinator: listed,
+            activity: line.activity,
+            onRetry: onRetry,
+          ),
+        ],
+      if (_usedInTrade) ...[
+        const Gap(BullSpacing.sm),
+        BullInfoBar(
+          message: P2pLocalizations.of(context).p2pRobotUsedInTrade,
+          icon: Icons.info_outline,
+        ),
+      ],
+    ],
+  );
+
+  bool get _usedInTrade => coordinators.any(
+    (line) => switch ((line.listed, line.activity)) {
+      (final listed?, RobotKnown(:final face)) => _Known.saysUsedInTrade(
+        face,
+        switch (face.lastOrderId) {
+          final last? => ordersNotServed.contains((listed.shortAlias, last)),
+          null => false,
+        },
+      ),
+      _ => false,
+    },
+  );
+}
+
+/// One coordinator of a lookup (#360): its image, its name, and under it, smaller, « Looking for orders! » while it is asked, then its answer (its active or last order, « No existing orders found », « Does not know this robot ») or its failure in red with « Retry » when one helps; nothing before it is asked, nor while Tor is not ready, which the panel says once.
+class _LookupRow extends StatelessWidget {
+  final Coordinator coordinator;
+  final RobotActivity? activity;
+  final VoidCallback onRetry;
+
+  const _LookupRow({
+    required this.coordinator,
+    required this.activity,
+    required this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.bull;
+    final text = Theme.of(context).textTheme;
+    final l10n = P2pLocalizations.of(context);
+    final name = _nameOf(coordinator);
+    final (String? said, Color color, bool bold, bool retry) =
+        switch (activity) {
+          null || RobotWaitingForTor() => (null, colors.text, false, false),
+          RobotContacting(slow: false, :final kind) => (
+            switch (kind) {
+              RobotContactKind.create => l10n.p2pGarageBuildingRobot,
+              RobotContactKind.read => l10n.p2pRobotLookingForOrders,
+            },
+            colors.text,
+            false,
+            false,
+          ),
+          RobotContacting(slow: true) => (
+            l10n.p2pRobotStillWaiting(name),
+            colors.textMuted,
+            false,
+            false,
+          ),
+          RobotUnknownAtNamed(:final retry) => (
+            l10n.p2pRobotUnknownTitle,
+            colors.textMuted,
+            false,
+            retry,
+          ),
+          RobotKnown(:final face) => (
+            switch ((face.activeOrderId, face.lastOrderId)) {
+              (final active?, _) => l10n.p2pRobotActiveOrder('$active'),
+              (null, final last?) => l10n.p2pRobotLastOrder('$last'),
+              (null, null) => l10n.p2pRobotNoOrders,
+            },
+            colors.text,
+            true,
+            false,
+          ),
+          RobotFailed(:final problem) => (
+            problem.toRobotText(context, coordinator: name),
+            colors.error,
+            false,
+            problem.wayOut != RobotWayOut.none,
+          ),
+          // Not a line of a lookup: said as the panel says them elsewhere.
+          RobotUnknownToNoteCoordinator() => (
+            l10n.p2pRobotUnknownTitle,
+            colors.textMuted,
+            false,
+            false,
+          ),
+        };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: BullSpacing.xxs),
+              child: CoordinatorAvatar(coordinator: coordinator, size: 32),
+            ),
+            const Gap(BullSpacing.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    style: text.bodyLarge?.copyWith(
+                      color: colors.text,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (said != null)
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        said,
+                        style: text.bodyMedium?.copyWith(
+                          color: color,
+                          fontWeight: bold ? FontWeight.w700 : null,
+                        ),
+                      ),
+                    ),
+                  if (retry) ...[
+                    const Gap(BullSpacing.xs),
+                    BullButton.small(
+                      label: l10n.p2pCommonRetry,
+                      iconData: Icons.refresh,
+                      iconFirst: true,
+                      compact: true,
+                      onPressed: onRetry,
+                      outlined: true,
+                      bgColor: colors.transparent,
+                      textColor: colors.primary,
+                      borderColor: colors.primary,
+                      textStyle: text.bodyMedium,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 }
 
 /// An alert of the panel in two lines, its explanation behind « Show details », as the alert of the order page (#270): red when the note of the words says the robot's trade is in progress, orange otherwise; the shared [TwoLineAlert] with the panel's keys.
