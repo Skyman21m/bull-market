@@ -553,7 +553,10 @@ void main() {
       await tester.tap(scene.activeLink);
       await tester.tap(scene.activeLink, warnIfMissed: false);
       await tester.pump();
-      expect(find.byType(FoundOrderScreen, skipOffstage: false), findsOneWidget);
+      expect(
+        find.byType(FoundOrderScreen, skipOffstage: false),
+        findsOneWidget,
+      );
       for (var i = 0; i < 30; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 50)),
@@ -561,10 +564,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
       }
       expect(find.byType(TradeScreen), findsOneWidget);
-      expect(
-        find.byType(FoundOrderScreen, skipOffstage: false),
-        findsNothing,
-      );
+      expect(find.byType(FoundOrderScreen, skipOffstage: false), findsNothing);
       expect(await scene.trades(), [
         (0, 4242, 'buyer', 'recovered', true, null),
       ]);
