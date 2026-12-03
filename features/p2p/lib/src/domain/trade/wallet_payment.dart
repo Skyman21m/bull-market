@@ -2,7 +2,9 @@ import 'package:primitives/primitives.dart';
 
 import '../checked_bolt11_invoice.dart';
 import 'trade_status.dart';
+import 'trade_terms.dart';
 import 'trade_tolerances.dart';
+import 'trade_warning.dart';
 
 /// Whether « Pay with this wallet » may be offered for an invoice (design note § 3.2, § 4.4, as amended by #86): the only answer is this function's, and nothing overrides it.
 sealed class WalletPaymentDecision {
@@ -67,17 +69,23 @@ final class WalletPaymentRefused extends WalletPaymentDecision {
 /// It takes the status, never an invoice kept by a screen: only the invoice of the latest status is ever offered, and the payment code asks again with the latest status at the moment it pays.
 /// Offered only when [status] holds a [CheckedInvoice] of [step], neither [status] nor its invoice carries any warning (so never after « Show anyway », never on a trade whose coordinator once contradicted itself), the invoice's amount is at most [accepted], the invoice and its step stay payable for [TradeTolerances.walletPaymentMargin] at least, and the wallet port's own check of the invoice accepts it.
 /// A payment is bound to [CheckedInvoice.paymentHash]: an invoice with another hash is another invoice and needs a new confirmation (#88).
+///
+/// One warning only informs rather than refuses, and only when [terms] are found terms (`TradeTerms<FoundSide>`, a trade found again and taken over, #359, decided on 2026-12-03: as the official client, which pays the invoice the coordinator shows): [TradeHistoryUnknown], which every status of such a trade carries; any other warning beside it still refuses. Without [terms], or for the terms of a trade taken or made here (a trade « already taken by this robot » whose history is unknown included), every warning refuses, as before.
 WalletPaymentDecision walletPaymentFor({
   required Sats accepted,
   required TradeStatus status,
   required InvoiceStep step,
   required DateTime now,
+  TradeTerms? terms,
 }) {
   final invoice = status.invoice;
   if (invoice is! CheckedInvoice || invoice.step != step) {
     return const WalletPaymentRefused._(WalletPaymentRefusal.noInvoice);
   }
-  if (status.warnings.isNotEmpty || !invoice.passedEveryCheck) {
+  final found = terms is TradeTerms<FoundSide>;
+  bool refuses(TradeWarning warning) =>
+      !(found && warning is TradeHistoryUnknown);
+  if (status.warnings.any(refuses) || invoice.warnings.any(refuses)) {
     return const WalletPaymentRefused._(WalletPaymentRefusal.checkFailed);
   }
   if (invoice.amount.value > accepted.value) {

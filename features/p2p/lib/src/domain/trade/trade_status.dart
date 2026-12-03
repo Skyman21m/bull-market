@@ -16,7 +16,7 @@ part 'checked_invoice.dart';
 /// What the trade remembers from one read to the next, so that each answer is checked against the trade's history and not only against itself.
 ///
 /// It must outlive the app: the trade's use cases store its [record] after each read, only when [TradeTrailRecord.mayReplace] allows it over the stored one, and resume a recorded trade with [restore], never with a fresh trail, or a coordinator could swap an invoice, or make a breach forgotten, across a restart (#86, reviews of #106).
-/// A fresh trail comes only from the take's own answer ([TradeStatus.afterTake]), from [forPendingTake] for a take whose answer was lost and which has no trail yet, from the first read of an order made here ([TradeStatus.afterMake]), and from [recovered], for a trade found by recovery, whose history is unknown and on which the wallet never pays: since #359, the first trail of a trade found again and taken over, that first read over it, stored with its record and terms (`TradeReader.firstFoundTrail`).
+/// A fresh trail comes only from the take's own answer ([TradeStatus.afterTake]), from [forPendingTake] for a take whose answer was lost and which has no trail yet, from the first read of an order made here ([TradeStatus.afterMake]), and from [recovered], for a trade found by recovery, whose history is unknown, on which the wallet pays only with found terms and this warning alone (`walletPaymentFor`, #359): since #359, the first trail of a trade found again and taken over, that first read over it, stored with its record and terms (`TradeReader.firstFoundTrail`).
 /// It belongs to one trade (order, coordinator, network, role, and whether it was taken or made here): [TradeStatus.from] refuses terms of another trade, and [restore] a record of another trade.
 /// A maker's trail also keeps its current contract (design note `docs/design/phase-3-making-an-order.md` § 3.2): [take], [takeDeadline], [takerHashId], [takenAmount]; a taker's keeps 0 and none of them.
 @immutable
@@ -143,7 +143,7 @@ final class TradeTrail {
   factory TradeTrail.forPendingTake(TradeTerms terms, DateTime takenAt) =>
       TradeTrail._fresh(terms, takenAt, historyUnknown: false);
 
-  /// The trail of a trade of [terms] found by recovery at [now], whose history is lost: any first answer is taken, and the wallet never pays on it.
+  /// The trail of a trade of [terms] found by recovery at [now], whose history is lost: any first answer is taken, and the wallet pays on it only with found terms and the unknown history the only warning (`walletPaymentFor`, #359).
   factory TradeTrail.recovered(TradeTerms terms, DateTime now) =>
       TradeTrail._fresh(terms, now, historyUnknown: true);
 

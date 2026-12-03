@@ -2068,6 +2068,10 @@ class P2pLocalizationsCs extends P2pLocalizations {
   String get p2pPayConfirmAgainLine => 'Check them, then confirm again.';
 
   @override
+  String get p2pPayFoundPaidBefore =>
+      'If you had paid it before reinstalling the app, do not pay it a second time.';
+
+  @override
   String get p2pPayConfirmStaleTitle => 'The order was taken again meanwhile';
 
   @override

@@ -623,7 +623,7 @@ final class TradeTerms<S extends TradeSide> {
   /// The most a bond invoice of this trade may ask: for a taker, [expectedBond] with the state machine's tolerance on it ([TradeTolerances.price] and [TradeTolerances.roundingSats], as `BondAmountOutsideOrder` checks the order's bond), rounded down to the sat; for a maker, [MakerTerms.bondCeiling], the same rule on the maker bond, computed exactly.
   ///
   /// It is what the user accepts by taking or making the order (#100): the wallet pays the invoice's own decoded amount, never more than this, and never the coordinator's `bond_satoshis`.
-  /// Found terms (#354) have none: the user accepted nothing of a trade found again, and the wallet never pays one (`PayBondFromWalletUsecase` refuses them before any ceiling is asked); asking for one is a bug ([StateError]).
+  /// Found terms (#354) have none: the user accepted nothing of a trade found again, and the wallet pays one for the invoice's own amount, with no ceiling (`PayBondFromWalletUsecase._offered`, #359, decided on 2026-12-03); asking for one is a bug ([StateError]).
   Sats get bondCeiling => switch (side) {
     TakenSide() => Sats.fromInt(
       (expectedBond * (1 + TradeTolerances.price) +
