@@ -26,39 +26,48 @@ class OrderHostRow extends StatelessWidget {
     final colors = context.bull;
     final text = Theme.of(context).textTheme;
     final l10n = P2pLocalizations.of(context);
-    final row = Row(
-      children: [
-        CoordinatorAvatar(coordinator: coordinator, size: 44),
-        const Gap(BullSpacing.sm),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                CoordinatorText.of(
-                  coordinator.longAlias,
-                  maxCodePoints: CoordinatorText.name,
+    final row = LayoutBuilder(
+      builder: (context, box) => Row(
+        children: [
+          CoordinatorAvatar(coordinator: coordinator, size: 44),
+          const Gap(BullSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  CoordinatorText.of(
+                    coordinator.longAlias,
+                    maxCodePoints: CoordinatorText.name,
+                  ),
+                  style: text.headlineLarge?.copyWith(color: colors.text),
                 ),
-                style: text.headlineLarge?.copyWith(color: colors.text),
-              ),
-              Text(
-                l10n.p2pOrderHost,
-                style: text.labelMedium?.copyWith(color: colors.textMuted),
-              ),
-            ],
-          ),
-        ),
-        Semantics(
-          label: l10n.p2pOrderId,
-          child: Text(
-            '# $orderId',
-            style: text.headlineMedium?.copyWith(
-              color: colors.textMuted,
-              fontFeatures: const [FontFeature.tabularFigures()],
+                Text(
+                  l10n.p2pOrderHost,
+                  style: text.labelMedium?.copyWith(color: colors.textMuted),
+                ),
+              ],
             ),
           ),
-        ),
-      ],
+          // At most 40 % of the row, shrunk rather than overflowing on a narrow phone with a large text, where the avatar and the number left the name no width (seen with the sheet of a found order, #354; the trade screen too); at its natural size whenever it fits, as before.
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: box.maxWidth * 0.4),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Semantics(
+                label: l10n.p2pOrderId,
+                child: Text(
+                  '# $orderId',
+                  style: text.headlineMedium?.copyWith(
+                    color: colors.textMuted,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
     final onTap = this.onTap;
     if (onTap == null) return row;

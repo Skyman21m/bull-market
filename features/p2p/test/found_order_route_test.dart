@@ -96,6 +96,9 @@ final class _Coordinators implements CoordinatorTransport {
       );
 }
 
+/// What the framework reported while a scene with a large text opened, for the test of a small phone.
+final List<String> openErrors = [];
+
 Coordinator _coordinator(String alias) =>
     Federation.robosats.byAlias(alias) ?? (throw StateError(alias));
 
@@ -312,6 +315,10 @@ final class _Scene {
       initialLocation: P2pFeature.path,
       routes: [const P2pFeature().route(locator, network: (_) => _net)],
     );
+    final previous = FlutterError.onError;
+    if (textScale > 1) {
+      FlutterError.onError = (details) => openErrors.add(details.toString());
+    }
     await tester.pumpWidget(routerHarness(router, locale: locale));
     final scene = _Scene._(
       tester,
@@ -324,6 +331,7 @@ final class _Scene {
     await scene.pumpFor(const Duration(seconds: 1));
     await tester.tap(find.text(scene.l10n.p2pNavGarage));
     await scene.pumpFor(const Duration(seconds: 8));
+    FlutterError.onError = previous;
     expect(scene.shown(), 0);
     return scene;
   }
@@ -425,69 +433,55 @@ final class _Scene {
     expect(robots.firstContacts, isEmpty);
   }
 
-  /// No button of the sheet but the back arrow, « Retry » when asked, and the copy of the trade summary: no action, no QR code.
+  /// No button of the sheet but the back arrow, « Retry » when asked, and what the reused parts already offer for information (the summary's tabs and its copy, the details' dialogs of a coordinator or of reversible payments): no action, no QR code, no wallet.
   void expectNoAction({bool retry = false}) {
     final sheet = find.byType(FoundOrderScreen);
-    final buttons = find.descendant(
+    final tappables = find.descendant(
       of: sheet,
       matching: find.byWidgetPredicate(
-        (widget) =>
-            widget is ButtonStyleButton ||
-            widget is IconButton ||
-            widget is InkWell ||
-            widget is GestureDetector && widget.onTap != null,
+        (widget) => switch (widget) {
+          InkWell(:final onTap) => onTap != null,
+          ButtonStyleButton(:final onPressed) => onPressed != null,
+          IconButton(:final onPressed) => onPressed != null,
+          GestureDetector(:final onTap) => onTap != null,
+          _ => false,
+        },
       ),
     );
-    final allowed = <Widget>{
-      for (final element
-          in find
-              .descendant(
-                of: sheet,
-                matching: find.byKey(const ValueKey('trade-summary-export')),
-              )
-              .evaluate())
-        element.widget,
-    };
-    for (final element in buttons.evaluate()) {
-      final widget = element.widget;
-      if (allowed.contains(widget)) continue;
-      // The back arrow of the top bar, the copy of the summary (its own InkWell under its key), the host row's line (no tap here), « Retry ».
-      final inExport = find
-          .ancestor(
-            of: find.byWidget(widget),
-            matching: find.byKey(const ValueKey('trade-summary-export')),
-          )
-          .evaluate()
-          .isNotEmpty;
-      final inBack = find
-          .ancestor(
-            of: find.byWidget(widget),
-            matching: find.byType(BullTopBar),
-          )
-          .evaluate()
-          .isNotEmpty;
+    bool under(Element element, Finder parent) => find
+        .ancestor(
+          of: find.byElementPredicate((e) => e == element),
+          matching: parent,
+        )
+        .evaluate()
+        .isNotEmpty;
+    for (final element in tappables.evaluate()) {
+      if (under(element, find.byType(BullTopBar)) ||
+          under(element, find.byType(TradeSummaryCard)) ||
+          under(element, find.byType(TradeOrderDetails))) {
+        continue;
+      }
       final isRetry = find
           .descendant(
-            of: find.byWidget(widget),
+            of: find.byElementPredicate((e) => e == element),
             matching: find.text(l10n.p2pCommonRetry),
           )
           .evaluate()
           .isNotEmpty;
-      final tappable = switch (widget) {
-        InkWell(:final onTap) => onTap != null,
-        ButtonStyleButton(:final onPressed) => onPressed != null,
-        IconButton(:final onPressed) => onPressed != null,
-        _ => true,
-      };
-      if (!tappable || inExport || inBack || (retry && isRetry)) continue;
-      fail('a tappable ${widget.runtimeType} on the sheet');
+      if (retry && isRetry) continue;
+      fail('a tappable ${element.widget.runtimeType} on the sheet');
     }
     expect(find.byType(TradeScreen), findsNothing);
+    expect(find.byType(QrImageView), findsNothing);
     expect(find.text(l10n.p2pPayWithThisWallet), findsNothing);
   }
 
+  /// The app gone, the sheet's release of its robot ended before the database is closed.
   Future<void> close() async {
     await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
     await tester.pump(const Duration(seconds: 61));
   }
 }
@@ -979,14 +973,16 @@ void main() {
         final fingerprint = scene.slot0.keyFingerprint.hex;
         final temple = CoordinatorIdentity.of(_coordinator('temple'), _net)!;
         // A take of this robot still open on the device: no « Last order #N » line above shows it, so the panel's link is there.
+        final database = scene.locator<P2pDatabase>();
         await _wait(
           tester,
-          () => scene.locator<P2pDatabase>().customStatement(
+          () => database.customInsert(
             'INSERT INTO trades (network, key_fingerprint, robot_index, '
             'coordinator_alias, coordinator_onion, order_id, role, origin, '
             'taken_at, confirmed_at, closed_at) VALUES '
             "('mainnet', '$fingerprint', 0, 'temple', '${temple.onion}', 1717, "
             "'buyer', 'takenHere', 5, 6, NULL)",
+            updates: {database.trades},
           ),
         );
         await scene.pumpFor(const Duration(seconds: 2));
@@ -1035,14 +1031,30 @@ void main() {
           1717,
           _order(scene.robot0, scene.peer, id: 1717, status: 14),
         );
+        void noException() {
+          final error = tester.takeException();
+          expect(
+            error,
+            isNull,
+            reason: error is FlutterError ? error.toStringDeep() : '$error',
+          );
+        }
+
+        expect(openErrors, isEmpty, reason: openErrors.join('\n'));
+        noException();
+        // What the framework reports from here on, with the widget that caused it.
+        final shown = <String>[];
+        final previous = FlutterError.onError;
+        FlutterError.onError = (details) => shown.add(details.toString());
         await scene.openFromPanel();
-        expect(tester.takeException(), isNull);
         final list = find.byKey(FoundOrderScreen.list);
         for (var i = 0; i < 12; i++) {
           await tester.drag(list, const Offset(0, -300));
           await scene.pumpFor(const Duration(milliseconds: 300));
-          expect(tester.takeException(), isNull);
         }
+        FlutterError.onError = previous;
+        expect(shown, isEmpty, reason: shown.join('\n'));
+        noException();
         await scene.close();
       },
     );
