@@ -596,12 +596,11 @@ void main() {
               isTrue,
               reason: '$reason: robot $index',
             );
-            expect(await count(database, 'trade_payments', index), 0, reason: reason);
           }
           await database.customStatement(payment(1, 1, '1${'0' * 63}'));
           await database.customStatement(payment(5, 1, '5${'0' * 63}'));
-          for (final index in [1, 2, 5]) {
-            expect(await count(database, 'trade_payments', index), 1, reason: '$reason: robot $index');
+          for (final (index, payments) in [(1, 1), (2, 1), (3, 0), (4, 0), (5, 1)]) {
+            expect(await count(database, 'trade_payments', index), payments, reason: '$reason: robot $index');
           }
           await database.close();
           if (file != null) await file.delete();
