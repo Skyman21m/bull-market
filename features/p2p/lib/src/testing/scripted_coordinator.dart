@@ -464,6 +464,44 @@ final class ScriptedCoordinator implements CoordinatorTransport {
   /// A hostile coordinator: the deadline of the trade's step (`expires_at`) is moved to [deadline], earlier or later.
   void moveDeadline(DateTime deadline) => _deadline = deadline.toUtc();
 
+  /// A robot found again (#354): [robot] known here with [pair], as after its first contact on a device since lost (its key pair kept, as a first contact keeps it, with the Nostr key of [robot]), and the order's taker at [status]: 3, a live pre-take whose bond invoice is made now, or 6 to 18, its bond locked at the book's sats; the robot's own answer then names the order as its active one (`active_order_id`).
+  void heldBy(
+    RobotIdentity robot, {
+    required String publicKeyArmored,
+    required String encryptedPrivateKeyArmored,
+    required int status,
+  }) {
+    final key = robot.sessionKey;
+    if (!_robots.containsKey(key)) {
+      throw ArgumentError('a robot of the test only');
+    }
+    _kept[key] = {
+      'public_key': publicKeyArmored,
+      'encrypted_private_key': encryptedPrivateKeyArmored,
+      'nostr_pubkey': robot.nostrKeyPair().publicKeyHex,
+    };
+    (_robotFields[key] ??= {})['active_order_id'] = orderId;
+    _makerAskedCancel = false;
+    _takerAskedCancel = false;
+    escrowInvoice = null;
+    if (status == 3) {
+      _status = 1;
+      _taker = null;
+      _preTakes[key] = (
+        deadline: clock().toUtc().add(preTakeTime),
+        bond: _bondInvoice(),
+      );
+      return;
+    }
+    if (status < 6 || status > 18) {
+      throw ArgumentError('a taker holds an order at 3, or from 6 on');
+    }
+    _preTakes.clear();
+    _taker = key;
+    _lastSatoshis = _satsOf(bookAmount);
+    moveTo(status);
+  }
+
   /// A hostile coordinator: the live pre-take of [robot] gets another bond invoice.
   void replaceBondInvoice(RobotIdentity robot) {
     final pre = _preTakes[robot.sessionKey];

@@ -358,6 +358,10 @@ final class TradeReader {
       record,
       take: seen.status.trail.take,
     )) {
+      // A trade taken over (#354, PR A): a contract with no payout recorded may have had its payout given before the device that took the order was lost, from this wallet or another; where it came from is unknown, never « not given from Bull Market ».
+      Ok(value: PayoutNotGivenHere())
+          when record.origin == TradeOrigin.recovered =>
+        const PayoutUnrecorded(),
       Ok(:final value) => value,
       Err() => const PayoutTraceUnreadable(),
     });

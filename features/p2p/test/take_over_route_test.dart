@@ -1,0 +1,720 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
+import 'package:go_router/go_router.dart';
+import 'package:p2p/generated/l10n/p2p_localizations.dart';
+import 'package:p2p/p2p.dart';
+import 'package:p2p/src/data/p2p_database.dart';
+import 'package:p2p/src/domain/network_garage_key.dart';
+import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
+import 'package:p2p/src/domain/robot_binding.dart';
+import 'package:p2p/src/domain/trade/bolt11.dart';
+import 'package:p2p/src/ui/bond_waiting_card.dart';
+import 'package:p2p/src/ui/found_order_screen.dart';
+import 'package:p2p/src/ui/garage/robot_coordinator_panel.dart';
+import 'package:p2p/src/ui/trade/trade_screen.dart';
+import 'package:p2p/testing.dart';
+import 'package:primitives/primitives.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:robosats/robosats.dart';
+import 'package:secrets/secrets.dart' show Secrets;
+import 'package:secrets/testing.dart';
+
+import 'support/garage_words.dart';
+import 'support/harness.dart';
+import 'support/note_relays.dart';
+import 'support/robot_coordinators.dart';
+
+/// The take-over of a trade found again (#354, PR A, decided on 2026-12-03: as the official client opens the active order of a robot on its trade screen), on the app's real composition: `P2pFeature().route` over `setUpP2pForTesting`, temple scripted (`ScriptedCoordinator`), relays in memory, never real ones; the keys of the public test phrase « abandon ×11 about » derived by the real package; the wallet a fake that counts its calls.
+///
+/// Robot 0 of internal Garage Key 0 is bound again to temple by the note of the words, with no record on the device; temple holds it as the taker of order 4242, at the status of each test. « Active order #4242 » reads the order once, takes the trade over (the record, the terms of that read and its first trail, in one transaction) and opens the trade screen.
+const _net = RobosatsNetwork.mainnet;
+
+const _privacyChannel = MethodChannel('com.flutterplaza.no_screenshot_methods');
+
+/// temple's requests to the scripted coordinator; the other coordinators' books empty.
+final class _Coordinators implements CoordinatorTransport {
+  /// Set once the test's robots are derived, before anything is sent to temple.
+  ScriptedCoordinator? temple;
+  final List<CoordinatorRequest> all = [];
+
+  @override
+  Future<Result<CoordinatorResponse, CoordinatorTransportFailure>> send(
+    CoordinatorRequest request,
+  ) async {
+    all.add(request);
+    final temples = Federation.robosats.byAlias('temple');
+    final host = Uri.parse(temples?.origins(_net).onion ?? '').host;
+    if (request.url.host == host) {
+      final scripted = temple ?? (throw StateError('temple not ready'));
+      return scripted.send(request);
+    }
+    return Ok(
+      CoordinatorResponse(
+        statusCode: 404,
+        headers: const {'content-type': 'application/json'},
+        body: utf8.encode(jsonEncode({'not_found': 'No orders found'})),
+      ),
+    );
+  }
+
+  /// The robot requests, in order.
+  List<CoordinatorRequest> get robotRequests => [
+    for (final request in all)
+      if (request.robot != null) request,
+  ];
+}
+
+/// The invoices temple makes, read by its own decoder once it exists.
+final class _TempleDecoder implements Bolt11Decoder {
+  ScriptedCoordinator? temple;
+
+  @override
+  Result<Bolt11Invoice, Bolt11Refusal> decode(String invoice) =>
+      (temple ?? (throw StateError('temple not ready'))).decoder.decode(
+        invoice,
+      );
+}
+
+Coordinator _coordinator(String alias) =>
+    Federation.robosats.byAlias(alias) ?? (throw StateError(alias));
+
+WordsNoteCoordinator _tagOf(String alias) {
+  final identity =
+      CoordinatorIdentity.of(_coordinator(alias), _net) ??
+      (throw StateError('a coordinator without an onion address'));
+  return WordsNoteCoordinator.ofIdentity(
+    network: _net,
+    alias: identity.alias,
+    onion: identity.onion,
+    nodeKeys: identity.nodeKeys,
+    nostrKey: identity.nostrKey,
+  );
+}
+
+Future<T> _wait<T>(WidgetTester tester, Future<T> Function() run) async {
+  late T value;
+  Object? error;
+  var done = false;
+  unawaited(
+    run().then(
+      (v) {
+        value = v;
+        done = true;
+      },
+      onError: (Object e) {
+        error = e;
+        done = true;
+      },
+    ),
+  );
+  for (var i = 0; i < 400 && !done; i++) {
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+  if (error case final error?) throw error;
+  if (!done) throw StateError('never done');
+  return value;
+}
+
+/// One app over the note of the words that binds robot 0 of internal Garage Key 0 again to temple, which holds it as the taker of order 4242 at [status]; the Garage shown on robot 0.
+final class _Scene {
+  final WidgetTester tester;
+  final GetIt locator;
+  final _Coordinators transport;
+  final ScriptedCoordinator temple;
+  final FakeP2pWalletPort wallet;
+  final NetworkGarageKey key0;
+  final P2pLocalizations l10n;
+
+  _Scene._(
+    this.tester,
+    this.locator,
+    this.transport,
+    this.temple,
+    this.wallet,
+    this.key0,
+    this.l10n,
+  );
+
+  static Future<_Scene> open(
+    WidgetTester tester, {
+    required Locale locale,
+    required int status,
+    bool seller = false,
+    bool placedElsewhere = false,
+    Size size = const Size(390, 2600),
+    double textScale = 1,
+  }) async {
+    tester.view
+      ..physicalSize = size * 3
+      ..devicePixelRatio = 3;
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_privacyChannel, (call) async => true);
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(_privacyChannel, null),
+    );
+    FakeSecureStoragePlatform().install();
+    // In the past of any run: a robot's signature is never dated after the test runs.
+    final now = DateTime.utc(2026, 12, 2, 12);
+    final words = TestWordsPort(noteKey: true);
+    final relays = FakeNoteRelays();
+    final noteRelays = nostrRelaysOfNetwork(Federation.robosats, _net);
+    await tester.runAsync(() async {
+      await words.precompute([(_net, 0)], noteKeys: [_net]);
+      final material = switch (await words.wordsNoteKey(_net)) {
+        Ok(:final value) => value,
+        Err(:final failure) => throw StateError('$failure'),
+      };
+      final note = WordsNote.compose(
+        WordsNoteKeys.fromNoteKey(material.bytes),
+        WordsNoteContent(
+          index: 0,
+          coordinators: [_tagOf('temple'), if (placedElsewhere) _tagOf('lake')],
+          links: [
+            WordsNoteLink.internal(0, 0, _tagOf('temple')),
+            if (placedElsewhere) WordsNoteLink.internal(0, 0, _tagOf('lake')),
+          ],
+        ),
+        now: now.subtract(const Duration(days: 2)),
+        random: Random(7),
+      );
+      for (final relay in noteRelays) {
+        relays.on(relay).add(eventOf(note));
+      }
+    });
+    final pairs = <RobotHashId, RobotPgpKey>{};
+    final vault = Secrets(scratchDirectory: () async => '.').garageKeys();
+    final locator = GetIt.asNewInstance();
+    addTearDown(locator.reset);
+    final wallet = FakeP2pWalletPort(Ok(Sats.fromInt(5000000)));
+    final transport = _Coordinators();
+    final decoder = _TempleDecoder();
+    setUpP2pForTesting(
+      locator,
+      transport: transport,
+      torStates: () => Stream.value(P2pTorState.ready),
+      clock: () => now,
+      garageKeys: vault,
+      derivedGarageKeys: words,
+      robotKeys: PairsByRobot(pairs),
+      noteRelays: relays,
+      noteCompute: InlineNoteCompute(),
+      wallet: wallet,
+      bolt11Decoder: decoder,
+    );
+    expect(
+      await _wait(tester, () => locator<GarageKeyRepository>().keyring(_net)),
+      isA<Ok<Object?, Failure>>(),
+    );
+    final key0 = switch (await _wait(
+      tester,
+      () => locator<GarageKeyRepository>().derived(_net, 0),
+    )) {
+      Ok(:final value) => value,
+      Err(:final failure) => throw StateError('$failure'),
+    };
+    final identities = [for (var i = 0; i < 4; i++) robotOf(key0, i).identity];
+    final temple = ScriptedCoordinator(
+      network: _net,
+      robots: identities,
+      clock: () => now,
+      orderId: 4242,
+      orderType: seller ? 0 : 1,
+      maker: identities[3],
+    );
+    await tester.runAsync(() async {
+      final robot = identities[0];
+      final pair = pairOf(robot);
+      pairs[robot.hashId] = pair;
+      temple.heldBy(
+        robot,
+        publicKeyArmored: pair.publicKey.armored,
+        encryptedPrivateKeyArmored: pair.encryptedPrivateKeyArmored,
+        status: status,
+      );
+    });
+    if (placedElsewhere) {
+      // Bound to temple before the note is read, which names lake too: the binding stays, and a link places the robot elsewhere (#349).
+      final temples =
+          CoordinatorIdentity.of(_coordinator('temple'), _net) ??
+          (throw StateError('no temple'));
+      await _wait(
+        tester,
+        () => locator<P2pDatabase>().customStatement(
+          'INSERT INTO robot_bindings (network, key_fingerprint, robot_index, '
+          'coordinator_alias, coordinator_onion, coordinator_node_keys, '
+          'coordinator_nostr_key, bound_at, provenance) VALUES '
+          "('mainnet', '${robotOf(key0, 0).slot.keyFingerprint.hex}', 0, 'temple', "
+          "'${temples.onion}', '${temples.nodeKeys.join(',')}', "
+          "'${temples.nostrKey}', 5, 'acknowledged')",
+        ),
+      );
+    }
+    transport.temple = temple;
+    decoder.temple = temple;
+    final scene = _Scene._(
+      tester,
+      locator,
+      transport,
+      temple,
+      wallet,
+      key0,
+      lookupP2pLocalizations(locale),
+    );
+    final router = GoRouter(
+      initialLocation: P2pFeature.path,
+      routes: [const P2pFeature().route(locator, network: (_) => _net)],
+    );
+    await tester.pumpWidget(routerHarness(router, locale: locale));
+    await scene.pumpFor(const Duration(seconds: 1));
+    await tester.tap(find.text(scene.l10n.p2pNavGarage));
+    await scene.pumpFor(const Duration(seconds: 8));
+    return scene;
+  }
+
+  static NetworkRobot robotOf(NetworkGarageKey key, int index) =>
+      switch (key.firstUsableRobot(index)) {
+        Ok(:final value) when value.accountIndex == index => value,
+        _ => throw StateError('no robot $index'),
+      };
+
+  Future<void> pumpFor(Duration duration) async {
+    final steps = duration.inMilliseconds ~/ 100;
+    for (var i = 0; i < steps; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  Finder get activeLink => find.byKey(RobotCoordinatorPanel.activeOrderLink);
+
+  Future<void> tapActive() async {
+    await tester.ensureVisible(activeLink);
+    await tester.tap(activeLink);
+    for (var i = 0; i < 30; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+  }
+
+  /// Every text shown, for the exploration.
+  List<String> texts() => [
+    for (final element in find.byType(Text).evaluate())
+      if ((element.widget as Text).data case final data?) data,
+  ];
+
+  Future<List<Map<String, Object?>>> rows(String sql) async => [
+    for (final row in await _wait(
+      tester,
+      () => locator<P2pDatabase>().customSelect(sql).get(),
+    ))
+      row.data,
+  ];
+
+  Future<void> close() async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
+    await tester.pump(const Duration(seconds: 61));
+  }
+}
+
+/// The position each status leaves a taker's trail at.
+const _positions = {
+  3: 'bondStep',
+  6: 'waitingForBoth',
+  7: 'waitingForEscrow',
+  8: 'waitingForPayout',
+  9: 'chatting',
+  10: 'fiatSent',
+  11: 'inDispute',
+  13: 'sendingSats',
+  15: 'routingFailed',
+  16: 'waitingDisputeResolution',
+};
+
+extension on _Scene {
+  /// The rows of the trades, as (robot, order, role, origin, open, end).
+  Future<List<(int, int?, String, String, bool, String?)>> trades() async => [
+    for (final row in await rows(
+      'SELECT robot_index, order_id, role, origin, closed_at, found_end '
+      'FROM trades ORDER BY robot_index',
+    ))
+      (
+        row['robot_index'] as int,
+        row['order_id'] as int?,
+        row['role'] as String,
+        row['origin'] as String,
+        row['closed_at'] == null,
+        row['found_end'] as String?,
+      ),
+  ];
+
+  /// The robot requests: each to temple, with the robot's short header (no key, never a first contact).
+  void expectShortHeadersAtTemple() {
+    final temple = Uri.parse(
+      _coordinator('temple').origins(_net).onion ?? '',
+    ).host;
+    for (final request in transport.robotRequests) {
+      expect(request.url.host, temple);
+      expect(
+        request.headers['Authorization']?.split(' | '),
+        hasLength(1),
+        reason: request.url.path,
+      );
+    }
+  }
+
+  int count(String path, {CoordinatorHttpMethod? method}) => [
+    for (final request in transport.robotRequests)
+      if (request.url.path == path &&
+          (method == null || request.method == method))
+        request,
+  ].length;
+
+  /// Nothing asked of the wallet that would pay.
+  void expectNoWalletPayment() {
+    expect(wallet.quoted, isEmpty);
+    expect(wallet.paid, isEmpty);
+  }
+}
+
+void main() {
+  for (final locale in const [Locale('en'), Locale('fr')]) {
+    final lang = locale.languageCode;
+    for (final seller in [false, true]) {
+      final side = seller ? 'seller' : 'buyer';
+      testWidgets(
+        '« Active order #4242 » of a robot restored by the note, taker and $side, at each status 3 and 6 to 16, in $lang: one read at temple, the take-over recorded (the record recovered and open, the terms of that read, the first trail at its position), the trade screen opened; its warning of an unknown history, the invoice with its QR code and its copy at the steps that pay, never « Pay with this wallet », nothing asked of the wallet',
+        (tester) async {
+          for (final MapEntry(key: status, value: position)
+              in _positions.entries) {
+            final reason = 'status $status, $side';
+            final scene = await _Scene.open(
+              tester,
+              locale: locale,
+              status: status,
+              seller: seller,
+            );
+            final l10n = scene.l10n;
+            expect(scene.activeLink, findsOneWidget, reason: reason);
+            await scene.tapActive();
+            expect(find.byType(TradeScreen), findsOneWidget, reason: reason);
+            expect(find.byType(FoundOrderScreen), findsNothing, reason: reason);
+            expect(await scene.trades(), [
+              (0, 4242, seller ? 'seller' : 'buyer', 'recovered', true, null),
+            ], reason: reason);
+            final found = await scene.rows(
+              'SELECT role, side, order_type, currency_id, amount, is_range, '
+              'premium_percent, explicit_satoshis, bond_size_percent, '
+              'escrow_seconds FROM found_terms',
+            );
+            expect(found, [
+              {
+                'role': seller ? 'seller' : 'buyer',
+                'side': 'taker',
+                'order_type': seller ? 0 : 1,
+                'currency_id': 2,
+                'amount': 100.0,
+                'is_range': 0,
+                'premium_percent': 2.0,
+                'explicit_satoshis': null,
+                'bond_size_percent': 3.0,
+                'escrow_seconds': 10800,
+              },
+            ], reason: reason);
+            expect(
+              await scene.rows(
+                'SELECT position, history_unknown, breached FROM trade_trails',
+              ),
+              [
+                {'position': position, 'history_unknown': 1, 'breached': 0},
+              ],
+              reason: reason,
+            );
+            expect(await scene.rows('SELECT * FROM trade_terms'), isEmpty);
+            expect(
+              find.text(l10n.p2pTradeWarnHistoryUnknown),
+              findsOneWidget,
+              reason: reason,
+            );
+            // What the screen offers, as for a trade taken here.
+            final pays =
+                status == 3 || (seller && (status == 6 || status == 7));
+            expect(
+              find.byType(QrImageView),
+              pays ? findsOneWidget : findsNothing,
+              reason: reason,
+            );
+            expect(
+              find.text(l10n.p2pTradePayOtherWallet),
+              status == 3 ? findsOneWidget : findsNothing,
+              reason: reason,
+            );
+            expect(find.text(l10n.p2pPayWithThisWallet), findsNothing);
+            if (pays) {
+              expect(
+                find.text(
+                  status == 3
+                      ? l10n.p2pPayWalletUnavailable
+                      : l10n.p2pPayEscrowWalletUnavailable,
+                ),
+                findsOneWidget,
+                reason: reason,
+              );
+            }
+            expect(
+              find.text(l10n.p2pPayoutSubmit),
+              !seller && (status == 6 || status == 8)
+                  ? findsOneWidget
+                  : findsNothing,
+              reason: reason,
+            );
+            expect(
+              find.text(l10n.p2pEndConfirmSent('100', 'EUR')),
+              !seller && status == 9 ? findsOneWidget : findsNothing,
+              reason: reason,
+            );
+            expect(
+              find.text(l10n.p2pEndConfirmReceived('100', 'EUR')),
+              seller && (status == 9 || status == 10)
+                  ? findsOneWidget
+                  : findsNothing,
+              reason: reason,
+            );
+            // One read of the sheet, then the trade screen's own reads: at temple only, short header; the robot read once, by the Garage's panel.
+            expect(scene.count('/api/robot/'), 1, reason: reason);
+            expect(
+              scene.count('/api/order/', method: CoordinatorHttpMethod.post),
+              0,
+              reason: reason,
+            );
+            scene.expectShortHeadersAtTemple();
+            scene.expectNoWalletPayment();
+            await scene.close();
+          }
+        },
+        timeout: const Timeout(Duration(minutes: 8)),
+      );
+    }
+
+    testWidgets(
+      'a second tap on « Active order #4242 » opens the trade screen again without reading at the sheet nor writing anything, in $lang',
+      (tester) async {
+        final scene = await _Scene.open(tester, locale: locale, status: 9);
+        await scene.tapActive();
+        expect(find.byType(TradeScreen), findsOneWidget);
+        final trades = await scene.trades();
+        final found = await scene.rows('SELECT * FROM found_terms');
+        await tester.tap(find.byIcon(Icons.arrow_back).first);
+        await scene.pumpFor(const Duration(seconds: 2));
+        expect(find.byType(TradeScreen), findsNothing);
+        expect(scene.activeLink, findsOneWidget);
+        await scene.tapActive();
+        expect(find.byType(TradeScreen), findsOneWidget);
+        expect(find.byType(FoundOrderScreen), findsNothing);
+        expect(await scene.trades(), trades);
+        expect(await scene.rows('SELECT * FROM found_terms'), found);
+        scene.expectNoWalletPayment();
+        await scene.close();
+      },
+    );
+  }
+
+  testWidgets(
+    'a trade taken over at 3 is an active trade: the card of the bond above the book, as a take, and « Order » opens its trade screen',
+    (tester) async {
+      final scene = await _Scene.open(
+        tester,
+        locale: const Locale('en'),
+        status: 3,
+      );
+      final l10n = scene.l10n;
+      await scene.tapActive();
+      expect(find.byType(TradeScreen), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.arrow_back).first);
+      await scene.pumpFor(const Duration(seconds: 2));
+      await tester.tap(find.text(l10n.p2pNavOffers));
+      await scene.pumpFor(const Duration(seconds: 2));
+      expect(find.byKey(BondWaitingCard.cardKey), findsOneWidget);
+      await tester.tap(find.text(l10n.p2pNavOrder));
+      await scene.pumpFor(const Duration(seconds: 2));
+      // « Order » lists the active trades, the one taken over as a take, which opens its trade screen.
+      final line = find.text(l10n.p2pActiveOrder('4242'));
+      expect(line, findsOneWidget);
+      await tester.tap(line);
+      await scene.pumpFor(const Duration(seconds: 3));
+      expect(find.byType(TradeScreen), findsOneWidget);
+      scene.expectNoWalletPayment();
+      await scene.close();
+    },
+  );
+
+  for (final locale in const [Locale('en'), Locale('fr')]) {
+    testWidgets(
+      'a seller taken over at 10, in ${locale.languageCode}: « Confirm 100 EUR received » behind its dialog, sent once, signed with the robot\'s key read once at temple; the trade ends and joins the history « Sell · recovered » with its end',
+      (tester) async {
+        final scene = await _Scene.open(
+          tester,
+          locale: locale,
+          status: 10,
+          seller: true,
+        );
+        final l10n = scene.l10n;
+        await scene.tapActive();
+        expect(find.byType(TradeScreen), findsOneWidget);
+        final confirm = find.text(l10n.p2pEndConfirmReceived('100', 'EUR'));
+        await tester.ensureVisible(confirm);
+        await tester.tap(confirm);
+        await scene.pumpFor(const Duration(seconds: 1));
+        // The dialog first: nothing sent before its confirmation.
+        expect(
+          find.text(l10n.p2pEndConfirmReceivedTitle('100', 'EUR')),
+          findsOneWidget,
+        );
+        expect(scene.temple.received, isNot(contains(ScriptedRequest.confirm)));
+        await tester.tap(find.text(l10n.p2pEndConfirm));
+        for (var i = 0; i < 40; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          );
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+        expect(
+          scene.temple.received.where(
+            (kind) => kind == ScriptedRequest.confirm,
+          ),
+          hasLength(1),
+        );
+        // The coordinator checks every signature (GHSA-22q8-9ghc-jg3h): the confirmation settled the escrow once.
+        expect(scene.temple.escrowSettlements, 1);
+        // The key read once more, by the trade's keyring, at temple, short header.
+        expect(scene.count('/api/robot/'), 2);
+        scene.expectShortHeadersAtTemple();
+        // 13 for a seller: « Trade finished! », the trade still open until the buyer is paid.
+        expect(find.text(l10n.p2pTradeTitleFinished), findsOneWidget);
+        expect(await scene.trades(), [
+          (0, 4242, 'seller', 'recovered', true, null),
+        ]);
+        // The buyer paid: the watch reads 14, the record is closed by the trade's own rule.
+        scene.temple.moveTo(14);
+        for (var i = 0; i < 40; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(seconds: 2));
+        }
+        expect(await scene.trades(), [
+          (0, 4242, 'seller', 'recovered', false, null),
+        ]);
+        expect((await scene.rows('SELECT position FROM trade_trails')).single, {
+          'position': 'succeeded',
+        });
+        expect(
+          scene.temple.received.where(
+            (kind) => kind == ScriptedRequest.confirm,
+          ),
+          hasLength(1),
+        );
+        await tester.tap(find.byIcon(Icons.arrow_back).first);
+        await scene.pumpFor(const Duration(seconds: 2));
+        await tester.ensureVisible(find.text(l10n.p2pHistoryShow));
+        await tester.tap(find.text(l10n.p2pHistoryShow));
+        await scene.pumpFor(const Duration(seconds: 1));
+        expect(
+          find.text(l10n.p2pHistoryRecoveredFacts(l10n.p2pHistorySell)),
+          findsOneWidget,
+        );
+        scene.expectNoWalletPayment();
+        await scene.close();
+      },
+    );
+  }
+
+  group('what stays read-only, in en', () {
+    const locale = Locale('en');
+    testWidgets(
+      'a bound robot a link of the note places at lake too: the sheet « View only », nothing recorded',
+      (tester) async {
+        final scene = await _Scene.open(
+          tester,
+          locale: locale,
+          status: 9,
+          placedElsewhere: true,
+        );
+        expect(scene.activeLink, findsOneWidget);
+        await scene.tapActive();
+        expect(find.byType(FoundOrderScreen), findsOneWidget);
+        expect(find.byType(TradeScreen), findsNothing);
+        expect(find.byKey(FoundOrderScreen.viewOnlyAlert), findsOneWidget);
+        expect(await scene.trades(), isEmpty);
+        expect(await scene.rows('SELECT * FROM found_terms'), isEmpty);
+        scene.expectNoWalletPayment();
+        await scene.close();
+      },
+    );
+  });
+
+  testWidgets(
+    'a buyer taken over at 9: where the payout came from is unknown, never « not given from Bull Market »',
+    (tester) async {
+      final scene = await _Scene.open(
+        tester,
+        locale: const Locale('en'),
+        status: 9,
+      );
+      final l10n = scene.l10n;
+      await scene.tapActive();
+      expect(find.text(l10n.p2pPayoutTraceUnknown), findsOneWidget);
+      expect(find.text(l10n.p2pPayoutTraceNotGivenHere), findsNothing);
+      await scene.close();
+    },
+  );
+
+  testWidgets(
+    'the coordinator changes the premium after the take-over: the next read says the terms are not those of the order taken, with the trace of the premium shown',
+    (tester) async {
+      final scene = await _Scene.open(
+        tester,
+        locale: const Locale('en'),
+        status: 9,
+      );
+      final l10n = scene.l10n;
+      await scene.tapActive();
+      expect(find.text(l10n.p2pTradeWarnTerms), findsNothing);
+      scene.temple.premium = 5;
+      // The watch reads again within its cadence.
+      for (var i = 0; i < 40; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(seconds: 2));
+      }
+      expect(find.text(l10n.p2pTradeWarnTerms), findsOneWidget);
+      expect(
+        (await scene.rows(
+          'SELECT terms_changed_premium_high FROM trade_trails',
+        )).single,
+        {'terms_changed_premium_high': 5.0},
+      );
+      // The terms kept are the first read's, never changed.
+      expect(
+        (await scene.rows('SELECT premium_percent FROM found_terms')).single,
+        {'premium_percent': 2.0},
+      );
+      scene.expectNoWalletPayment();
+      await scene.close();
+    },
+  );
+}
