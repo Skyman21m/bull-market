@@ -257,13 +257,10 @@ void main() {
           isA<TrailStored>(),
         ),
       );
-      expect(
-        switch (await trails.historyOf(maker)) {
-          Ok(:final value) => value.trail,
-          Err(:final failure) => fail('$failure'),
-        },
-        nextContract,
-      );
+      expect(switch (await trails.historyOf(maker)) {
+        Ok(:final value) => value.trail,
+        Err(:final failure) => fail('$failure'),
+      }, nextContract);
 
       final taker = await takenOver(
         5,

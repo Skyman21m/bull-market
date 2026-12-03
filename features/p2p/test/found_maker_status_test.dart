@@ -67,23 +67,25 @@ void main() {
     TradeRole role, {
     bool range = false,
     int status = 1,
-  }) async =>
-      switch (TradeTerms.found(
-        await readOrder(makerOrderJson(status, role: role, range: range)),
-        readAt: tradeNow,
-      )) {
-        Ok(:final value) => value,
-        Err(:final failure) => fail('$failure'),
-      };
+  }) async => switch (TradeTerms.found(
+    await readOrder(makerOrderJson(status, role: role, range: range)),
+    readAt: tradeNow,
+  )) {
+    Ok(:final value) => value,
+    Err(:final failure) => fail('$failure'),
+  };
 
-  TradeStatus next(TradeStatus previous, TradeAnswer answer, TradeTerms terms) =>
-      TradeStatus.from(
-        previous: previous,
-        answer: answer,
-        terms: terms,
-        now: tradeNow,
-        reader: reader,
-      );
+  TradeStatus next(
+    TradeStatus previous,
+    TradeAnswer answer,
+    TradeTerms terms,
+  ) => TradeStatus.from(
+    previous: previous,
+    answer: answer,
+    terms: terms,
+    now: tradeNow,
+    reader: reader,
+  );
 
   /// The first status of a take-over of [terms]: [answer] over a trail whose history is unknown.
   TradeStatus firstRead(TradeTerms<FoundSide> terms, TradeAnswer answer) =>
@@ -195,7 +197,10 @@ void main() {
         for (final (label, bad) in [
           ('a side not listed', edited(side: 'other')),
           ('a maker of a sell order who buys', edited(role: 'buyer')),
-          ('a maker\'s range without its smallest amount', edited(clearMin: true)),
+          (
+            'a maker\'s range without its smallest amount',
+            edited(clearMin: true),
+          ),
           ('a smallest amount above the largest', edited(minAmount: 250)),
           ('a smallest amount of 0', edited(minAmount: 0)),
           ('a fixed order with a smallest amount', edited(isRange: false)),
@@ -281,11 +286,9 @@ void main() {
                 await made(wire, role: role, range: range),
               );
               expect(status, classOf(wire), reason: label);
-              expect(
-                typesOf(status.warnings),
-                [TradeHistoryUnknown],
-                reason: label,
-              );
+              expect(typesOf(status.warnings), [
+                TradeHistoryUnknown,
+              ], reason: label);
               final trail = status.trail;
               expect(trail.made, isTrue, reason: label);
               expect(trail.historyUnknown, isTrue, reason: label);
@@ -307,24 +310,17 @@ void main() {
                 reason: label,
               );
               // An invoice at the maker's own steps only: its bond at 0, a seller's escrow at 6 and 7; the unknown history its only warning.
-              final paid =
-                  wire == 0 || (role == s && (wire == 6 || wire == 7));
+              final paid = wire == 0 || (role == s && (wire == 6 || wire == 7));
               if (paid) {
-                expect(
-                  typesOf(checkedOf(status).warnings),
-                  [TradeHistoryUnknown],
-                  reason: label,
-                );
+                expect(typesOf(checkedOf(status).warnings), [
+                  TradeHistoryUnknown,
+                ], reason: label);
               } else {
                 expect(status.invoice, isNull, reason: label);
               }
               // Restored with its terms, contract and all, as the trail of a maker.
               expect(
-                TradeTrail.restore(
-                  trail.record,
-                  terms: terms,
-                  now: tradeNow,
-                ),
+                TradeTrail.restore(trail.record, terms: terms, now: tradeNow),
                 isA<Ok<TradeTrail, TradeRecordRefusal>>(),
                 reason: label,
               );
@@ -368,111 +364,160 @@ void main() {
     test(
       'the reference\'s sequences and a coordinator\'s lies, read by an order made here and by a maker taken over at its first read: the same statuses, positions, contracts, hashes and breaches, the unknown history first in every warning list, never a rate of the creation',
       () async {
-        for (final (label, role, range, reads) in <(
-          String,
-          TradeRole,
-          bool,
-          List<_Read>,
-        )>[
-          ('a seller to the end', s, false, const [
-            _Read(1),
-            _Read(6),
-            _Read(7),
-            _Read(9),
-            _Read(10),
-            _Read(13),
-            _Read(14),
-          ]),
-          ('a buyer of a range to the end', b, true, const [
-            _Read(1),
-            _Read(6),
-            _Read(8),
-            _Read(9),
-            _Read(10),
-            _Read(13),
-            _Read(14),
-          ]),
-          ('paused, back public, taken', b, false, const [
-            _Read(1),
-            _Read(2),
-            _Read(1),
-            _Read(6),
-            _Read(8),
-            _Read(9),
-          ]),
-          ('two contracts, the book seen between', s, false, [
-            const _Read(1),
-            const _Read(6),
-            const _Read(7),
-            const _Read(1),
-            _Read(6, taker: third, deadline: deadline1, take: 1),
-            _Read(7, taker: third, deadline: deadline1, take: 1),
-            _Read(9, taker: third, take: 1),
-          ]),
-          ('two contracts, the book not seen', s, true, [
-            const _Read(1),
-            const _Read(6),
-            _Read(6, taker: third, deadline: deadline1, take: 1),
-            _Read(9, taker: third, take: 1),
-          ]),
-          ('a next contract seen late', s, false, [
-            const _Read(1),
-            const _Read(6),
-            const _Read(1),
-            _Read(9, taker: third, take: 1),
-            _Read(10, taker: third, take: 1),
-          ]),
-          ('an escrow of the earlier contract served again', s, false, [
-            const _Read(1),
-            const _Read(6),
-            const _Read(7),
-            _Read(6, taker: third, deadline: deadline1, escrowOf: 0),
-            _Read(7, taker: third, deadline: deadline1, escrowOf: 0),
-          ]),
-          ('a contract\'s deadline moved back', s, false, [
-            const _Read(1),
-            _Read(6, deadline: deadline1),
-            const _Read(6),
-          ]),
-          ('another taker at an earlier deadline', s, false, [
-            const _Read(1),
-            _Read(6, deadline: deadline1),
-            _Read(6, taker: third),
-          ]),
-          ('after the book, a deadline not later', b, false, const [
-            _Read(1),
-            _Read(6),
-            _Read(1),
-            _Read(6),
-          ]),
-          ('a step back within a contract', s, false, const [
-            _Read(1),
-            _Read(6),
-            _Read(8),
-            _Read(7),
-          ]),
-          ('a dispute lost', s, false, const [
-            _Read(1),
-            _Read(6),
-            _Read(7),
-            _Read(9),
-            _Read(11),
-            _Read(16),
-            _Read(17),
-          ]),
-          ('a dispute won, a routing failed', b, false, const [
-            _Read(1),
-            _Read(6),
-            _Read(8),
-            _Read(9),
-            _Read(10),
-            _Read(15),
-          ]),
-          ('the bond step again after the order is public', s, false, const [
-            _Read(1),
-            _Read(0),
-          ]),
-        ]) {
+        for (final (label, role, range, reads)
+            in <(String, TradeRole, bool, List<_Read>)>[
+              (
+                'a seller to the end',
+                s,
+                false,
+                const [
+                  _Read(1),
+                  _Read(6),
+                  _Read(7),
+                  _Read(9),
+                  _Read(10),
+                  _Read(13),
+                  _Read(14),
+                ],
+              ),
+              (
+                'a buyer of a range to the end',
+                b,
+                true,
+                const [
+                  _Read(1),
+                  _Read(6),
+                  _Read(8),
+                  _Read(9),
+                  _Read(10),
+                  _Read(13),
+                  _Read(14),
+                ],
+              ),
+              (
+                'paused, back public, taken',
+                b,
+                false,
+                const [
+                  _Read(1),
+                  _Read(2),
+                  _Read(1),
+                  _Read(6),
+                  _Read(8),
+                  _Read(9),
+                ],
+              ),
+              (
+                'two contracts, the book seen between',
+                s,
+                false,
+                [
+                  const _Read(1),
+                  const _Read(6),
+                  const _Read(7),
+                  const _Read(1),
+                  _Read(6, taker: third, deadline: deadline1, take: 1),
+                  _Read(7, taker: third, deadline: deadline1, take: 1),
+                  _Read(9, taker: third, take: 1),
+                ],
+              ),
+              (
+                'two contracts, the book not seen',
+                s,
+                true,
+                [
+                  const _Read(1),
+                  const _Read(6),
+                  _Read(6, taker: third, deadline: deadline1, take: 1),
+                  _Read(9, taker: third, take: 1),
+                ],
+              ),
+              (
+                'a next contract seen late',
+                s,
+                false,
+                [
+                  const _Read(1),
+                  const _Read(6),
+                  const _Read(1),
+                  _Read(9, taker: third, take: 1),
+                  _Read(10, taker: third, take: 1),
+                ],
+              ),
+              (
+                'an escrow of the earlier contract served again',
+                s,
+                false,
+                [
+                  const _Read(1),
+                  const _Read(6),
+                  const _Read(7),
+                  _Read(6, taker: third, deadline: deadline1, escrowOf: 0),
+                  _Read(7, taker: third, deadline: deadline1, escrowOf: 0),
+                ],
+              ),
+              (
+                'a contract\'s deadline moved back',
+                s,
+                false,
+                [const _Read(1), _Read(6, deadline: deadline1), const _Read(6)],
+              ),
+              (
+                'another taker at an earlier deadline',
+                s,
+                false,
+                [
+                  const _Read(1),
+                  _Read(6, deadline: deadline1),
+                  _Read(6, taker: third),
+                ],
+              ),
+              (
+                'after the book, a deadline not later',
+                b,
+                false,
+                const [_Read(1), _Read(6), _Read(1), _Read(6)],
+              ),
+              (
+                'a step back within a contract',
+                s,
+                false,
+                const [_Read(1), _Read(6), _Read(8), _Read(7)],
+              ),
+              (
+                'a dispute lost',
+                s,
+                false,
+                const [
+                  _Read(1),
+                  _Read(6),
+                  _Read(7),
+                  _Read(9),
+                  _Read(11),
+                  _Read(16),
+                  _Read(17),
+                ],
+              ),
+              (
+                'a dispute won, a routing failed',
+                b,
+                false,
+                const [
+                  _Read(1),
+                  _Read(6),
+                  _Read(8),
+                  _Read(9),
+                  _Read(10),
+                  _Read(15),
+                ],
+              ),
+              (
+                'the bond step again after the order is public',
+                s,
+                false,
+                const [_Read(1), _Read(0)],
+              ),
+            ]) {
           final madeTerms0 = madeTerms(role: role, range: range);
           final found = await foundOf(role, range: range);
           var madeStatus = TradeStatus.afterMake(
@@ -577,7 +622,8 @@ void main() {
                 madeHere: true,
               ),
               isNull,
-              reason: '$label, read ${index + 1}: storable after the one before',
+              reason:
+                  '$label, read ${index + 1}: storable after the one before',
             );
           }
         }
@@ -647,11 +693,19 @@ void main() {
       () async {
         final terms = await foundOf(s);
         final public = firstRead(terms, await made(1, role: s));
-        final late = next(public, await made(6, role: s, deadline: deadline1), terms);
+        final late = next(
+          public,
+          await made(6, role: s, deadline: deadline1),
+          terms,
+        );
         final movedBack = next(late, await made(6, role: s), terms);
         expect(movedBack.has<DeadlineMovedBack>(), isTrue);
         expect(movedBack.trail.take, 0);
-        final otherTaker = next(late, await made(6, role: s, taker: third), terms);
+        final otherTaker = next(
+          late,
+          await made(6, role: s, taker: third),
+          terms,
+        );
         expect(otherTaker.has<TradeTakerChanged>(), isTrue);
         expect(otherTaker.trail.takerHashId, peer.hashId.hex);
         expect(otherTaker.trail.breached, isTrue);
@@ -694,18 +748,17 @@ void main() {
         final foundSix = firstRead(found, six);
         expect(typesOf(foundSix.warnings), [TradeHistoryUnknown]);
         final madeSix = next(
-          next(
-            madeZero,
-            await made(1, role: s),
-            madeSeller,
-          ),
+          next(madeZero, await made(1, role: s), madeSeller),
           six,
           madeSeller,
         );
         expect(madeSix.has<MakerFeeAboveAnnounced>(), isTrue);
         // A buyer's rate: none for found terms, one for an order made here.
         final buyerSix = await made(6);
-        expect((firstRead(await foundOf(b), buyerSix) as WaitingForBoth).rateGap, isNull);
+        expect(
+          (firstRead(await foundOf(b), buyerSix) as WaitingForBoth).rateGap,
+          isNull,
+        );
         final madeBuyer = madeTerms();
         final madeBuyerSix = next(
           next(
@@ -800,7 +853,10 @@ void main() {
         final buyer = await foundOf(b);
         final payout = firstRead(
           buyer,
-          await made(6, changes: {'invoice_amount': makerPayoutOf(makerSats) - 5}),
+          await made(
+            6,
+            changes: {'invoice_amount': makerPayoutOf(makerSats) - 5},
+          ),
         );
         expect(payout.has<PayoutAmountMismatch>(), isTrue);
         final zero = firstRead(seller, await made(0, role: s));
@@ -809,18 +865,32 @@ void main() {
           await made(0, role: s, bond: makerBondInvoice(seed: 12)),
           seller,
         );
-        expect(checkedOf(replaced).warnings.whereType<InvoiceHashChanged>(), hasLength(1));
+        expect(
+          checkedOf(replaced).warnings.whereType<InvoiceHashChanged>(),
+          hasLength(1),
+        );
         expect(replaced.trail.breached, isTrue);
         expect(replaced.trail.bondHash, zero.trail.bondHash);
         final chatting = next(
-          next(firstRead(seller, await made(1, role: s)), await made(6, role: s), seller),
+          next(
+            firstRead(seller, await made(1, role: s)),
+            await made(6, role: s),
+            seller,
+          ),
           await made(9, role: s),
           seller,
         );
         final bondAgain = next(chatting, await made(0, role: s), seller);
         expect(bondAgain, isA<Chatting>());
         expect(bondAgain.has<TradeStatusRegressed>(), isTrue);
-        expect(TradeEdges.allowsMade(s, TradePosition.chatting, TradePosition.makerBondStep), isFalse);
+        expect(
+          TradeEdges.allowsMade(
+            s,
+            TradePosition.chatting,
+            TradePosition.makerBondStep,
+          ),
+          isFalse,
+        );
       },
     );
 

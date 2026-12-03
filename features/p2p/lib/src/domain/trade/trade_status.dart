@@ -723,7 +723,14 @@ sealed class TradeStatus {
     }
     // A maker's trade has its own positions, edges and checks (#178): made here, or taken over after it was found again (#359, third pull request), along the same positions, edges and contracts, each answer checked against its own terms ([_MakerTerms]). Every factory of [TradeTerms] instantiates the type of its side, so these tests are those of the side; found terms say which side they are of.
     if (terms is TradeTerms<MadeSide>) {
-      return _fromMade(previous, answer, terms, _MakerTerms.made(terms), now, reader);
+      return _fromMade(
+        previous,
+        answer,
+        terms,
+        _MakerTerms.made(terms),
+        now,
+        reader,
+      );
     }
     if (terms is TradeTerms<FoundSide>) {
       if (_MakerTerms.found(terms) case final maker?) {
@@ -1824,7 +1831,10 @@ sealed class TradeStatus {
         return true;
     }
     switch ((asked, order.amount)) {
-      case (FixedOrderAmount(amount: final first), FixedOrderAmount(:final amount)):
+      case (
+        FixedOrderAmount(amount: final first),
+        FixedOrderAmount(:final amount),
+      ):
         return !_sameFiat(amount.value, first.value);
       case (
         RangeOrderAmount(min: final firstMin, max: final firstMax),
