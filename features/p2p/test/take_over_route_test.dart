@@ -13,7 +13,6 @@ import 'package:p2p/src/data/p2p_database.dart';
 import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
-import 'package:p2p/src/domain/trade/bolt11.dart';
 import 'package:p2p/src/ui/bond_waiting_card.dart';
 import 'package:p2p/src/ui/found_order_screen.dart';
 import 'package:p2p/src/ui/garage/robot_coordinator_panel.dart';
@@ -316,12 +315,6 @@ final class _Scene {
       await tester.pump(const Duration(milliseconds: 200));
     }
   }
-
-  /// Every text shown, for the exploration.
-  List<String> texts() => [
-    for (final element in find.byType(Text).evaluate())
-      if ((element.widget as Text).data case final data?) data,
-  ];
 
   Future<List<Map<String, Object?>>> rows(String sql) async => [
     for (final row in await _wait(
