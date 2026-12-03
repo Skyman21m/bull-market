@@ -149,6 +149,9 @@ void main() {
           // The trails gain one column, empty (#273): every end of schema 11 reads « End unknown »; the trades gain the end of a found order (schema 13), empty.
           table == 'trade_trails' || table == 'trades'
               ? [for (final row in rows) '$row | null:NULL']
+              // The selection gains the column of schema 14 that says it is the default of a first opening (#364): a choice.
+              : table == 'selected_garage_keys'
+              ? [for (final row in rows) '$row | integer:0']
               : rows,
           reason: table,
         );
