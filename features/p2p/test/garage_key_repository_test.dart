@@ -127,13 +127,14 @@ void main() {
       () async {
         final database = memory();
         final repository = repositoryOver(database);
-        // No external key: key 0 is selected, and recorded.
+        // No external key: key 0 is selected, and recorded, by default (#364).
         expect(
           await repository.keyring(mainnet),
           isOk(
             const GarageKeyring(
               highest: 0,
               selected: SelectedWordsKey(0),
+              selectedByDefault: true,
               lastInternal: 0,
             ),
           ),
