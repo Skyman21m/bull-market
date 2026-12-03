@@ -1,0 +1,528 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
+import 'package:go_router/go_router.dart';
+import 'package:p2p/generated/l10n/p2p_localizations.dart';
+import 'package:p2p/p2p.dart';
+import 'package:p2p/src/data/p2p_database.dart';
+import 'package:p2p/src/domain/network_garage_key.dart';
+import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
+import 'package:p2p/src/domain/repositories/trade_record_repository.dart';
+import 'package:p2p/src/presentation/garage_cubit.dart';
+import 'package:p2p/src/presentation/garage_state.dart';
+import 'package:p2p/src/ui/garage/garage_profile.dart';
+import 'package:p2p/src/ui/garage/robot_coordinator_panel.dart';
+import 'package:p2p/testing.dart';
+import 'package:primitives/primitives.dart';
+import 'package:robosats/robosats.dart';
+import 'package:secrets/secrets.dart' show Secrets;
+import 'package:secrets/testing.dart';
+
+import 'support/fakes.dart' show FakeTransport;
+import 'support/garage_words.dart';
+import 'support/harness.dart';
+import 'support/note_relays.dart';
+import 'support/robot_coordinators.dart';
+
+/// A robot nothing on the device places, looked up at every coordinator of its network once it has been shown two seconds (#360, step 8 of the design note; decided on 2026-12-01 with no button, and on 2026-12-03: as the reference client does), on the app's real composition: `P2pFeature().route` over `setUpP2pForTesting`, relays and coordinators played in memory (never real ones), the keys of the public test phrase « abandon ×11 about » derived by the real package, in English and in French.
+///
+/// After a reinstall whose note of the words names no robot: robot 0 of key 0 shown, nothing sent before two seconds, then one request with the short header at each of the six coordinators; none knows it (the panel of today, and « Select Host » that puts it on one coordinator only), one (bound there, its order a link, read at that coordinator only afterwards), two (nothing bound, shown again with no request in the run); the robot requests counted per coordinator and per header, the bindings checked in each.
+const _net = RobosatsNetwork.mainnet;
+
+/// The `no_screenshot` plugin behind the Garage's `PrivacyScreen`.
+const _privacyChannel = MethodChannel('com.flutterplaza.no_screenshot_methods');
+
+/// The coordinators played in memory: a robot's request goes to [robots] and is kept; the anonymous requests (the book, the information) go to an empty book.
+final class _Coordinators implements CoordinatorTransport {
+  FakeRobotCoordinators? robots;
+  final FakeTransport rest = FakeTransport(network: _net);
+
+  /// Every robot request, in order: the coordinator's onion host, the robot, and whether it carried the short header (no key).
+  final List<(String, RobotSessionKey, bool)> robotRequests = [];
+
+  /// When set, every robot request waits for it before it is answered.
+  Completer<void>? hold;
+
+  @override
+  Future<Result<CoordinatorResponse, CoordinatorTransportFailure>> send(
+    CoordinatorRequest request,
+  ) async {
+    final robot = request.robot;
+    if (robot == null) return rest.send(request);
+    robotRequests.add((
+      request.url.host,
+      robot,
+      (request.headers['Authorization'] ?? '').split(' | ').length == 1,
+    ));
+    if (hold case final hold?) await hold.future;
+    final known = robots;
+    if (known == null) return Ok(_unknown());
+    try {
+      return await known.send(request);
+    } on StateError {
+      return Ok(_unknown());
+    }
+  }
+
+  static CoordinatorResponse _unknown() => CoordinatorResponse(
+    statusCode: 400,
+    headers: const {'content-type': 'application/json'},
+    body: utf8.encode(jsonEncode({'error_code': 7001, 'bad_request': 'no'})),
+  );
+}
+
+Coordinator _coordinator(String alias) =>
+    Federation.robosats.byAlias(alias) ?? (throw StateError(alias));
+
+/// One app over a note of the words that names no robot (internal Garage Key 0 of the test phrase), the coordinators knowing the robots of [known] (index, alias, fields of that coordinator's answer, and the robot whose pair it holds); the Garage tapped, not yet waited for.
+final class _Scene {
+  final WidgetTester tester;
+  final GetIt locator;
+  final _Coordinators transport;
+  final FakeRobotCoordinators robots;
+  final NetworkGarageKey key0;
+  final P2pLocalizations l10n;
+
+  _Scene._(
+    this.tester,
+    this.locator,
+    this.transport,
+    this.robots,
+    this.key0,
+    this.l10n,
+  );
+
+  static Future<_Scene> open(
+    WidgetTester tester, {
+    required Locale locale,
+    List<(int, String, Map<String, Object?>, int)> known = const [],
+    void Function(FakeRobotCoordinators robots)? before,
+    bool pairOfRobot0 = false,
+  }) async {
+    tester.view
+      ..physicalSize = const Size(390 * 3, 2600 * 3)
+      ..devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_privacyChannel, (call) async => true);
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(_privacyChannel, null),
+    );
+    FakeSecureStoragePlatform().install();
+    final now = DateTime.utc(2026, 12, 2, 12);
+    final words = TestWordsPort(noteKey: true);
+    final relays = FakeNoteRelays();
+    final noteRelays = nostrRelaysOfNetwork(Federation.robosats, _net);
+    await tester.runAsync(() async {
+      await words.precompute([(_net, 0)], noteKeys: [_net]);
+      final material = switch (await words.wordsNoteKey(_net)) {
+        Ok(:final value) => value,
+        Err(:final failure) => throw StateError('$failure'),
+      };
+      final note = WordsNote.compose(
+        WordsNoteKeys.fromNoteKey(material.bytes),
+        WordsNoteContent(index: 0, coordinators: const [], links: const []),
+        now: now.subtract(const Duration(days: 2)),
+        random: Random(7),
+      );
+      for (final relay in noteRelays) {
+        relays.on(relay).add(eventOf(note));
+      }
+    });
+    final transport = _Coordinators();
+    final pairs = <RobotHashId, RobotPgpKey>{};
+    final vault = Secrets(scratchDirectory: () async => '.').garageKeys();
+    final locator = GetIt.asNewInstance();
+    addTearDown(locator.reset);
+    setUpP2pForTesting(
+      locator,
+      transport: transport,
+      torStates: () => Stream.value(P2pTorState.ready),
+      clock: () => now,
+      garageKeys: vault,
+      derivedGarageKeys: words,
+      robotKeys: PairsByRobot(pairs),
+      noteRelays: relays,
+      noteCompute: InlineNoteCompute(),
+    );
+    expect(
+      await _wait(tester, () => locator<GarageKeyRepository>().keyring(_net)),
+      isA<Ok<Object?, Failure>>(),
+    );
+    final key0 = switch (await _wait(
+      tester,
+      () => locator<GarageKeyRepository>().derived(_net, 0),
+    )) {
+      Ok(:final value) => value,
+      Err(:final failure) => throw StateError('$failure'),
+    };
+    final robots = FakeRobotCoordinators([
+      for (var i = 0; i < 4; i++) _robotOf(key0, i).identity,
+    ]);
+    await tester.runAsync(() async {
+      // The pair a first contact of robot 0 sends, for « Select Host ».
+      if (pairOfRobot0) {
+        final robot = _robotOf(key0, 0).identity;
+        pairs[robot.hashId] ??= pairOf(robot);
+      }
+      for (final (index, alias, fields, pairFrom) in known) {
+        final robot = _robotOf(key0, index);
+        final owner = _robotOf(key0, pairFrom);
+        final pair = pairs[owner.identity.hashId] ??= pairOf(owner.identity);
+        robots.keepFor(robot.identity, alias, _net, pair);
+        robots
+            .kept[(
+              FakeRobotCoordinators.hostOf(alias, _net),
+              robot.identity.sessionKey,
+            )]
+            ?.addAll(fields);
+      }
+    });
+    before?.call(robots);
+    transport.robots = robots;
+    final router = GoRouter(
+      initialLocation: P2pFeature.path,
+      routes: [const P2pFeature().route(locator, network: (_) => _net)],
+    );
+    await tester.pumpWidget(routerHarness(router, locale: locale));
+    final scene = _Scene._(
+      tester,
+      locator,
+      transport,
+      robots,
+      key0,
+      lookupP2pLocalizations(locale),
+    );
+    await scene.pumpFor(const Duration(seconds: 1));
+    await tester.tap(find.text(scene.l10n.p2pNavGarage));
+    return scene;
+  }
+
+  static NetworkRobot _robotOf(NetworkGarageKey key, int index) =>
+      switch (key.firstUsableRobot(index)) {
+        Ok(:final value) when value.accountIndex == index => value,
+        _ => throw StateError('no robot $index'),
+      };
+
+  /// Pumps until the panel shows the coordinators of a lookup under the plural title, every one of them, ten seconds at most: the robot shown, before its lookup starts.
+  Future<void> lookupShown() async {
+    for (var i = 0; i < 100; i++) {
+      if (inPanel(l10n.p2pRobotCoordinatorsTitle).evaluate().isNotEmpty &&
+          Federation.robosats
+              .on(_net)
+              .every((each) => inPanel(each.longAlias).evaluate().isNotEmpty)) {
+        return;
+      }
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    fail('the coordinators of the lookup were never shown');
+  }
+
+  /// The robot of the next or the previous index, by its arrow.
+  Future<void> arrow({required bool next}) async {
+    final button = find.byTooltip(
+      next ? l10n.p2pGarageNextAccount : l10n.p2pGaragePreviousAccount,
+    );
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+
+  int shown() => switch (BlocProvider.of<GarageCubit>(
+    tester.element(find.byType(GarageProfile, skipOffstage: false)),
+  ).state) {
+    GarageWithKey(:final robot) => robot.index,
+    final other => throw StateError('$other'),
+  };
+
+  Future<void> pumpFor(Duration duration) async {
+    final steps = duration.inMilliseconds ~/ 100;
+    for (var i = 0; i < steps; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  /// The robot requests each coordinator received, by short alias, each `short` (the short header, no key) or `long` (a first contact, with a key pair), for [robot] when given.
+  Map<String, List<String>> received({int? robot}) {
+    final byHost = {
+      for (final listed in Federation.robosats.on(_net))
+        FakeRobotCoordinators.hostOf(listed.shortAlias, _net):
+            listed.shortAlias,
+    };
+    final only = robot == null
+        ? null
+        : _robotOf(key0, robot).identity.sessionKey;
+    final sent = <String, List<String>>{};
+    for (final (host, key, short) in transport.robotRequests) {
+      if (only != null && key != only) continue;
+      sent
+          .putIfAbsent(byHost[host] ?? host, () => [])
+          .add(short ? 'short' : 'long');
+    }
+    return sent;
+  }
+
+  /// The bindings of the book, as (robot, coordinator, provenance).
+  Future<List<(int, String, String)>> bindings() async => [
+    for (final row in await _wait(
+      tester,
+      () => locator<P2pDatabase>()
+          .customSelect(
+            'SELECT robot_index, coordinator_alias, provenance FROM robot_bindings '
+            'ORDER BY robot_index',
+          )
+          .get(),
+    ))
+      (
+        row.read<int>('robot_index'),
+        row.read<String>('coordinator_alias'),
+        row.read<String>('provenance'),
+      ),
+  ];
+
+  /// The robot indexes of key 0 a new trade never takes.
+  Future<Set<int>> inUse() async => switch (await _wait(
+    tester,
+    () => locator<TradeRecordRepository>().newTradeStandingOf(
+      _net,
+      switch (key0.fingerprint) {
+        Ok(:final value) => value,
+        Err(:final failure) => throw StateError('$failure'),
+      },
+    ),
+  )) {
+    Ok(:final value) => value.indexesInUse,
+    Err(:final failure) => throw StateError('$failure'),
+  };
+
+  /// The panel's title in the singular (one coordinator), or the reference's plural.
+  void expectTitle({required bool plural}) {
+    expect(
+      find.text(l10n.p2pRobotCoordinatorsTitle),
+      plural ? findsOneWidget : findsNothing,
+    );
+    expect(
+      find.text(l10n.p2pRobotCoordinatorTitle),
+      plural ? findsNothing : findsOneWidget,
+    );
+  }
+
+  /// [text] inside the robot's panel.
+  Finder inPanel(String text) => find.descendant(
+    of: find.byType(RobotCoordinatorPanel),
+    matching: find.text(text),
+  );
+
+  /// Whether [text] is drawn below [above] in the panel.
+  void expectBelow(String text, String above) => expect(
+    tester.getTopLeft(inPanel(text)).dy,
+    greaterThan(tester.getTopLeft(inPanel(above)).dy),
+    reason: '$text below $above',
+  );
+
+  /// One request with the short header at each of the six coordinators, for robot [robot] when given.
+  Map<String, List<String>> everyone([int times = 1]) => {
+    for (final listed in Federation.robosats.on(_net))
+      listed.shortAlias: List<String>.filled(times, 'short'),
+  };
+
+  Future<void> close() async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 61));
+  }
+}
+
+void main() {
+  String nameOf(String alias) => _coordinator(alias).longAlias;
+  for (final locale in const [Locale('en'), Locale('fr')]) {
+    final lang = locale.languageCode;
+
+    group('a robot nothing places, looked up at every coordinator, in $lang', () {
+      testWidgets(
+        'no coordinator knows it: nothing sent before two seconds, then one short request each; the panel of today; « Select Host » puts it on the coordinator chosen only',
+        (tester) async {
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            pairOfRobot0: true,
+          );
+          final l10n = scene.l10n;
+          await scene.lookupShown();
+          expect(scene.received(), isEmpty);
+          expect(scene.inPanel(l10n.p2pRobotLookingForOrders), findsNothing);
+          expect(scene.inPanel(l10n.p2pRobotSelectHost), findsNothing);
+          await scene.pumpFor(const Duration(seconds: 4));
+          expect(scene.shown(), 0);
+          expect(scene.received(robot: 0), scene.everyone());
+          scene.expectTitle(plural: false);
+          expect(scene.inPanel(l10n.p2pRobotNoCoordinator), findsOneWidget);
+          final selectHost = scene.inPanel(l10n.p2pRobotSelectHost);
+          expect(selectHost, findsOneWidget);
+          expect(await scene.bindings(), isEmpty);
+          expect(scene.robots.firstContacts, isEmpty);
+          // « Select Host », temple, « Continue »: the first contact, at temple only.
+          await tester.ensureVisible(selectHost);
+          await tester.tap(selectHost);
+          await scene.pumpFor(const Duration(seconds: 1));
+          await tester.tap(find.text(nameOf('temple')).last);
+          await scene.pumpFor(const Duration(seconds: 1));
+          await tester.tap(find.text(l10n.p2pCommonContinue));
+          await scene.pumpFor(const Duration(seconds: 3));
+          expect(scene.received(robot: 0), {
+            ...scene.everyone(),
+            'temple': ['short', 'long'],
+          });
+          expect((await scene.bindings()).single.$2, 'temple');
+          await scene.close();
+        },
+      );
+
+      testWidgets(
+        'one coordinator knows it: bound there, provenance acknowledged, its active order a link; shown again, read at that coordinator only, and the fresh robot of the key now known is asked of nobody',
+        (tester) async {
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            known: [
+              (0, 'temple', {'active_order_id': 4242}, 0),
+            ],
+          );
+          final l10n = scene.l10n;
+          await scene.lookupShown();
+          await scene.pumpFor(const Duration(seconds: 4));
+          scene.expectTitle(plural: false);
+          expect(scene.inPanel(nameOf('temple')), findsOneWidget);
+          expect(scene.inPanel(nameOf('lake')), findsNothing);
+          expect(
+            find.byKey(RobotCoordinatorPanel.activeOrderLink),
+            findsOneWidget,
+          );
+          expect(await scene.bindings(), [(0, 'temple', 'acknowledged')]);
+          expect(scene.received(robot: 0), scene.everyone());
+          // Robot 1, now the fresh robot of a key the device knows: asked of nobody.
+          await scene.arrow(next: true);
+          await scene.pumpFor(const Duration(seconds: 5));
+          expect(scene.shown(), 1);
+          expect(scene.received(robot: 1), isEmpty);
+          expect(scene.inPanel(l10n.p2pRobotSelectHost), findsOneWidget);
+          // Back to robot 0: read at temple only.
+          await scene.arrow(next: false);
+          await scene.pumpFor(const Duration(seconds: 4));
+          expect(scene.received(robot: 0), {
+            ...scene.everyone(),
+            'temple': ['short', 'short'],
+          });
+          expect(scene.robots.firstContacts, isEmpty);
+          await scene.close();
+        },
+      );
+
+      testWidgets(
+        'two coordinators know it: their lines with their orders, nothing bound; robot 1 looked up in turn; back to robot 0, nothing more sent for it in the run',
+        (tester) async {
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            known: [
+              (0, 'temple', {'active_order_id': 4242}, 0),
+              (0, 'lake', {'last_order_id': 1717}, 0),
+            ],
+          );
+          final l10n = scene.l10n;
+          await scene.lookupShown();
+          await scene.pumpFor(const Duration(seconds: 4));
+          scene.expectTitle(plural: true);
+          scene.expectBelow(l10n.p2pRobotActiveOrder('4242'), nameOf('temple'));
+          scene.expectBelow(l10n.p2pRobotLastOrder('1717'), nameOf('lake'));
+          expect(scene.inPanel(l10n.p2pRobotUsedInTrade), findsOneWidget);
+          expect(scene.inPanel(l10n.p2pRobotSelectHost), findsNothing);
+          expect(await scene.bindings(), isEmpty);
+          // Robot 1 shown two seconds: looked up in turn (not the fresh robot: the device knows nothing of the key).
+          await scene.arrow(next: true);
+          await scene.pumpFor(const Duration(seconds: 4));
+          expect(scene.received(robot: 1), scene.everyone());
+          await scene.arrow(next: false);
+          await scene.pumpFor(const Duration(seconds: 4));
+          expect(scene.received(robot: 0), scene.everyone());
+          expect(scene.inPanel(l10n.p2pRobotLastOrder('1717')), findsOneWidget);
+          expect(scene.robots.firstContacts, isEmpty);
+          await scene.close();
+        },
+      );
+
+      testWidgets(
+        'a coordinator that answers with a pair the token does not prove, none other knowing the robot: the lines alone, without « No coordinator knows this robot yet. », « Select Host » or « Retry », nothing bound (decided on 2026-12-03)',
+        (tester) async {
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            // temple holds robot 0 with robot 1's pair.
+            known: [
+              (0, 'temple', {'active_order_id': 4242}, 1),
+            ],
+          );
+          final l10n = scene.l10n;
+          await scene.lookupShown();
+          await scene.pumpFor(const Duration(seconds: 4));
+          scene.expectTitle(plural: true);
+          expect(scene.inPanel(nameOf('temple')), findsOneWidget);
+          expect(scene.inPanel(l10n.p2pRobotUnknownTitle), findsNWidgets(5));
+          for (final absent in [
+            l10n.p2pRobotNoCoordinator,
+            l10n.p2pRobotSelectHost,
+            l10n.p2pCommonRetry,
+            l10n.p2pRobotActiveOrder('4242'),
+          ]) {
+            expect(scene.inPanel(absent), findsNothing, reason: absent);
+          }
+          expect(await scene.bindings(), isEmpty);
+          expect(scene.received(robot: 0), scene.everyone());
+          expect(scene.robots.firstContacts, isEmpty);
+          await scene.close();
+        },
+      );
+
+      testWidgets('a robot left before two seconds is asked of nobody', (
+        tester,
+      ) async {
+        final scene = await _Scene.open(tester, locale: locale);
+        await scene.lookupShown();
+        await scene.arrow(next: true);
+        await scene.pumpFor(const Duration(seconds: 4));
+        expect(scene.received(robot: 0), isEmpty);
+        await scene.close();
+      });
+    });
+  }
+}
+
+Future<T> _wait<T>(WidgetTester tester, Future<T> Function() run) async {
+  late T value;
+  Object? error;
+  var done = false;
+  unawaited(
+    run().then(
+      (v) {
+        value = v;
+        done = true;
+      },
+      onError: (Object e) {
+        error = e;
+        done = true;
+      },
+    ),
+  );
+  for (var i = 0; i < 400 && !done; i++) {
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+  if (error case final error?) throw error;
+  if (!done) throw StateError('never done');
+  return value;
+}

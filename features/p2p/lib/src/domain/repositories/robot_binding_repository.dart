@@ -82,4 +82,24 @@ abstract interface class RobotBindingRepository {
   Future<Result<List<WordsNoteCoordinator>, P2pFailure>> tagsNamingUnbound(
     RobotSlot robot,
   );
+
+  /// Whether [robot] has no binding, on either network, and no link of the note of the words read names it (#360, step 8 of the design note), read by one statement: the guard of the lookup of a robot on every coordinator (`FetchRobotUsecase.lookUp`), its only reader, read again before each of its requests.
+  ///
+  /// A reservation for a new trade, a first contact (« Select Host ») and the pass of the links each write a binding or a link before anything leaves for the robot, so that this one read refuses the requests a lookup still had to send once any of them ran.
+  /// The links name the robot as [bind] finds them.
+  /// It reads only: a database that cannot be read is a [P2pStorageFailure].
+  @useResult
+  Future<Result<bool, P2pFailure>> unboundAndUnnamed(RobotSlot robot);
+
+  /// Binds [robot] to [coordinator], found there by the lookup of a robot on every coordinator (#360): the one coordinator that knows it, every request of the lookup settled.
+  ///
+  /// One statement, without a transaction: it writes the binding, provenance `acknowledged` (never a pending take or make), only when the robot's index has no binding on either network and no link of the note of the words read names it, and reads no history of the key.
+  /// It returns `true` when it wrote the binding, `false` when it wrote nothing (bound or named meanwhile, by whatever writer: that one stays), and returns only once the binding is on disk.
+  /// Its one caller is `LookUpRobotUsecase`, pinned by `robot_bindings_architecture_test.dart`.
+  @useResult
+  Future<Result<bool, P2pFailure>> bindFound(
+    RobotSlot robot,
+    CoordinatorIdentity coordinator, {
+    required DateTime at,
+  });
 }
