@@ -656,10 +656,7 @@ void main() {
                     path: '/wallet',
                     builder: (context, state) => const SizedBox.shrink(),
                   ),
-                  const P2pFeature().route(
-                    scene.locator,
-                    network: (_) => _net,
-                  ),
+                  const P2pFeature().route(scene.locator, network: (_) => _net),
                 ],
               ),
             ],
@@ -722,7 +719,9 @@ void main() {
           expect(scene.transport.robotRequests, isEmpty);
           await scene.pumpFor(const Duration(seconds: 5));
           final testnetHosts = {
-            for (final listed in Federation.robosats.on(RobosatsNetwork.testnet))
+            for (final listed in Federation.robosats.on(
+              RobosatsNetwork.testnet,
+            ))
               FakeRobotCoordinators.hostOf(
                 listed.shortAlias,
                 RobosatsNetwork.testnet,
@@ -734,7 +733,18 @@ void main() {
           ];
           expect(scene.transport.robotRequests, hasLength(2));
           expect(hosts.toSet(), testnetHosts);
-          expect(scene.received(), isEmpty, reason: 'nothing to mainnet');
+          final mainnetHosts = {
+            for (final listed in Federation.robosats.on(_net))
+              FakeRobotCoordinators.hostOf(listed.shortAlias, _net),
+          };
+          expect(
+            [
+              for (final (host, _, _) in scene.transport.robotRequests)
+                if (mainnetHosts.contains(host)) host,
+            ],
+            isEmpty,
+            reason: 'nothing to mainnet',
+          );
           await scene.close();
         },
       );
@@ -781,7 +791,8 @@ Future<T> _wait<T>(WidgetTester tester, Future<T> Function() run) async {
 }
 
 /// The network the test's page shows, which a test changes (#360, its second pull request: the network changed in the page).
-final class _NetworkShown extends InheritedNotifier<ValueNotifier<RobosatsNetwork>> {
+final class _NetworkShown
+    extends InheritedNotifier<ValueNotifier<RobosatsNetwork>> {
   const _NetworkShown({required super.notifier, required super.child});
 
   static RobosatsNetwork of(BuildContext context) =>

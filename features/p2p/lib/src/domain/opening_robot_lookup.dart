@@ -55,8 +55,10 @@ final class OpeningRobotLookup {
   /// The P2P tab of [network] is shown by the page [owner] (called at each build while it is): when that page did not show it already and no lookup was launched for [network] in this run, the robot the Garage would open on is looked up in the background once that page has shown it [lookupAfter]; later calls of the same page while it shows it do nothing. Another page showing it replaces the showing, and waits its own two seconds.
   void opened(RobosatsNetwork network, Object owner) {
     if (_launched.contains(network)) return;
-    if (_showing[network] case (owner: final shownBy, token: _)
-        when identical(shownBy, owner)) {
+    if (_showing[network] case (
+      owner: final shownBy,
+      token: _,
+    ) when identical(shownBy, owner)) {
       return;
     }
     final token = Object();
@@ -66,8 +68,10 @@ final class OpeningRobotLookup {
 
   /// The page [owner] no longer shows the P2P tab of [network] (it left, or it shows another network): its lookup still waiting for its two seconds does not go, and the next showing waits its own (review of PR 366, C1); the showing of another page is left alone (C2); a lookup already launched goes on, as for a Garage's panel closed.
   void left(RobosatsNetwork network, Object owner) {
-    if (_showing[network] case (owner: final shownBy, token: _)
-        when identical(shownBy, owner)) {
+    if (_showing[network] case (
+      owner: final shownBy,
+      token: _,
+    ) when identical(shownBy, owner)) {
       _showing.remove(network);
     }
   }
