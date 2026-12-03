@@ -12,7 +12,7 @@ import 'package:primitives/primitives.dart';
 
 import 'support/trade_orders.dart';
 
-/// The wallet's gate for a trade found again and taken over (#359, PR B, decided on 2026-12-03): `walletPaymentFor` lets the unknown history alone through, for found terms only, for the invoice's own amount; any other warning beside it still refuses; a trade taken here whose history is unknown (« already taken by this robot ») keeps its refusal; nothing changes without the terms.
+/// The wallet's gate for a trade found again and taken over (#359, PR B, decided on 2026-12-03): `walletPaymentFor` lets the unknown history alone through, for found terms only, for the invoice's own amount; any other warning beside it still refuses; a trade taken here whose history is unknown (« already taken by this robot ») keeps its refusal; nothing changes without the terms. And the comparison with the Bull price that the card of such a trade shows, with the figures of its first read.
 void main() {
   late Bolt11TestDecoder decoder;
   late Bolt11Reader reader;
