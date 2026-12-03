@@ -1571,6 +1571,7 @@ class RobotCoordinatorCubit {
       'm.createTrigger(schema.foundTermsSideKnown)',
       'm.createTrigger(schema.foundTermsOfTheirTrade)',
       'm.createTrigger(schema.foundTermsInsertedOnce)',
+      'm.createTrigger(schema.tradeTermsOfTheirTrade)',
       'm.createTrigger(schema.tradeTrailsOfTheirTrade)',
     ]);
     // The `customStatement`s the database runs itself: the rebuild of the payments in the step to schema 7 (#97), which names the payments' table and its copy only; the rebuild of the trades, their trails and their payments in the step to schema 8 (#176), which names those tables, their copies and their triggers and the trigger it replaces on `trade_terms` only, and turns the foreign keys off when a connection has them on; and the foreign keys of the trades, on, at each opening.
@@ -1620,7 +1621,8 @@ class RobotCoordinatorCubit {
       'customStatement(_markPayoutsUnrecorded)',
       // The step to schema 10 (#81): « Your Garage Keys » made due, in its own new table.
       'customStatement(_externalKeyNamedDue)',
-      // The step to schema 14 (#354, PR A): the trails' first trigger dropped by the statement the step to schema 8 pinned, to be made again with its widened text.
+      // The step to schema 14 (#354, PR A; #359): the take's terms' trigger and the trails' first dropped by the statements the step to schema 8 pinned, to be made again with their new texts.
+      'customStatement(_dropTermsOfTheirTrade)',
       'customStatement(_dropTradeTrailsOfTheirTrade)',
       'customStatement(_foreignKeysOn)',
     ]);
@@ -1765,6 +1767,8 @@ class RobotCoordinatorCubit {
       'createTrigger(schema.foundTermsSideKnown)',
       'createTrigger(schema.foundTermsOfTheirTrade)',
       'createTrigger(schema.foundTermsInsertedOnce)',
+      'customStatement(_dropTermsOfTheirTrade)',
+      'createTrigger(schema.tradeTermsOfTheirTrade)',
       'customStatement(_dropTradeTrailsOfTheirTrade)',
       'createTrigger(schema.tradeTrailsOfTheirTrade)',
       'customStatement(_foreignKeysOn)',
@@ -3682,7 +3686,7 @@ const _trailTriggersAsWritten = [
   "CREATE TRIGGER IF NOT EXISTS trade_terms_never_deleted BEFORE DELETE ON trade_terms BEGIN SELECT RAISE(ABORT, 'the terms of a trade are kept'); END",
   "CREATE TRIGGER IF NOT EXISTS trade_terms_set_once BEFORE UPDATE ON trade_terms BEGIN SELECT RAISE(ABORT, 'the terms of a trade are set once'); END",
   "CREATE TRIGGER IF NOT EXISTS trade_terms_inserted_once BEFORE INSERT ON trade_terms WHEN EXISTS (SELECT 1 FROM trade_terms WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index) BEGIN SELECT RAISE(IGNORE); END",
-  "CREATE TRIGGER IF NOT EXISTS trade_terms_of_their_trade BEFORE INSERT ON trade_terms WHEN NOT EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index AND network = NEW.network AND coordinator_alias = NEW.coordinator_alias AND order_id = NEW.order_id AND role = NEW.role AND origin IN ('takenHere', 'recovered') AND closed_at IS NULL) BEGIN SELECT RAISE(ABORT, 'terms of no open trade'); END",
+  "CREATE TRIGGER IF NOT EXISTS trade_terms_of_their_trade BEFORE INSERT ON trade_terms WHEN NOT EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index AND network = NEW.network AND coordinator_alias = NEW.coordinator_alias AND order_id = NEW.order_id AND role = NEW.role AND origin IN ('takenHere', 'recovered') AND closed_at IS NULL) OR EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = NEW.key_fingerprint AND found_terms.robot_index = NEW.robot_index) BEGIN SELECT RAISE(ABORT, 'terms of no open trade'); EN",
   "CREATE TRIGGER IF NOT EXISTS trade_trails_never_deleted BEFORE DELETE ON trade_trails BEGIN SELECT RAISE(ABORT, 'the trail of a trade is kept'); END",
   "CREATE TRIGGER IF NOT EXISTS trade_trails_inserted_once BEFORE INSERT ON trade_trails WHEN EXISTS (SELECT 1 FROM trade_trails WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index) BEGIN SELECT RAISE(IGNORE); END",
   "CREATE TRIGGER IF NOT EXISTS trade_trails_closed BEFORE UPDATE ON trade_trails WHEN EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = OLD.key_fingerprint AND robot_index = OLD.robot_index AND closed_at IS NOT NULL) BEGIN SELECT RAISE(IGNORE); END",
@@ -3692,7 +3696,7 @@ const _trailTriggersAsWritten = [
   // Schema 12, completed by #273: whether a take's bond never locked, set only in the write that reaches a taker's end out of the order, never on an end already reached, then never changed nor cleared.
   "CREATE TRIGGER IF NOT EXISTS trade_trails_bond_never_locked BEFORE UPDATE ON trade_trails WHEN (OLD.bond_never_locked IS NOT NULL AND NEW.bond_never_locked IS NOT OLD.bond_never_locked) OR (OLD.bond_never_locked IS NULL AND NEW.bond_never_locked IS NOT NULL AND OLD.position IN ('publicAgain', 'notAvailable')) BEGIN SELECT RAISE(ABORT, 'whether the bond never locked is set once'); END",
   // Schema 14 (#354, PR A): a recovered trade taken over has its first trail with its terms in `found_terms`; made again by the step, so last here, as in a file of any version.
-  "CREATE TRIGGER IF NOT EXISTS trade_trails_of_their_trade BEFORE INSERT ON trade_trails WHEN NOT EXISTS (SELECT 1 FROM trades WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.network = NEW.network AND trades.coordinator_alias = NEW.coordinator_alias AND trades.order_id = NEW.order_id AND trades.role = NEW.role AND trades.closed_at IS NULL AND NEW.take = 0 AND ((trades.origin IN ('takenHere', 'recovered') AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM trade_terms WHERE trade_terms.key_fingerprint = trades.key_fingerprint AND trade_terms.robot_index = trades.robot_index)) OR (trades.origin = 'recovered' AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = trades.key_fingerprint AND found_terms.robot_index = trades.robot_index)) OR (trades.origin = 'madeHere' AND EXISTS (SELECT 1 FROM maker_terms WHERE maker_terms.key_fingerprint = trades.key_fingerprint AND maker_terms.robot_index = trades.robot_index)))) BEGIN SELECT RAISE(ABORT, 'a trail of no open trade'); END",
+  "CREATE TRIGGER IF NOT EXISTS trade_trails_of_their_trade BEFORE INSERT ON trade_trails WHEN NOT EXISTS (SELECT 1 FROM trades WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.network = NEW.network AND trades.coordinator_alias = NEW.coordinator_alias AND trades.order_id = NEW.order_id AND trades.role = NEW.role AND trades.closed_at IS NULL AND NEW.take = 0 AND ((trades.origin IN ('takenHere', 'recovered') AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM trade_terms WHERE trade_terms.key_fingerprint = trades.key_fingerprint AND trade_terms.robot_index = trades.robot_index)) OR (trades.origin = 'recovered' AND NEW.history_unknown = 1 AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = trades.key_fingerprint AND found_terms.robot_index = trades.robot_index)) OR (trades.origin = 'madeHere' AND EXISTS (SELECT 1 FROM maker_terms WHERE maker_terms.key_fingerprint = trades.key_fingerprint AND maker_terms.robot_index = trades.robot_index)))) BEGIN SELECT RAISE(ABORT, 'a trail of no open trade'); EN",
 ];
 
 /// The triggers of `trade_trails.drift`, squeezed.
@@ -3816,6 +3820,8 @@ final _foundTermsTriggers = [
 
 /// The triggers schema 8 replaced (#176), as the `.drift` files wrote them up to schema 7, and the one schema 14 replaced (#354), as written from schema 8 to 13: the migration steps keep them in the schemas of their versions, as drift copies them.
 const _replacedTriggersAsWritten = [
+  // The take's terms' trigger of schemas 8 to 13, before found terms (schema 14, #359).
+  "CREATE TRIGGER IF NOT EXISTS trade_terms_of_their_trade BEFORE INSERT ON trade_terms WHEN NOT EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index AND network = NEW.network AND coordinator_alias = NEW.coordinator_alias AND order_id = NEW.order_id AND role = NEW.role AND origin IN ('takenHere', 'recovered') AND closed_at IS NULL) BEGIN SELECT RAISE(ABORT, 'terms of no open trade'); END",
   // The trails' first trigger of schemas 8 to 13, before a take-over's terms (schema 14, #354).
   "CREATE TRIGGER IF NOT EXISTS trade_trails_of_their_trade BEFORE INSERT ON trade_trails WHEN NOT EXISTS (SELECT 1 FROM trades WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.network = NEW.network AND trades.coordinator_alias = NEW.coordinator_alias AND trades.order_id = NEW.order_id AND trades.role = NEW.role AND trades.closed_at IS NULL AND NEW.take = 0 AND ((trades.origin IN ('takenHere', 'recovered') AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM trade_terms WHERE trade_terms.key_fingerprint = trades.key_fingerprint AND trade_terms.robot_index = trades.robot_index)) OR (trades.origin = 'madeHere' AND EXISTS (SELECT 1 FROM maker_terms WHERE maker_terms.key_fingerprint = trades.key_fingerprint AND maker_terms.robot_index = trades.robot_index)))) BEGIN SELECT RAISE(ABORT, 'a trail of no open trade'); END",
   "CREATE TRIGGER IF NOT EXISTS trades_set_once BEFORE UPDATE ON trades WHEN OLD.closed_at IS NOT NULL OR (OLD.confirmed_at IS NOT NULL AND NEW.confirmed_at IS NOT OLD.confirmed_at) OR NEW.network IS NOT OLD.network OR NEW.key_fingerprint IS NOT OLD.key_fingerprint OR NEW.robot_index IS NOT OLD.robot_index OR NEW.coordinator_alias IS NOT OLD.coordinator_alias OR NEW.coordinator_onion IS NOT OLD.coordinator_onion OR NEW.order_id IS NOT OLD.order_id OR NEW.role IS NOT OLD.role OR NEW.origin IS NOT OLD.origin OR NEW.taken_at IS NOT OLD.taken_at BEGIN SELECT RAISE(ABORT, 'a trade record only gains its times'); END",

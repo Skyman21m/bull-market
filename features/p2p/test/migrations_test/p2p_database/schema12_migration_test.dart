@@ -90,13 +90,13 @@ void main() {
       await stepped.customStatement(statement);
     }
     await stepped.close();
-    final trailsTrigger = await trailsTriggerOf13();
+    final replaced = await triggersOf13();
     final eleven = v11.DatabaseAtV11(
       NativeDatabase(
         file,
         setup: (raw) {
           for (final statement in [
-            ...schema14Removed(trailsTrigger),
+            ...schema14Removed(replaced),
             'DROP TRIGGER words_note_links_never_deleted',
             'DROP TRIGGER words_note_links_inserted_once',
             'DROP TRIGGER words_note_links_forward',

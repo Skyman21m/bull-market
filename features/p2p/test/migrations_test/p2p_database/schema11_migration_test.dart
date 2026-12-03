@@ -91,13 +91,13 @@ void main() {
       "INSERT INTO selected_garage_keys (network, key_index, last_internal_index) VALUES ('mainnet', 0, 0)",
     );
     await stepped.close();
-    final trailsTrigger = await trailsTriggerOf13();
+    final replaced = await triggersOf13();
     final ten = v10.DatabaseAtV10(
       NativeDatabase(
         file,
         setup: (raw) {
           for (final statement in [
-            ...schema14Removed(trailsTrigger),
+            ...schema14Removed(replaced),
             'DROP TRIGGER words_note_links_never_deleted',
             'DROP TRIGGER words_note_links_inserted_once',
             'DROP TRIGGER words_note_links_forward',

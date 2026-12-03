@@ -145,6 +145,9 @@ final class ScriptedCoordinator implements CoordinatorTransport {
 
   /// A hostile or mistaken coordinator (#96): the escrow invoice is made for these sats rather than the trade's and its fee; [escrowSatoshisAnswered] is what `escrow_satoshis` then says (the invoice's own amount when `null`), and [tradeSatoshisAnswered] what `trade_satoshis` says (the trade's and its fee when `null`).
   int? escrowInvoiceSats;
+
+  /// A hostile or mistaken coordinator (#359): what `invoice_amount` says to a buyer at 6 and 8, the payout it asks for, rather than the trade's sats less the fee.
+  int? payoutAmountAnswered;
   int? escrowSatoshisAnswered;
   int? tradeSatoshisAnswered;
 
@@ -1383,7 +1386,7 @@ final class ScriptedCoordinator implements CoordinatorTransport {
           ..['premium_now'] = premium;
       case 6 || 8 when buyer:
         data
-          ..['invoice_amount'] = payout
+          ..['invoice_amount'] = payoutAmountAnswered ?? payout
           ..['swap_allowed'] = swapAllowed;
         if (swapAllowed || swapRatesWithoutSwap) {
           data

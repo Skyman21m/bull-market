@@ -654,13 +654,15 @@ const _stepKinds = [
   'add trades.found_end',
   'trigger trades_found_end_once',
   'trigger trades_found_end_known',
-  // Then the step to schema 14 (#354, PR A): the terms of a take-over, a table and its five triggers, and the trails' first trigger made again with its widened text, no row written.
+  // Then the step to schema 14 (#354, PR A): the terms of a take-over, a table and its five triggers, the take's terms' trigger made again with its narrowed text and the trails' first with its widened text, no row written.
   'create found_terms',
   'trigger found_terms_never_deleted',
   'trigger found_terms_set_once',
   'trigger found_terms_side_known',
   'trigger found_terms_of_their_trade',
   'trigger found_terms_inserted_once',
+  'drop trigger trade_terms_of_their_trade',
+  'trigger trade_terms_of_their_trade',
   'drop trigger trade_trails_of_their_trade',
   'trigger trade_trails_of_their_trade',
 ];

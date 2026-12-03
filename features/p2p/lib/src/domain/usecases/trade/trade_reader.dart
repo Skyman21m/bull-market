@@ -282,7 +282,7 @@ final class TradeReader {
     }
   }
 
-  /// [record], a trade found again and taken over (schema 14, #354), opened from [found], the terms of the first read of its take-over ([TradeTerms.restoreFound]), and its trail: only a record of origin `recovered` has such terms, never with a taker's too (the triggers `found_terms_of_their_trade`, `trade_terms_of_their_trade` and the take-over's one transaction), else [TradeRecordMalformed]; the trail is written in that very transaction, so a take-over without one is malformed too.
+  /// [record], a trade found again and taken over (schema 14, #354), opened from [found], the terms of the first read of its take-over ([TradeTerms.restoreFound]), and its trail: only a record of origin `recovered` has such terms, never with a taker's too (the triggers `found_terms_of_their_trade`, `trade_terms_of_their_trade` and the take-over's one transaction), else [TradeRecordMalformed]; the trail is written in that very transaction, its history unknown (the trigger `trade_trails_of_their_trade` refuses a first trail of a take-over that says otherwise, so the wallet never pays on it), so a take-over without one is malformed too.
   Future<TradeOpening> _openFound(
     TradeRecord record,
     FoundTermsRecord found,

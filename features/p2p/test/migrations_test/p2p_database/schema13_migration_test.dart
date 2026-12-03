@@ -94,13 +94,13 @@ void main() {
       await stepped.customStatement(statement);
     }
     await stepped.close();
-    final trailsTrigger = await trailsTriggerOf13();
+    final replaced = await triggersOf13();
     final twelve = v12.DatabaseAtV12(
       NativeDatabase(
         file,
         setup: (raw) {
           for (final statement in [
-            ...schema14Removed(trailsTrigger),
+            ...schema14Removed(replaced),
             'DROP TRIGGER trades_found_end_once',
             'DROP TRIGGER trades_found_end_known',
             'ALTER TABLE trades DROP COLUMN found_end',

@@ -85,13 +85,13 @@ void main() {
     final stepped = P2pDatabase.forTesting(NativeDatabase(file));
     expect(await versionOf(stepped), P2pDatabase.schema);
     await stepped.close();
-    final trailsTrigger = await trailsTriggerOf13();
+    final replaced = await triggersOf13();
     final nine = v9.DatabaseAtV9(
       NativeDatabase(
         file,
         setup: (raw) {
           for (final statement in [
-            ...schema14Removed(trailsTrigger),
+            ...schema14Removed(replaced),
             'DROP TRIGGER words_note_links_never_deleted',
             'DROP TRIGGER words_note_links_inserted_once',
             'DROP TRIGGER words_note_links_forward',

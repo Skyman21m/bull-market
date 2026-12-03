@@ -9,6 +9,7 @@ import 'package:test/test.dart';
 
 import 'generated/schema_v13.dart' as v13;
 import 'generated/schema_v8.dart' as v8;
+import 'schema14_objects.dart';
 import 'schema8_rows.dart';
 
 /// The step from schema 13 to schema 14 of `p2p.sqlite` (#354, PR A, design note `docs/design/garage-key-from-the-words.md` § 7): one new table, the terms of a trade found again and taken over, with its five triggers, and the trigger of the trails' first insert replaced by its widened text. No row of schema 13 copied, changed or deleted, and no row written.
@@ -81,16 +82,6 @@ void main() {
       (await database.customSelect('PRAGMA user_version').getSingle())
           .read<int>('user_version');
 
-  /// The text of the trails' first trigger in a file of schema 13, as the generated schema 13 makes it.
-  Future<String> trailTriggerOf13() async {
-    final thirteen = v13.DatabaseAtV13(NativeDatabase.memory());
-    final sql =
-        await sqlOf(thirteen, 'trade_trails_of_their_trade') ??
-        (throw StateError('no trigger in schema 13'));
-    await thirteen.close();
-    return sql;
-  }
-
   /// A file of schema 13 holding a row in every table, a found order of step 6 among its trades, its objects of schema 14 removed and its version set back to 13; checked against the generated schema 13.
   Future<File> schema13File() async {
     final file = File('${directory.path}/thirteen.sqlite');
@@ -116,20 +107,13 @@ void main() {
       await stepped.customStatement(statement);
     }
     await stepped.close();
-    final old = await trailTriggerOf13();
+    final replaced = await triggersOf13();
     final thirteen = v13.DatabaseAtV13(
       NativeDatabase(
         file,
         setup: (raw) {
           for (final statement in [
-            'DROP TRIGGER found_terms_never_deleted',
-            'DROP TRIGGER found_terms_set_once',
-            'DROP TRIGGER found_terms_side_known',
-            'DROP TRIGGER found_terms_of_their_trade',
-            'DROP TRIGGER found_terms_inserted_once',
-            'DROP TABLE found_terms',
-            'DROP TRIGGER trade_trails_of_their_trade',
-            old,
+            ...schema14Removed(replaced),
             'PRAGMA user_version = 13',
           ]) {
             raw.execute(statement);
@@ -170,6 +154,7 @@ void main() {
           table: await rowsOf(before, table),
       };
       final oldTrigger = await sqlOf(before, 'trade_trails_of_their_trade');
+      final oldTerms = await sqlOf(before, 'trade_terms_of_their_trade');
       await before.close();
       expect(kept.keys, hasLength(16));
       for (final MapEntry(key: table, value: rows) in kept.entries) {
@@ -198,6 +183,11 @@ void main() {
       final fresh = P2pDatabase.forTesting(NativeDatabase.memory());
       expect(await namesOf(migrated), await namesOf(fresh));
       expect(newTrigger, await sqlOf(fresh, 'trade_trails_of_their_trade'));
+      // The terms of a take, narrowed (#359): never beside found terms.
+      final newTerms = await sqlOf(migrated, 'trade_terms_of_their_trade');
+      expect(newTerms, isNot(oldTerms));
+      expect(newTerms, contains('found_terms'));
+      expect(newTerms, await sqlOf(fresh, 'trade_terms_of_their_trade'));
       await fresh.close();
       await migrated.close();
     },
@@ -236,7 +226,11 @@ void main() {
           (throw StateError('no table in schema 14'));
       final names = await namesOf(fresh);
       await fresh.close();
-      for (final stop in ['table made', 'trails\' trigger dropped']) {
+      for (final stop in [
+        'table made',
+        'terms\' trigger dropped',
+        'trails\' trigger dropped',
+      ]) {
         final file = await schema13File();
         final halfway = v13.DatabaseAtV13(
           NativeDatabase(
@@ -244,6 +238,9 @@ void main() {
             setup: (raw) {
               raw.execute(table);
               if (stop != 'table made') {
+                raw.execute('DROP TRIGGER trade_terms_of_their_trade');
+              }
+              if (stop == 'trails\' trigger dropped') {
                 raw.execute('DROP TRIGGER trade_trails_of_their_trade');
               }
             },
@@ -258,6 +255,99 @@ void main() {
         expect(await rowsOf(migrated, 'found_terms'), isEmpty, reason: stop);
         await migrated.close();
         await file.delete();
+      }
+    },
+  );
+
+  test(
+    'on a new file and on a file of schema 13 migrated, recursive triggers off then on: a robot has a take\'s terms or found terms, never both, in either order; a take-over\'s first trail says its history unknown (#359)',
+    () async {
+      final key = 'ef' * 32;
+      const onion = 'http://temple.onion';
+      const takeTerms =
+          'INSERT INTO trade_terms VALUES (?1, ?2, 1, \'mainnet\', \'temple\', ?3, \'buyer\', 1, 2, 100.0, 0, 2.0, NULL, 3.0, 10800, 91234.0, 0.00175)';
+      const foundTerms =
+          'INSERT INTO found_terms VALUES (?1, ?2, 1, \'mainnet\', \'temple\', ?3, \'buyer\', \'taker\', 1, 2, 100.0, 0, 2.0, NULL, 3.0, 10800, 5)';
+      const trail =
+          'INSERT INTO trade_trails (key_fingerprint, robot_index, version, network, coordinator_alias, order_id, role, position, read_at, breached, history_unknown) VALUES (?1, ?2, 1, \'mainnet\', \'temple\', ?3, \'buyer\', \'chatting\', 5, 0, ?4)';
+      Future<int> count(GeneratedDatabase database, String table, int index) async =>
+          (await database
+                  .customSelect(
+                    'SELECT COUNT(*) AS n FROM $table WHERE robot_index = ?',
+                    variables: [Variable.withInt(index)],
+                  )
+                  .getSingle())
+              .read<int>('n');
+      Future<bool> refused(
+        GeneratedDatabase database,
+        String sql,
+        List<Object> values,
+      ) async {
+        try {
+          await database.customStatement(sql, values);
+          return false;
+        } on Exception {
+          return true;
+        }
+      }
+
+      for (final migrated in [false, true]) {
+        for (final recursive in [false, true]) {
+          final file = migrated ? await schema13File() : null;
+          final database = P2pDatabase.forTesting(
+            file == null ? NativeDatabase.memory() : NativeDatabase(file),
+          );
+          expect(await versionOf(database), 14);
+          await database.customStatement(
+            'PRAGMA recursive_triggers = ${recursive ? 'ON' : 'OFF'}',
+          );
+          final reason = '${migrated ? 'migrated' : 'new'}, recursive $recursive';
+          for (var index = 1; index <= 3; index++) {
+            await database.customStatement(
+              'INSERT INTO robot_bindings VALUES (\'mainnet\', \'$key\', $index, \'temple\', \'$onion\', \'k\', \'n\', 5, \'acknowledged\')',
+            );
+            await database.customStatement(
+              'INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES (\'mainnet\', \'$key\', $index, \'temple\', \'$onion\', ${4300 + index}, \'buyer\', \'recovered\', 5, 5, NULL)',
+            );
+          }
+          // Robot 1 taken over: a take's terms after its found terms are refused, by every way of inserting.
+          await database.customStatement(foundTerms, [key, 1, 4301]);
+          for (final verb in [
+            'INSERT',
+            'INSERT OR REPLACE',
+            'REPLACE',
+            'INSERT OR IGNORE',
+          ]) {
+            await refused(
+              database,
+              takeTerms.replaceFirst('INSERT', verb),
+              [key, 1, 4301],
+            );
+          }
+          expect(await count(database, 'trade_terms', 1), 0, reason: reason);
+          // Robot 2 with a take's terms: found terms after them are refused.
+          await database.customStatement(takeTerms, [key, 2, 4302]);
+          expect(
+            await refused(database, foundTerms, [key, 2, 4302]),
+            isTrue,
+            reason: reason,
+          );
+          expect(await count(database, 'found_terms', 2), 0, reason: reason);
+          // Robot 1's first trail says its history known: refused; unknown: written.
+          expect(
+            await refused(database, trail, [key, 1, 4301, 0]),
+            isTrue,
+            reason: reason,
+          );
+          expect(await count(database, 'trade_trails', 1), 0, reason: reason);
+          await database.customStatement(trail, [key, 1, 4301, 1]);
+          expect(await count(database, 'trade_trails', 1), 1, reason: reason);
+          // A recovered trade with a take's terms keeps its rule: either value.
+          await database.customStatement(trail, [key, 2, 4302, 0]);
+          expect(await count(database, 'trade_trails', 2), 1, reason: reason);
+          await database.close();
+          if (file != null) await file.delete();
+        }
       }
     },
   );

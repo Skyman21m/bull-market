@@ -476,13 +476,15 @@ final class P2pDatabase extends _$P2pDatabase {
         await m.createTrigger(schema.tradesFoundEndKnown);
       },
       from13To14: (m, schema) async {
-        // The terms of a trade found again and taken over (#354, design note `docs/design/garage-key-from-the-words.md` § 7): one new table and its five triggers, each made only when missing; and the trigger of the trails' first insert, replaced by its widened text (a recovered trade taken over has its terms in `found_terms`), dropped while it exists and made again, so that a step that stopped after any of them runs again over the file it left. The step writes no row: no row of an older table is copied, changed or deleted, every record and trail keeps its values, and no version before this one took a trade over.
+        // The terms of a trade found again and taken over (#354, design note `docs/design/garage-key-from-the-words.md` § 7): one new table and its five triggers, each made only when missing; the trigger of the terms of a take, replaced by its narrowed text (never for a trade taken over: one kind of terms per robot), and the trigger of the trails' first insert, replaced by its widened text (a recovered trade taken over has its terms in `found_terms`, its history unknown), each dropped while it exists and made again, so that a step that stopped after any of them runs again over the file it left. The step writes no row: no row of an older table is copied, changed or deleted, every record and trail keeps its values, and no version before this one took a trade over.
         await m.createTable(schema.foundTerms);
         await m.createTrigger(schema.foundTermsNeverDeleted);
         await m.createTrigger(schema.foundTermsSetOnce);
         await m.createTrigger(schema.foundTermsSideKnown);
         await m.createTrigger(schema.foundTermsOfTheirTrade);
         await m.createTrigger(schema.foundTermsInsertedOnce);
+        await customStatement(_dropTermsOfTheirTrade);
+        await m.createTrigger(schema.tradeTermsOfTheirTrade);
         await customStatement(_dropTradeTrailsOfTheirTrade);
         await m.createTrigger(schema.tradeTrailsOfTheirTrade);
       },
