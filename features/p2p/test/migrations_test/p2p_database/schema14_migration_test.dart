@@ -182,7 +182,9 @@ void main() {
           reason: table,
         );
       }
-      expect(kept['selected_garage_keys'], ["text:'mainnet' | integer:0 | integer:0"]);
+      expect(kept['selected_garage_keys'], [
+        "text:'mainnet' | integer:0 | integer:0",
+      ]);
       expect(await rowsOf(migrated, 'found_terms'), isEmpty);
       expect(await tablesOf(migrated), [...kept.keys, 'found_terms']..sort());
       final newTrigger = await sqlOf(migrated, 'trade_trails_of_their_trade');

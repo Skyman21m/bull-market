@@ -259,18 +259,15 @@ final class _App {
   String robotShown() => _state().robot.nickname;
 
   /// The nickname of robot [robot] of internal Garage Key [key], derived as the Garage derives it.
-  Future<String> robotOf(int key, int robot) async =>
-      switch (await wait(
-        () => locator<GarageKeyRepository>().derived(_net, key),
-      )) {
-        Ok(value: final garageKey) => switch (garageKey.firstUsableRobot(
-          robot,
-        )) {
-          Ok(:final value) => value.identity.nickname,
-          Err(:final failure) => throw StateError('$failure'),
-        },
-        Err(:final failure) => throw StateError('$failure'),
-      };
+  Future<String> robotOf(int key, int robot) async => switch (await wait(
+    () => locator<GarageKeyRepository>().derived(_net, key),
+  )) {
+    Ok(value: final garageKey) => switch (garageKey.firstUsableRobot(robot)) {
+      Ok(:final value) => value.identity.nickname,
+      Err(:final failure) => throw StateError('$failure'),
+    },
+    Err(:final failure) => throw StateError('$failure'),
+  };
 
   Finder onCard(String text) => find.descendant(
     of: find.byType(GarageKeyCard),

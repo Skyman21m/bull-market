@@ -129,14 +129,22 @@ void main() {
         final opened = await device.repository.keyring(mainnet);
         expect(
           opened,
-          isA<Ok<GarageKeyring, Object>>()
-              .having((ok) => ok.value.selected, 'selected', const SelectedWordsKey(0))
+          isA<Ok<GarageKeyring, Failure>>()
+              .having(
+                (ok) => ok.value.selected,
+                'selected',
+                const SelectedWordsKey(0),
+              )
               .having((ok) => ok.value.selectedByDefault, 'by default', true),
         );
         expect(await device.selection(mainnet), (0, 1));
         final changed = <RobosatsNetwork>[];
         expect(
-          await readOnce(await relaysHolding(mainnet, 1), mainnet, changed: changed),
+          await readOnce(
+            await relaysHolding(mainnet, 1),
+            mainnet,
+            changed: changed,
+          ),
           isTrue,
         );
         expect(await device.selection(mainnet), (1, 0));
@@ -145,7 +153,11 @@ void main() {
         // New trades take key 1, as the Garage shows it.
         expect(
           await device.repository.forNewTrade(mainnet),
-          isA<Ok<NetworkGarageKey, Object>>().having((ok) => ok.value.index, 'index', 1),
+          isA<Ok<NetworkGarageKey, Failure>>().having(
+            (ok) => ok.value.index,
+            'index',
+            1,
+          ),
         );
         // A later note of another device moves nothing: the default ended.
         expect(
@@ -164,11 +176,11 @@ void main() {
         expect(await device.activate(mainnet, 1), 1);
         expect(
           await device.book.select(mainnet, const SelectedWordsKey(1)),
-          isA<Ok<bool, Object>>().having((ok) => ok.value, 'written', true),
+          isA<Ok<bool, Failure>>().having((ok) => ok.value, 'written', true),
         );
         expect(
           await device.book.selectDefault(mainnet),
-          isA<Ok<bool, Object>>().having((ok) => ok.value, 'written', false),
+          isA<Ok<bool, Failure>>().having((ok) => ok.value, 'written', false),
         );
         expect(await device.selection(mainnet), (1, 0));
       },
@@ -178,39 +190,42 @@ void main() {
       'an arrow': (device) async {
         expect(
           await device.repository.select(mainnet, const SelectedWordsKey(0)),
-          isA<Ok<void, Object>>(),
+          isA<Ok<void, Failure>>(),
         );
       },
       '« New internal Garage Key »': (device) async {
         expect(
-          await NewGarageKeyUsecase(device.repository).execute(mainnet, after: 0),
-          isA<Ok<int, Object>>(),
+          await NewGarageKeyUsecase(
+            device.repository,
+          ).execute(mainnet, after: 0),
+          isA<Ok<int, Failure>>(),
         );
       },
       'the import of an external Garage Key': (device) async {
         expect(
           await device.repository.import(mainnet, externalKey),
-          isA<Ok<void, Object>>(),
+          isA<Ok<void, Failure>>(),
         );
       },
-      'the external Garage Key, then back to the internal ones': (device) async {
-        expect(
-          await device.repository.import(mainnet, externalKey),
-          isA<Ok<void, Object>>(),
-        );
-        expect(
-          await device.repository.selectInternal(mainnet),
-          isA<Ok<void, Object>>(),
-        );
-      },
+      'the external Garage Key, then back to the internal ones':
+          (device) async {
+            expect(
+              await device.repository.import(mainnet, externalKey),
+              isA<Ok<void, Failure>>(),
+            );
+            expect(
+              await device.repository.selectInternal(mainnet),
+              isA<Ok<void, Failure>>(),
+            );
+          },
       'the delete of the external Garage Key': (device) async {
         expect(
           await device.repository.import(mainnet, externalKey),
-          isA<Ok<void, Object>>(),
+          isA<Ok<void, Failure>>(),
         );
         expect(
           await device.repository.delete(mainnet),
-          isA<Ok<void, Object>>(),
+          isA<Ok<void, Failure>>(),
         );
       },
     };
@@ -242,16 +257,23 @@ void main() {
             slot: GarageKeySlot.mainnet,
             bytes: externalKey.revealBytes(),
           ),
-          isA<Ok<Object?, Object>>(),
+          isA<Ok<Object?, Failure>>(),
         );
         expect(
           await device.repository.keyring(mainnet),
-          isA<Ok<GarageKeyring, Object>>()
-              .having((ok) => ok.value.selected, 'selected', const SelectedExternalKey())
+          isA<Ok<GarageKeyring, Failure>>()
+              .having(
+                (ok) => ok.value.selected,
+                'selected',
+                const SelectedExternalKey(),
+              )
               .having((ok) => ok.value.selectedByDefault, 'by default', false),
         );
         expect(await device.selection(mainnet), (null, 0));
-        expect(await readOnce(await relaysHolding(mainnet, 1), mainnet), isTrue);
+        expect(
+          await readOnce(await relaysHolding(mainnet, 1), mainnet),
+          isTrue,
+        );
         expect(await device.highest(mainnet), 1);
         expect(await device.selection(mainnet), (null, 0));
       },
@@ -266,7 +288,10 @@ void main() {
         () async {
           await device.firstOpening(mainnet);
           await device.reserveRobot0(mainnet, pending: pending);
-          expect(await readOnce(await relaysHolding(mainnet, 1), mainnet), isTrue);
+          expect(
+            await readOnce(await relaysHolding(mainnet, 1), mainnet),
+            isTrue,
+          );
           expect(await device.highest(mainnet), 1);
           expect(await device.selection(mainnet), (0, 0));
         },
@@ -280,12 +305,19 @@ void main() {
         await device.firstOpening(mainnet);
         final changed = <RobosatsNetwork>[];
         expect(
-          await readOnce(await relaysHolding(mainnet, null), mainnet, changed: changed),
+          await readOnce(
+            await relaysHolding(mainnet, null),
+            mainnet,
+            changed: changed,
+          ),
           isTrue,
         );
         expect(await device.selection(mainnet), (0, 0));
         expect(changed, isEmpty);
-        expect(await readOnce(await relaysHolding(mainnet, 3), mainnet), isTrue);
+        expect(
+          await readOnce(await relaysHolding(mainnet, 3), mainnet),
+          isTrue,
+        );
         expect(await device.highest(mainnet), 3);
         expect(await device.selection(mainnet), (0, 0));
       },
@@ -311,7 +343,10 @@ void main() {
       'a note that gives a key above the bound of a reading: the keys up to the bound are activated, the selection does not move, and the default ends',
       () async {
         await device.firstOpening(mainnet);
-        expect(await readOnce(await relaysHolding(mainnet, 40), mainnet), isTrue);
+        expect(
+          await readOnce(await relaysHolding(mainnet, 40), mainnet),
+          isTrue,
+        );
         expect(await device.highest(mainnet), maxKeysActivatedAtOnce);
         expect(await device.selection(mainnet), (0, 0));
       },
@@ -322,14 +357,14 @@ void main() {
       await device.firstOpening(mainnet);
       expect(
         await device.book.selectFromNote(mainnet, index: 2),
-        isA<Ok<bool, Object>>().having((ok) => ok.value, 'moved', false),
+        isA<Ok<bool, Failure>>().having((ok) => ok.value, 'moved', false),
       );
       expect(await device.selection(mainnet), (0, 0));
       // A choice is never touched again.
       expect(await device.activate(mainnet, 2), 2);
       expect(
         await device.book.selectFromNote(mainnet, index: 2),
-        isA<Ok<bool, Object>>().having((ok) => ok.value, 'moved', false),
+        isA<Ok<bool, Failure>>().having((ok) => ok.value, 'moved', false),
       );
       expect(await device.selection(mainnet), (0, 0));
     });
@@ -339,58 +374,64 @@ void main() {
       () async {
         await device.firstOpening(mainnet);
         await device.firstOpening(testnet);
-        expect(await readOnce(await relaysHolding(mainnet, 1), mainnet), isTrue);
+        expect(
+          await readOnce(await relaysHolding(mainnet, 1), mainnet),
+          isTrue,
+        );
         expect(await device.selection(mainnet), (1, 0));
         expect(await device.selection(testnet), (0, 1));
         expect(await device.highest(testnet), 0);
-        expect(await readOnce(await relaysHolding(testnet, 2), testnet), isTrue);
+        expect(
+          await readOnce(await relaysHolding(testnet, 2), testnet),
+          isTrue,
+        );
         expect(await device.selection(testnet), (2, 0));
         expect(await device.selection(mainnet), (1, 0));
       },
       timeout: slow,
     );
 
-    test(
-      'in SQL, the column takes 0 or 1 only, and 1 for key 0 only',
-      () async {
-        expect(await device.activate(mainnet, 1), 1);
-        for (final statement in [
-          "INSERT INTO selected_garage_keys (network, key_index, last_internal_index, by_default) VALUES ('mainnet', 0, 0, 2)",
-          "INSERT INTO selected_garage_keys (network, key_index, last_internal_index, by_default) VALUES ('mainnet', 1, 1, 1)",
-          "INSERT INTO selected_garage_keys (network, key_index, last_internal_index, by_default) VALUES ('mainnet', NULL, 0, 1)",
-          "INSERT INTO selected_garage_keys (network, key_index, last_internal_index, by_default) VALUES ('mainnet', 0, 0, 0.5)",
-          "INSERT INTO selected_garage_keys (network, key_index, last_internal_index, by_default) VALUES ('mainnet', 0, 0, NULL)",
-        ]) {
-          await expectLater(
-            device.database.customStatement(statement),
-            throwsA(isA<Exception>()),
-            reason: statement,
-          );
-        }
-        await device.database.customStatement(
-          "INSERT INTO selected_garage_keys (network, key_index, last_internal_index) VALUES ('mainnet', 1, 1)",
+    test('in SQL, the column takes 0 or 1 only, and 1 for key 0 only', () async {
+      expect(await device.activate(mainnet, 1), 1);
+      for (final statement in [
+        "INSERT INTO selected_garage_keys (network, key_index, last_internal_index, by_default) VALUES ('mainnet', 0, 0, 2)",
+        "INSERT INTO selected_garage_keys (network, key_index, last_internal_index, by_default) VALUES ('mainnet', 1, 1, 1)",
+        "INSERT INTO selected_garage_keys (network, key_index, last_internal_index, by_default) VALUES ('mainnet', NULL, 0, 1)",
+        "INSERT INTO selected_garage_keys (network, key_index, last_internal_index, by_default) VALUES ('mainnet', 0, 0, 0.5)",
+        "INSERT INTO selected_garage_keys (network, key_index, last_internal_index, by_default) VALUES ('mainnet', 0, 0, NULL)",
+      ]) {
+        await expectLater(
+          device.database.customStatement(statement),
+          throwsA(isA<Exception>()),
+          reason: statement,
         );
-        expect(await device.selection(mainnet), (1, 0));
-      },
-    );
+      }
+      await device.database.customStatement(
+        "INSERT INTO selected_garage_keys (network, key_index, last_internal_index) VALUES ('mainnet', 1, 1)",
+      );
+      expect(await device.selection(mainnet), (1, 0));
+    });
   });
 
   test(
     'four statements write the selection, all in the book: three on a gesture or at a first opening, one after a reading of the note',
     () {
-      final writers = <String, String>{
-        for (final file in Directory('lib').listSync(recursive: true))
-          if (file is File &&
-              file.path.endsWith('.dart') &&
-              !file.path.endsWith('.g.dart') &&
-              !file.path.endsWith('.steps.dart'))
-            file.path: file.readAsStringSync(),
-      }..removeWhere(
-          (_, source) =>
-              !source.contains('INTO selected_garage_keys') &&
-              !source.contains('UPDATE selected_garage_keys'),
-        );
-      expect(writers.keys, ['lib/src/data/garage_key_book_repository_impl.dart']);
+      final writers =
+          <String, String>{
+            for (final file in Directory('lib').listSync(recursive: true))
+              if (file is File &&
+                  file.path.endsWith('.dart') &&
+                  !file.path.endsWith('.g.dart') &&
+                  !file.path.endsWith('.steps.dart'))
+                file.path: file.readAsStringSync(),
+          }..removeWhere(
+            (_, source) =>
+                !source.contains('INTO selected_garage_keys') &&
+                !source.contains('UPDATE selected_garage_keys'),
+          );
+      expect(writers.keys, [
+        'lib/src/data/garage_key_book_repository_impl.dart',
+      ]);
       final book = writers.values.single;
       expect('INSERT INTO selected_garage_keys'.allMatches(book), hasLength(3));
       expect('UPDATE selected_garage_keys'.allMatches(book), hasLength(1));
@@ -419,7 +460,7 @@ void main() {
         final key0 = await device.key(mainnet, 0);
         expect(
           reserved,
-          isA<Ok<ReservedRobot, Object>>().having(
+          isA<Ok<ReservedRobot, Failure>>().having(
             (ok) => ok.value.robot.slot,
             'robot',
             RobotSlot(mainnet, key0, 0),
@@ -431,7 +472,7 @@ void main() {
         final next = await robots.robotForNewTrade(mainnet, coordinator);
         expect(
           next,
-          isA<Ok<ReservedRobot, Object>>().having(
+          isA<Ok<ReservedRobot, Failure>>().having(
             (ok) => ok.value.robot.slot.keyFingerprint,
             'key',
             await device.key(mainnet, 1),
@@ -450,8 +491,7 @@ void main() {
         final changes = StreamController<RobosatsNetwork>.broadcast();
         addTearDown(changes.close);
         final cubit = device.cubit(
-          noteReading: (network) =>
-              reading.isCompleted ? null : reading.future,
+          noteReading: (network) => reading.isCompleted ? null : reading.future,
           noteKeysChanged: changes.stream,
         );
         addTearDown(cubit.close);
@@ -464,10 +504,13 @@ void main() {
         final listening = cubit.stream.listen(states.add);
         addTearDown(listening.cancel);
         // The reading activates key 1 and moves the selection, then says so.
-        expect(await device.repository.activateUpTo(mainnet, 1), isA<Ok<int, Object>>());
+        expect(
+          await device.repository.activateUpTo(mainnet, 1),
+          isA<Ok<int, Failure>>(),
+        );
         expect(
           await device.book.selectFromNote(mainnet, index: 1),
-          isA<Ok<bool, Object>>().having((ok) => ok.value, 'moved', true),
+          isA<Ok<bool, Failure>>().having((ok) => ok.value, 'moved', true),
         );
         changes.add(testnet);
         await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -494,8 +537,7 @@ void main() {
       () async {
         final reading = Completer<void>();
         final cubit = device.cubit(
-          noteReading: (network) =>
-              reading.isCompleted ? null : reading.future,
+          noteReading: (network) => reading.isCompleted ? null : reading.future,
           noteKeysChanged: const Stream.empty(),
         );
         addTearDown(cubit.close);
@@ -518,7 +560,7 @@ void main() {
         await device.firstOpening(mainnet);
         expect(
           await device.repository.select(mainnet, const SelectedWordsKey(0)),
-          isA<Ok<void, Object>>(),
+          isA<Ok<void, Failure>>(),
         );
         final cubit = device.cubit(
           noteReading: (network) => Completer<void>().future,
@@ -527,7 +569,10 @@ void main() {
         addTearDown(cubit.close);
         await cubit.load();
         expect((cubit.state as GarageWithKey).noteReading, isFalse);
-        expect(await device.repository.activateUpTo(mainnet, 2), isA<Ok<int, Object>>());
+        expect(
+          await device.repository.activateUpTo(mainnet, 2),
+          isA<Ok<int, Failure>>(),
+        );
         changes.add(mainnet);
         await _until(() => (cubit.state as GarageWithKey).highest == 2);
         expect((cubit.state as GarageWithKey).key.index, 0);
@@ -552,7 +597,9 @@ final class _Device {
   final P2pDatabase database = P2pDatabase.forTesting(NativeDatabase.memory());
   final TestWordsPort words;
   final DateTime at;
-  final GarageKeys vault = Secrets(scratchDirectory: () async => '.').garageKeys();
+  final GarageKeys vault = Secrets(
+    scratchDirectory: () async => '.',
+  ).garageKeys();
   late final GarageKeyBookRepositoryImpl book = GarageKeyBookRepositoryImpl(
     database,
     clock: () => at,
@@ -591,7 +638,7 @@ final class _Device {
     expect(await activate(network, 0), 0);
     expect(
       await book.selectDefault(network),
-      isA<Ok<bool, Object>>().having((ok) => ok.value, 'written', true),
+      isA<Ok<bool, Failure>>().having((ok) => ok.value, 'written', true),
     );
   }
 
@@ -629,14 +676,17 @@ final class _Device {
         Err(:final failure) => throw StateError('$failure'),
       };
 
-  Future<NetworkRobot> robotOf(RobosatsNetwork network, int key, int robot) async =>
-      switch (await repository.derived(network, key)) {
-        Ok(value: final garageKey) => switch (garageKey.firstUsableRobot(robot)) {
-          Ok(:final value) => value,
-          Err(:final failure) => throw StateError('$failure'),
-        },
-        Err(:final failure) => throw StateError('$failure'),
-      };
+  Future<NetworkRobot> robotOf(
+    RobosatsNetwork network,
+    int key,
+    int robot,
+  ) async => switch (await repository.derived(network, key)) {
+    Ok(value: final garageKey) => switch (garageKey.firstUsableRobot(robot)) {
+      Ok(:final value) => value,
+      Err(:final failure) => throw StateError('$failure'),
+    },
+    Err(:final failure) => throw StateError('$failure'),
+  };
 
   /// Robot 0 of key 0 reserved for a new trade at the first coordinator of [network], with a pending take when [pending].
   Future<void> reserveRobot0(
@@ -645,7 +695,10 @@ final class _Device {
   }) async {
     final robot = await robotOf(network, 0, 0);
     final coordinator =
-        CoordinatorIdentity.of(Federation.robosats.on(network).first, network) ??
+        CoordinatorIdentity.of(
+          Federation.robosats.on(network).first,
+          network,
+        ) ??
         (throw StateError('a coordinator without an onion address'));
     final reservation = switch (await records.reserveForNewTrade(
       robot.slot,
@@ -661,7 +714,7 @@ final class _Device {
         orderId: 1000,
         role: TradeRole.buyer,
       ),
-      isA<Ok<Object?, Object>>(),
+      isA<Ok<Object?, Failure>>(),
     );
   }
 
