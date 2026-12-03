@@ -6987,8 +6987,23 @@ class SelectedGarageKeys extends Table
     requiredDuringInsert: false,
     $customConstraints: 'NULL',
   );
+  late final GeneratedColumn<int> byDefault = GeneratedColumn<int>(
+    'by_default',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints:
+        'NOT NULL DEFAULT 0 CHECK (typeof(by_default) = \'integer\' AND by_default IN (0, 1) AND(by_default = 0 OR key_index IS 0))',
+    defaultValue: const CustomExpression('0'),
+  );
   @override
-  List<GeneratedColumn> get $columns => [network, keyIndex, lastInternalIndex];
+  List<GeneratedColumn> get $columns => [
+    network,
+    keyIndex,
+    lastInternalIndex,
+    byDefault,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -7012,6 +7027,10 @@ class SelectedGarageKeys extends Table
         DriftSqlType.int,
         data['${effectivePrefix}last_internal_index'],
       ),
+      byDefault: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}by_default'],
+      )!,
     );
   }
 
@@ -7038,10 +7057,12 @@ class SelectedGarageKeysData extends DataClass
   final String network;
   final int? keyIndex;
   final int? lastInternalIndex;
+  final int byDefault;
   const SelectedGarageKeysData({
     required this.network,
     this.keyIndex,
     this.lastInternalIndex,
+    required this.byDefault,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -7053,6 +7074,7 @@ class SelectedGarageKeysData extends DataClass
     if (!nullToAbsent || lastInternalIndex != null) {
       map['last_internal_index'] = Variable<int>(lastInternalIndex);
     }
+    map['by_default'] = Variable<int>(byDefault);
     return map;
   }
 
@@ -7065,6 +7087,7 @@ class SelectedGarageKeysData extends DataClass
       lastInternalIndex: lastInternalIndex == null && nullToAbsent
           ? const Value.absent()
           : Value(lastInternalIndex),
+      byDefault: Value(byDefault),
     );
   }
 
@@ -7077,6 +7100,7 @@ class SelectedGarageKeysData extends DataClass
       network: serializer.fromJson<String>(json['network']),
       keyIndex: serializer.fromJson<int?>(json['keyIndex']),
       lastInternalIndex: serializer.fromJson<int?>(json['lastInternalIndex']),
+      byDefault: serializer.fromJson<int>(json['byDefault']),
     );
   }
   @override
@@ -7086,6 +7110,7 @@ class SelectedGarageKeysData extends DataClass
       'network': serializer.toJson<String>(network),
       'keyIndex': serializer.toJson<int?>(keyIndex),
       'lastInternalIndex': serializer.toJson<int?>(lastInternalIndex),
+      'byDefault': serializer.toJson<int>(byDefault),
     };
   }
 
@@ -7093,12 +7118,14 @@ class SelectedGarageKeysData extends DataClass
     String? network,
     Value<int?> keyIndex = const Value.absent(),
     Value<int?> lastInternalIndex = const Value.absent(),
+    int? byDefault,
   }) => SelectedGarageKeysData(
     network: network ?? this.network,
     keyIndex: keyIndex.present ? keyIndex.value : this.keyIndex,
     lastInternalIndex: lastInternalIndex.present
         ? lastInternalIndex.value
         : this.lastInternalIndex,
+    byDefault: byDefault ?? this.byDefault,
   );
   SelectedGarageKeysData copyWithCompanion(SelectedGarageKeysCompanion data) {
     return SelectedGarageKeysData(
@@ -7107,6 +7134,7 @@ class SelectedGarageKeysData extends DataClass
       lastInternalIndex: data.lastInternalIndex.present
           ? data.lastInternalIndex.value
           : this.lastInternalIndex,
+      byDefault: data.byDefault.present ? data.byDefault.value : this.byDefault,
     );
   }
 
@@ -7115,20 +7143,23 @@ class SelectedGarageKeysData extends DataClass
     return (StringBuffer('SelectedGarageKeysData(')
           ..write('network: $network, ')
           ..write('keyIndex: $keyIndex, ')
-          ..write('lastInternalIndex: $lastInternalIndex')
+          ..write('lastInternalIndex: $lastInternalIndex, ')
+          ..write('byDefault: $byDefault')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(network, keyIndex, lastInternalIndex);
+  int get hashCode =>
+      Object.hash(network, keyIndex, lastInternalIndex, byDefault);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is SelectedGarageKeysData &&
           other.network == this.network &&
           other.keyIndex == this.keyIndex &&
-          other.lastInternalIndex == this.lastInternalIndex);
+          other.lastInternalIndex == this.lastInternalIndex &&
+          other.byDefault == this.byDefault);
 }
 
 class SelectedGarageKeysCompanion
@@ -7136,29 +7167,34 @@ class SelectedGarageKeysCompanion
   final Value<String> network;
   final Value<int?> keyIndex;
   final Value<int?> lastInternalIndex;
+  final Value<int> byDefault;
   final Value<int> rowid;
   const SelectedGarageKeysCompanion({
     this.network = const Value.absent(),
     this.keyIndex = const Value.absent(),
     this.lastInternalIndex = const Value.absent(),
+    this.byDefault = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   SelectedGarageKeysCompanion.insert({
     required String network,
     this.keyIndex = const Value.absent(),
     this.lastInternalIndex = const Value.absent(),
+    this.byDefault = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : network = Value(network);
   static Insertable<SelectedGarageKeysData> custom({
     Expression<String>? network,
     Expression<int>? keyIndex,
     Expression<int>? lastInternalIndex,
+    Expression<int>? byDefault,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
       if (network != null) 'network': network,
       if (keyIndex != null) 'key_index': keyIndex,
       if (lastInternalIndex != null) 'last_internal_index': lastInternalIndex,
+      if (byDefault != null) 'by_default': byDefault,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -7167,12 +7203,14 @@ class SelectedGarageKeysCompanion
     Value<String>? network,
     Value<int?>? keyIndex,
     Value<int?>? lastInternalIndex,
+    Value<int>? byDefault,
     Value<int>? rowid,
   }) {
     return SelectedGarageKeysCompanion(
       network: network ?? this.network,
       keyIndex: keyIndex ?? this.keyIndex,
       lastInternalIndex: lastInternalIndex ?? this.lastInternalIndex,
+      byDefault: byDefault ?? this.byDefault,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -7189,6 +7227,9 @@ class SelectedGarageKeysCompanion
     if (lastInternalIndex.present) {
       map['last_internal_index'] = Variable<int>(lastInternalIndex.value);
     }
+    if (byDefault.present) {
+      map['by_default'] = Variable<int>(byDefault.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -7201,6 +7242,7 @@ class SelectedGarageKeysCompanion
           ..write('network: $network, ')
           ..write('keyIndex: $keyIndex, ')
           ..write('lastInternalIndex: $lastInternalIndex, ')
+          ..write('byDefault: $byDefault, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();

@@ -1877,6 +1877,16 @@
             "default_dart": null,
             "default_client_dart": null,
             "dsl_features": []
+          },
+          {
+            "name": "by_default",
+            "getter_name": "byDefault",
+            "moor_type": "int",
+            "nullable": false,
+            "customConstraints": "NOT NULL DEFAULT 0 CHECK (typeof(by_default) = 'integer' AND by_default IN (0, 1) AND (by_default = 0 OR key_index IS 0))",
+            "default_dart": "const CustomExpression('0')",
+            "default_client_dart": null,
+            "dsl_features": []
           }
         ],
         "is_virtual": false,
@@ -3297,7 +3307,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"selected_garage_keys\" (\"network\" TEXT NOT NULL, \"key_index\" INTEGER NULL, \"last_internal_index\" INTEGER NULL, PRIMARY KEY (\"network\"), CHECK (typeof(network) = 'text' AND (key_index IS NULL OR typeof(key_index) = 'integer') AND (last_internal_index IS NULL OR typeof(last_internal_index) = 'integer')), CHECK (network IN ('mainnet', 'testnet')), CHECK (key_index IS NULL OR key_index BETWEEN 0 AND 2147483647), CHECK (last_internal_index IS NULL OR last_internal_index BETWEEN 0 AND 2147483647), CHECK (key_index IS NULL OR last_internal_index = key_index));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"selected_garage_keys\" (\"network\" TEXT NOT NULL, \"key_index\" INTEGER NULL, \"last_internal_index\" INTEGER NULL, \"by_default\" INTEGER NOT NULL DEFAULT 0 CHECK (typeof(by_default) = 'integer' AND by_default IN (0, 1) AND (by_default = 0 OR key_index IS 0)), PRIMARY KEY (\"network\"), CHECK (typeof(network) = 'text' AND (key_index IS NULL OR typeof(key_index) = 'integer') AND (last_internal_index IS NULL OR typeof(last_internal_index) = 'integer')), CHECK (network IN ('mainnet', 'testnet')), CHECK (key_index IS NULL OR key_index BETWEEN 0 AND 2147483647), CHECK (last_internal_index IS NULL OR last_internal_index BETWEEN 0 AND 2147483647), CHECK (key_index IS NULL OR last_internal_index = key_index));"
         }
       ]
     },
