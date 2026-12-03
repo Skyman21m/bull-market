@@ -120,7 +120,7 @@ final class ReadRobotAtNamedCoordinatorsUsecase {
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
-  /// [robot] read at each coordinator the note names for it, with the short header, as the type says; [kept] are the answers an earlier call gave in the same display of the panel, of which the settled ones are not read again (« Retry » reads only the others).
+  /// [robot] read at each coordinator the note names for it, with the short header, as the type says; [kept] are the answers an earlier call gave in the same display of the panel, of which the settled ones are not read again (« Retry » reads only the others), but for an « unknown » of a coordinator where the note says, now, that the robot's trade is in progress: that one is read again.
   ///
   /// Where the robot stands is read first: a robot with a binding, or one its links no longer place at two coordinators or more, is read nowhere ([RobotConflictNotRead]).
   /// A release of the robot by [owner] drops the requests still waiting; one in flight runs to its end.
@@ -179,9 +179,11 @@ final class ReadRobotAtNamedCoordinatorsUsecase {
               ))
             alias,
       };
+      // The settled answers kept are not read again, but for a coordinator's « unknown » where the note now says the robot's trade is in progress: kept from a read made before a pass of the note marked its link `open`, it is read again, under the rule (security review of PR 353, R7).
       final answers = <String, RobotNamedAnswer>{
         for (final answer in kept)
           if (answer.settled &&
+              !(answer.doesNotKnow && inProgressAt.contains(answer.alias)) &&
               asked[answer.alias]?.$1.shortAlias ==
                   answer.coordinator.shortAlias)
             answer.alias: answer,

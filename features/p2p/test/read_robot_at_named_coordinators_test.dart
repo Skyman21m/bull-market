@@ -18,7 +18,7 @@ import 'support/note_relays.dart';
 import 'support/robot_coordinators.dart';
 import 'support/words_note_device.dart';
 
-/// The read of a robot the note of the words places at two coordinators, at each of them, without a binding (#349, decided on 2026-12-02), on the feature's real database, repositories and use cases, against coordinators played in memory (never real ones) whose requests are counted per coordinator and header: one read with the short header per coordinator the list gives with the very identity of the note, none with the long header, none to any other coordinator, none for an identity the list does not give; the four outcomes (one knows it, both, neither, one silent), a pair not proven, a bound robot, and a crash between the links set aside and the binding.
+/// The read of a robot the note of the words places at two coordinators, at each of them, without a binding (#349, decided on 2026-12-02), on the feature's real database, repositories and use cases, against coordinators played in memory (never real ones) whose requests are counted per coordinator and header: one read with the short header per coordinator the list gives with the very identity of the note, none with the long header, none to any other coordinator, none for an identity the list does not give; the four outcomes (one knows it, both, neither, one silent), a pair not proven, a coordinator that does not know the robot where the note says its trade is in progress (that answer read, or kept from before a pass of the note marked its link open), a bound robot, and a crash between the links set aside and the binding.
 ///
 /// Keys: fixed test bytes standing for internal Garage Key 0 of the words, never a wallet's.
 void main() {
@@ -504,6 +504,65 @@ void main() {
             [for (final answer in read.answers) answer.inProgressThere],
             [true, false],
           );
+        },
+      );
+
+      test(
+        'an « unknown » kept from a read made before a pass of the note marked its link open: read again on « Retry », nothing bound, nothing set aside (security review of PR 353, R7)',
+        () async {
+          // lake knows the robot, but is offline at the first read.
+          keptBy('lake', {'last_order_id': 1717});
+          coordinators.scriptByHost[hostOf('lake')] = [RobotReply.unreachable];
+          final phone = await conflict([tag('temple'), tag('lake')]);
+          final read = await phone.readAtNamed.execute(robotAt(0));
+          expect(read, isA<RobotConflictAnswered>());
+          final answers = (read as RobotConflictAnswered).answers;
+          final temple = answers.singleWhere(
+            (answer) => answer.alias == 'temple',
+          );
+          // An ordinary « unknown », settled: no link said a trade in progress yet.
+          expect(temple.doesNotKnow, isTrue);
+          expect(temple.inProgressThere, isFalse);
+          expect(temple.settled, isTrue);
+          // A pass of the note marks temple's link open.
+          await phone.recordLinks([
+            linkRead(0, tag('temple'), open: true),
+            linkRead(0, tag('lake')),
+          ]);
+          await phone.bindings.linksRead(network);
+          expect(
+            {
+              for (final link in await linksOf(phone))
+                link.coordinator?.alias: link.link.open,
+            },
+            {'temple': true, 'lake': false},
+          );
+          // « Retry »: lake now knows the robot; temple's kept « unknown » is not taken, it is read again, under the rule.
+          final again = await phone.readAtNamed.execute(
+            robotAt(0),
+            kept: answers,
+          );
+          expect(again, isA<RobotConflictAnswered>());
+          final answered = again as RobotConflictAnswered;
+          expect(answered.knownNowhere, isFalse);
+          expect(
+            [
+              for (final answer in answered.answers)
+                (answer.alias, answer.knows, answer.inProgressThere),
+            ],
+            [('temple', false, true), ('lake', true, false)],
+          );
+          expect(received(), {
+            'temple': ['short', 'short'],
+            'lake': ['short', 'short'],
+          });
+          expect(await phone.bindingRows(), isEmpty);
+          expect(
+            [for (final link in await linksOf(phone)) link.setAside],
+            [false, false],
+          );
+          expect(coordinators.firstContacts, isEmpty);
+          expect(await phone.inUse(fingerprintOf(internalKey)), contains(0));
         },
       );
     },
