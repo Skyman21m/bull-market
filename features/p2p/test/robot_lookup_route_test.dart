@@ -409,7 +409,11 @@ void main() {
             findsOneWidget,
           );
           expect(await scene.bindings(), [(0, 'temple', 'acknowledged')]);
-          expect(scene.received(robot: 0), scene.everyone());
+          // The tab's lookup bound it (#360, its second pull request), before the Garage was shown: the panel then reads it at temple, as any binding.
+          expect(scene.received(robot: 0), {
+            ...scene.everyone(),
+            'temple': ['short', 'short'],
+          });
           // Robot 1, now the fresh robot of a key the device knows: asked of nobody.
           await scene.arrow(next: true);
           await scene.pumpFor(const Duration(seconds: 5));
@@ -421,7 +425,7 @@ void main() {
           await scene.pumpFor(const Duration(seconds: 4));
           expect(scene.received(robot: 0), {
             ...scene.everyone(),
-            'temple': ['short', 'short'],
+            'temple': ['short', 'short', 'short'],
           });
           expect(scene.robots.firstContacts, isEmpty);
           await scene.close();
