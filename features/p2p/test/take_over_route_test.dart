@@ -404,7 +404,7 @@ void main() {
     for (final seller in [false, true]) {
       final side = seller ? 'seller' : 'buyer';
       testWidgets(
-        '« Active order #4242 » of a robot restored by the note, taker and $side, at each status 3 and 6 to 16, in $lang: one read at temple, the take-over recorded (the record recovered and open, the terms of that read, the first trail at its position), the trade screen opened; its warning of an unknown history, the invoice with its QR code and its copy at the steps that pay, never « Pay with this wallet », nothing asked of the wallet',
+        '« Active order #4242 » of a robot restored by the note, taker and $side, at each status 3 and 6 to 16, in $lang: one read at temple, the take-over recorded (the record recovered and open, the terms of that read, the first trail at its position), the trade screen opened; its warning of an unknown history, at the steps that pay « Pay with this wallet » (since #359\'s PR B) with the invoice, its QR code and its copy (the bond\'s under « Pay with another wallet »), nothing asked of the wallet until it is tapped',
         (tester) async {
           for (final MapEntry(key: status, value: position)
               in _positions.entries) {
@@ -462,11 +462,11 @@ void main() {
               findsOneWidget,
               reason: reason,
             );
-            // What the screen offers, as for a trade taken here.
+            // What the screen offers, as for a trade taken here: since #359's PR B (decided on 2026-12-03) the wallet is offered at the steps that pay, the unknown history alone beside it; the bond's invoice, its QR code and its copy under « Pay with another wallet », closed; a seller's collateral invoice with its QR code under the wallet's offer.
             final pays =
                 status == 3 || (seller && (status == 6 || status == 7));
             expect(
-              find.byType(QrImageView),
+              find.text(l10n.p2pPayWithThisWallet),
               pays ? findsOneWidget : findsNothing,
               reason: reason,
             );
@@ -475,18 +475,13 @@ void main() {
               status == 3 ? findsOneWidget : findsNothing,
               reason: reason,
             );
-            expect(find.text(l10n.p2pPayWithThisWallet), findsNothing);
-            if (pays) {
-              expect(
-                find.text(
-                  status == 3
-                      ? l10n.p2pPayWalletUnavailable
-                      : l10n.p2pPayEscrowWalletUnavailable,
-                ),
-                findsOneWidget,
-                reason: reason,
-              );
-            }
+            expect(
+              find.byType(QrImageView),
+              pays && status != 3 ? findsOneWidget : findsNothing,
+              reason: reason,
+            );
+            expect(find.text(l10n.p2pPayWalletUnavailable), findsNothing);
+            expect(find.text(l10n.p2pPayEscrowWalletUnavailable), findsNothing);
             expect(
               find.text(l10n.p2pPayoutSubmit),
               !seller && (status == 6 || status == 8)
