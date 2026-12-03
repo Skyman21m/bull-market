@@ -195,8 +195,9 @@ final class RecordingBindings implements RobotBindingRepository {
     final slot = (robot.keyFingerprint, robot.accountIndex);
     return switch (readFailure) {
       final failure? => Err(failure),
-      null =>
-        Ok(!_bindings.containsKey(slot) && (noteTags[slot]?.isEmpty ?? true)),
+      null => Ok(
+        !_bindings.containsKey(slot) && (noteTags[slot]?.isEmpty ?? true),
+      ),
     };
   }
 

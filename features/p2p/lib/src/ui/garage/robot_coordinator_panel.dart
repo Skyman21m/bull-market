@@ -892,54 +892,58 @@ class _LookupRow extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final l10n = P2pLocalizations.of(context);
     final name = _nameOf(coordinator);
-    final (String? said, Color color, bool bold, bool retry) =
-        switch (activity) {
-          null || RobotWaitingForTor() => (null, colors.text, false, false),
-          RobotContacting(slow: false, :final kind) => (
-            switch (kind) {
-              RobotContactKind.create => l10n.p2pGarageBuildingRobot,
-              RobotContactKind.read => l10n.p2pRobotLookingForOrders,
-            },
-            colors.text,
-            false,
-            false,
-          ),
-          RobotContacting(slow: true) => (
-            l10n.p2pRobotStillWaiting(name),
-            colors.textMuted,
-            false,
-            false,
-          ),
-          RobotUnknownAtNamed(:final retry) => (
-            l10n.p2pRobotUnknownTitle,
-            colors.textMuted,
-            false,
-            retry,
-          ),
-          RobotKnown(:final face) => (
-            switch ((face.activeOrderId, face.lastOrderId)) {
-              (final active?, _) => l10n.p2pRobotActiveOrder('$active'),
-              (null, final last?) => l10n.p2pRobotLastOrder('$last'),
-              (null, null) => l10n.p2pRobotNoOrders,
-            },
-            colors.text,
-            true,
-            false,
-          ),
-          RobotFailed(:final problem) => (
-            problem.toRobotText(context, coordinator: name),
-            colors.error,
-            false,
-            problem.wayOut != RobotWayOut.none,
-          ),
-          // Not a line of a lookup: said as the panel says them elsewhere.
-          RobotUnknownToNoteCoordinator() => (
-            l10n.p2pRobotUnknownTitle,
-            colors.textMuted,
-            false,
-            false,
-          ),
-        };
+    final (
+      String? said,
+      Color color,
+      bool bold,
+      bool retry,
+    ) = switch (activity) {
+      null || RobotWaitingForTor() => (null, colors.text, false, false),
+      RobotContacting(slow: false, :final kind) => (
+        switch (kind) {
+          RobotContactKind.create => l10n.p2pGarageBuildingRobot,
+          RobotContactKind.read => l10n.p2pRobotLookingForOrders,
+        },
+        colors.text,
+        false,
+        false,
+      ),
+      RobotContacting(slow: true) => (
+        l10n.p2pRobotStillWaiting(name),
+        colors.textMuted,
+        false,
+        false,
+      ),
+      RobotUnknownAtNamed(:final retry) => (
+        l10n.p2pRobotUnknownTitle,
+        colors.textMuted,
+        false,
+        retry,
+      ),
+      RobotKnown(:final face) => (
+        switch ((face.activeOrderId, face.lastOrderId)) {
+          (final active?, _) => l10n.p2pRobotActiveOrder('$active'),
+          (null, final last?) => l10n.p2pRobotLastOrder('$last'),
+          (null, null) => l10n.p2pRobotNoOrders,
+        },
+        colors.text,
+        true,
+        false,
+      ),
+      RobotFailed(:final problem) => (
+        problem.toRobotText(context, coordinator: name),
+        colors.error,
+        false,
+        problem.wayOut != RobotWayOut.none,
+      ),
+      // Not a line of a lookup: said as the panel says them elsewhere.
+      RobotUnknownToNoteCoordinator() => (
+        l10n.p2pRobotUnknownTitle,
+        colors.textMuted,
+        false,
+        false,
+      ),
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

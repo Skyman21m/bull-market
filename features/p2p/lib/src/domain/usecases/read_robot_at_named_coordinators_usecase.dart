@@ -324,18 +324,11 @@ final class ReadRobotAtNamedCoordinatorsUsecase {
       () => _fetch.readWithoutBinding(coordinator, robot),
       isBusy: FetchRobotUsecase.answeredBusy,
     );
-    return RobotNamedAnswer.classify(
-      alias,
-      coordinator,
-      switch (sent) {
-        Err(:final failure) || Ok(value: Err(:final failure)) =>
-          Err<Result<CoordinatorRobot, CoordinatorFailure>, P2pFailure>(
-            failure,
-          ),
-        Ok(value: Ok(value: final answer)) =>
-          Ok<Result<CoordinatorRobot, CoordinatorFailure>, P2pFailure>(answer),
-      },
-      inProgress: inProgress,
-    );
+    return RobotNamedAnswer.classify(alias, coordinator, switch (sent) {
+      Err(:final failure) || Ok(value: Err(:final failure)) =>
+        Err<Result<CoordinatorRobot, CoordinatorFailure>, P2pFailure>(failure),
+      Ok(value: Ok(value: final answer)) =>
+        Ok<Result<CoordinatorRobot, CoordinatorFailure>, P2pFailure>(answer),
+    }, inProgress: inProgress);
   }
 }

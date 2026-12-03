@@ -143,7 +143,9 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
     if (isClosed) return;
     _torReports ??= _watchTor.execute().listen(_onTor);
     _passes ??= _notePasses?.listen(_onNotePass);
-    if (_lookUp != null) _shownTimer ??= Timer(_lookupAfter, _onShownLongEnough);
+    if (_lookUp != null) {
+      _shownTimer ??= Timer(_lookupAfter, _onShownLongEnough);
+    }
     await _settle();
   }
 
@@ -589,7 +591,10 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   ///
   /// One coordinator alone knows it: bound there by the use case, and shown as any robot on its coordinator, from that very read. None: the panel of today, « Select Host » included, with the lines above it when one of them failed. Several: their lines, nothing bound.
   /// A robot the use case does not look up (the robot the next trade of a key the device knows would take) gets the panel of today at once. Called from [_settle], whose work this is.
-  Future<void> _lookUpShown(RobotStanding standing, {required bool again}) async {
+  Future<void> _lookUpShown(
+    RobotStanding standing, {
+    required bool again,
+  }) async {
     final lookUp = _lookUp;
     if (lookUp == null) return;
     if (_lookupShown case final shown? when !again) {

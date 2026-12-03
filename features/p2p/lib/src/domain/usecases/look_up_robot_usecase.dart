@@ -67,8 +67,10 @@ final class RobotLookupAnswered extends RobotLookupRead {
   final List<RobotNamedAnswer> answers;
   final int knowing;
 
-  RobotLookupAnswered(Iterable<RobotNamedAnswer> answers, {required this.knowing})
-    : answers = List.unmodifiable(answers);
+  RobotLookupAnswered(
+    Iterable<RobotNamedAnswer> answers, {
+    required this.knowing,
+  }) : answers = List.unmodifiable(answers);
 }
 
 /// Looks up on every coordinator of its network a robot of this device that nothing on the device places (#360, step 8 of the design note, decided on 2026-12-01 with no button; « as the reference client does, without the guards it does not have », decided on 2026-12-03).
@@ -138,8 +140,9 @@ final class LookUpRobotUsecase {
         final knowsKey =
             standing.indexesInUse.isNotEmpty || standing.noteFloor != null;
         if (knowsKey) {
-          if (NextTradeRobot.of(key, standing) case Ok(value: final fresh)
-              when fresh.accountIndex == robot.accountIndex) {
+          if (NextTradeRobot.of(key, standing) case Ok(
+            value: final fresh,
+          ) when fresh.accountIndex == robot.accountIndex) {
             return const Ok(null);
           }
         }
