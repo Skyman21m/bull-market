@@ -102,9 +102,28 @@ final class GarageKeyRepositoryImpl implements GarageKeyRepository {
         } else {
           selected = const SelectedExternalKey();
         }
-        if (await _book.select(network, selected) case Err(:final failure)) {
+        // Key 0 of a first opening without a key in the vault is a default nobody chose, which the first reading of the note of the words that reaches a majority ends (#364): written only while nothing is selected, so that a choice written meanwhile stays, and read again then. Every other selection written here is a choice.
+        if (value == null && selected == const SelectedWordsKey(0)) {
+          switch (await _book.selectDefault(network)) {
+            case Err(:final failure):
+              return Err(failure);
+            // A selection recorded since it was read: the keyring is read again from it, once, since a selection recorded is never written here by default.
+            case Ok(value: false):
+              return keyring(network);
+            case Ok(value: true):
+          }
+        } else if (await _book.select(network, selected) case Err(
+          :final failure,
+        )) {
           return Err(failure);
         }
+    }
+    final bool byDefault;
+    switch (await _book.selectedByDefault(network)) {
+      case Ok(:final value):
+        byDefault = value;
+      case Err(:final failure):
+        return Err(failure);
     }
     final int? lastInternal;
     switch (await _book.lastInternal(network)) {
@@ -125,6 +144,7 @@ final class GarageKeyRepositoryImpl implements GarageKeyRepository {
         highest: highest,
         internalFailure: internalFailure,
         selected: selected,
+        selectedByDefault: byDefault,
         lastInternal: lastInternal,
         externalNoticeDue: noticeDue,
         fingerprints: [

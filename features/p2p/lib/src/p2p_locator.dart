@@ -298,26 +298,26 @@ final class P2pLocator {
               : null,
         );
       });
-      locator.registerLazySingleton<WordsNoteSync>(
-        () => WordsNoteSync(
+      locator.registerLazySingleton<WordsNoteSync>(() {
+        final book = GarageKeyBookRepositoryImpl(locator(), clock: clock);
+        return WordsNoteSync(
           relays: (wordsNoteRelays ?? noteRelays)(),
           compute: locator(),
           keys: WordsNoteKeyReader(derivedGarageKeys),
           notes: locator(),
           bindings: locator<TradeRecordRepository>().noteBindingsOf,
-          activated: GarageKeyBookRepositoryImpl(
-            locator(),
-            clock: clock,
-          ).activatedKeys,
+          activated: book.activatedKeys,
           activateUpTo: locator<GarageKeyRepository>().activateUpTo,
           linksRead: locator<WordsNoteBindings>().linksRead,
+          // A selection by default ended by the first reading with a majority, moved to the key its note gives when no trade was started here (#364): the one write of the selection without a gesture of the user.
+          selectFromNote: book.selectFromNote,
           federation: Federation.robosats,
           clock: clock,
           torReports: locator.isRegistered<WatchP2pTorStateUsecase>()
               ? locator<WatchP2pTorStateUsecase>().execute
               : null,
-        ),
-      );
+        );
+      });
     }
     // The hashing of a robot's key pair, away from the UI isolate.
     locator.registerLazySingleton<RobotKeyComputePort>(
@@ -466,6 +466,13 @@ final class P2pLocator {
         // The recovery note of a key read when the Garage shows it (#81), where the relays were lent.
         visit: locator.isRegistered<RecoveryNoteSync>()
             ? locator<RecoveryNoteSync>().visit
+            : null,
+        // The reading of the note of the words while it runs, for the Garage Key card of a selection by default, and the readings that activated keys or moved the selection, on which the Garage shown reads its keys again (#364), where the relays were lent.
+        noteReading: locator.isRegistered<WordsNoteSync>()
+            ? locator<WordsNoteSync>().readingRuns
+            : null,
+        noteKeysChanged: locator.isRegistered<WordsNoteSync>()
+            ? locator<WordsNoteSync>().keysChanged
             : null,
       ),
     );

@@ -669,6 +669,14 @@ class SelectedGarageKeys extends Table {
   /// The index of the last internal Garage Key selected on that network, kept while the external Garage Key is: where « Back to internal Garage Keys » returns. `NULL` when none was selected yet (the highest is then taken).
   IntColumn get lastInternalIndex => integer().nullable()();
 
+  /// `1` while the selection is key 0 as the first opening of the Garage wrote it without a key in the vault, a default nobody chose; `0` for every other selection, a choice: a move of the user's, « New internal Garage Key », the external Garage Key selected, imported or deleted, or the first opening with a key in the vault (schema 14, #364, decided on 2026-12-03).
+  ///
+  /// A default only turns into a choice: every other write of the selection writes `0`, and the first reading of the note of the words that reached a majority writes `0`, having moved the selection to the key its note gives when no trade was started on this device on that network (`GarageKeyBookRepositoryImpl.selectFromNote`). Its constraints are the column's own, so that the step to schema 14 adds it to the table without rebuilding it; its default is for the rows of an older schema, each a choice.
+  IntColumn get byDefault => integer().customConstraint(
+    'NOT NULL DEFAULT 0 '
+    "CHECK (typeof(by_default) = 'integer' AND by_default IN (0, 1) AND (by_default = 0 OR key_index = 0))",
+  )();
+
   @override
   Set<Column<Object>> get primaryKey => {network};
 

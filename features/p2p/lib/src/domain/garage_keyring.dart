@@ -54,6 +54,9 @@ final class GarageKeyring {
   /// The key selected, the key shown and the key of new trades.
   final GarageKeySelection selected;
 
+  /// Whether [selected] is key 0 as the first opening of the Garage wrote it without a key in the vault, a default nobody chose (#364, decided on 2026-12-03): the first reading of the note of the words that reaches a majority ends it, and moves it to the key its note gives when no trade was started on this device; while a reading runs, the Garage Key card says « Reading your robots' backup… ». `false` for a choice.
+  final bool selectedByDefault;
+
   /// The last internal Garage Key selected, where « Back to internal Garage Keys » returns; `null` when none was selected yet, and the highest is then taken.
   final int? lastInternal;
 
@@ -72,6 +75,7 @@ final class GarageKeyring {
   const GarageKeyring({
     required this.highest,
     required this.selected,
+    this.selectedByDefault = false,
     this.internalFailure,
     this.lastInternal,
     this.externalNoticeDue = false,
@@ -94,6 +98,7 @@ final class GarageKeyring {
       other is GarageKeyring &&
       other.highest == highest &&
       other.selected == selected &&
+      other.selectedByDefault == selectedByDefault &&
       other.lastInternal == lastInternal &&
       other.externalNoticeDue == externalNoticeDue &&
       other.external == external &&

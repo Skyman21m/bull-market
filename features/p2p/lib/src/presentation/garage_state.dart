@@ -62,6 +62,9 @@ final class GarageWithKey extends GarageState {
   /// The orders (coordinator's short alias, order id) of the robot shown that this device holds finished with an end that has not served, an expiry or a take that never started (#251, `GarageRecords.ordersNotServedOf`): the panel does not say the reference's sentence on a robot involved in a trade for such a last order.
   final Set<(String, int)> ordersNotServed;
 
+  /// Whether the Garage Key card says « Reading your robots' backup… » (#364, decided on 2026-12-03): the key selected is key 0 as the first opening wrote it, a default nobody chose, and a reading of the note of the words runs, whose end may move the selection to the key its note gives.
+  final bool noteReading;
+
   const GarageWithKey(
     super.network, {
     required this.key,
@@ -76,6 +79,7 @@ final class GarageWithKey extends GarageState {
     this.deletionNeedsPin = true,
     this.failure,
     this.ordersNotServed = const {},
+    this.noteReading = false,
   });
 
   /// Whether the key shown is the external Garage Key.
@@ -106,6 +110,7 @@ final class GarageWithKey extends GarageState {
     bool? inProgressUnread,
     bool? externalNoticeDue,
     bool? deletionNeedsPin,
+    bool? noteReading,
     P2pFailure? failure,
   }) => GarageWithKey(
     network,
@@ -121,6 +126,7 @@ final class GarageWithKey extends GarageState {
     deletionNeedsPin: deletionNeedsPin ?? this.deletionNeedsPin,
     failure: failure,
     ordersNotServed: ordersNotServed ?? this.ordersNotServed,
+    noteReading: noteReading ?? this.noteReading,
   );
 }
 

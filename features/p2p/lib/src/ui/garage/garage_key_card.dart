@@ -24,7 +24,7 @@ const BoxConstraints _target = BoxConstraints(minWidth: 48, minHeight: 48);
 ///
 /// On an internal Garage Key (a key of the default wallet's words), its title carries the arrows, « ‹ Internal Garage Key #N › »: they select another internal Garage Key without the PIN, as the robot arrows move between robots, from key 0 up to the highest this device activated, and never create one nor reach the external Garage Key. Under the field, « Backed up by the 12 words of your Bull Wallet. » and its ⓘ; then « New internal Garage Key », which asks « New Garage Key » and activates the key after the highest; then « Switch to the external Garage Key » when the vault keeps one, otherwise the discreet link « Import an external Garage Key », which opens « Robot recovery ».
 /// On the external Garage Key, its title, « External Garage Key », has no arrows; under the field, « Not backed up by your Bull Wallet: keep a copy of it. » in the warning colour, and its ⓘ; then « Back to internal Garage Keys », which returns to the last internal one shown, and « Delete the external Garage Key », which asks « Delete the external Garage Key? », naming its trades in progress without ever refusing, and, when a robot of it may live on a coordinator, the PIN, which the cubit decides.
-/// The key shown is the key of new trades (decided on 2026-11-26, #81).
+/// The key shown is the key of new trades (decided on 2026-11-26, #81). While it is key 0 as the first opening wrote it, a default nobody chose, and a reading of the note of the words runs, « Reading your robots' backup… » and a bar sit under its title, until that reading ends (#364, decided on 2026-12-03): the key may then move to the key the note gives.
 /// The text of every key is shown only after the wallet's re-authentication, which [reauthenticate] brings from the shell; without it the text cannot be shown. It is hidden again when the app goes to the background, and the card is built anew for each key, so that moving to another key hides the text. It is copied only through [clipboard], which empties the clipboard after 30 seconds.
 class GarageKeyCard extends StatefulWidget {
   final GarageWithKey state;
@@ -141,6 +141,10 @@ class _GarageKeyCardState extends State<GarageKeyCard> {
               info: _infoInTitle ? info : null,
             ),
           const Gap(BullSpacing.xs),
+          if (state.noteReading) ...[
+            const _ReadingNote(),
+            const Gap(BullSpacing.xs),
+          ],
           if (_revealed)
             GarageKeyView(garageKey: state.key.key, clipboard: widget.clipboard)
           else
@@ -256,6 +260,38 @@ class _KeyNavigator extends StatelessWidget {
           disabledColor: colors.textMuted,
         ),
       ],
+    );
+  }
+}
+
+/// « Reading your robots' backup… », the robot panel's own line, in grey, and its bar (#364): one node for a screen reader, read out once when it appears.
+class _ReadingNote extends StatelessWidget {
+  const _ReadingNote();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.bull;
+    final reading = P2pLocalizations.of(context).p2pRobotReadingBackup;
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      label: reading,
+      child: ExcludeSemantics(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              reading,
+              textAlign: TextAlign.center,
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: colors.textMuted),
+            ),
+            const Gap(BullSpacing.xs),
+            LinearProgressIndicator(color: colors.primary),
+          ],
+        ),
+      ),
     );
   }
 }
