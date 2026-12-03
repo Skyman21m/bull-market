@@ -363,7 +363,7 @@ void main() {
     test(
       'a reading that ends before any selection is written moves nothing; the default written after it is ended by the next reading with a majority (a known limit)',
       () async {
-        final relays = await relaysHolding(mainnet, 1);
+        final relays = await relaysHolding(mainnet, 1, later: true);
         expect(await readOnce(relays, mainnet), isTrue);
         expect(await device.highest(mainnet), 1);
         expect(

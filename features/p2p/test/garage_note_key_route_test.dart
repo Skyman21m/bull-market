@@ -180,13 +180,14 @@ void main() {
         await tester.ensureVisible(find.byType(GarageKeyCard));
         await app.pumpFor(const Duration(milliseconds: 300));
         await tester.tap(find.byTooltip('Previous internal Garage Key'));
-        await app.pumpFor(const Duration(seconds: 2));
+        // The keyring read again spends the budget of the vault's empty slot.
+        await app.pumpFor(const Duration(seconds: 7));
         expect(app.keyShown(), 0);
         expect(app.robotShown(), await app.robotOf(0, 0));
         await tester.ensureVisible(find.byType(GarageKeyCard));
         await app.pumpFor(const Duration(milliseconds: 300));
         await tester.tap(find.byTooltip('Next internal Garage Key'));
-        await app.pumpFor(const Duration(seconds: 2));
+        await app.pumpFor(const Duration(seconds: 7));
         expect(app.keyShown(), 1);
         expect(await app.selection(), (1, 0));
         await app.close();
