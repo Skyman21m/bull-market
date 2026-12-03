@@ -929,11 +929,15 @@ void main() {
           scene.temple.moveDeadline(
             DateTime.utc(2026, 12, 2, 12).add(const Duration(hours: 1)),
           );
-          await reads(tester);
-          expect(
-            find.text(l10n.p2pTradeWarnDeadline('Temple of Sats')),
-            findsOneWidget,
-          );
+          // Said by the read that sees the deadline moved back, the one status it is of: looked for at each step of the watch's cadence.
+          final said = find.text(l10n.p2pTradeWarnDeadline('Temple of Sats'));
+          for (var i = 0; i < 80 && said.evaluate().isEmpty; i++) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 20)),
+            );
+            await tester.pump(const Duration(seconds: 1));
+          }
+          expect(said, findsOneWidget);
           scene.expectNoWalletPayment();
           await scene.close();
         },
