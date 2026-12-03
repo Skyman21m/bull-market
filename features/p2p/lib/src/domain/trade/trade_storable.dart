@@ -147,6 +147,92 @@ final class TradeTermsRecord {
   String toString() => 'TradeTermsRecord($coordinatorAlias#$orderId)';
 }
 
+/// The exact, storable form of the terms of a trade found again and taken over (schema 14, #354; design note `docs/design/garage-key-from-the-words.md` § 7): what the first read of the take-over gave, as the coordinator described the order to its robot, and nothing this device ever accepted (no book price, no fee announced, no ceiling).
+///
+/// Plain values only, read back as they were; the coordinator is its short alias. [side] is the robot's side in the order, `taker` only in this version (the database's trigger `found_terms_side_known` keeps that list). [premiumPercent] is `null` only for an order priced in sats ([explicitSatoshis]), whose answer gives no premium to a participant. [readAtMicros] is when that first read was answered.
+/// **Set once**: written with the record of the take-over and its first trail, in one transaction, and never changed afterwards (`found_terms` in `trade_trails.drift` refuses any update and any delete of it).
+@immutable
+final class FoundTermsRecord {
+  /// The version of this form: a record of another version is refused, never guessed.
+  static const currentVersion = 1;
+
+  /// The one side a found trade may be taken over at in this version.
+  static const takerSide = 'taker';
+
+  final int version;
+
+  /// `RobosatsNetwork.name`.
+  final String network;
+  final String coordinatorAlias;
+  final int orderId;
+
+  /// `TradeRole.name`.
+  final String role;
+
+  /// The robot's side in the order: [takerSide].
+  final String side;
+
+  /// `OrderType.wire`.
+  final int type;
+  final int currencyId;
+
+  /// The fiat amount traded: the order's fixed amount, or the amount the take of a range chose, as the read gave it.
+  final double amount;
+  final bool isRange;
+  final double? premiumPercent;
+  final int? explicitSatoshis;
+  final double bondSizePercent;
+  final int escrowSeconds;
+  final int readAtMicros;
+
+  const FoundTermsRecord({
+    required this.version,
+    required this.network,
+    required this.coordinatorAlias,
+    required this.orderId,
+    required this.role,
+    required this.side,
+    required this.type,
+    required this.currencyId,
+    required this.amount,
+    required this.isRange,
+    required this.premiumPercent,
+    required this.explicitSatoshis,
+    required this.bondSizePercent,
+    required this.escrowSeconds,
+    required this.readAtMicros,
+  });
+
+  List<Object?> get _fields => [
+    version,
+    network,
+    coordinatorAlias,
+    orderId,
+    role,
+    side,
+    type,
+    currencyId,
+    amount,
+    isRange,
+    premiumPercent,
+    explicitSatoshis,
+    bondSizePercent,
+    escrowSeconds,
+    readAtMicros,
+  ];
+
+  @override
+  bool operator ==(Object other) =>
+      other is FoundTermsRecord && _sameList(other._fields, _fields);
+
+  @override
+  int get hashCode => Object.hashAll(_fields);
+
+  /// The order and its coordinator, never an amount.
+  @override
+  String toString() => 'FoundTermsRecord($coordinatorAlias#$orderId)';
+}
+
 /// The exact, storable form of what a maker asked (schema 8, #176; design note `docs/design/phase-3-making-an-order.md` § 3.2, § 3.5): plain values only, written with the pending make before its request leaves and read back as they were.
 ///
 /// It names no order, which does not exist yet when it is written; the coordinator is its short alias. The amount is fixed ([amount]) or a range ([minAmount] and [maxAmount]), one or the other. Whether the order has a password, never the password nor its hash.

@@ -25,6 +25,8 @@ import 'widgets/two_line_alert.dart';
 ///
 /// An order in progress (the second pull request of #354, variant C decided on 2026-12-02): the reference's label of its status, word for word, its time left under it (counted down each second from the read, no request), the red alert « View only » with its explanation folded behind « Show details », then the summary when given and the details, which never read an invoice (`TradeOrderDetails.readsInvoices`).
 ///
+/// Since #354's PR A (decided on 2026-12-03), a read that took the trade over ([FoundOrderTakenOver]: an order in progress that the robot takes, bound with no other place) closes the sheet at once, which gives the trade back to the Garage to open its trade screen; the sheet itself draws its wait meanwhile.
+///
 /// It offers no action: no payment, no invoice, no QR code, no cancel, no confirmation, no message, no way to the trade screen; nothing in it is a button but « Retry » after a read that did not show the order, the back arrow, the alert's « Show details », and the copy of the trade summary, as on the trade screen. The order's host is not a link here: its dialog would read the coordinator again.
 /// A cancelled order shows the coordinator's message alone, since the coordinator describes it no more.
 class FoundOrderScreen extends StatelessWidget {
@@ -167,6 +169,8 @@ class FoundOrderScreen extends StatelessWidget {
         _Message(l10n.p2pOrderCancelled),
         host,
       ],
+      // Taken over (#354, PR A): the sheet gives way to the trade screen at once, its wait drawn until then.
+      FoundOrderTakenOver() => [TradeFirstReadWait(coordinator: name), host],
       FoundOrderNotParticipant() ||
       FoundOrderNotRead(
         failure: OrderNotAvailable() || OrderNotPublic() || OrderNotFound(),

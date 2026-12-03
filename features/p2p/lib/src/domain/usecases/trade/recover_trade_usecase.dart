@@ -9,6 +9,7 @@ import '../../repositories/trade_record_repository.dart';
 import '../../repositories/words_note_repository.dart';
 import '../../robot_binding.dart';
 import '../../robot_request_limiter.dart';
+import '../../trade/trade_terms.dart';
 import '../../trade_record.dart';
 import '../../trade_robots.dart';
 import '../../words_note_links.dart';
@@ -20,9 +21,10 @@ import 'trade_reader.dart';
 /// - The robot is derived from the Garage Key the vault holds for its network, as a trade's robot is (`TradeRobots.robotOfSlot`); the coordinator is the one of its binding, read from the feature's database before anything leaves, never one a screen gives: nothing is sent without a binding, on the other network, to a coordinator the list no longer gives that identity, nor for a binding the note of the words bound again and set aside after a `RobotUnknown` (that answer said again, as `ReadRobotOnCoordinatorUsecase` says it).
 /// - One `GET /api/order/` of the order the panel named, with the robot's short header (no key, never a first contact), through the robot's places ([RobotRequestLimiter]) under the caller's [RobotCallOwner], which [release] lets go when the sheet closes.
 /// - The answer must be the order asked (the package refuses another number) and the robot one of its participants; an order at an end that leaves nothing due (14, 5, 17, 18) is recorded recovered and closed, in one write ([TradeRecordRepository.recordFoundOrder]); 13, 15, a cancelled order (1043, which does not say the robot's side) and any other status are shown and never recorded.
-/// - It writes no terms, no trail, no payment, no payout: a found order never feeds a payment, and never lets the app believe it knows what the user accepted (design note § 7).
+/// - Since #354's second step (PR A, decided on 2026-12-03, as the official client opens the active order of a robot on its trade screen), an order still in progress that the robot takes is taken over by that same read, while its sheet is shown and no link of the note places the robot elsewhere ([RobotLinkBound.others]): the record, of origin `recovered`, open, the terms of this read ([TradeTerms.found], nothing this device ever accepted, no ceiling) and the first trail, in one transaction ([TradeRecordRepository.recordTakeOver]); the sheet then gives way to the trade screen ([FoundOrderTakenOver]). An order the robot made stays read-only, as any order of a robot placed elsewhere too.
+/// - It writes no payment, no payout: the wallet never pays a trade taken over in this version (`PayBondFromWalletUsecase`), and a found order at an end holds no terms, never letting the app believe it knows what the user accepted (design note § 7).
 ///
-/// The only caller of [TradeRecordRepository.recordFoundOrder] (`robot_bindings_architecture_test.dart`).
+/// The only caller of [TradeRecordRepository.recordFoundOrder] and [TradeRecordRepository.recordTakeOver] (`robot_bindings_architecture_test.dart`).
 final class RecoverTradeUsecase {
   final TradeRobots _robots;
   final RobotBindingRepository _bindings;
@@ -116,18 +118,24 @@ final class RecoverTradeUsecase {
       if (binding.admits(identity) case Err(:final failure)) {
         return FoundOrderRefused(failure);
       }
+      // Whether a link of the note places the robot elsewhere too (#349): its trade is then never taken over, the sheet staying read-only (#354, design note § 4).
+      var placedElsewhere = false;
       if (_notes case final notes?) {
         switch (await notes.linksNaming(robot)) {
           case Ok(:final value):
-            if (WordsNoteLinks.linksOf(
-                  value,
-                  bound: binding.coordinator,
-                  network: robot.network,
-                  federation: _federation,
-                )
-                case RobotLinkBound(setAside: true)) {
-              // Bound again from a note and set aside by a `RobotUnknown` of its coordinator: never read again of the app's own accord, the answer recorded said again, nothing sent.
-              return const FoundOrderNotRead(RobotUnknown());
+            switch (WordsNoteLinks.linksOf(
+              value,
+              bound: binding.coordinator,
+              network: robot.network,
+              federation: _federation,
+            )) {
+              case RobotLinkBound(setAside: true):
+                // Bound again from a note and set aside by a `RobotUnknown` of its coordinator: never read again of the app's own accord, the answer recorded said again, nothing sent.
+                return const FoundOrderNotRead(RobotUnknown());
+              case RobotLinkBound(:final others):
+                placedElsewhere = others;
+              case _:
+                break;
             }
           case Err(:final failure):
             return FoundOrderRefused(failure);
@@ -181,10 +189,48 @@ final class RecoverTradeUsecase {
           Err(:final failure) => FoundOrderShown(view, recordProblem: failure),
         };
       }
+      if (view case FoundOrderInProgress()
+          when order.isTaker &&
+              !order.isMaker &&
+              !placedElsewhere &&
+              stillShown()) {
+        return _takeOver(robot, identity, order, view);
+      }
       return FoundOrderShown(view);
     } finally {
       requests.close();
     }
+  }
+
+  /// The take-over of [order], an order still in progress for its coordinator that [robot] takes (#354, PR A, decided on 2026-12-03: as the official client opens the active order of a robot on its trade screen): its terms are this very read's ([TradeTerms.found], nothing this device ever accepted), its first trail this read over a trail whose history is unknown ([TradeReader.firstFoundTrail]), written with the record in one transaction ([TradeRecordRepository.recordTakeOver]). Terms the read cannot give, a record already there or a write refused leave the sheet as it is, read-only, [view] shown.
+  Future<FoundOrderRead> _takeOver(
+    RobotSlot robot,
+    CoordinatorIdentity identity,
+    CoordinatorOrder order,
+    FoundOrderView view,
+  ) async {
+    final at = _reader.now();
+    final TradeTerms<FoundSide> terms;
+    switch (TradeTerms.found(order, readAt: at)) {
+      case Ok(:final value):
+        terms = value;
+      case Err():
+        return FoundOrderShown(view);
+    }
+    final trail = _reader.firstFoundTrail(terms, order, at: at);
+    return switch (await _records.recordTakeOver(
+      robot,
+      identity,
+      orderId: terms.orderId,
+      role: terms.role,
+      terms: terms.record,
+      trail: trail.record,
+    )) {
+      Ok(:final value) => FoundOrderTakenOver(value),
+      // A robot serves once: a record of it already on this device (a found order recorded at an end, or written meanwhile) is never taken over again.
+      Err(failure: TradeAlreadyRecordedFailure()) => FoundOrderShown(view),
+      Err(:final failure) => FoundOrderShown(view, recordProblem: failure),
+    };
   }
 
   /// Lets go of [robot] when its sheet is gone: the requests of [owner] still waiting are dropped, and the robot's sessions closed once nothing else uses it ([ReleaseRobotUsecase]).
