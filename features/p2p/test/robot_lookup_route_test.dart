@@ -581,6 +581,41 @@ void main() {
       );
 
       testWidgets(
+        'the tab left before its two seconds: nothing sent; shown again, two seconds later the six requests, once (review of PR 366, C1)',
+        (tester) async {
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            garage: false,
+          );
+          await scene.pumpFor(const Duration(milliseconds: 900));
+          await tester.pumpWidget(const SizedBox.shrink());
+          await scene.pumpFor(const Duration(seconds: 5));
+          expect(scene.received(), isEmpty);
+          await tester.pumpWidget(
+            routerHarness(
+              GoRouter(
+                initialLocation: P2pFeature.path,
+                routes: [
+                  const P2pFeature().route(
+                    scene.locator,
+                    network: (_) => _net,
+                  ),
+                ],
+              ),
+              locale: locale,
+            ),
+          );
+          await scene.pumpFor(const Duration(milliseconds: 1500));
+          expect(scene.received(), isEmpty, reason: 'before two seconds');
+          await scene.pumpFor(const Duration(seconds: 3));
+          expect(scene.received(robot: 0), scene.everyone());
+          expect(scene.received(), scene.everyone());
+          await scene.close();
+        },
+      );
+
+      testWidgets(
         'the composition set up, the tab never shown: nothing sent (#360, its second pull request)',
         (tester) async {
           final scene = await _Scene.open(

@@ -112,13 +112,21 @@ void main() {
     Future<void>? Function(RobosatsNetwork network)? noteReading,
     Stream<P2pTorReport> Function()? torReports,
     RobotLookupMemory? memory,
+    RobotSlot? noted,
   }) {
     final waits = <(Duration, Completer<void>)>[];
     final lookupMemory = memory ?? RobotLookupMemory();
     final opening = OpeningRobotLookup(
       keyForNewTrade: (network) async => Ok(key ?? internalKey),
       records: (key) => Stream.value(
-        Ok(GarageRecords(inProgress: const [], closed: const [], fresh: null)),
+        Ok(
+          GarageRecords(
+            inProgress: const [],
+            closed: const [],
+            fresh: null,
+            noted: noted,
+          ),
+        ),
       ),
       navigation: GarageNavigation(),
       lookUp: () => LookUpRobotUsecase(
@@ -165,6 +173,78 @@ void main() {
       expect(received(), everyone());
       expect(await phone.bindingRows(), isEmpty);
       expect(coordinators.firstContacts, isEmpty);
+    },
+  );
+
+  test(
+    'the tab left before its two seconds: nothing is looked up; shown again, it waits its own two seconds, then the six requests, once (review of PR 366, C1)',
+    () async {
+      final phone = await device();
+      final (:opening, :waits) = openingOf(phone);
+      opening.opened(network);
+      await pumpEventQueue(times: 50);
+      opening.left(network);
+      waits.single.$2.complete();
+      await pumpEventQueue(times: 400);
+      expect(coordinators.requests, isEmpty);
+      // Shown again: a new wait.
+      opening.opened(network);
+      await pumpEventQueue(times: 50);
+      expect(waits, hasLength(2));
+      waits.last.$2.complete();
+      await pumpEventQueue(times: 400);
+      expect(received(), everyone());
+      // Left and shown again after the lookup: nothing more.
+      opening.left(network);
+      opening.opened(network);
+      await pumpEventQueue(times: 200);
+      expect(waits, hasLength(2));
+      expect(received(), everyone());
+    },
+  );
+
+  test(
+    'the robot the Garage would open on: the robot the key\'s RoboSats note names (robot 2), it alone (review of PR 366, R1)',
+    () async {
+      final phone = await device();
+      final fingerprint = switch (internalKey.fingerprint) {
+        Ok(:final value) => value,
+        Err(:final failure) => throw StateError('$failure'),
+      };
+      final (:opening, :waits) = openingOf(
+        phone,
+        noted: RobotSlot(network, fingerprint, 2),
+      );
+      opening.opened(network);
+      await pumpEventQueue(times: 200);
+      waits.single.$2.complete();
+      await pumpEventQueue(times: 400);
+      expect(received(), everyone());
+      for (final request in coordinators.requests) {
+        expect(request.robot, robotAt(2).identity.sessionKey);
+      }
+    },
+  );
+
+  test(
+    'an internal Garage Key above 0 selected: its robot 0 is looked up, never key 0\'s (review of PR 366, R1)',
+    () async {
+      final key1 = NetworkGarageKey(network, keyOf(0x21));
+      final robot = robotAt(0, key: key1);
+      coordinators = FakeRobotCoordinators([
+        robot.identity,
+        robotAt(0).identity,
+      ]);
+      final phone = await device();
+      final (:opening, :waits) = openingOf(phone, key: key1);
+      opening.opened(network);
+      await pumpEventQueue(times: 200);
+      waits.single.$2.complete();
+      await pumpEventQueue(times: 400);
+      expect(received(), everyone());
+      for (final request in coordinators.requests) {
+        expect(request.robot, robot.identity.sessionKey);
+      }
     },
   );
 

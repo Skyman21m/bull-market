@@ -1022,9 +1022,14 @@ void main() {
           cubit,
           opening,
         });
-        expect(referring((r) => r == 'OpeningRobotLookup.opened'), {
-          'lib/src/p2p_router.dart',
-        });
+        expect(
+          referring(
+            (r) =>
+                r == 'OpeningRobotLookup.opened' ||
+                r == 'OpeningRobotLookup.left',
+          ),
+          {'lib/src/p2p_router.dart'},
+        );
         expect(referring((r) => r == 'LookUpRobotUsecase.plan'), {
           cubit,
           _lookUp,
@@ -3347,7 +3352,7 @@ const _watched = {
   // The lookup of a robot nothing places, at every coordinator, and what it keeps for the run (#360).
   'LookUpRobotUsecase': ('package:p2p/', {'execute', 'plan'}),
   // The lookup of the robot the Garage would open on, at the first showing of the tab (#360).
-  'OpeningRobotLookup': ('package:p2p/', {'opened'}),
+  'OpeningRobotLookup': ('package:p2p/', {'opened', 'left'}),
   'RobotLookupMemory': ('package:p2p/', {'keep', 'asking'}),
   'RobotLookupRetries': ('package:p2p/', {'ask'}),
   'CloseRobotSessionsUsecase': ('package:p2p/', {'execute'}),
