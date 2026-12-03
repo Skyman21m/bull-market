@@ -2901,7 +2901,12 @@ void main() {
             };
             robots.orders[('temple', orderId)] = (
               200,
-              _inProgressFoundOrder(identity, peer, id: orderId, status: status),
+              _inProgressFoundOrder(
+                identity,
+                peer,
+                id: orderId,
+                status: status,
+              ),
             );
           }
 
@@ -2924,7 +2929,9 @@ void main() {
             bool detail = false,
           }) async {
             final link = find.byKey(
-              ValueKey(active ? 'robot-active-order-link' : 'robot-last-order-link'),
+              ValueKey(
+                active ? 'robot-active-order-link' : 'robot-last-order-link',
+              ),
             );
             await tester.ensureVisible(link);
             await settle();
@@ -2940,12 +2947,13 @@ void main() {
               await settle();
               await tester.tap(toggle);
               await settle();
-              await capture('$name-detail');
+              // Back to the top, the alert and its explanation under the state.
               await tester.drag(
                 find.byKey(const ValueKey('found-order-list')),
                 Offset(0, size.height),
               );
               await settle();
+              await capture('$name-detail');
             }
             final list = find.byKey(const ValueKey('found-order-list'));
             final scrollable = find.descendant(
