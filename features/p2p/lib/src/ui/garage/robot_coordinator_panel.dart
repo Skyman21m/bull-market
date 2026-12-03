@@ -944,58 +944,53 @@ class _LookupRow extends StatelessWidget {
         false,
       ),
     };
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: BullSpacing.xxs),
-              child: CoordinatorAvatar(coordinator: coordinator, size: 32),
-            ),
-            const Gap(BullSpacing.sm),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    name,
-                    style: text.bodyLarge?.copyWith(
-                      color: colors.text,
-                      fontWeight: FontWeight.w700,
+        Padding(
+          padding: const EdgeInsets.only(top: BullSpacing.xxs),
+          child: CoordinatorAvatar(coordinator: coordinator, size: 32),
+        ),
+        const Gap(BullSpacing.sm),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                name,
+                style: text.bodyLarge?.copyWith(
+                  color: colors.text,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (said != null)
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    said,
+                    style: text.bodyMedium?.copyWith(
+                      color: color,
+                      fontWeight: bold ? FontWeight.w700 : null,
                     ),
                   ),
-                  if (said != null)
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        said,
-                        style: text.bodyMedium?.copyWith(
-                          color: color,
-                          fontWeight: bold ? FontWeight.w700 : null,
-                        ),
-                      ),
-                    ),
-                  if (retry) ...[
-                    const Gap(BullSpacing.xs),
-                    BullButton.small(
-                      label: l10n.p2pCommonRetry,
-                      iconData: Icons.refresh,
-                      iconFirst: true,
-                      compact: true,
-                      onPressed: onRetry,
-                      outlined: true,
-                      bgColor: colors.transparent,
-                      textColor: colors.primary,
-                      borderColor: colors.primary,
-                      textStyle: text.bodyMedium,
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
+                ),
+              if (retry) ...[
+                const Gap(BullSpacing.xs),
+                BullButton.small(
+                  label: l10n.p2pCommonRetry,
+                  iconData: Icons.refresh,
+                  iconFirst: true,
+                  compact: true,
+                  onPressed: onRetry,
+                  outlined: true,
+                  bgColor: colors.transparent,
+                  textColor: colors.primary,
+                  borderColor: colors.primary,
+                  textStyle: text.bodyMedium,
+                ),
+              ],
+            ],
+          ),
         ),
       ],
     );
