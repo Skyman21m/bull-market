@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,7 +48,7 @@ import 'support/robot_coordinators.dart';
 
 /// The order of a robot found again, opened read-only from the Garage (#354, decided on 2026-12-02), on the app's real composition: `P2pFeature().route` over `setUpP2pForTesting`, relays and coordinators played in memory (never real ones), the keys of the public test phrase « abandon ×11 about » derived by the real package, in English and in French.
 ///
-/// Robot 0 of internal Garage Key 0 is bound again to temple by the note of the words, with no record on the device; temple names order 1717 as its last order. « Last order #1717 » of the robot panel opens the sheet, which reads the order once, at temple only, with the short header: at an end that leaves nothing due (14, 5, 17, 18) the order is recorded recovered and closed and joins the history with its true end; at 13, 15, cancelled, another order, an order the robot takes no part in, or a status a last order never has, nothing is recorded. The sheet offers no action, no invoice, no amount to pay.
+/// Robot 0 of internal Garage Key 0 is bound again to temple by the note of the words, with no record on the device; temple names order 1717 as its last order. « Last order #1717 » of the robot panel opens the sheet, which reads the order once, at temple only, with the short header: at an end that leaves nothing due (14, 5, 17, 18) the order is recorded recovered and closed and joins the history with its true end; at 13, 15, cancelled, another order, an order the robot takes no part in, or a status a last order never has, nothing is recorded. The sheet offers no action, no invoice, no QR code; its details say what the order trades.
 const _net = RobosatsNetwork.mainnet;
 
 /// The `no_screenshot` plugin behind the Garage's `PrivacyScreen`.
@@ -232,6 +233,7 @@ Map<String, Object?> _caseOrder(
   required bool buyOrder,
   bool invoices = false,
   bool forced = false,
+  int? tradeSatoshis,
 }) {
   final makerRobot = maker ? robot : peer;
   final takerRobot = maker ? peer : robot;
@@ -293,7 +295,9 @@ Map<String, Object?> _caseOrder(
     'taker_locked': status >= 6,
     'escrow_locked': status >= 8,
     if (status == 5) ...{'public_duration': 86399, 'expiry_reason': 2},
-    if ([13, 14, 15].contains(status)) ..._summary,
+    // A summary at every status when [invoices]: the sheet shows one at 13, 14 and 15 only.
+    if (invoices || [13, 14, 15].contains(status)) ..._summary,
+    'trade_satoshis': ?tradeSatoshis,
     if (status == 3 || (invoices && bondAllowed) || forced) ...{
       'bond_invoice': bond.text,
       'bond_satoshis': 3333,
@@ -327,6 +331,9 @@ final class _Scene {
   final NetworkGarageKey key0;
   final P2pLocalizations l10n;
 
+  /// Moves the composition's clock forward by a duration (C4 of the functional review of PR 358).
+  final void Function(Duration) advance;
+
   _Scene._(
     this.tester,
     this.locator,
@@ -334,6 +341,7 @@ final class _Scene {
     this.robots,
     this.key0,
     this.l10n,
+    this.advance,
   );
 
   static Future<_Scene> open(
@@ -359,6 +367,7 @@ final class _Scene {
     );
     FakeSecureStoragePlatform().install();
     final now = DateTime.utc(2026, 12, 2, 12);
+    var clock = now;
     final words = TestWordsPort(noteKey: true);
     final relays = FakeNoteRelays();
     final noteRelays = nostrRelaysOfNetwork(Federation.robosats, _net);
@@ -394,7 +403,7 @@ final class _Scene {
       locator,
       transport: transport,
       torStates: () => Stream.value(P2pTorState.ready),
-      clock: () => now,
+      clock: () => clock,
       garageKeys: vault,
       derivedGarageKeys: words,
       robotKeys: PairsByRobot(pairs),
@@ -441,6 +450,7 @@ final class _Scene {
       robots,
       key0,
       lookupP2pLocalizations(locale),
+      (by) => clock = clock.add(by),
     );
     await scene.pumpFor(const Duration(seconds: 1));
     await tester.tap(find.text(scene.l10n.p2pNavGarage));
@@ -569,12 +579,53 @@ final class _Scene {
         )
         .evaluate()
         .isNotEmpty;
+    // In the order's details, the warning of reversible payments only (its row and what it holds); in the summary, its tabs and its export only (security review of PR 358, C1).
+    final reversibleWarnings = find.descendant(
+      of: find.byType(TradeOrderDetails),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is InkWell &&
+            widget.onTap != null &&
+            find
+                .descendant(
+                  of: find.byWidget(widget),
+                  matching: find.byIcon(Icons.warning_amber_rounded),
+                )
+                .evaluate()
+                .isNotEmpty,
+      ),
+    );
+    bool isOrUnder(Element element, Finder parent) =>
+        parent.evaluate().contains(element) || under(element, parent);
     for (final element in tappables.evaluate()) {
       if (under(element, find.byType(BullTopBar)) ||
-          under(element, find.byType(TradeSummaryCard)) ||
-          under(element, find.byType(TradeOrderDetails)) ||
           under(element, find.byKey(FoundOrderScreen.viewOnlyToggle))) {
         continue;
+      }
+      if (under(element, find.byType(TradeOrderDetails))) {
+        if (isOrUnder(element, reversibleWarnings)) continue;
+        fail(
+          'a tappable ${element.widget.runtimeType} in the order\'s details',
+        );
+      }
+      if (under(element, find.byType(TradeSummaryCard))) {
+        // A tab is an InkWell, which holds its own GestureDetector; the export is an IconButton, whatever it holds.
+        if (element.widget is InkWell ||
+            (element.widget is GestureDetector &&
+                under(
+                  element,
+                  find.descendant(
+                    of: find.byType(TradeSummaryCard),
+                    matching: find.byType(InkWell),
+                  ),
+                )) ||
+            isOrUnder(
+              element,
+              find.byKey(const ValueKey('trade-summary-export')),
+            )) {
+          continue;
+        }
+        fail('a tappable ${element.widget.runtimeType} in the summary');
       }
       final isRetry = find
           .descendant(
@@ -586,6 +637,24 @@ final class _Scene {
       if (retry && isRetry) continue;
       fail('a tappable ${element.widget.runtimeType} on the sheet');
     }
+    // The summary's three tabs at most, besides its export.
+    expect(
+      find
+          .descendant(
+            of: find.byType(TradeSummaryCard),
+            matching: find.byWidgetPredicate(
+              (widget) => widget is InkWell && widget.onTap != null,
+            ),
+          )
+          .evaluate()
+          .where(
+            (element) => !under(
+              element,
+              find.byKey(const ValueKey('trade-summary-export')),
+            ),
+          ),
+      hasLength(lessThanOrEqualTo(3)),
+    );
     expect(find.byType(TradeScreen), findsNothing);
     expect(find.byType(QrImageView), findsNothing);
     expect(find.text(l10n.p2pPayWithThisWallet), findsNothing);
@@ -634,7 +703,12 @@ final class _Scene {
   }
 
   /// Nothing of an invoice or an address the answer slipped in: no QR code, no invoice's text, no sats of a bond or an escrow, no address, no button but the allowed ones.
-  void expectNothingOfInvoices(List<String> texts, {bool retry = false}) {
+  /// [shownSats]: the escrow's amount an honest coordinator gives a seller as `trade_satoshis`, which the details say (R1 of the security review of PR 358): not looked for, as text; the bond's and every invoice's text still are.
+  void expectNothingOfInvoices(
+    List<String> texts, {
+    bool retry = false,
+    Set<String> shownSats = const {},
+  }) {
     expect(find.byType(QrImageView), findsNothing);
     for (final text in [...texts, _address]) {
       expect(
@@ -643,13 +717,20 @@ final class _Scene {
         reason: text,
       );
     }
-    for (final sats in [
+    const escrow = [
       '110,187',
       '110 187',
       '110187',
+      '110\u202f187',
+      '110\u00a0187',
+    ];
+    for (final sats in [
+      if (shownSats.isEmpty) ...escrow,
       '3,333',
       '3 333',
       '3333',
+      '3\u202f333',
+      '3\u00a0333',
     ]) {
       expect(find.textContaining(sats), findsNothing, reason: sats);
     }
@@ -1274,6 +1355,172 @@ void main() {
     );
 
     testWidgets(
+      'to a screen reader the alert « View only » is one node, its title first, then its line (functional review of PR 358, C1)',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        final scene = await _Scene.open(
+          tester,
+          locale: locale,
+          robotFields: {'active_order_id': 4242},
+        );
+        final l10n = scene.l10n;
+        scene.answer(
+          4242,
+          _caseOrder(
+            scene.robot0,
+            scene.peer,
+            id: 4242,
+            status: 9,
+            maker: false,
+            buyOrder: false,
+          ),
+        );
+        final link = find.byKey(RobotCoordinatorPanel.activeOrderLink);
+        await tester.ensureVisible(link);
+        await tester.tap(link);
+        await scene.pumpFor(const Duration(seconds: 2));
+        expectTitleThenLine(
+          tester,
+          l10n.p2pFoundOrderViewOnly,
+          l10n.p2pFoundOrderViewOnlyLine,
+        );
+        await scene.close();
+        semantics.dispose();
+      },
+    );
+
+    testWidgets(
+      'the time left counts down each second from the clock, with no request; past its end, « The order has expired » alone; never in a live region (functional review of PR 358, C4 and R1)',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        final scene = await _Scene.open(
+          tester,
+          locale: locale,
+          robotFields: {'active_order_id': 4242},
+        );
+        final l10n = scene.l10n;
+        final formats = P2pFormats(l10n);
+        String line(int seconds) =>
+            '${l10n.p2pOrderExpiresIn} ${formats.countdown(Duration(seconds: seconds))}';
+        scene.answer(
+          4242,
+          _caseOrder(
+            scene.robot0,
+            scene.peer,
+            id: 4242,
+            status: 9,
+            maker: false,
+            buyOrder: false,
+          ),
+        );
+        final link = find.byKey(RobotCoordinatorPanel.activeOrderLink);
+        await tester.ensureVisible(link);
+        await tester.tap(link);
+        await scene.pumpFor(const Duration(seconds: 2));
+        final timeLeft = find.byKey(FoundOrderScreen.timeLeft);
+        expect(find.text(line(101)), findsOneWidget);
+        // Neither the time left nor anything above it in the tree is a live region: a screen reader is not told each second.
+        for (
+          SemanticsNode? node = tester.getSemantics(timeLeft);
+          node != null;
+          node = node.parent
+        ) {
+          expect(node, isSemantics(isLiveRegion: false));
+        }
+        // The clock moves 5 s: the time left says 0h 01m 36s within a second, read from nothing.
+        scene.advance(const Duration(seconds: 5));
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text(line(96)), findsOneWidget);
+        expect(find.text(line(101)), findsNothing);
+        // At its end: « The order has expired » alone, without « Expires in », never a negative time.
+        scene.advance(const Duration(seconds: 96));
+        await tester.pump(const Duration(seconds: 1));
+        expect(tester.widget<Text>(timeLeft).data, l10n.p2pOrderExpired);
+        scene.advance(const Duration(seconds: 30));
+        await tester.pump(const Duration(seconds: 1));
+        expect(tester.widget<Text>(timeLeft).data, l10n.p2pOrderExpired);
+        scene.expectReads(1);
+        await scene.close();
+        semantics.dispose();
+      },
+    );
+
+    testWidgets(
+      'the detail of « View only », opened, stays open after a scroll that takes the alert far off the screen and back; never opened by itself (functional review of PR 358, R2)',
+      (tester) async {
+        final scene = await _Scene.open(
+          tester,
+          locale: locale,
+          robotFields: {'active_order_id': 4242},
+          size: const Size(320, 568),
+          textScale: 3,
+        );
+        final l10n = scene.l10n;
+        scene.answer(
+          4242,
+          _caseOrder(
+            scene.robot0,
+            scene.peer,
+            id: 4242,
+            status: 9,
+            maker: false,
+            buyOrder: false,
+          ),
+        );
+        final link = find.byKey(RobotCoordinatorPanel.activeOrderLink);
+        await tester.ensureVisible(link);
+        await tester.tap(link);
+        await scene.pumpFor(const Duration(seconds: 2));
+        final toggle = find.byKey(FoundOrderScreen.viewOnlyToggle);
+        final list = find.byKey(FoundOrderScreen.list);
+        final scrollable = find
+            .descendant(of: list, matching: find.byType(Scrollable))
+            .first;
+        final button = find.descendant(
+          of: toggle,
+          matching: find.byType(TextButton),
+        );
+        // Down to the toggle (at text ×3 the alert is under the fold), far down past it, then back up to it.
+        Future<void> toToggle(double delta) async {
+          await tester.scrollUntilVisible(
+            button,
+            delta,
+            scrollable: scrollable,
+          );
+          await scene.pumpFor(const Duration(milliseconds: 300));
+        }
+
+        Future<void> farDown() async {
+          for (var i = 0; i < 20; i++) {
+            await tester.drag(list, const Offset(0, -400));
+            await scene.pumpFor(const Duration(milliseconds: 200));
+          }
+          // The alert out of the list's built part on the screen.
+          expect(toggle, findsNothing);
+        }
+
+        await toToggle(200);
+        expect(find.byKey(FoundOrderScreen.viewOnlyDetail), findsNothing);
+        await tester.tap(button);
+        await scene.pumpFor(const Duration(milliseconds: 300));
+        expect(find.byKey(FoundOrderScreen.viewOnlyDetail), findsOneWidget);
+        await farDown();
+        await toToggle(-200);
+        expect(find.text(l10n.p2pFoundOrderViewOnly), findsOneWidget);
+        expect(find.byKey(FoundOrderScreen.viewOnlyDetail), findsOneWidget);
+        // Folded again by the user, it stays folded after the same scroll.
+        await tester.tap(button);
+        await scene.pumpFor(const Duration(milliseconds: 300));
+        expect(find.byKey(FoundOrderScreen.viewOnlyDetail), findsNothing);
+        await farDown();
+        await toToggle(-200);
+        expect(find.text(l10n.p2pFoundOrderViewOnly), findsOneWidget);
+        expect(find.byKey(FoundOrderScreen.viewOnlyDetail), findsNothing);
+        await scene.close();
+      },
+    );
+
+    testWidgets(
       '« Active order #N » of a robot the note places at two coordinators stays text under each: no link, no read of an order',
       (tester) async {
         final scene = await _Scene.open(
@@ -1425,7 +1672,7 @@ void main() {
 
   for (final locale in const [Locale('en'), Locale('fr')]) {
     testWidgets(
-      '« Active order » at each status 0 to 18, maker and taker, of a buy and a sell order, with a bond invoice, an escrow invoice and an address slipped in, in ${locale.languageCode}: the reference\'s label, the time left, the alert for an order in progress; never an invoice, a QR code, an amount to pay or a button; nothing recorded but at an end; one read each, at temple',
+      '« Active order » at each status 0 to 18, maker and taker, of a buy and a sell order, with a bond invoice, an escrow invoice and an address slipped in, in ${locale.languageCode}: the reference\'s label, the time left, the alert for an order in progress; never an invoice, a QR code or a button; nothing recorded but at an end; one read each, at temple',
       (tester) async {
         final scene = await _Scene.open(
           tester,
@@ -1480,6 +1727,49 @@ void main() {
           scene.expectReads(++reads);
         }
 
+        // An honest coordinator at 6 and 7 gives a seller its `trade_satoshis`, the escrow's amount: the order's details say the sats it sends, as the reference's order details do; still nothing of the invoice, no QR code, no button, nothing recorded (security review of PR 358, R1).
+        for (final status in [6, 7]) {
+          for (final (maker, buyOrder) in [(true, false), (false, true)]) {
+            final reason =
+                'honest seller at $status, ${maker ? 'maker' : 'taker'}';
+            await open(
+              _caseOrder(
+                scene.robot0,
+                scene.peer,
+                id: 4242,
+                status: status,
+                maker: maker,
+                buyOrder: buyOrder,
+                invoices: true,
+                tradeSatoshis: 110187,
+              ),
+            );
+            expect(
+              find.text(labelOf(status) ?? ''),
+              findsOneWidget,
+              reason: reason,
+            );
+            expect(find.byKey(FoundOrderScreen.viewOnlyAlert), findsOneWidget);
+            final details = find.byType(TradeOrderDetails);
+            await tester.ensureVisible(details);
+            await scene.pumpFor(const Duration(milliseconds: 300));
+            expect(
+              find.descendant(
+                of: details,
+                matching: find.textContaining(P2pFormats(l10n).sats(110187)),
+              ),
+              findsOneWidget,
+              reason: reason,
+            );
+            scene.expectNothingOfInvoices(
+              _caseInvoices(),
+              shownSats: {P2pFormats(l10n).sats(110187)},
+            );
+            expect(await counts(), before, reason: reason);
+            await scene.back();
+          }
+        }
+
         // The orders in progress first, then the ends: nothing may be recorded before an end.
         const ends = {5, 14, 17, 18};
         for (final status in [
@@ -1527,13 +1817,18 @@ void main() {
                   findsNothing,
                   reason: reason,
                 );
-                // The time left under the state, while a step runs (not at 13, 15, 16).
+                // The time left under the state, while a step runs (not at 13, 15, 16), « Expires in » and the time one space apart.
                 final timed = !{13, 15, 16}.contains(status);
                 expect(
+                  find.byKey(FoundOrderScreen.timeLeft),
+                  timed ? findsOneWidget : findsNothing,
+                  reason: reason,
+                );
+                expect(
                   find.text(
-                    P2pFormats(l10n).countdown(const Duration(seconds: 101)),
+                    '${l10n.p2pOrderExpiresIn} ${P2pFormats(l10n).countdown(const Duration(seconds: 101))}',
                   ),
-                  timed ? findsWidgets : findsNothing,
+                  timed ? findsOneWidget : findsNothing,
                   reason: reason,
                 );
                 // State, time left, alert, then the details: top to bottom, as a screen reader reads them.
@@ -1562,6 +1857,14 @@ void main() {
                 scene.expectNoViewOnly();
               }
               scene.expectNothingOfInvoices(_caseInvoices(), retry: !valid);
+              // The summary the answer slips in at every status, shown at 13, 14 and 15 only.
+              if (![13, 14, 15].contains(status)) {
+                expect(
+                  find.byType(TradeSummaryCard),
+                  findsNothing,
+                  reason: reason,
+                );
+              }
               if (!ends.contains(status)) {
                 expect(await counts(), before, reason: reason);
               }
@@ -1699,4 +2002,11 @@ final class _UnreadableRecords implements TradeRecordRepository {
   @override
   Object? noSuchMethod(Invocation invocation) =>
       throw StateError('not used: ${invocation.memberName}');
+}
+
+/// The title [title] and the line [line] of a two-line alert are one node for a screen reader, the title read first (functional review of PR 358, C1).
+void expectTitleThenLine(WidgetTester tester, String title, String line) {
+  final node = tester.getSemantics(find.text(title));
+  expect(node.label, '$title\n$line');
+  expect(tester.getSemantics(find.text(line)), same(node));
 }

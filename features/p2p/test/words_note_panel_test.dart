@@ -24,6 +24,7 @@ import 'package:p2p/src/presentation/robot_coordinator_cubit.dart';
 import 'package:p2p/src/ui/garage/robot_coordinator_panel.dart';
 import 'package:p2p/src/ui/widgets/amount_row.dart';
 import 'package:p2p/src/ui/widgets/coordinator_avatar.dart';
+import 'package:p2p/src/ui/widgets/two_line_alert.dart';
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart';
 
@@ -556,6 +557,7 @@ void main() {
         ),
       ]) {
         testWidgets(name, (tester) async {
+          final semantics = tester.ensureSemantics();
           await book(tester, links());
           await real(tester, () async {
             await phone.bindings.linksRead(network);
@@ -577,6 +579,21 @@ void main() {
             expect(find.text(l10n(tester).p2pRobotSelectHost), findsNothing);
           } else {
             expect(find.text(l10n(tester).p2pRobotReadingBackup), findsNothing);
+          }
+          // To a screen reader the alert's title and line are one node, the title first (functional review of PR 358, C1).
+          final alert = find.byType(TwoLineAlert);
+          if (alert.evaluate().isNotEmpty) {
+            final shown = tester.widget<TwoLineAlert>(alert);
+            final node = tester.getSemantics(
+              find.descendant(of: alert, matching: find.text(shown.label)),
+            );
+            expect(node.label, '${shown.label}\n${shown.line}');
+            expect(
+              tester.getSemantics(
+                find.descendant(of: alert, matching: find.text(shown.line)),
+              ),
+              same(node),
+            );
           }
           if (detail) {
             final toggle = find.byKey(RobotCoordinatorPanel.noteAlertToggle);
@@ -606,6 +623,7 @@ void main() {
           expect(tester.takeException(), isNull);
           reading.complete();
           await tester.pumpWidget(const SizedBox.shrink());
+          semantics.dispose();
         });
       }
     },

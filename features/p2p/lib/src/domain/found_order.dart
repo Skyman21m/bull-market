@@ -98,7 +98,7 @@ final class FoundOrderAtEnd extends FoundOrderView {
   };
 }
 
-/// An order still in progress for its coordinator (0 to 3, 6 to 11, 13, 15, 16): shown read-only with its status in the reference's words, its time left, the alert « View only », the summary when given and its details; never recorded, never an invoice, a QR code, an amount to pay or an action, though the answer at 0, 1, 3, 6 and 7 may carry a bond or an escrow invoice.
+/// An order still in progress for its coordinator (0 to 3, 6 to 11, 13, 15, 16): shown read-only with its status in the reference's words, its time left, the alert « View only », the summary when given and its details; never recorded, never an invoice, a QR code or an action (its details say what the order trades, the sats a seller sends at 6 and 7 included, as the coordinator's `trade_satoshis` gives them), though the answer at 0, 1, 3, 6 and 7 may carry a bond or an escrow invoice.
 final class FoundOrderInProgress extends FoundOrderView {
   final CoordinatorOrder order;
 

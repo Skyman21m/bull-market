@@ -510,7 +510,7 @@ extension MakeOrderRequestL10n on MakeOrderRequest {
   }
 }
 
-/// The label of a status of an order in progress, as the reference shows the coordinator's `status_message`, word for word with its translations (#354): for the read-only sheet of a found order; `null` for a status the sheet says otherwise (an end, a cancellation).
+/// The label of a status of an order in progress (#354): the label the coordinator gives in `status_message` (`api/models/order.py:35-54`), word for word, with the translations the reference's locales carry for it (the reference's client does not show it itself; « Paused » has no translation there, its French is the project's own); for the read-only sheet of a found order, shown there as decided on 2026-12-02 on the mock-ups; `null` for a status the sheet says otherwise (an end, a cancellation).
 extension OrderStatusLabelL10n on CoordinatorOrderStatus {
   String? toLabel(BuildContext context) {
     final l10n = P2pLocalizations.of(context);

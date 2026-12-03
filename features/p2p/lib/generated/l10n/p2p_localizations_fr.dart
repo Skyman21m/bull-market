@@ -862,7 +862,7 @@ class P2pLocalizationsFr extends P2pLocalizations {
   String get p2pOrderStatusPublic => 'Public';
 
   @override
-  String get p2pOrderStatusPaused => 'Paused';
+  String get p2pOrderStatusPaused => 'En pause';
 
   @override
   String get p2pOrderStatusWaitingForTakerBond =>

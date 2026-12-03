@@ -227,7 +227,7 @@
   "p2pRobotLastOrder": "Dernier ordre #{orderId}",
   "p2pOrderStatusWaitingForMakerBond": "Attente de la caution du créateur",
   "p2pOrderStatusPublic": "Public",
-  "p2pOrderStatusPaused": "Paused",
+  "p2pOrderStatusPaused": "En pause",
   "p2pOrderStatusWaitingForTakerBond": "Attente de la caution du preneur",
   "p2pOrderStatusWaitingForCollateralAndInvoice": "En attente de la garantie de transaction et de la facture de l'acheteur",
   "p2pOrderStatusWaitingForCollateral": "En attente uniquement de la garantie de transaction du vendeur",

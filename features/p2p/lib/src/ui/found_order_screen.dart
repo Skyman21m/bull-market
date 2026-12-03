@@ -24,7 +24,7 @@ import 'widgets/two_line_alert.dart';
 ///
 /// An order in progress (the second pull request of #354, variant C decided on 2026-12-02): the reference's label of its status, word for word, its time left under it (counted down each second from the read, no request), the red alert « View only » with its explanation folded behind « Show details », then the summary when given and the details, which never read an invoice (`TradeOrderDetails.readsInvoices`).
 ///
-/// It offers no action: no payment, no invoice, no QR code, no amount to pay, no cancel, no confirmation, no message, no way to the trade screen; nothing in it is a button but « Retry » after a read that did not show the order, the back arrow, the alert's « Show details », and the copy of the trade summary, as on the trade screen. The order's host is not a link here: its dialog would read the coordinator again.
+/// It offers no action: no payment, no invoice, no QR code, no cancel, no confirmation, no message, no way to the trade screen; nothing in it is a button but « Retry » after a read that did not show the order, the back arrow, the alert's « Show details », and the copy of the trade summary, as on the trade screen. The order's host is not a link here: its dialog would read the coordinator again.
 /// A cancelled order shows the coordinator's message alone, since the coordinator describes it no more.
 class FoundOrderScreen extends StatelessWidget {
   /// The list of the sheet, for the tests.
@@ -34,6 +34,9 @@ class FoundOrderScreen extends StatelessWidget {
   static const viewOnlyAlert = ValueKey('found-order-view-only');
   static const viewOnlyToggle = ValueKey('found-order-view-only-toggle');
   static const viewOnlyDetail = ValueKey('found-order-view-only-detail');
+
+  /// The time left under the state of an order in progress (#354).
+  static const timeLeft = ValueKey('found-order-time-left');
 
   /// The coordinator of the robot's binding, as the Garage showed it: named while the order is read, and on its host row when nothing else is shown. The read itself goes to the coordinator of the binding, never to this one.
   final Coordinator coordinator;
@@ -153,6 +156,8 @@ class FoundOrderScreen extends StatelessWidget {
           alertKey: viewOnlyAlert,
           toggleKey: viewOnlyToggle,
           detailKey: viewOnlyDetail,
+          // An opened detail stays open through a scroll of the lazy list (functional review of PR 358, R2).
+          keptOpen: true,
         ),
         const Gap(BullSpacing.md),
         ..._orderOf(view.order),
@@ -182,9 +187,14 @@ class FoundOrderScreen extends StatelessWidget {
     };
   }
 
-  /// The summary when the coordinator gives one, then the order's details.
+  /// The summary when the coordinator gives one at 13, 14 or 15, where the reference shows it (`TradeBox/Prompts/Successful.tsx`), never at another status whatever the answer carries (security review of PR 358, C1); then the order's details.
   List<Widget> _orderOf(CoordinatorOrder order) => [
-    if (order.summary case final summary?) ...[
+    if (order.summary case final summary?
+        when const {
+          CoordinatorOrderStatus.sendingSats,
+          CoordinatorOrderStatus.successful,
+          CoordinatorOrderStatus.routingFailed,
+        }.contains(order.status)) ...[
       TradeSummaryCard(
         summary: summary,
         order: order,
@@ -271,7 +281,7 @@ class _Head extends StatelessWidget {
   }
 }
 
-/// « Expires in 0 h 01 min 41 s », in bold under the state of an order in progress (variant C of the mock-ups, #354): the existing words of the order details, the label and the time apart; « The order has expired » once the time is past.
+/// « Expires in 0h 01m 41s », in bold under the state of an order in progress (variant C of the mock-ups, #354): the existing words of the order details, the label and the time one space apart; « The order has expired » alone once the time is up (functional review of PR 358, R1), never a negative time. In no live region: a screen reader is not told each second.
 class _TimeLeft extends StatelessWidget {
   final Duration left;
 
@@ -281,23 +291,15 @@ class _TimeLeft extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.bull;
     final l10n = P2pLocalizations.of(context);
-    final style = Theme.of(context).textTheme.bodyLarge?.copyWith(
-      color: colors.text,
-      fontWeight: FontWeight.bold,
-    );
-    return MergeSemantics(
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        spacing: BullSpacing.xs,
-        children: [
-          Text(l10n.p2pOrderExpiresIn, style: style),
-          Text(
-            left.isNegative
-                ? l10n.p2pOrderExpired
-                : P2pFormats.of(context).countdown(left),
-            style: style,
-          ),
-        ],
+    return Text(
+      left > Duration.zero
+          ? '${l10n.p2pOrderExpiresIn} ${P2pFormats.of(context).countdown(left)}'
+          : l10n.p2pOrderExpired,
+      key: FoundOrderScreen.timeLeft,
+      textAlign: TextAlign.center,
+      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+        color: colors.text,
+        fontWeight: FontWeight.bold,
       ),
     );
   }

@@ -2663,6 +2663,8 @@ void main() {
           /// The sheet of the robot shown, opened from its link, captured as [name], then scrolled to its end when it goes past the screen, then left.
           Future<void> sheet(String name, String head) async {
             final link = find.byKey(const ValueKey('robot-last-order-link'));
+            // The link comes with the robot's read, whose proofs run away from the UI isolate, in real time: waited for, as for the first robot (a slow runner missed it, PR 358).
+            await shownAfterReads(link, 'the link of $name');
             await tester.ensureVisible(link);
             await settle();
             await tester.tap(link);
@@ -2933,6 +2935,8 @@ void main() {
                 active ? 'robot-active-order-link' : 'robot-last-order-link',
               ),
             );
+            // The link comes with the robot's read, whose proofs run away from the UI isolate, in real time: waited for, as for the first robot (a slow runner missed it, PR 358).
+            await shownAfterReads(link, 'the link of $name');
             await tester.ensureVisible(link);
             await settle();
             await tester.tap(link);

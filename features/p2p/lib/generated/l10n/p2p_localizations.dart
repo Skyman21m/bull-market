@@ -1505,79 +1505,79 @@ abstract class P2pLocalizations {
   /// **'Last order #{orderId}'**
   String p2pRobotLastOrder(String orderId);
 
-  /// RoboSats, word for word: the label of status 0 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:827`, `fr.json:827`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  /// RoboSats, word for word: the coordinator's label of status 0, which it gives in `status_message` (`api/models/order.py:35-54`, `api/views.py:318`), with the translation the reference's locales carry for it (`frontend/static/locales/en.json:827`, `fr.json:827`, commit babf62e); the reference's client does not show it itself. On the read-only sheet of a found order in progress, under its title (#354, shown there as decided on 2026-12-02 on the mock-ups).
   ///
   /// In en, this message translates to:
   /// **'Waiting for maker bond'**
   String get p2pOrderStatusWaitingForMakerBond;
 
-  /// RoboSats, word for word: the label of status 1 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:828`, `fr.json:828`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  /// RoboSats, word for word: the coordinator's label of status 1, which it gives in `status_message` (`api/models/order.py:35-54`, `api/views.py:318`), with the translation the reference's locales carry for it (`frontend/static/locales/en.json:828`, `fr.json:828`, commit babf62e); the reference's client does not show it itself. On the read-only sheet of a found order in progress, under its title (#354, shown there as decided on 2026-12-02 on the mock-ups).
   ///
   /// In en, this message translates to:
   /// **'Public'**
   String get p2pOrderStatusPublic;
 
-  /// RoboSats, word for word: the coordinator's label of status 2 (`api/models/order.py:38`, « Paused »), which the reference's locales do not list, so its every language shows it in English; on the read-only sheet of a found order in progress (#354, decided on 2026-12-02).
+  /// RoboSats, word for word in English: the coordinator's label of status 2, which it gives in `status_message` (`api/models/order.py:38`, « Paused », `api/views.py:318`); the reference's client does not show it, and its locales have no translation of it: the French « En pause » is the project's own translation, the reference's locales have none (to be confirmed). On the read-only sheet of a found order in progress, under its title (#354, shown there as decided on 2026-12-02 on the mock-ups).
   ///
   /// In en, this message translates to:
   /// **'Paused'**
   String get p2pOrderStatusPaused;
 
-  /// RoboSats, word for word: the label of status 3 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:829`, `fr.json:829`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  /// RoboSats, word for word: the coordinator's label of status 3, which it gives in `status_message` (`api/models/order.py:35-54`, `api/views.py:318`), with the translation the reference's locales carry for it (`frontend/static/locales/en.json:829`, `fr.json:829`, commit babf62e); the reference's client does not show it itself. On the read-only sheet of a found order in progress, under its title (#354, shown there as decided on 2026-12-02 on the mock-ups).
   ///
   /// In en, this message translates to:
   /// **'Waiting for taker bond'**
   String get p2pOrderStatusWaitingForTakerBond;
 
-  /// RoboSats, word for word: the label of status 6 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:832`, `fr.json:832`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  /// RoboSats, word for word: the coordinator's label of status 6, which it gives in `status_message` (`api/models/order.py:35-54`, `api/views.py:318`), with the translation the reference's locales carry for it (`frontend/static/locales/en.json:832`, `fr.json:832`, commit babf62e); the reference's client does not show it itself. On the read-only sheet of a found order in progress, under its title (#354, shown there as decided on 2026-12-02 on the mock-ups).
   ///
   /// In en, this message translates to:
   /// **'Waiting for trade collateral and buyer invoice'**
   String get p2pOrderStatusWaitingForCollateralAndInvoice;
 
-  /// RoboSats, word for word: the label of status 7 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:833`, `fr.json:833`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  /// RoboSats, word for word: the coordinator's label of status 7, which it gives in `status_message` (`api/models/order.py:35-54`, `api/views.py:318`), with the translation the reference's locales carry for it (`frontend/static/locales/en.json:833`, `fr.json:833`, commit babf62e); the reference's client does not show it itself. On the read-only sheet of a found order in progress, under its title (#354, shown there as decided on 2026-12-02 on the mock-ups).
   ///
   /// In en, this message translates to:
   /// **'Waiting only for seller trade collateral'**
   String get p2pOrderStatusWaitingForCollateral;
 
-  /// RoboSats, word for word: the label of status 8 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:834`, `fr.json:834`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  /// RoboSats, word for word: the coordinator's label of status 8, which it gives in `status_message` (`api/models/order.py:35-54`, `api/views.py:318`), with the translation the reference's locales carry for it (`frontend/static/locales/en.json:834`, `fr.json:834`, commit babf62e); the reference's client does not show it itself. On the read-only sheet of a found order in progress, under its title (#354, shown there as decided on 2026-12-02 on the mock-ups).
   ///
   /// In en, this message translates to:
   /// **'Waiting only for buyer invoice'**
   String get p2pOrderStatusWaitingForInvoice;
 
-  /// RoboSats, word for word: the label of status 9 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:835`, `fr.json:835`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  /// RoboSats, word for word: the coordinator's label of status 9, which it gives in `status_message` (`api/models/order.py:35-54`, `api/views.py:318`), with the translation the reference's locales carry for it (`frontend/static/locales/en.json:835`, `fr.json:835`, commit babf62e); the reference's client does not show it itself. On the read-only sheet of a found order in progress, under its title (#354, shown there as decided on 2026-12-02 on the mock-ups).
   ///
   /// In en, this message translates to:
   /// **'Sending fiat - In chatroom'**
   String get p2pOrderStatusSendingFiat;
 
-  /// RoboSats, word for word: the label of status 10 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:836`, `fr.json:836`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  /// RoboSats, word for word: the coordinator's label of status 10, which it gives in `status_message` (`api/models/order.py:35-54`, `api/views.py:318`), with the translation the reference's locales carry for it (`frontend/static/locales/en.json:836`, `fr.json:836`, commit babf62e); the reference's client does not show it itself. On the read-only sheet of a found order in progress, under its title (#354, shown there as decided on 2026-12-02 on the mock-ups).
   ///
   /// In en, this message translates to:
   /// **'Fiat sent - In chatroom'**
   String get p2pOrderStatusFiatSent;
 
-  /// RoboSats, word for word: the label of status 11 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:837`, `fr.json:837`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  /// RoboSats, word for word: the coordinator's label of status 11, which it gives in `status_message` (`api/models/order.py:35-54`, `api/views.py:318`), with the translation the reference's locales carry for it (`frontend/static/locales/en.json:837`, `fr.json:837`, commit babf62e); the reference's client does not show it itself. On the read-only sheet of a found order in progress, under its title (#354, shown there as decided on 2026-12-02 on the mock-ups).
   ///
   /// In en, this message translates to:
   /// **'In dispute'**
   String get p2pOrderStatusInDispute;
 
-  /// RoboSats, word for word: the label of status 13 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:839`, `fr.json:839`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  /// RoboSats, word for word: the coordinator's label of status 13, which it gives in `status_message` (`api/models/order.py:35-54`, `api/views.py:318`), with the translation the reference's locales carry for it (`frontend/static/locales/en.json:839`, `fr.json:839`, commit babf62e); the reference's client does not show it itself. On the read-only sheet of a found order in progress, under its title (#354, shown there as decided on 2026-12-02 on the mock-ups).
   ///
   /// In en, this message translates to:
   /// **'Sending satoshis to buyer'**
   String get p2pOrderStatusSendingSats;
 
-  /// RoboSats, word for word: the label of status 15 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:841`, `fr.json:841`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  /// RoboSats, word for word: the coordinator's label of status 15, which it gives in `status_message` (`api/models/order.py:35-54`, `api/views.py:318`), with the translation the reference's locales carry for it (`frontend/static/locales/en.json:841`, `fr.json:841`, commit babf62e); the reference's client does not show it itself. On the read-only sheet of a found order in progress, under its title (#354, shown there as decided on 2026-12-02 on the mock-ups).
   ///
   /// In en, this message translates to:
   /// **'Failed lightning network routing'**
   String get p2pOrderStatusRoutingFailed;
 
-  /// RoboSats, word for word: the label of status 16 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:842`, `fr.json:842`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  /// RoboSats, word for word: the coordinator's label of status 16, which it gives in `status_message` (`api/models/order.py:35-54`, `api/views.py:318`), with the translation the reference's locales carry for it (`frontend/static/locales/en.json:842`, `fr.json:842`, commit babf62e); the reference's client does not show it itself. On the read-only sheet of a found order in progress, under its title (#354, shown there as decided on 2026-12-02 on the mock-ups).
   ///
   /// In en, this message translates to:
   /// **'Wait for dispute resolution'**
