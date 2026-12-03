@@ -51,6 +51,7 @@ import 'domain/repositories/words_note_repository.dart';
 import 'domain/robot_binding.dart' show RobotSlot;
 import 'domain/network_garage_key.dart';
 import 'domain/robot_key_compute_port.dart';
+import 'domain/opening_robot_lookup.dart';
 import 'domain/robot_lookup_memory.dart';
 import 'domain/robot_request_limiter.dart';
 import 'domain/trade/bolt11.dart';
@@ -388,6 +389,22 @@ final class P2pLocator {
           locator(),
           standing: locator<TradeRecordRepository>().newTradeStandingOf,
           clock: clock,
+        ),
+      );
+      // The robot the Garage would open on, looked up at the first showing of the P2P tab of a network in the run (#360, its second pull request): one for the feature, which keeps only the networks it ran for.
+      locator.registerLazySingleton<OpeningRobotLookup>(
+        () => OpeningRobotLookup(
+          keyForNewTrade: locator<GarageKeyRepository>().forNewTrade,
+          records: locator<FollowTradesUsecase>().execute,
+          navigation: locator<GarageNavigation>(),
+          lookUp: locator<LookUpRobotUsecase>,
+          noteWait: newTradeNoteWait,
+          noteReading: locator.isRegistered<WordsNoteSync>()
+              ? locator<WordsNoteSync>().readingUnderway
+              : null,
+          torReports: locator.isRegistered<WatchP2pTorStateUsecase>()
+              ? locator<WatchP2pTorStateUsecase>().execute
+              : null,
         ),
       );
     }

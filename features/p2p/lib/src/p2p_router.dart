@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart';
 
+import 'domain/opening_robot_lookup.dart';
 import 'domain/p2p_clock.dart';
 import 'domain/book_filter.dart';
 import 'domain/found_order.dart' show FoundOrderTakenOver;
@@ -903,6 +904,10 @@ class _P2pPageState extends State<_P2pPage> {
     // And the note of the words of this network (#81): read once per run, then written when it has something a restore would lose and changed since its last write, or that write is seven days old; nothing waits for it, nothing is shown.
     if (locator.isRegistered<WordsNoteSync>()) {
       locator<WordsNoteSync>().opened(current);
+    }
+    // And the robot the Garage would open on, looked up at every coordinator two seconds later, once per network and run, where the relays were lent (#360): as the official client presents its robot at start-up; the Garage's panel then shows what it found.
+    if (locator.isRegistered<OpeningRobotLookup>()) {
+      locator<OpeningRobotLookup>().opened(current);
     }
     // Registered only when the shell gave the feature the vault's handle: otherwise the Garage is disabled and nothing reads the vault.
     final hasGarage = locator.isRegistered<GarageCubit>();

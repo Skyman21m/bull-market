@@ -104,6 +104,8 @@ final class _Scene {
     List<(int, String, Map<String, Object?>, int)> known = const [],
     void Function(FakeRobotCoordinators robots)? before,
     bool pairOfRobot0 = false,
+    bool garage = true,
+    bool showTab = true,
   }) async {
     tester.view
       ..physicalSize = const Size(390 * 3, 2600 * 3)
@@ -191,7 +193,12 @@ final class _Scene {
       initialLocation: P2pFeature.path,
       routes: [const P2pFeature().route(locator, network: (_) => _net)],
     );
-    await tester.pumpWidget(routerHarness(router, locale: locale));
+    // The composition set up, the tab never shown: nothing of it runs.
+    if (!showTab) {
+      await tester.pumpWidget(const SizedBox.shrink());
+    } else {
+      await tester.pumpWidget(routerHarness(router, locale: locale));
+    }
     final scene = _Scene._(
       tester,
       locator,
@@ -200,6 +207,7 @@ final class _Scene {
       key0,
       lookupP2pLocalizations(locale),
     );
+    if (!showTab || !garage) return scene;
     await scene.pumpFor(const Duration(seconds: 1));
     await tester.tap(find.text(scene.l10n.p2pNavGarage));
     return scene;
@@ -355,8 +363,6 @@ void main() {
           );
           final l10n = scene.l10n;
           await scene.lookupShown();
-          expect(scene.received(), isEmpty);
-          expect(scene.inPanel(l10n.p2pRobotLookingForOrders), findsNothing);
           expect(scene.inPanel(l10n.p2pRobotSelectHost), findsNothing);
           await scene.pumpFor(const Duration(seconds: 4));
           expect(scene.shown(), 0);
@@ -489,16 +495,102 @@ void main() {
         },
       );
 
-      testWidgets('a robot left before two seconds is asked of nobody', (
-        tester,
-      ) async {
-        final scene = await _Scene.open(tester, locale: locale);
-        await scene.lookupShown();
-        await scene.arrow(next: true);
-        await scene.pumpFor(const Duration(seconds: 4));
-        expect(scene.received(robot: 0), isEmpty);
-        await scene.close();
-      });
+      testWidgets(
+        'a robot left before two seconds is asked of nobody (robot 1; robot 0, the robot the Garage opens on, is the tab\'s)',
+        (tester) async {
+          final scene = await _Scene.open(tester, locale: locale);
+          await scene.lookupShown();
+          await scene.arrow(next: true);
+          await scene.pumpFor(const Duration(milliseconds: 800));
+          expect(scene.shown(), 1);
+          await scene.arrow(next: true);
+          await scene.pumpFor(const Duration(seconds: 4));
+          expect(scene.shown(), 2);
+          expect(scene.received(robot: 1), isEmpty);
+          expect(scene.received(robot: 0), scene.everyone());
+          await scene.close();
+        },
+      );
+
+      testWidgets(
+        'the tab shown, the Garage never opened: two seconds later robot 0, which the Garage opens on, is looked up at the six coordinators, short header only; the Garage opened afterwards shows what was found, with no request (#360, its second pull request)',
+        (tester) async {
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            garage: false,
+          );
+          final l10n = scene.l10n;
+          await scene.pumpFor(const Duration(milliseconds: 1500));
+          expect(scene.received(), isEmpty, reason: 'before two seconds');
+          await scene.pumpFor(const Duration(seconds: 3));
+          expect(scene.received(robot: 0), scene.everyone());
+          expect(scene.received(), scene.everyone());
+          await tester.tap(find.text(l10n.p2pNavGarage));
+          await scene.pumpFor(const Duration(seconds: 8));
+          expect(scene.shown(), 0);
+          expect(scene.inPanel(l10n.p2pRobotNoCoordinator), findsOneWidget);
+          expect(scene.inPanel(l10n.p2pRobotSelectHost), findsOneWidget);
+          expect(scene.received(), scene.everyone());
+          expect(scene.robots.firstContacts, isEmpty);
+          await scene.close();
+        },
+      );
+
+      testWidgets(
+        'the tab shown again in the run: one lookup only, the coordinator that failed is not asked again (#360, its second pull request)',
+        (tester) async {
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            garage: false,
+            before: (robots) =>
+                robots.scriptByHost[FakeRobotCoordinators.hostOf(
+                  'freeport',
+                  _net,
+                )] = [
+                  RobotReply.notJson,
+                ],
+          );
+          await scene.pumpFor(const Duration(seconds: 5));
+          expect(scene.received(), scene.everyone());
+          for (var i = 0; i < 2; i++) {
+            await tester.pumpWidget(const SizedBox.shrink());
+            await scene.pumpFor(const Duration(seconds: 1));
+            await tester.pumpWidget(
+              routerHarness(
+                GoRouter(
+                  initialLocation: P2pFeature.path,
+                  routes: [
+                    const P2pFeature().route(
+                      scene.locator,
+                      network: (_) => _net,
+                    ),
+                  ],
+                ),
+                locale: locale,
+              ),
+            );
+            await scene.pumpFor(const Duration(seconds: 5));
+          }
+          expect(scene.received(), scene.everyone());
+          await scene.close();
+        },
+      );
+
+      testWidgets(
+        'the composition set up, the tab never shown: nothing sent (#360, its second pull request)',
+        (tester) async {
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            showTab: false,
+          );
+          await scene.pumpFor(const Duration(seconds: 10));
+          expect(scene.received(), isEmpty);
+          await scene.close();
+        },
+      );
     });
   }
 }
