@@ -37,6 +37,9 @@ const _net = RobosatsNetwork.mainnet;
 
 const _privacyChannel = MethodChannel('com.flutterplaza.no_screenshot_methods');
 
+/// What the framework reported while a scene with a large text opened, for the test of a small phone.
+final List<String> _shown = [];
+
 /// temple's requests to the scripted coordinator; the other coordinators' books empty.
 final class _Coordinators implements CoordinatorTransport {
   /// Set once the test's robots are derived, before anything is sent to temple.
@@ -147,6 +150,7 @@ final class _Scene {
     required int status,
     bool seller = false,
     bool placedElsewhere = false,
+    Map<String, Object?>? robotFields,
     Size size = const Size(390, 2600),
     double textScale = 1,
   }) async {
@@ -241,6 +245,7 @@ final class _Scene {
         encryptedPrivateKeyArmored: pair.encryptedPrivateKeyArmored,
         status: status,
       );
+      if (robotFields != null) temple.robotAnswerHas(robot, robotFields);
     });
     if (placedElsewhere) {
       // Bound to temple before the note is read, which names lake too: the binding stays, and a link places the robot elsewhere (#349).
@@ -274,10 +279,15 @@ final class _Scene {
       initialLocation: P2pFeature.path,
       routes: [const P2pFeature().route(locator, network: (_) => _net)],
     );
+    final previous = FlutterError.onError;
+    if (textScale > 1) {
+      FlutterError.onError = (details) => _shown.add(details.toString());
+    }
     await tester.pumpWidget(routerHarness(router, locale: locale));
     await scene.pumpFor(const Duration(seconds: 1));
     await tester.tap(find.text(scene.l10n.p2pNavGarage));
     await scene.pumpFor(const Duration(seconds: 8));
+    FlutterError.onError = previous;
     return scene;
   }
 
@@ -715,6 +725,122 @@ void main() {
       );
       scene.expectNoWalletPayment();
       await scene.close();
+    },
+  );
+
+  testWidgets(
+    '« Last order #4242 » that the read shows still in progress (13) is taken over as « Active order » is',
+    (tester) async {
+      final scene = await _Scene.open(
+        tester,
+        locale: const Locale('en'),
+        status: 13,
+        robotFields: {'last_order_id': 4242},
+      );
+      final link = find.byKey(RobotCoordinatorPanel.lastOrderLink);
+      expect(scene.activeLink, findsNothing);
+      expect(link, findsOneWidget);
+      await tester.ensureVisible(link);
+      await tester.tap(link);
+      for (var i = 0; i < 30; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(find.byType(TradeScreen), findsOneWidget);
+      expect(await scene.trades(), [
+        (0, 4242, 'buyer', 'recovered', true, null),
+      ]);
+      scene.expectNoWalletPayment();
+      await scene.close();
+    },
+  );
+
+  testWidgets(
+    'the coordinator answers another order than the one the panel named: the sheet says it could not read it, nothing recorded',
+    (tester) async {
+      final scene = await _Scene.open(
+        tester,
+        locale: const Locale('en'),
+        status: 9,
+        robotFields: {'active_order_id': 4243},
+      );
+      final l10n = scene.l10n;
+      await scene.tapActive();
+      expect(find.byType(FoundOrderScreen), findsOneWidget);
+      expect(find.byType(TradeScreen), findsNothing);
+      expect(
+        find.text(l10n.p2pRobotBadAnswer('Temple of Sats')),
+        findsOneWidget,
+      );
+      expect(await scene.trades(), isEmpty);
+      expect(await scene.rows('SELECT * FROM found_terms'), isEmpty);
+      await scene.close();
+    },
+  );
+
+  testWidgets(
+    'a robot that already has a record (a found order recorded at its end, which the coordinator now shows at 15) is never taken over: a robot serves once, the sheet stays read-only',
+    (tester) async {
+      final scene = await _Scene.open(
+        tester,
+        locale: const Locale('en'),
+        status: 15,
+      );
+      final slot = _Scene.robotOf(scene.key0, 0).slot;
+      await _wait(
+        tester,
+        () => scene.locator<P2pDatabase>().customStatement(
+          'INSERT INTO trades (network, key_fingerprint, robot_index, '
+          'coordinator_alias, coordinator_onion, order_id, role, origin, '
+          'taken_at, confirmed_at, closed_at, found_end) SELECT network, '
+          'key_fingerprint, robot_index, coordinator_alias, coordinator_onion, '
+          "4242, 'buyer', 'recovered', 5, 5, 5, 'succeeded' FROM robot_bindings "
+          "WHERE key_fingerprint = '${slot.keyFingerprint.hex}' AND robot_index = 0",
+        ),
+      );
+      final before = await scene.trades();
+      expect(before, [(0, 4242, 'buyer', 'recovered', false, 'succeeded')]);
+      await scene.tapActive();
+      expect(find.byType(FoundOrderScreen), findsOneWidget);
+      expect(find.byType(TradeScreen), findsNothing);
+      expect(await scene.trades(), before);
+      expect(await scene.rows('SELECT * FROM found_terms'), isEmpty);
+      expect(await scene.rows('SELECT * FROM trade_trails'), isEmpty);
+      await scene.close();
+    },
+  );
+
+  testWidgets(
+    '320 × 568 at text ×3, in fr: the trade screen of a trade taken over at 3, 9 and a seller\'s 6 overflows nowhere',
+    (tester) async {
+      for (final (status, seller) in [(3, false), (9, false), (6, true)]) {
+        _shown.clear();
+        final scene = await _Scene.open(
+          tester,
+          locale: const Locale('fr'),
+          status: status,
+          seller: seller,
+          size: const Size(320, 568),
+          textScale: 3,
+        );
+        expect(_shown, isEmpty, reason: _shown.join('\n'));
+        final shown = <String>[];
+        final previous = FlutterError.onError;
+        FlutterError.onError = (details) => shown.add(details.toString());
+        await scene.tapActive();
+        expect(find.byType(TradeScreen), findsOneWidget);
+        for (var i = 0; i < 10; i++) {
+          await tester.drag(find.byType(TradeScreen), const Offset(0, -300));
+          await scene.pumpFor(const Duration(milliseconds: 300));
+        }
+        FlutterError.onError = previous;
+        expect(shown, isEmpty, reason: shown.join('\n'));
+        final error = tester.takeException();
+        expect(error, isNull, reason: '$error');
+        await scene.close();
+      }
     },
   );
 }
