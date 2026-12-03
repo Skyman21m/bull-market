@@ -396,7 +396,7 @@ void main() {
             ],
           );
           final l10n = scene.l10n;
-          expect(find.text(l10n.p2pRobotReadingBackup), findsOneWidget);
+          expect(_inPanel(l10n.p2pRobotReadingBackup), findsOneWidget);
           expect(
             find.descendant(
               of: find.byType(RobotCoordinatorPanel),
@@ -413,7 +413,7 @@ void main() {
               find.text(l10n.p2pRobotActiveOrder('4242')).evaluate().isEmpty) {
             await tester.pump(const Duration(milliseconds: 50));
             frames++;
-            final reading = find.text(l10n.p2pRobotReadingBackup).evaluate();
+            final reading = _inPanel(l10n.p2pRobotReadingBackup).evaluate();
             final coordinator = scene.inPanel('Temple of Sats').evaluate();
             expect(
               reading.isNotEmpty || coordinator.isNotEmpty,
@@ -430,7 +430,7 @@ void main() {
             }
           }
           expect(frames, lessThan(400));
-          expect(find.text(l10n.p2pRobotReadingBackup), findsNothing);
+          expect(_inPanel(l10n.p2pRobotReadingBackup), findsNothing);
           expect(find.text('Temple of Sats'), findsWidgets);
           expect(scene.robots.firstContacts, isEmpty);
           await scene.close();
@@ -448,10 +448,10 @@ void main() {
             relaysAfter: const Duration(seconds: 15),
           );
           final l10n = scene.l10n;
-          expect(find.text(l10n.p2pRobotReadingBackup), findsOneWidget);
+          expect(_inPanel(l10n.p2pRobotReadingBackup), findsOneWidget);
           expect(find.text(l10n.p2pRobotSelectHost), findsNothing);
           await scene.pumpFor(const Duration(seconds: 12));
-          expect(find.text(l10n.p2pRobotReadingBackup), findsNothing);
+          expect(_inPanel(l10n.p2pRobotReadingBackup), findsNothing);
           expect(find.text(l10n.p2pRobotNoCoordinator), findsOneWidget);
           expect(find.text(l10n.p2pRobotSelectHost), findsOneWidget);
           expect(await scene.bindings(), [(3, 'temple')]);
@@ -471,11 +471,11 @@ void main() {
             relaysAfter: const Duration(seconds: 70),
           );
           final l10n = scene.l10n;
-          expect(find.text(l10n.p2pRobotReadingBackup), findsOneWidget);
+          expect(_inPanel(l10n.p2pRobotReadingBackup), findsOneWidget);
           // The panel waits 40 s at most from the first time it said so, between 1 s and 9 s after the tab showed; the Garage is shown 9 s in.
           var waited = 0;
           while (waited < 60 &&
-              find.text(l10n.p2pRobotReadingBackup).evaluate().isNotEmpty) {
+              _inPanel(l10n.p2pRobotReadingBackup).evaluate().isNotEmpty) {
             await scene.pumpFor(const Duration(seconds: 1));
             waited++;
           }
@@ -490,7 +490,7 @@ void main() {
           expect(await scene.bindings(), isEmpty, reason: 'still read');
           // The same reading still runs: the panel does not say it again.
           await scene.pumpFor(const Duration(seconds: 5));
-          expect(find.text(l10n.p2pRobotReadingBackup), findsNothing);
+          expect(_inPanel(l10n.p2pRobotReadingBackup), findsNothing);
           // The reading ends: robot 3 is bound, robot 0 keeps its usual panel.
           await scene.pumpFor(const Duration(seconds: 30));
           expect(await scene.bindings(), [(3, 'temple')]);
@@ -557,7 +557,7 @@ void main() {
           final l10n = scene.l10n;
           var waited = 0;
           while (waited < 60 &&
-              find.text(l10n.p2pRobotReadingBackup).evaluate().isNotEmpty) {
+              _inPanel(l10n.p2pRobotReadingBackup).evaluate().isNotEmpty) {
             await scene.pumpFor(const Duration(seconds: 1));
             waited++;
           }
@@ -815,3 +815,9 @@ Future<T> _wait<T>(WidgetTester tester, Future<T> Function() run) async {
   if (!done) throw StateError('never done');
   return value;
 }
+
+/// [text] in the robot panel: since #364 the Garage Key card of a key selected by default says « Reading your robots' backup… » too, until the reading ends.
+Finder _inPanel(String text) => find.descendant(
+  of: find.byType(RobotCoordinatorPanel),
+  matching: find.text(text),
+);
