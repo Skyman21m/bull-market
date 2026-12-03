@@ -1427,6 +1427,8 @@ class RobotCoordinatorCubit {
       'addColumn(schema.tradeTrails, schema.tradeTrails.termsChangedPremiumHigh)',
       // Schema 12, completed by #273: whether a take's bond never locked, a column of the trails.
       'addColumn(schema.tradeTrails, schema.tradeTrails.bondNeverLocked)',
+      // Schema 13 (#354): the end of a found order, a column of the trades.
+      'addColumn(schema.trades, schema.trades.foundEnd)',
     ]);
     // Every call of the migrator, in order: nothing else changes a table; schema 3 adds the table of the trades, the unique index its foreign key needs on the bindings, and its two triggers.
     expect(database.qualifiedCalls.where((call) => call.startsWith('m.')), [
@@ -1540,6 +1542,9 @@ class RobotCoordinatorCubit {
       // Completed by #273: the column of the trails that says whether a take's bond never locked, and its trigger.
       'm.addColumn(schema.tradeTrails, schema.tradeTrails.bondNeverLocked)',
       'm.createTrigger(schema.tradeTrailsBondNeverLocked)',
+      // Schema 13 (#354): the end of a found order, a column of the trades, and its trigger.
+      'm.addColumn(schema.trades, schema.trades.foundEnd)',
+      'm.createTrigger(schema.tradesFoundEndOnce)',
     ]);
     // The `customStatement`s the database runs itself: the rebuild of the payments in the step to schema 7 (#97), which names the payments' table and its copy only; the rebuild of the trades, their trails and their payments in the step to schema 8 (#176), which names those tables, their copies and their triggers and the trigger it replaces on `trade_terms` only, and turns the foreign keys off when a connection has them on; and the foreign keys of the trades, on, at each opening.
     expect(database.calls.where((call) => call.startsWith('customStatement(')), [
@@ -1719,6 +1724,10 @@ class RobotCoordinatorCubit {
       '_hasColumn(_trails, \'bond_never_locked\')',
       'addColumn(schema.tradeTrails, schema.tradeTrails.bondNeverLocked)',
       'createTrigger(schema.tradeTrailsBondNeverLocked)',
+      // Schema 13 (#354): the end of a found order, a column of the trades added only while missing, and its trigger.
+      '_hasColumn(\'trades\', \'found_end\')',
+      'addColumn(schema.trades, schema.trades.foundEnd)',
+      'createTrigger(schema.tradesFoundEndOnce)',
       'customStatement(_foreignKeysOn)',
     ]);
     // What the two checks read (an invocation is listed before the one it is made on).
@@ -3490,12 +3499,14 @@ final _tradeTriggers = {
   for (final trigger in _tradeTriggersAsWritten) _squeezed(trigger),
 };
 
-/// The four triggers, as `trades.drift` writes them: since schema 8 (#176), `trades_set_once` lets a pending make gain its order id once, with its confirmation, once its terms are recorded, and `trades_made_pending` records a make pending only.
+/// The five triggers, as `trades.drift` writes them (the fifth since schema 13, #354): since schema 8 (#176), `trades_set_once` lets a pending make gain its order id once, with its confirmation, once its terms are recorded, and `trades_made_pending` records a make pending only.
 const _tradeTriggersAsWritten = [
   "CREATE TRIGGER IF NOT EXISTS trades_never_deleted BEFORE DELETE ON trades BEGIN SELECT RAISE(ABORT, 'a trade record is kept'); END",
   "CREATE TRIGGER IF NOT EXISTS trades_set_once BEFORE UPDATE ON trades WHEN OLD.closed_at IS NOT NULL OR (OLD.confirmed_at IS NOT NULL AND NEW.confirmed_at IS NOT OLD.confirmed_at) OR NEW.network IS NOT OLD.network OR NEW.key_fingerprint IS NOT OLD.key_fingerprint OR NEW.robot_index IS NOT OLD.robot_index OR NEW.coordinator_alias IS NOT OLD.coordinator_alias OR NEW.coordinator_onion IS NOT OLD.coordinator_onion OR (NEW.order_id IS NOT OLD.order_id AND NOT (OLD.origin IS 'madeHere' AND OLD.order_id IS NULL AND OLD.confirmed_at IS NULL AND NEW.confirmed_at IS NOT NULL AND EXISTS (SELECT 1 FROM maker_terms WHERE key_fingerprint = OLD.key_fingerprint AND robot_index = OLD.robot_index))) OR NEW.role IS NOT OLD.role OR NEW.origin IS NOT OLD.origin OR NEW.taken_at IS NOT OLD.taken_at BEGIN SELECT RAISE(ABORT, 'a trade record only gains its times'); END",
   "CREATE TRIGGER IF NOT EXISTS trades_made_pending BEFORE INSERT ON trades WHEN NEW.origin IS 'madeHere' AND (NEW.order_id IS NOT NULL OR NEW.closed_at IS NOT NULL) BEGIN SELECT RAISE(ABORT, 'a make is recorded pending'); END",
   "CREATE TRIGGER IF NOT EXISTS trades_inserted_once BEFORE INSERT ON trades WHEN EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index) BEGIN SELECT RAISE(IGNORE); END",
+  // Schema 13 (#354): the end of a found order, written by its insert only, never set, changed nor cleared by an update.
+  "CREATE TRIGGER IF NOT EXISTS trades_found_end_once BEFORE UPDATE ON trades WHEN NEW.found_end IS NOT OLD.found_end BEGIN SELECT RAISE(ABORT, 'the end of a found order is set once'); END",
 ];
 
 /// The statements of `trades.drift`, in order.

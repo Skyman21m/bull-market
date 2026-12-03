@@ -701,7 +701,7 @@ void main() {
       // A trade's robot needs its binding.
       await expectLater(
         database.customInsert(
-          "INSERT INTO trades VALUES ('testnet', ?, 7, 'temple', 'o', 3, 'buyer', 'recovered', 0, 0, NULL)",
+          "INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ('testnet', ?, 7, 'temple', 'o', 3, 'buyer', 'recovered', 0, 0, NULL)",
           variables: [Variable.withString(both.hex)],
         ),
         throwsA(
@@ -716,7 +716,7 @@ void main() {
       for (final row
           in await database
               .customSelect(
-                "SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL AND (tbl_name = 'trades' OR name = 'robot_bindings_network') AND name NOT IN ('trades_one_open_per_order', 'trades_one_open_per_order_update', 'trades_made_pending')",
+                "SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL AND (tbl_name = 'trades' OR name = 'robot_bindings_network') AND name NOT IN ('trades_one_open_per_order', 'trades_one_open_per_order_update', 'trades_made_pending', 'trades_found_end_once')",
               )
               .get())
         row.read<String>('name'): row
@@ -962,7 +962,18 @@ void main() {
         final first = P2pDatabase.open(() async => directory);
         final rows = await rowsOf(first);
         expect(await versionOf(first), P2pDatabase.schema);
-        expect({for (final table in before.keys) table: rows[table]}, before);
+        // The trades gain the end of a found order (schema 13, #354), empty.
+        expect(
+          {for (final table in before.keys) table: rows[table]},
+          {
+            ...before,
+            'trades': [
+              for (final row
+                  in before['trades'] ?? const <Map<String, Object?>>[])
+                {...row, 'found_end': null},
+            ],
+          },
+        );
         expect(rows['trade_terms'], isEmpty);
         expect(rows['trade_trails'], isEmpty);
         await first.validateDatabaseSchema();
@@ -1100,7 +1111,7 @@ void main() {
         );
         await expectLater(
           database.customStatement(
-            "INSERT INTO trades VALUES ('testnet', ?, 6, ?, ?, 41, 'buyer', 'recovered', 0, 0, NULL)",
+            "INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ('testnet', ?, 6, ?, ?, 41, 'buyer', 'recovered', 0, 0, NULL)",
             [drawn.hex, temple.alias, temple.onion],
           ),
           throwsA(

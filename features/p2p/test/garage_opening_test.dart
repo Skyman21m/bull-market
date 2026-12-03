@@ -406,6 +406,18 @@ void main() {
         },
       );
 
+      test(
+        'a found order counts as served, its expiry included (#354): the panel says of its robot what it said before',
+        () {
+          final records = recordsOf(
+            closed: [
+              finished(7, TradePosition.expired, origin: TradeOrigin.recovered),
+            ],
+          );
+          expect(records.ordersNotServedOf(slot(7)), isEmpty);
+        },
+      );
+
       test('the open record of a robot, never a recovered one', () {
         final records = recordsOf(
           active: [

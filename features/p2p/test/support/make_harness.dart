@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
+import 'package:p2p/src/domain/found_order.dart' show FoundEnd;
 import 'package:p2p/src/data/p2p_database.dart';
 import 'package:p2p/src/data/tor_coordinator_transport.dart'
     show coordinatorRequestDeadline;
@@ -537,6 +538,21 @@ final class MakeRecords implements TradeRecordRepository {
     coordinator,
     orderId: orderId,
     role: role,
+  );
+
+  @override
+  Future<Result<TradeRecord, P2pFailure>> recordFoundOrder(
+    RobotSlot robot,
+    CoordinatorIdentity coordinator, {
+    required int orderId,
+    required TradeRole role,
+    required FoundEnd end,
+  }) => _inner.recordFoundOrder(
+    robot,
+    coordinator,
+    orderId: orderId,
+    role: role,
+    end: end,
   );
 
   @override

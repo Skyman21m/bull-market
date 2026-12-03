@@ -271,7 +271,7 @@ void main() {
           // Raw SQL, a take-over of the same order: refused by the trigger.
           await expectLater(
             database.customStatement(
-              "INSERT INTO trades VALUES ('testnet', ?, 1, 'temple', ?, 42, 'buyer', 'recovered', 0, 0, NULL)",
+              "INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ('testnet', ?, 1, 'temple', ?, 42, 'buyer', 'recovered', 0, 0, NULL)",
               [fingerprint.hex, temple.onion],
             ),
             throwsA(

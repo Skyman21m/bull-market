@@ -7,7 +7,9 @@ import 'package:drift/native.dart';
 import 'package:p2p/src/data/p2p_database.dart';
 import 'package:p2p/src/data/robot_binding_repository_impl.dart';
 import 'package:p2p/src/data/trade_record_repository_impl.dart';
+import 'package:p2p/src/domain/found_order.dart';
 import 'package:p2p/src/domain/garage_key_fingerprint.dart';
+import 'package:p2p/src/domain/order_history.dart' show ClosedTrade;
 import 'package:p2p/src/domain/p2p_failure.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/trade_record.dart';
@@ -271,7 +273,7 @@ void main() {
         );
         await database.customStatement('PRAGMA foreign_keys = OFF');
         await database.customInsert(
-          "INSERT INTO trades VALUES ('testnet', ?, 3, 'temple', ?, 9, 'buyer', 'takenHere', 0, NULL, NULL)",
+          "INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ('testnet', ?, 3, 'temple', ?, 9, 'buyer', 'takenHere', 0, NULL, NULL)",
           variables: [
             Variable.withString(fingerprintA.hex),
             Variable.withString(temple.onion),
@@ -686,6 +688,183 @@ void main() {
           refusedWith<TradeAlreadyRecordedFailure>(),
         );
         expect((await tradeRows()).map((row) => row.origin), ['takenHere']);
+      },
+    );
+  });
+
+  group('a found order (#354)', () {
+    test(
+      'is written recovered, confirmed and closed at once with its end, in one statement, for a robot of any provenance bound to that coordinator; nothing else is written, and it is no active trade',
+      () async {
+        expect(
+          await bindings.recordAcknowledgedKey(testnet, fingerprintB),
+          isA<Ok>(),
+        );
+        final pasted = RobotSlot(testnet, fingerprintB, 3);
+        expect(await bindings.bind(pasted, temple), isA<Ok>());
+        expect(
+          await trades.recordFoundOrder(
+            pasted,
+            temple,
+            orderId: 1717,
+            role: TradeRole.buyer,
+            end: FoundEnd.succeeded,
+          ),
+          recordOf(
+            TradeRecord(
+              robot: pasted,
+              coordinatorAlias: temple.alias,
+              coordinatorOnion: temple.onion,
+              orderId: 1717,
+              role: TradeRole.buyer,
+              origin: TradeOrigin.recovered,
+              takenAt: testNow,
+              confirmedAt: testNow,
+              closedAt: testNow,
+            ),
+          ),
+        );
+        final rows = await tradeRows();
+        expect(rows.single.foundEnd, 'succeeded');
+        for (final table in [
+          'trade_terms',
+          'trade_trails',
+          'maker_terms',
+          'trade_payments',
+          'trade_payouts',
+        ]) {
+          expect(
+            (await database
+                    .customSelect('SELECT COUNT(*) AS n FROM $table')
+                    .getSingle())
+                .read<int>('n'),
+            0,
+            reason: table,
+          );
+        }
+        expect(
+          await trades.watchActiveTrades(testnet).first,
+          isA<Ok<List<TradeRecord>, P2pFailure>>().having(
+            (ok) => ok.value,
+            'active',
+            isEmpty,
+          ),
+        );
+        // The closed trades carry its end, for the history.
+        expect(
+          await trades.watchClosedTrades(testnet).first,
+          isA<Ok<List<ClosedTrade>, P2pFailure>>().having(
+            (ok) => ok.value.single.foundEnd,
+            'end',
+            FoundEnd.succeeded,
+          ),
+        );
+        // A second write of the same robot writes nothing.
+        expect(
+          await trades.recordFoundOrder(
+            pasted,
+            temple,
+            orderId: 1717,
+            role: TradeRole.buyer,
+            end: FoundEnd.expired,
+          ),
+          refusedWith<TradeAlreadyRecordedFailure>(),
+        );
+        expect((await tradeRows()).single.foundEnd, 'succeeded');
+      },
+    );
+
+    test(
+      'is refused for a robot without a binding, bound elsewhere or on the other network, and for a robot that has a record',
+      () async {
+        expect(
+          await bindings.recordGeneratedKey(testnet, fingerprintA),
+          isA<Ok>(),
+        );
+        expect(
+          await bindings.bind(RobotSlot(testnet, fingerprintA, 1), lake),
+          isA<Ok>(),
+        );
+        Future<Result<TradeRecord, P2pFailure>> found(
+          int index,
+          CoordinatorIdentity on,
+        ) => trades.recordFoundOrder(
+          RobotSlot(testnet, fingerprintA, index),
+          on,
+          orderId: 9,
+          role: TradeRole.seller,
+          end: FoundEnd.expired,
+        );
+        expect(await found(0, temple), refusedWith<RobotNotBoundFailure>());
+        expect(
+          await found(1, temple),
+          refusedWith<RobotBoundToAnotherCoordinatorFailure>(),
+        );
+        expect(
+          await found(1, templeMainnet),
+          refusedWith<RobotBoundToAnotherCoordinatorFailure>(),
+        );
+        final reservation = await reserved(2);
+        await pendingTake(reservation);
+        expect(
+          await found(2, temple),
+          refusedWith<TradeAlreadyRecordedFailure>(),
+        );
+        expect((await tradeRows()).map((row) => row.origin), ['takenHere']);
+      },
+    );
+
+    test(
+      'the app killed right after its write leaves the record whole and closed: nothing half written, nothing open',
+      () async {
+        final directory = await Directory.systemTemp.createTemp('p2p-found-');
+        addTearDown(() => directory.delete(recursive: true));
+        final file = File('${directory.path}/p2p.sqlite');
+        final first = P2pDatabase.forTesting(NativeDatabase(file));
+        final firstBindings = bindingsInMemory(
+          database: first,
+          clock: () => now,
+        );
+        expect(
+          await firstBindings.recordAcknowledgedKey(testnet, fingerprintB),
+          isA<Ok>(),
+        );
+        final robot = RobotSlot(testnet, fingerprintB, 0);
+        expect(await firstBindings.bind(robot, temple), isA<Ok>());
+        expect(
+          await TradeRecordRepositoryImpl(
+            first,
+            clock: () => now,
+          ).recordFoundOrder(
+            robot,
+            temple,
+            orderId: 5,
+            role: TradeRole.seller,
+            end: FoundEnd.takerLostDispute,
+          ),
+          isA<Ok>(),
+        );
+        // No close, no further write: the connection dropped as a killed app's.
+        await first.close();
+        final again = P2pDatabase.forTesting(NativeDatabase(file));
+        final reread = TradeRecordRepositoryImpl(again, clock: () => now);
+        expect(
+          await reread.watchActiveTrades(testnet).first,
+          isA<Ok<List<TradeRecord>, P2pFailure>>().having(
+            (ok) => ok.value,
+            'active',
+            isEmpty,
+          ),
+        );
+        expect(
+          await reread.watchClosedTrades(testnet).first,
+          isA<Ok<List<ClosedTrade>, P2pFailure>>().having(
+            (ok) => (ok.value.single.record.origin, ok.value.single.foundEnd),
+            'found',
+            (TradeOrigin.recovered, FoundEnd.takerLostDispute),
+          ),
+        );
+        await again.close();
       },
     );
   });
@@ -1356,7 +1535,9 @@ void main() {
         ),
       ]) {
         await loose.customStatement('DELETE FROM trades');
-        await loose.customStatement('INSERT INTO trades VALUES ($values)');
+        await loose.customStatement(
+          'INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ($values)',
+        );
         // A raw statement does not tell drift that the table changed: told so, each row is read afresh, not the answer of the row before.
         loose.markTablesUpdated([loose.trades]);
         expect(
