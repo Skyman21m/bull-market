@@ -660,6 +660,64 @@ void main() {
     );
   });
 
+  group('« Retry » while the lookup runs (security re-verification of PR 362, C5)', () {
+    for (final (name, lakeKnows) in [
+      ('lake asked again knows the robot too: nothing bound', true),
+      ('lake asked again does not know the robot: bound to temple, only then', false),
+    ]) {
+      test(
+        'lake fails, « Retry » asks it again, temple then answers « knows »: the lookup waits for lake\'s new request; $name',
+        () async {
+          keptBy('temple', {'active_order_id': 4242});
+          if (lakeKnows) keptBy('lake', {'last_order_id': 1717});
+          final phone = await device();
+          final templeHeld = Completer<void>();
+          coordinators.holdByHost[hostOf('temple')] = templeHeld;
+          coordinators.scriptByHost[hostOf('lake')] = [RobotReply.unreachable];
+          final retries = RobotLookupRetries();
+          final seen = <String>[];
+          var done = false;
+          final reading = lookUpOf(phone, RobotLookupMemory())
+              .execute(
+                internalKey,
+                robotAt(0),
+                retries: retries,
+                onAnswer: (answer) => seen.add(answer.alias),
+              )
+              .whenComplete(() => done = true);
+          await pumpEventQueue(times: 400);
+          expect(seen, contains('lake'), reason: 'lake failed');
+          expect(seen, isNot(contains('temple')), reason: 'temple held');
+          // lake asked again, its answer held.
+          final lakeHeld = Completer<void>();
+          coordinators.holdByHost[hostOf('lake')] = lakeHeld;
+          expect(retries.ask('lake'), isTrue);
+          await pumpEventQueue(times: 200);
+          expect(received()['lake'], ['short', 'short']);
+          // temple answers « knows »: the lookup is not over, nothing bound.
+          templeHeld.complete();
+          await pumpEventQueue(times: 400);
+          expect(seen.where((alias) => alias == 'temple'), hasLength(1));
+          expect(done, isFalse, reason: 'lake asked again is awaited');
+          expect(await phone.bindingRows(), isEmpty);
+          lakeHeld.complete();
+          final read = await reading;
+          if (lakeKnows) {
+            expect(read, isA<RobotLookupAnswered>());
+            expect((read as RobotLookupAnswered).knowing, 2);
+            expect(await phone.bindingRows(), isEmpty);
+          } else {
+            expect(read, isA<RobotLookupBound>());
+            expect((read as RobotLookupBound).coordinator.shortAlias, 'temple');
+            expect(await phone.bindingRows(), [(0, 'temple', 'acknowledged')]);
+          }
+          expect(retries.ask('lake'), isFalse, reason: 'the lookup is over');
+          expect(coordinators.firstContacts, isEmpty);
+        },
+      );
+    }
+  });
+
   group('the binding of a robot found', () {
     test(
       'written once, acknowledged, refused to a robot bound or named, whatever the network of the binding',
