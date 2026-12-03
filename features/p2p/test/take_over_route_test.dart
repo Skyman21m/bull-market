@@ -414,7 +414,12 @@ void main() {
             expect(scene.activeLink, findsOneWidget, reason: reason);
             await scene.tapActive();
             expect(find.byType(TradeScreen), findsOneWidget, reason: reason);
-            expect(find.byType(FoundOrderScreen), findsNothing, reason: reason);
+            // No sheet left under the trade screen either (functional review of PR 361, R5).
+            expect(
+              find.byType(FoundOrderScreen, skipOffstage: false),
+              findsNothing,
+              reason: reason,
+            );
             expect(await scene.trades(), [
               (0, 4242, seller ? 'seller' : 'buyer', 'recovered', true, null),
             ], reason: reason);
@@ -534,6 +539,43 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'two quick taps on « Active order #4242 »: one sheet, one read of it, one take-over written, the trade screen alone (functional review of PR 361, R5)',
+    (tester) async {
+      final scene = await _Scene.open(
+        tester,
+        locale: const Locale('en'),
+        status: 9,
+      );
+      final reads = scene.count('/api/order/');
+      await tester.ensureVisible(scene.activeLink);
+      await tester.tap(scene.activeLink);
+      await tester.tap(scene.activeLink, warnIfMissed: false);
+      await tester.pump();
+      expect(find.byType(FoundOrderScreen, skipOffstage: false), findsOneWidget);
+      for (var i = 0; i < 30; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(find.byType(TradeScreen), findsOneWidget);
+      expect(
+        find.byType(FoundOrderScreen, skipOffstage: false),
+        findsNothing,
+      );
+      expect(await scene.trades(), [
+        (0, 4242, 'buyer', 'recovered', true, null),
+      ]);
+      expect(await scene.rows('SELECT * FROM found_terms'), hasLength(1));
+      expect(await scene.rows('SELECT * FROM trade_trails'), hasLength(1));
+      // The sheet's one read, then the trade screen's own, as after one tap.
+      expect(scene.count('/api/order/') - reads, 2);
+      scene.expectNoWalletPayment();
+      await scene.close();
+    },
+  );
 
   testWidgets(
     'a trade taken over at 3 is an active trade: the card of the bond above the book, as a take, and « Order » opens its trade screen',
