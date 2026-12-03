@@ -85,14 +85,22 @@ void main() {
       expect(at(position).takerBondDeadline, isNull, reason: position.name);
       expect(at(position).takerBondLeftAt(now), isNull, reason: position.name);
     }
-    // A trade made here or recovered, at whatever position, and a trail without its deadline.
-    for (final origin in [TradeOrigin.madeHere, TradeOrigin.recovered]) {
-      expect(
-        at(TradePosition.bondStep, origin: origin).takerBondDeadline,
-        isNull,
-        reason: origin.name,
-      );
-    }
+    // A trade made here, at whatever position, and a trail without its deadline.
+    expect(
+      at(
+        TradePosition.bondStep,
+        origin: TradeOrigin.madeHere,
+      ).takerBondDeadline,
+      isNull,
+    );
+    // A trade taken over after it was found again (#359) waits for its bond as a take does.
+    expect(
+      at(
+        TradePosition.bondStep,
+        origin: TradeOrigin.recovered,
+      ).takerBondDeadline,
+      now.add(const Duration(seconds: 160)),
+    );
     expect(at(TradePosition.bondStep, left: null).takerBondDeadline, isNull);
     // A take whose answer was never read, and records that cannot be restored.
     expect(
