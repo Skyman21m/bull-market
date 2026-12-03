@@ -461,7 +461,7 @@ void main() {
       );
 
       testWidgets(
-        'the wait past (relays that answer after 70 s): the usual panel after 40 s, while the reading still runs',
+        'the wait past (relays that answer after 70 s): after 40 s, while the reading still runs, the robot looked up at every coordinator (#360), then the usual panel',
         (tester) async {
           final scene = await _Scene.open(
             tester,
@@ -480,7 +480,13 @@ void main() {
             waited++;
           }
           expect(waited, inInclusiveRange(31, 41));
+          // Nothing on the device places robot 0 yet: it is looked up at every coordinator, which none knows it (#360, the gate of « Select Host »).
+          await scene.pumpFor(const Duration(seconds: 2));
           expect(find.text(l10n.p2pRobotSelectHost), findsOneWidget);
+          expect(scene.received(), {
+            for (final listed in Federation.robosats.on(_net))
+              listed.shortAlias: 1,
+          });
           expect(await scene.bindings(), isEmpty, reason: 'still read');
           // The same reading still runs: the panel does not say it again.
           await scene.pumpFor(const Duration(seconds: 5));
@@ -489,24 +495,26 @@ void main() {
           await scene.pumpFor(const Duration(seconds: 30));
           expect(await scene.bindings(), [(3, 'temple')]);
           expect(find.text(l10n.p2pRobotSelectHost), findsOneWidget);
-          expect(scene.received(), isEmpty);
+          // The lookup's six requests only: none for robot 3, none more for robot 0.
+          expect(scene.received(), {
+            for (final listed in Federation.robosats.on(_net))
+              listed.shortAlias: 1,
+          });
           await scene.close();
         },
       );
     });
     group('« Select Host » after the panel\'s wait, in $lang', () {
       testWidgets(
-        'the note, read after the 40 s of the panel, places the robot at temple: a put asked of lake meanwhile sends nothing there (security review of PR 350, R5)',
+        'the note, read after the 40 s of the panel, places the robot at temple: a put asked of lake meanwhile sends nothing there but the lookup\'s short request (security review of PR 350, R5; #360)',
         (tester) async {
+          // No coordinator answers that it knows robot 0 when it is looked up, after the 40 s (#360): « Select Host » is offered.
           final scene = await _Scene.open(
             tester,
             locale: locale,
             coordinators: () => [_tagOf('temple')],
             links: () => [WordsNoteLink.internal(0, 0, _tagOf('temple'))],
             relaysAfter: const Duration(seconds: 70),
-            known: [
-              (0, 'temple', {'last_order_id': 1717}),
-            ],
           );
           final l10n = scene.l10n;
           var waited = 0;
@@ -524,7 +532,8 @@ void main() {
           unawaited(panel.putOn(_coordinator('lake')));
           await scene.pumpFor(const Duration(seconds: 45));
           expect(await scene.bindings(), [(0, 'temple')]);
-          expect(scene.received().keys, isNot(contains('lake')));
+          // lake: the one short request of the lookup, never the put.
+          expect(scene.received()['lake'], 1);
           expect(scene.robots.firstContacts, isEmpty);
           await scene.close();
         },
