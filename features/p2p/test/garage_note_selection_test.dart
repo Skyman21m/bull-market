@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -373,6 +374,29 @@ void main() {
       },
     );
   });
+
+  test(
+    'four statements write the selection, all in the book: three on a gesture or at a first opening, one after a reading of the note',
+    () {
+      final writers = <String, String>{
+        for (final file in Directory('lib').listSync(recursive: true))
+          if (file is File &&
+              file.path.endsWith('.dart') &&
+              !file.path.endsWith('.g.dart') &&
+              !file.path.endsWith('.steps.dart'))
+            file.path: file.readAsStringSync(),
+      }..removeWhere(
+          (_, source) =>
+              !source.contains('INTO selected_garage_keys') &&
+              !source.contains('UPDATE selected_garage_keys'),
+        );
+      expect(writers.keys, ['lib/src/data/garage_key_book_repository_impl.dart']);
+      final book = writers.values.single;
+      expect('INSERT INTO selected_garage_keys'.allMatches(book), hasLength(3));
+      expect('UPDATE selected_garage_keys'.allMatches(book), hasLength(1));
+      expect('INTO selected_garage_keys'.allMatches(book), hasLength(3));
+    },
+  );
 
   group('a trade started while the note is read', () {
     test(

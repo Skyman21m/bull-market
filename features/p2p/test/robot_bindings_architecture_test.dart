@@ -968,6 +968,32 @@ void main() {
       },
     );
 
+    test(
+      'the key selected is written on a gesture of the user, by default at a first opening, and without a gesture only after a reading of the note of the words (#364)',
+      () {
+        // The gestures reach the repository through the Garage's use case: the arrows, « Switch to the external Garage Key », « Back to internal Garage Keys ».
+        expect(referring((r) => r == 'GarageKeyRepository.select'), {
+          'lib/src/domain/usecases/read_garage_key_usecase.dart',
+          // « Back to internal Garage Keys » selects the internal key it returns to.
+          'lib/src/data/garage_key_repository_impl.dart',
+        });
+        expect(referring((r) => r == 'GarageKeyRepository.selectInternal'), {
+          'lib/src/domain/usecases/read_garage_key_usecase.dart',
+        });
+        // The repository writes every choice (a gesture, « New internal Garage Key », the import, the delete, a first opening with a key in the vault) and the default of a first opening without one.
+        for (final member in ['select', 'selectDefault']) {
+          expect(referring((r) => r == 'GarageKeyBookRepository.$member'), {
+            'lib/src/data/garage_key_repository_impl.dart',
+          }, reason: member);
+        }
+        // The one write of the selection without a gesture: handed by the composition to the synchronisation of the note of the words, which calls it after a reading that reached a majority.
+        expect(
+          referring((r) => r == 'GarageKeyBookRepository.selectFromNote'),
+          {'lib/src/p2p_locator.dart'},
+        );
+      },
+    );
+
     test('only the acknowledgement of the user records a key as acknowledged', () {
       // It lets the robots of a key of unknown history be bound: no other path may write it on the user's behalf.
       expect(
@@ -3322,10 +3348,16 @@ const _watched = {
       'releaseOrder',
     },
   ),
-  'GarageKeyRepository': ('package:p2p/', {'import', 'activateNext'}),
+  'GarageKeyRepository': (
+    'package:p2p/',
+    {'import', 'activateNext', 'select', 'selectInternal'},
+  ),
   'GarageKeys': ('package:secrets/', {'create', 'import', 'delete'}),
-  // The keys of the words (#81): who activates one.
-  'GarageKeyBookRepository': ('package:p2p/', {'activate'}),
+  // The keys of the words (#81): who activates one; who writes the key selected, by a gesture, at the first opening, and, without a gesture, after a reading of the note of the words (#364).
+  'GarageKeyBookRepository': (
+    'package:p2p/',
+    {'activate', 'select', 'selectDefault', 'selectFromNote'},
+  ),
   'NewGarageKeyUsecase': ('package:p2p/', {'execute'}),
   'FetchRobotUsecase': (
     'package:p2p/',
