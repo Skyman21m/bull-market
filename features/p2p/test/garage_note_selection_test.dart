@@ -360,6 +360,29 @@ void main() {
       timeout: slow,
     );
 
+    test(
+      'a reading that ends before any selection is written moves nothing; the default written after it is ended by the next reading with a majority (a known limit)',
+      () async {
+        final relays = await relaysHolding(mainnet, 1);
+        expect(await readOnce(relays, mainnet), isTrue);
+        expect(await device.highest(mainnet), 1);
+        expect(
+          await device.database
+              .customSelect('SELECT 1 FROM selected_garage_keys')
+              .get(),
+          isEmpty,
+        );
+        expect(
+          await device.book.selectDefault(mainnet),
+          isA<Ok<bool, Failure>>().having((ok) => ok.value, 'written', true),
+        );
+        expect(await device.selection(mainnet), (0, 1));
+        expect(await readOnce(relays, mainnet), isTrue);
+        expect(await device.selection(mainnet), (1, 0));
+      },
+      timeout: slow,
+    );
+
     test('the statement never selects a key that is not activated', () async {
       await device.firstOpening(mainnet);
       expect(

@@ -155,6 +155,8 @@ void main() {
         // The card says the keys are being read: one line, read out once, and the robot panel says the same of robot 0 for its first 40 s.
         expect(app.onCard(_reading), findsOneWidget);
         expect(app.inPanel(_reading), findsOneWidget);
+        await tester.ensureVisible(find.byType(GarageKeyCard));
+        await app.pumpFor(const Duration(milliseconds: 300));
         expect(
           tester.getSemantics(
             find.descendant(
@@ -175,10 +177,14 @@ void main() {
         expect(find.text('Internal Garage Key #1'), findsOneWidget);
         await app.captureBoth('lot25-$name-apres-la-lecture');
         expect(app.arrow('Next internal Garage Key'), isNull);
+        await tester.ensureVisible(find.byType(GarageKeyCard));
+        await app.pumpFor(const Duration(milliseconds: 300));
         await tester.tap(find.byTooltip('Previous internal Garage Key'));
         await app.pumpFor(const Duration(seconds: 2));
         expect(app.keyShown(), 0);
         expect(app.robotShown(), await app.robotOf(0, 0));
+        await tester.ensureVisible(find.byType(GarageKeyCard));
+        await app.pumpFor(const Duration(milliseconds: 300));
         await tester.tap(find.byTooltip('Next internal Garage Key'));
         await app.pumpFor(const Duration(seconds: 2));
         expect(app.keyShown(), 1);
@@ -191,8 +197,9 @@ void main() {
   testWidgets(
     'the Garage opened after the reading ended: key 1 at once, chosen, nothing on its card',
     (tester) async {
-      final app = await start(tester, answerAfter: const Duration(seconds: 1));
-      await app.pumpFor(const Duration(seconds: 20));
+      // The relays answer after the opening of the tab wrote the selection of the key of new trades (its read of the vault's empty slot spends its whole budget, 4.5 s), as over Tor.
+      final app = await start(tester, answerAfter: const Duration(seconds: 10));
+      await app.pumpFor(const Duration(seconds: 25));
       await app.openGarage();
       expect(app.keyShown(), 1);
       expect(app.highest(), 1);
