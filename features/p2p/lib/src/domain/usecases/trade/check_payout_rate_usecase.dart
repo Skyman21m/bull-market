@@ -47,6 +47,8 @@ final class CheckPayoutRateUsecase {
     return switch (terms.side) {
       MadeSide(:final maker) when record.origin == TradeOrigin.madeHere =>
         MakerPayoutTerms(maker),
+      // A trade found again and taken over (#354, PR A): no terms this device accepted, so nothing for the owner's rule to compare (decided on 2026-12-03: no check the official client has not).
+      FoundSide() when record.origin == TradeOrigin.recovered => null,
       // A maker's terms on a record not made here, which the opening never gives: not silent either.
       _ => const PayoutRateTermsUnreadable(),
     };

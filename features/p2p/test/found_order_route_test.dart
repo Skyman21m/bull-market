@@ -927,7 +927,7 @@ void main() {
         (15, (P2pLocalizations l10n) => l10n.p2pOrderStatusRoutingFailed),
       ]) {
         testWidgets(
-          '$status: the reference\'s label of its status, the alert « View only » (its detail folded), the summary and the details, and nothing recorded, so that a later step can take the robot over',
+          '$status for the robot that made the order: the reference\'s label of its status, the alert « View only » (its detail folded), the summary and the details, and nothing recorded (a taker\'s is taken over since #354\'s PR A: `take_over_route_test.dart`)',
           (tester) async {
             final scene = await _Scene.open(tester, locale: locale);
             final l10n = scene.l10n;
@@ -938,6 +938,7 @@ void main() {
                 scene.peer,
                 id: 1717,
                 status: status,
+                maker: true,
                 extra: status == 15
                     ? {
                         'retries': 3,
@@ -1322,7 +1323,7 @@ void main() {
             scene.peer,
             id: 4242,
             status: 9,
-            maker: false,
+            maker: true,
             buyOrder: false,
           ),
         );
@@ -1372,7 +1373,7 @@ void main() {
             scene.peer,
             id: 4242,
             status: 9,
-            maker: false,
+            maker: true,
             buyOrder: false,
           ),
         );
@@ -1410,7 +1411,7 @@ void main() {
             scene.peer,
             id: 4242,
             status: 9,
-            maker: false,
+            maker: true,
             buyOrder: false,
           ),
         );
@@ -1464,7 +1465,7 @@ void main() {
             scene.peer,
             id: 4242,
             status: 9,
-            maker: false,
+            maker: true,
             buyOrder: false,
           ),
         );
@@ -1581,6 +1582,54 @@ void main() {
         await scene.pumpFor(const Duration(seconds: 1));
         expect(scene.transport.orderReads, hasLength(1));
         expect(await scene.trades(), isEmpty);
+        await scene.close();
+      },
+    );
+
+    testWidgets(
+      'the robot that made an order in progress: its read is shown, never taken over, and nothing is even tried (#354, PR A: a creator keeps the sheet)',
+      (tester) async {
+        final scene = await _Scene.open(
+          tester,
+          locale: locale,
+          robotFields: {'active_order_id': 4242},
+        );
+        for (final buyOrder in [true, false]) {
+          scene.answer(
+            4242,
+            _caseOrder(
+              scene.robot0,
+              scene.peer,
+              id: 4242,
+              status: 9,
+              maker: true,
+              buyOrder: buyOrder,
+            ),
+          );
+          final read = await _wait(
+            tester,
+            () => scene.locator<RecoverTradeUsecase>().read(
+              scene.slot0,
+              4242,
+              owner: RobotCallOwner(),
+              stillShown: () => true,
+            ),
+          );
+          expect(
+            read,
+            isA<FoundOrderShown>()
+                .having(
+                  (shown) => shown.view,
+                  'view',
+                  isA<FoundOrderInProgress>(),
+                )
+                .having((shown) => shown.recorded, 'recorded', isNull)
+                .having((shown) => shown.recordProblem, 'problem', isNull),
+            reason: buyOrder ? 'buy order' : 'sell order',
+          );
+        }
+        expect(await scene.trades(), isEmpty);
+        expect(await scene.elsewhere(), 0);
         await scene.close();
       },
     );
@@ -1730,7 +1779,8 @@ void main() {
 
         // An honest coordinator at 6 and 7 gives a seller its `trade_satoshis`, the escrow's amount: the order's details say the sats it sends, as the reference's order details do; still nothing of the invoice, no QR code, no button, nothing recorded (security review of PR 358, R1).
         for (final status in [6, 7]) {
-          for (final (maker, buyOrder) in [(true, false), (false, true)]) {
+          // The robot's maker only: a taker's order in progress is taken over (#354, PR A, `take_over_route_test.dart`).
+          for (final (maker, buyOrder) in [(true, false)]) {
             final reason =
                 'honest seller at $status, ${maker ? 'maker' : 'taker'}';
             await open(
@@ -1787,89 +1837,98 @@ void main() {
                   : status == 3
                   ? !maker
                   : true;
-              await open(
-                _caseOrder(
-                  scene.robot0,
-                  scene.peer,
-                  id: 4242,
-                  status: status,
-                  maker: maker,
-                  buyOrder: buyOrder,
-                  invoices: true,
-                ),
-              );
-              final label = labelOf(status);
-              if (!valid) {
-                expect(
-                  find.text(l10n.p2pRobotBadAnswer('Temple of Sats')),
-                  findsOneWidget,
-                  reason: reason,
-                );
-                scene.expectNoViewOnly();
-              } else if (label != null) {
-                expect(find.text(label), findsOneWidget, reason: reason);
-                expect(
-                  find.byKey(FoundOrderScreen.viewOnlyAlert),
-                  findsOneWidget,
-                  reason: reason,
-                );
-                expect(
-                  find.text(l10n.p2pFoundOrderViewOnlyDetail),
-                  findsNothing,
-                  reason: reason,
-                );
-                // The time left under the state, while a step runs (not at 13, 15, 16), « Expires in » and the time one space apart.
-                final timed = !{13, 15, 16}.contains(status);
-                expect(
-                  find.byKey(FoundOrderScreen.timeLeft),
-                  timed ? findsOneWidget : findsNothing,
-                  reason: reason,
-                );
-                expect(
-                  find.text(
-                    '${l10n.p2pOrderExpiresIn} ${P2pFormats(l10n).countdown(const Duration(seconds: 101))}',
+              // A taker's order in progress (3, 6 to 11, 13, 15, 16) is taken over since #354's PR A: never opened read-only here (`take_over_route_test.dart`).
+              final takenOver =
+                  !maker &&
+                  valid &&
+                  !ends.contains(status) &&
+                  status != 4 &&
+                  status != 12;
+              if (!takenOver) {
+                await open(
+                  _caseOrder(
+                    scene.robot0,
+                    scene.peer,
+                    id: 4242,
+                    status: status,
+                    maker: maker,
+                    buyOrder: buyOrder,
+                    invoices: true,
                   ),
-                  timed ? findsOneWidget : findsNothing,
-                  reason: reason,
                 );
-                // State, time left, alert, then the details: top to bottom, as a screen reader reads them.
-                final head = tester.getTopLeft(find.text(label)).dy;
-                final alert = tester
-                    .getTopLeft(find.byKey(FoundOrderScreen.viewOnlyAlert))
-                    .dy;
-                expect(head, lessThan(alert), reason: reason);
-                final details = find.byType(TradeOrderDetails);
-                if (details.evaluate().isNotEmpty) {
+                final label = labelOf(status);
+                if (!valid) {
                   expect(
-                    alert,
-                    lessThan(tester.getTopLeft(details).dy),
+                    find.text(l10n.p2pRobotBadAnswer('Temple of Sats')),
+                    findsOneWidget,
+                    reason: reason,
+                  );
+                  scene.expectNoViewOnly();
+                } else if (label != null) {
+                  expect(find.text(label), findsOneWidget, reason: reason);
+                  expect(
+                    find.byKey(FoundOrderScreen.viewOnlyAlert),
+                    findsOneWidget,
+                    reason: reason,
+                  );
+                  expect(
+                    find.text(l10n.p2pFoundOrderViewOnlyDetail),
+                    findsNothing,
+                    reason: reason,
+                  );
+                  // The time left under the state, while a step runs (not at 13, 15, 16), « Expires in » and the time one space apart.
+                  final timed = !{13, 15, 16}.contains(status);
+                  expect(
+                    find.byKey(FoundOrderScreen.timeLeft),
+                    timed ? findsOneWidget : findsNothing,
+                    reason: reason,
+                  );
+                  expect(
+                    find.text(
+                      '${l10n.p2pOrderExpiresIn} ${P2pFormats(l10n).countdown(const Duration(seconds: 101))}',
+                    ),
+                    timed ? findsOneWidget : findsNothing,
+                    reason: reason,
+                  );
+                  // State, time left, alert, then the details: top to bottom, as a screen reader reads them.
+                  final head = tester.getTopLeft(find.text(label)).dy;
+                  final alert = tester
+                      .getTopLeft(find.byKey(FoundOrderScreen.viewOnlyAlert))
+                      .dy;
+                  expect(head, lessThan(alert), reason: reason);
+                  final details = find.byType(TradeOrderDetails);
+                  if (details.evaluate().isNotEmpty) {
+                    expect(
+                      alert,
+                      lessThan(tester.getTopLeft(details).dy),
+                      reason: reason,
+                    );
+                  }
+                } else if (status == 4 || status == 12) {
+                  expect(
+                    find.text(l10n.p2pOrderCancelled),
+                    findsOneWidget,
+                    reason: reason,
+                  );
+                  scene.expectNoViewOnly();
+                } else {
+                  // An end: no alert.
+                  scene.expectNoViewOnly();
+                }
+                scene.expectNothingOfInvoices(_caseInvoices(), retry: !valid);
+                // The summary the answer slips in at every status, shown at 13, 14 and 15 only.
+                if (![13, 14, 15].contains(status)) {
+                  expect(
+                    find.byType(TradeSummaryCard),
+                    findsNothing,
                     reason: reason,
                   );
                 }
-              } else if (status == 4 || status == 12) {
-                expect(
-                  find.text(l10n.p2pOrderCancelled),
-                  findsOneWidget,
-                  reason: reason,
-                );
-                scene.expectNoViewOnly();
-              } else {
-                // An end: no alert.
-                scene.expectNoViewOnly();
+                if (!ends.contains(status)) {
+                  expect(await counts(), before, reason: reason);
+                }
+                await scene.back();
               }
-              scene.expectNothingOfInvoices(_caseInvoices(), retry: !valid);
-              // The summary the answer slips in at every status, shown at 13, 14 and 15 only.
-              if (![13, 14, 15].contains(status)) {
-                expect(
-                  find.byType(TradeSummaryCard),
-                  findsNothing,
-                  reason: reason,
-                );
-              }
-              if (!ends.contains(status)) {
-                expect(await counts(), before, reason: reason);
-              }
-              await scene.back();
               // The same with a bond invoice even where the package refuses one: the sheet says it could not read the answer, and shows nothing of it.
               if (status != 3 && !(maker && status == 0)) {
                 await open(
@@ -2017,7 +2076,7 @@ void main() {
               scene.peer,
               id: 4242,
               status: 9,
-              maker: false,
+              maker: true,
               buyOrder: false,
             ),
           );

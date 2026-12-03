@@ -27,6 +27,7 @@ import 'package:go_router/go_router.dart';
 import 'package:p2p/generated/l10n/p2p_localizations.dart';
 import 'package:p2p/p2p.dart';
 import 'package:p2p/testing.dart';
+import 'package:qr_flutter/qr_flutter.dart' show QrImageView;
 import 'package:secrets/secrets.dart' show GarageKeySlot, Secrets;
 import 'package:secrets/testing.dart';
 import 'package:sqlite3/sqlite3.dart' show sqlite3;
@@ -273,6 +274,16 @@ final class _Robots {
           orders[(alias, id ?? 0)] ??
           (404, {'bad_request': 'Invalid Order Id'});
       return Ok(json(status, body));
+    }
+    // The chat of a trade taken over (#354, PR A): no message yet, the peer not connected.
+    if (request.url.path == '/api/chat/') {
+      return Ok(
+        json(200, {
+          'peer_connected': false,
+          'messages': <Object?>[],
+          'peer_pubkey': null,
+        }),
+      );
     }
     final reply = next.isEmpty ? 'keep' : next.removeAt(0);
     switch (reply) {
@@ -2725,14 +2736,14 @@ void main() {
     }
   }
 
-  // The order of a robot found again still in progress, opened read-only from the Garage (#354, its second pull request, variant C decided on 2026-12-02), on testnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), the links of the note recorded as a reading records them (test values): robots 1 to 4 bound again to temple, which names their orders 4242 (active, the taker bond awaited, its invoice slipped in), 4243 (active, the chat open), 1720 (last, sending the sats) and 1721 (last, the payout failed). The panel's « Active order » link, the sheet of each with its alert « View only », the alert's detail opened. In each language, on a phone of 360 × 640 points, then of 320 × 568 points with the text twice as large. Nothing is read of a real relay or coordinator, and no money moves: the sheet offers no action.
+  // The order of a robot found again still in progress (#354), on testnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), the links of the note recorded as a reading records them (test values): robots 1 to 4 bound again to temple, which names their active orders 4242 (robot 1 its taker, who buys, the taker bond awaited), 4243 (robot 2 its taker, who buys, the chat open), 4244 (robot 3 its taker, who sells, the collateral awaited) and 4245 (robot 4 its maker, the chat open). Since #354's PR A (decided on 2026-12-03, as the official client), « Active order » of a taker takes the trade over and opens the trade screen: at 3 and at 6 the invoice, its QR code and its copy, never « Pay with this wallet »; the maker's stays the read-only sheet « View only », its detail opened. In each language, on a phone of 360 × 640 points, then of 320 × 568 points with the text twice as large. Nothing is read of a real relay or coordinator, and no money moves: the wallet is never asked.
   for (final locale in const [Locale('fr'), Locale('en')]) {
     for (final (size, scale, label) in const [
       (Size(720, 1280), 1.0, '360x640'),
       (Size(640, 1136), 2.0, '320x568-texte-x2'),
     ]) {
       testWidgets(
-        'captures of the sheet of a found order in progress in ${locale.languageCode}, $label',
+        'captures of a found order in progress, taken over or read-only, in ${locale.languageCode}, $label',
         skip: directory == null,
         timeout: const Timeout(Duration(minutes: 8)),
         (tester) async {
@@ -2765,7 +2776,7 @@ void main() {
               );
               if (png == null) throw StateError('no PNG for $name');
               File(
-                '${out.path}/${locale.languageCode}-$label-fiche-en-cours-$name.png',
+                '${out.path}/${locale.languageCode}-$label-echange-retrouve-$name.png',
               ).writeAsBytesSync(png.buffer.asUint8List());
             });
           }
@@ -2846,6 +2857,11 @@ void main() {
               () => _DefaultWallet(fingerprint),
             ),
             noteRelays: relays,
+            // The invoices the coordinator gives the trades taken over: the tests' own, never real ones.
+            bolt11Decoder: Bolt11TestDecoder([
+              _foundBondInvoice,
+              _foundEscrowInvoice,
+            ]),
           );
           await tester.pumpWidget(
             _App(
@@ -2882,11 +2898,11 @@ void main() {
           );
           await settle();
           final peer = identityOf(7);
-          for (final (index, orderId, status, active) in [
-            (1, 4242, 3, true),
-            (2, 4243, 9, true),
-            (3, 1720, 13, false),
-            (4, 1721, 15, false),
+          for (final (index, orderId, order) in [
+            (1, 4242, _inProgressFoundOrder),
+            (2, 4243, _inProgressFoundOrder),
+            (3, 4244, _takenOverSellerOrder),
+            (4, 4245, _madeFoundOrder),
           ]) {
             final identity = identityOf(index);
             final pair = switch (await tester.runAsync(
@@ -2899,15 +2915,19 @@ void main() {
               'public_key': pair.publicKey.armored,
               'encrypted_private_key': pair.encryptedPrivateKeyArmored,
               'nostr_pubkey': identity.nostrKeyPair().publicKeyHex,
-              active ? 'active_order_id' : 'last_order_id': orderId,
+              'active_order_id': orderId,
             };
             robots.orders[('temple', orderId)] = (
               200,
-              _inProgressFoundOrder(
+              order(
                 identity,
                 peer,
                 id: orderId,
-                status: status,
+                status: switch (index) {
+                  1 => 3,
+                  3 => 6,
+                  _ => 9,
+                },
               ),
             );
           }
@@ -2988,25 +3008,45 @@ void main() {
           );
           await show(find.text(l10n.p2pRobotCoordinatorTitle));
           await capture('1-panneau-lien-actif');
-          // 2: the taker bond awaited, its detail opened; 3: the chat open; 4: sending the sats; 5: the payout failed.
+
+          /// The trade screen of the robot shown, opened from its « Active order » link, which takes the trade over, waited for until [shown] is drawn, captured as [name], then once more half a screen down; then left.
+          Future<void> takenOver(String name, Finder shown) async {
+            final link = find.byKey(const ValueKey('robot-active-order-link'));
+            await shownAfterReads(link, 'the link of $name');
+            await tester.ensureVisible(link);
+            await settle();
+            await tester.tap(link);
+            await shownAfterReads(shown, name);
+            await capture(name);
+            await tester.drag(
+              find.byWidgetPredicate(
+                (widget) => widget.runtimeType.toString() == 'TradeScreen',
+              ),
+              Offset(0, -size.height / 2 * 0.7),
+            );
+            await settle();
+            await capture('$name-suite');
+            await tester.tap(find.byIcon(Icons.arrow_back).first);
+            await settle();
+          }
+
+          // 2: robot 1, the taker bond awaited, its invoice and QR code; 3: robot 2, the chat open; 4: robot 3, the collateral of a seller; 5: robot 4, which made its order, read-only, the alert's detail opened.
+          await takenOver('2-repris-caution', find.byType(QrImageView));
+          await nextRobot();
+          await takenOver(
+            '3-repris-chat',
+            find.text(l10n.p2pEndConfirmSent('100', 'EUR')),
+          );
+          await nextRobot();
+          await takenOver(
+            '4-repris-garantie-vendeur',
+            find.byType(QrImageView),
+          );
+          await nextRobot();
           await sheet(
-            '2-caution-attend',
-            l10n.p2pOrderStatusWaitingForTakerBond,
+            '5-fiche-createur',
+            l10n.p2pOrderStatusSendingFiat,
             detail: true,
-          );
-          await nextRobot();
-          await sheet('3-chat-ouvert', l10n.p2pOrderStatusSendingFiat);
-          await nextRobot();
-          await sheet(
-            '4-envoi-des-sats',
-            l10n.p2pOrderStatusSendingSats,
-            active: false,
-          );
-          await nextRobot();
-          await sheet(
-            '5-paiement-echoue',
-            l10n.p2pOrderStatusRoutingFailed,
-            active: false,
           );
 
           relays.answer();
@@ -5567,13 +5607,7 @@ Map<String, Object?> _inProgressFoundOrder(
     'taker_locked': taken,
     'escrow_locked': status >= 8,
     if (status == 3) ...{
-      'bond_invoice': Bolt11TestInvoice(
-        network: Bolt11Network.testnet,
-        sats: 3207,
-        seed: 31,
-        createdAt: _now,
-        description: 'Taker bond',
-      ).text,
+      'bond_invoice': _foundBondInvoice.text,
       'bond_satoshis': 3207,
     },
     if (status == 13 || status == 15) ...{
@@ -5583,3 +5617,58 @@ Map<String, Object?> _inProgressFoundOrder(
     },
   };
 }
+
+/// The bond invoice temple gives robot 1 at 3 (#354, PR A): a test invoice, never a real one.
+final _foundBondInvoice = Bolt11TestInvoice(
+  network: Bolt11Network.testnet,
+  sats: 3207,
+  seed: 31,
+  createdAt: _now,
+  description: 'Taker bond',
+);
+
+/// The escrow invoice temple gives robot 3, a taker who sells, at 6 (#354, PR A): the trade's sats and the taker fee; a test invoice, never a real one.
+final _foundEscrowInvoice = Bolt11TestInvoice(
+  network: Bolt11Network.testnet,
+  sats: 107087,
+  seed: 32,
+  createdAt: _now,
+  expiry: const Duration(hours: 3),
+  description: 'Escrow',
+);
+
+/// A buy order of 100 EUR by Revolut on testnet as temple describes it to its taker [robot], who sells, at [status] 6, its collateral awaited with its invoice (#354, PR A). Test values only.
+Map<String, Object?> _takenOverSellerOrder(
+  RobotIdentity robot,
+  RobotIdentity peer, {
+  required int id,
+  required int status,
+}) => {
+  ..._inProgressFoundOrder(robot, peer, id: id, status: status),
+  'type': 0,
+  'is_buyer': false,
+  'is_seller': true,
+  'expires_at': _now.add(const Duration(hours: 3)).toIso8601String(),
+  'total_secs_exp': 10800,
+  'trade_satoshis': 107087,
+  'escrow_invoice': _foundEscrowInvoice.text,
+  'escrow_satoshis': 107087,
+};
+
+/// A sell order of 100 EUR by Revolut on testnet as temple describes it to its maker [robot], who sells, at [status] (#354): its taker [peer]. Test values only.
+Map<String, Object?> _madeFoundOrder(
+  RobotIdentity robot,
+  RobotIdentity peer, {
+  required int id,
+  required int status,
+}) => {
+  ..._inProgressFoundOrder(robot, peer, id: id, status: status),
+  'is_maker': true,
+  'is_taker': false,
+  'maker_nick': robot.nickname,
+  'maker_hash_id': robot.hashId.hex,
+  'taker_nick': peer.nickname,
+  'taker_hash_id': peer.hashId.hex,
+  'is_buyer': false,
+  'is_seller': true,
+};

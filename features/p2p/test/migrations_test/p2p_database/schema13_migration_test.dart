@@ -9,6 +9,7 @@ import 'package:test/test.dart';
 
 import 'generated/schema_v12.dart' as v12;
 import 'generated/schema_v8.dart' as v8;
+import 'schema14_objects.dart';
 import 'schema8_rows.dart';
 
 /// The step from schema 12 to schema 13 of `p2p.sqlite` (#354, design note `docs/design/garage-key-from-the-words.md` § 5, « As step 6 built it »): one column of the trades, the end a found order was recorded with, added empty with its own constraint, and its trigger. No row of schema 12 copied, changed or deleted, and no row written.
@@ -93,11 +94,13 @@ void main() {
       await stepped.customStatement(statement);
     }
     await stepped.close();
+    final replaced = await triggersOf13();
     final twelve = v12.DatabaseAtV12(
       NativeDatabase(
         file,
         setup: (raw) {
           for (final statement in [
+            ...schema14Removed(replaced),
             'DROP TRIGGER trades_found_end_once',
             'DROP TRIGGER trades_found_end_known',
             'ALTER TABLE trades DROP COLUMN found_end',
@@ -147,7 +150,8 @@ void main() {
       }
 
       final migrated = P2pDatabase.forTesting(NativeDatabase(file));
-      expect(await versionOf(migrated), 13);
+      // Stepped on to the current schema: the step from 13 to 14 (#354, PR A) adds the terms of a take-over, empty, checked in `schema14_migration_test.dart`.
+      expect(await versionOf(migrated), P2pDatabase.schema);
       await migrated.validateDatabaseSchema();
       for (final MapEntry(key: table, value: rows) in kept.entries) {
         expect(
@@ -159,7 +163,7 @@ void main() {
           reason: table,
         );
       }
-      expect(await tablesOf(migrated), kept.keys.toList()..sort());
+      expect(await tablesOf(migrated), [...kept.keys, 'found_terms']..sort());
       final fresh = P2pDatabase.forTesting(NativeDatabase.memory());
       expect(await namesOf(migrated), await namesOf(fresh));
       await fresh.close();
@@ -181,7 +185,7 @@ void main() {
         setup: (raw) => raw.execute('PRAGMA user_version = 12'),
       ),
     );
-    expect(await versionOf(again), 13);
+    expect(await versionOf(again), P2pDatabase.schema);
     for (final MapEntry(key: table, value: rows) in once.entries) {
       expect(await rowsOf(again, table), rows, reason: table);
     }
@@ -203,7 +207,7 @@ void main() {
       expect(await versionOf(halfway), 12);
       await halfway.close();
       final migrated = P2pDatabase.forTesting(NativeDatabase(file));
-      expect(await versionOf(migrated), 13);
+      expect(await versionOf(migrated), P2pDatabase.schema);
       await migrated.validateDatabaseSchema();
       final fresh = P2pDatabase.forTesting(NativeDatabase.memory());
       expect(await namesOf(migrated), await namesOf(fresh));

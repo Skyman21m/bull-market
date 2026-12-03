@@ -492,12 +492,14 @@ void main() {
           ).difference({_takeOrderUseCase}),
           isEmpty,
         );
+        // An open record of origin `recovered` comes only with its terms and first trail, from the take-over's one transaction (#354, PR A): no file writes one without them.
         expect(
-          referring(
-            (r) => r == 'TradeRecordRepository.recordRecoveredTrade',
-          ).difference({_recoverTradeUseCase}),
+          referring((r) => r == 'TradeRecordRepository.recordRecoveredTrade'),
           isEmpty,
         );
+        expect(referring((r) => r == 'TradeRecordRepository.recordTakeOver'), {
+          _recoverTradeUseCase,
+        });
         // A found order (#354) is recorded recovered and closed by the read of its sheet alone, at an end that leaves nothing due.
         expect(
           referring((r) => r == 'TradeRecordRepository.recordFoundOrder'),
@@ -1562,6 +1564,15 @@ class RobotCoordinatorCubit {
       'm.addColumn(schema.trades, schema.trades.foundEnd)',
       'm.createTrigger(schema.tradesFoundEndOnce)',
       'm.createTrigger(schema.tradesFoundEndKnown)',
+      // Schema 14 (#354, PR A): the terms of a take-over, one table and its five triggers, and the trails' first trigger made again (dropped by its pinned statement, below).
+      'm.createTable(schema.foundTerms)',
+      'm.createTrigger(schema.foundTermsNeverDeleted)',
+      'm.createTrigger(schema.foundTermsSetOnce)',
+      'm.createTrigger(schema.foundTermsSideKnown)',
+      'm.createTrigger(schema.foundTermsOfTheirTrade)',
+      'm.createTrigger(schema.foundTermsInsertedOnce)',
+      'm.createTrigger(schema.tradeTermsOfTheirTrade)',
+      'm.createTrigger(schema.tradeTrailsOfTheirTrade)',
     ]);
     // The `customStatement`s the database runs itself: the rebuild of the payments in the step to schema 7 (#97), which names the payments' table and its copy only; the rebuild of the trades, their trails and their payments in the step to schema 8 (#176), which names those tables, their copies and their triggers and the trigger it replaces on `trade_terms` only, and turns the foreign keys off when a connection has them on; and the foreign keys of the trades, on, at each opening.
     expect(database.calls.where((call) => call.startsWith('customStatement(')), [
@@ -1610,6 +1621,9 @@ class RobotCoordinatorCubit {
       'customStatement(_markPayoutsUnrecorded)',
       // The step to schema 10 (#81): « Your Garage Keys » made due, in its own new table.
       'customStatement(_externalKeyNamedDue)',
+      // The step to schema 14 (#354, PR A; #359): the take's terms' trigger and the trails' first dropped by the statements the step to schema 8 pinned, to be made again with their new texts.
+      'customStatement(_dropTermsOfTheirTrade)',
+      'customStatement(_dropTradeTrailsOfTheirTrade)',
       'customStatement(_foreignKeysOn)',
     ]);
     // The step to schema 8, call by call, in its order (#176): the foreign keys found off before anything, or turned off and read again, each rebuilt table copied aside only while it is schema 7's, made again only while missing, filled again from its copy only while the copy exists, `trades` first; then the maker's terms, the triggers (each replaced one dropped first), the foreign keys of the file checked, and only then the copies dropped.
@@ -1746,6 +1760,17 @@ class RobotCoordinatorCubit {
       'addColumn(schema.trades, schema.trades.foundEnd)',
       'createTrigger(schema.tradesFoundEndOnce)',
       'createTrigger(schema.tradesFoundEndKnown)',
+      // Schema 14 (#354, PR A): the terms of a take-over, made only while missing with their five triggers, then the trails' first trigger dropped and made again with its widened text; no row written.
+      'createTable(schema.foundTerms)',
+      'createTrigger(schema.foundTermsNeverDeleted)',
+      'createTrigger(schema.foundTermsSetOnce)',
+      'createTrigger(schema.foundTermsSideKnown)',
+      'createTrigger(schema.foundTermsOfTheirTrade)',
+      'createTrigger(schema.foundTermsInsertedOnce)',
+      'customStatement(_dropTermsOfTheirTrade)',
+      'createTrigger(schema.tradeTermsOfTheirTrade)',
+      'customStatement(_dropTradeTrailsOfTheirTrade)',
+      'createTrigger(schema.tradeTrailsOfTheirTrade)',
       'customStatement(_foreignKeysOn)',
     ]);
     // What the two checks read (an invocation is listed before the one it is made on).
@@ -1952,6 +1977,11 @@ class RobotCoordinatorCubit {
       _drifted(File('lib/src/data/words_notes.drift').readAsStringSync()),
       '${_wordsNoteTriggers.join(';')};',
     );
+    // And on the terms of a trade taken over, as written in `found_terms.drift` (schema 14, #354).
+    expect(
+      _drifted(File('lib/src/data/found_terms.drift').readAsStringSync()),
+      '${_foundTermsTriggers.join(';')};',
+    );
     // The repository of the note of the words writes the bindings by one statement, which binds a free index again from a link, `acknowledged`, and changes no binding (#81, second half of step 5); it names the keys of the words only to find the links of a robot, and never the trades.
     final wordsNotes =
         libraries['lib/src/data/words_note_repository_impl.dart'] ??
@@ -2053,7 +2083,7 @@ class RobotCoordinatorCubit {
   test(
     'the terms and trails of the trades are written by their repository alone, one statement each, a trail only after whyNotReplace',
     () {
-      // No other file holds SQL that writes any of the three tables, but the triggers as drift copies them (#87) and the step to schema 8's copy of the trails back into their table (#176, pinned in the database).
+      // No other file holds SQL that writes any of the three tables, but the triggers as drift copies them (#87), the step to schema 8's copy of the trails back into their table (#176, pinned in the database), and the first trail of a take-over, written with its record in its transaction (#354, PR A, pinned below as the very statement of a first trail).
       expect(
         where(
           (facts) => facts.strings.any(
@@ -2066,8 +2096,87 @@ class RobotCoordinatorCubit {
                 !isSchema8Rebuild(facts, text),
           ),
         ),
-        {'lib/src/data/trade_trail_repository_impl.dart'},
+        {
+          'lib/src/data/trade_trail_repository_impl.dart',
+          'lib/src/data/trade_record_repository_impl.dart',
+        },
       );
+      final records =
+          libraries['lib/src/data/trade_record_repository_impl.dart'] ??
+          fail('no trade records');
+      // The trade records' repository writes no taker's or maker's terms, and a trail only by the first trail of a take-over: the trails' own statement of a first trail, word for word, by `recordTakeOver` alone (#354, PR A).
+      expect(
+        records.strings.where(
+          (text) => RegExp(
+            r'\b(into|update|delete\s+from)\s+"?(trade_terms|maker_terms)\b',
+            caseSensitive: false,
+          ).hasMatch(text),
+        ),
+        isEmpty,
+      );
+      expect(
+        records.constants['_recordFirstTrailSql'],
+        libraries['lib/src/data/trade_trail_repository_impl.dart']
+            ?.constants['_insertTrailSql'],
+      );
+      expect(
+        records.strings.where(
+          (text) =>
+              RegExp(
+                r'\b(into|update)\s+"?trade_trails\b',
+                caseSensitive: false,
+              ).hasMatch(text) &&
+              !(records.constants['_recordFirstTrailSql'] ?? '').contains(text),
+        ),
+        isEmpty,
+      );
+      expect(
+        records.calls.where(
+          (call) =>
+              call.startsWith('customWriteReturning(_recordFirstTrailSql,'),
+        ),
+        hasLength(1),
+      );
+      expect(
+        records.callsByMethod['recordTakeOver']?.where(
+          (call) => call.startsWith('customWriteReturning('),
+        ),
+        [
+          startsWith('customWriteReturning(_recordRecoveredTradeSql,'),
+          startsWith('customWriteReturning(_recordFoundTermsSql,'),
+          startsWith('customWriteReturning(_recordFirstTrailSql,'),
+        ],
+      );
+      // The terms of a take-over (schema 14) are written by that transaction alone, read by the trails' repository, which never writes them.
+      expect(
+        where(
+          (facts) => facts.strings.any(
+            (text) =>
+                RegExp(
+                  r'\b(into|update|delete\s+from)\s+"?found_terms\b',
+                  caseSensitive: false,
+                ).hasMatch(text) &&
+                !isDriftTrigger(facts, text),
+          ),
+        ),
+        {'lib/src/data/trade_record_repository_impl.dart'},
+      );
+      expect(
+        records.constants['_recordFoundTermsSql'],
+        'INSERT INTO found_terms (key_fingerprint, robot_index, version, '
+        'network, coordinator_alias, order_id, role, side, order_type, '
+        'currency_id, amount, is_range, premium_percent, explicit_satoshis, '
+        'bond_size_percent, escrow_seconds, read_at) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
+        'ON CONFLICT (key_fingerprint, robot_index) DO NOTHING '
+        'RETURNING robot_index',
+      );
+      expect(where((facts) => facts.names.contains('storedFoundTerms')), {
+        'lib/src/data/trade_trail_repository_impl.dart',
+        'lib/src/data/trade_record_repository_impl.dart',
+        if (File('lib/src/data/p2p_database.g.dart').existsSync())
+          'lib/src/data/p2p_database.g.dart',
+      });
       // The tables are named by the database, its repository and drift's code only.
       expect(
         where(
@@ -2081,7 +2190,7 @@ class RobotCoordinatorCubit {
             'lib/src/data/p2p_database.g.dart',
         },
       );
-      // The trails too, and the trade records' repository, which reads their last position with the closed records in one statement for the history of the Garage (#253) and never writes them: no SQL of it writes a trail (above).
+      // The trails too, and the trade records' repository, which reads their last position with the closed records in one statement for the history of the Garage (#253), and writes a first trail with the record of a take-over only (#354, above).
       expect(where((facts) => facts.names.contains('storedTradeTrails')), {
         'lib/src/data/trade_trail_repository_impl.dart',
         'lib/src/data/trade_record_repository_impl.dart',
@@ -2097,7 +2206,7 @@ class RobotCoordinatorCubit {
                   .entries)
             if (names.contains('storedTradeTrails')) method,
         },
-        {'watchClosedTrades'},
+        {'watchClosedTrades', 'recordTakeOver'},
       );
       final trails =
           libraries['lib/src/data/trade_trail_repository_impl.dart'] ??
@@ -2299,16 +2408,41 @@ class RobotCoordinatorCubit {
   );
 
   test(
-    'nothing in the feature opens a database transaction but the binding written again from the note',
+    'nothing in the feature opens a database transaction but the binding written again from the note and the take-over of a trade found again',
     () {
       // A reservation or a pending take that answered success inside a transaction is undone by its rollback, after its robot may have been sent: it could then go to a second coordinator (review of #102, R1).
       // By name, so that a torn-off `transaction` counts as a call (second review of #102).
       bool opensOne(_Facts facts) => facts.names.any(
         {'transaction', 'beginTransaction', 'TransactionExecutor'}.contains,
       );
-      // The one exception (security review of PR 350, R8, #352; #349): the links set aside, the links marked and the binding written again from the note commit together, and `restoreBinding` returns only after the commit, nothing sent from inside it.
+      // The two exceptions: the links set aside, the links marked and the binding written again from the note commit together, and `restoreBinding` returns only after the commit, nothing sent from inside it (security review of PR 350, R8, #352; #349); the record of a take-over, its terms and its first trail commit together, and `recordTakeOver` returns only after the commit, nothing sent from inside it, the robot's binding read and never written (#354, PR A).
       const notes = 'lib/src/data/words_note_repository_impl.dart';
-      expect(where(opensOne), {notes});
+      const trades = 'lib/src/data/trade_record_repository_impl.dart';
+      expect(where(opensOne), {notes, trades});
+      final records = libraries[trades] ?? fail('no trade records');
+      expect(
+        {
+          for (final MapEntry(key: method, value: names)
+              in records.namesByMethod.entries)
+            if (names.any(
+              {
+                'transaction',
+                'beginTransaction',
+                'TransactionExecutor',
+              }.contains,
+            ))
+              method,
+        },
+        {'recordTakeOver'},
+      );
+      expect(
+        records.calls.where((call) => call.startsWith('transaction(')),
+        hasLength(1),
+      );
+      expect(
+        records.names.intersection({'beginTransaction', 'TransactionExecutor'}),
+        isEmpty,
+      );
       final repository = libraries[notes] ?? fail('no repository of the note');
       expect(
         {
@@ -2489,7 +2623,8 @@ class RobotCoordinatorCubit {
       final writes = trades.calls.where(
         (call) => call.startsWith('customWriteReturning('),
       );
-      expect(writes, hasLength(5));
+      // The five of a statement each, and the three of a take-over's one transaction (#354, PR A, pinned above).
+      expect(writes, hasLength(8));
       for (final (method, statement) in [
         ('reserveForNewTrade', '_reserveSql'),
         ('recordPendingTake', '_recordPendingTakeSql'),
@@ -2586,6 +2721,9 @@ class RobotCoordinatorCubit {
           '_recordRecoveredTradeSql',
           '_recordPendingMakeSql',
           '_recordFoundOrderSql',
+          // A take-over's terms and first trail (#354, PR A), pinned with the trails.
+          '_recordFoundTermsSql',
+          '_recordFirstTrailSql',
         ])
           trades.constants[name] ?? fail('no $name'),
       ];
@@ -3031,6 +3169,8 @@ const _watched = {
       'recordRecoveredTrade',
       // The found order (#354): who records it.
       'recordFoundOrder',
+      // The take-over of a trade found again (#354, PR A): who records it.
+      'recordTakeOver',
       'confirmTake',
       'closeTrade',
       // The pending make (#176): who writes it, confirms it with its order id, or closes it.
@@ -3546,16 +3686,17 @@ const _trailTriggersAsWritten = [
   "CREATE TRIGGER IF NOT EXISTS trade_terms_never_deleted BEFORE DELETE ON trade_terms BEGIN SELECT RAISE(ABORT, 'the terms of a trade are kept'); END",
   "CREATE TRIGGER IF NOT EXISTS trade_terms_set_once BEFORE UPDATE ON trade_terms BEGIN SELECT RAISE(ABORT, 'the terms of a trade are set once'); END",
   "CREATE TRIGGER IF NOT EXISTS trade_terms_inserted_once BEFORE INSERT ON trade_terms WHEN EXISTS (SELECT 1 FROM trade_terms WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index) BEGIN SELECT RAISE(IGNORE); END",
-  "CREATE TRIGGER IF NOT EXISTS trade_terms_of_their_trade BEFORE INSERT ON trade_terms WHEN NOT EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index AND network = NEW.network AND coordinator_alias = NEW.coordinator_alias AND order_id = NEW.order_id AND role = NEW.role AND origin IN ('takenHere', 'recovered') AND closed_at IS NULL) BEGIN SELECT RAISE(ABORT, 'terms of no open trade'); END",
+  "CREATE TRIGGER IF NOT EXISTS trade_terms_of_their_trade BEFORE INSERT ON trade_terms WHEN NOT EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index AND network = NEW.network AND coordinator_alias = NEW.coordinator_alias AND order_id = NEW.order_id AND role = NEW.role AND origin IN ('takenHere', 'recovered') AND closed_at IS NULL) OR EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = NEW.key_fingerprint AND found_terms.robot_index = NEW.robot_index) BEGIN SELECT RAISE(ABORT, 'terms of no open trade'); END",
   "CREATE TRIGGER IF NOT EXISTS trade_trails_never_deleted BEFORE DELETE ON trade_trails BEGIN SELECT RAISE(ABORT, 'the trail of a trade is kept'); END",
   "CREATE TRIGGER IF NOT EXISTS trade_trails_inserted_once BEFORE INSERT ON trade_trails WHEN EXISTS (SELECT 1 FROM trade_trails WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index) BEGIN SELECT RAISE(IGNORE); END",
-  "CREATE TRIGGER IF NOT EXISTS trade_trails_of_their_trade BEFORE INSERT ON trade_trails WHEN NOT EXISTS (SELECT 1 FROM trades WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.network = NEW.network AND trades.coordinator_alias = NEW.coordinator_alias AND trades.order_id = NEW.order_id AND trades.role = NEW.role AND trades.closed_at IS NULL AND NEW.take = 0 AND ((trades.origin IN ('takenHere', 'recovered') AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM trade_terms WHERE trade_terms.key_fingerprint = trades.key_fingerprint AND trade_terms.robot_index = trades.robot_index)) OR (trades.origin = 'madeHere' AND EXISTS (SELECT 1 FROM maker_terms WHERE maker_terms.key_fingerprint = trades.key_fingerprint AND maker_terms.robot_index = trades.robot_index)))) BEGIN SELECT RAISE(ABORT, 'a trail of no open trade'); END",
   "CREATE TRIGGER IF NOT EXISTS trade_trails_closed BEFORE UPDATE ON trade_trails WHEN EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = OLD.key_fingerprint AND robot_index = OLD.robot_index AND closed_at IS NOT NULL) BEGIN SELECT RAISE(IGNORE); END",
   "CREATE TRIGGER IF NOT EXISTS trade_trails_forward BEFORE UPDATE ON trade_trails WHEN NEW.key_fingerprint IS NOT OLD.key_fingerprint OR NEW.robot_index IS NOT OLD.robot_index OR NEW.network IS NOT OLD.network OR NEW.coordinator_alias IS NOT OLD.coordinator_alias OR NEW.order_id IS NOT OLD.order_id OR NEW.role IS NOT OLD.role OR NEW.version < OLD.version OR NEW.read_at < OLD.read_at OR NEW.breached < OLD.breached OR NEW.history_unknown IS NOT OLD.history_unknown OR (OLD.bond_hash IS NOT NULL AND NEW.bond_hash IS NOT OLD.bond_hash) OR (OLD.escrow_hash IS NOT NULL AND NEW.escrow_hash IS NOT OLD.escrow_hash AND NEW.take IS OLD.take) OR (OLD.escrow_hash IS NOT NULL AND NEW.escrow_hash IS OLD.escrow_hash AND NEW.take IS NOT OLD.take) OR (OLD.bond_step_seen_at IS NOT NULL AND (NEW.bond_step_seen_at IS NULL OR NEW.bond_step_seen_at < OLD.bond_step_seen_at)) OR (OLD.bond_step_deadline IS NOT NULL AND NEW.bond_step_deadline IS NULL) OR (OLD.position IN ('succeeded', 'makerLostDispute', 'takerLostDispute', 'expired', 'cancelled', 'publicAgain', 'notAvailable') AND NEW.position IS NOT OLD.position) OR (NEW.take IS NOT OLD.take AND NOT (NEW.take IS OLD.take + 1 AND OLD.position IN ('public', 'paused', 'waitingForBoth', 'waitingForEscrow', 'waitingForPayout') AND NOT (OLD.position = 'waitingForPayout' AND OLD.role = 'buyer') AND OLD.take_deadline IS NOT NULL AND ((NEW.position IN ('waitingForBoth', 'waitingForEscrow', 'waitingForPayout') AND NEW.take_deadline IS NOT NULL AND NEW.take_deadline > OLD.take_deadline AND NEW.seen_late = 0) OR (NEW.position IN ('chatting', 'fiatSent', 'inDispute', 'sendingSats', 'succeeded', 'routingFailed', 'waitingDisputeResolution', 'makerLostDispute', 'takerLostDispute') AND NEW.take_deadline IS OLD.take_deadline AND NEW.taker_hash_id IS NOT NULL AND NEW.escrow_hash IS NULL AND (OLD.position IN ('public', 'paused') OR NEW.taker_hash_id IS NOT OLD.taker_hash_id) AND NEW.seen_late = 1)) AND NEW.earlier_escrows IS (OLD.earlier_escrows || coalesce(OLD.escrow_hash || ';', '')) AND EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = OLD.key_fingerprint AND robot_index = OLD.robot_index AND origin = 'madeHere'))) OR (NEW.take IS OLD.take AND (NEW.earlier_escrows IS NOT OLD.earlier_escrows OR NEW.seen_late IS NOT OLD.seen_late)) OR (NEW.escrow_hash IS NOT NULL AND instr(';' || NEW.earlier_escrows, ';' || NEW.escrow_hash || ';') > 0) OR (OLD.take_deadline IS NOT NULL AND NEW.take_deadline IS NULL) OR (OLD.taker_hash_id IS NOT NULL AND NEW.taker_hash_id IS NULL) OR (OLD.taken_amount IS NOT NULL AND NEW.taken_amount IS NULL) OR (NEW.take IS OLD.take AND OLD.take_deadline IS NOT NULL AND NEW.take_deadline IS NOT OLD.take_deadline) OR (NEW.take IS OLD.take AND OLD.taker_hash_id IS NOT NULL AND NEW.taker_hash_id IS NOT OLD.taker_hash_id) OR (NEW.take IS OLD.take AND OLD.taken_amount IS NOT NULL AND NEW.taken_amount IS NOT OLD.taken_amount) OR (NEW.take IS NOT OLD.take AND OLD.taker_hash_id IS NULL AND NEW.taker_hash_id IS NOT NULL) OR (NEW.take IS NOT OLD.take AND OLD.taken_amount IS NULL AND NEW.taken_amount IS NOT NULL) OR ((NEW.take_deadline IS NOT NULL OR NEW.taker_hash_id IS NOT NULL OR NEW.taken_amount IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = OLD.key_fingerprint AND robot_index = OLD.robot_index AND origin = 'madeHere')) BEGIN SELECT RAISE(ABORT, 'a trail only moves forward'); END",
   // Schema 9 (#231; security verification, R8): the trace of terms shown otherwise, its time set once with its read's, its lowest premium only going down, its highest only up, neither cleared, without a subquery.
   "CREATE TRIGGER IF NOT EXISTS trade_trails_terms_trace BEFORE UPDATE ON trade_trails WHEN (OLD.terms_changed_at IS NOT NULL AND NEW.terms_changed_at IS NOT OLD.terms_changed_at) OR (OLD.terms_changed_at IS NULL AND NEW.terms_changed_at IS NOT NULL AND NEW.terms_changed_at IS NOT NEW.read_at) OR (OLD.terms_changed_premium_low IS NOT NULL AND (NEW.terms_changed_premium_low IS NULL OR NEW.terms_changed_premium_low > OLD.terms_changed_premium_low)) OR (OLD.terms_changed_premium_high IS NOT NULL AND (NEW.terms_changed_premium_high IS NULL OR NEW.terms_changed_premium_high < OLD.terms_changed_premium_high)) BEGIN SELECT RAISE(ABORT, 'the trace of terms shown otherwise is kept'); END",
   // Schema 12, completed by #273: whether a take's bond never locked, set only in the write that reaches a taker's end out of the order, never on an end already reached, then never changed nor cleared.
   "CREATE TRIGGER IF NOT EXISTS trade_trails_bond_never_locked BEFORE UPDATE ON trade_trails WHEN (OLD.bond_never_locked IS NOT NULL AND NEW.bond_never_locked IS NOT OLD.bond_never_locked) OR (OLD.bond_never_locked IS NULL AND NEW.bond_never_locked IS NOT NULL AND OLD.position IN ('publicAgain', 'notAvailable')) BEGIN SELECT RAISE(ABORT, 'whether the bond never locked is set once'); END",
+  // Schema 14 (#354, PR A): a recovered trade taken over has its first trail with its terms in `found_terms`; made again by the step, so last here, as in a file of any version.
+  "CREATE TRIGGER IF NOT EXISTS trade_trails_of_their_trade BEFORE INSERT ON trade_trails WHEN NOT EXISTS (SELECT 1 FROM trades WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.network = NEW.network AND trades.coordinator_alias = NEW.coordinator_alias AND trades.order_id = NEW.order_id AND trades.role = NEW.role AND trades.closed_at IS NULL AND NEW.take = 0 AND ((trades.origin IN ('takenHere', 'recovered') AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM trade_terms WHERE trade_terms.key_fingerprint = trades.key_fingerprint AND trade_terms.robot_index = trades.robot_index)) OR (trades.origin = 'recovered' AND NEW.history_unknown = 1 AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = trades.key_fingerprint AND found_terms.robot_index = trades.robot_index)) OR (trades.origin = 'madeHere' AND EXISTS (SELECT 1 FROM maker_terms WHERE maker_terms.key_fingerprint = trades.key_fingerprint AND maker_terms.robot_index = trades.robot_index)))) BEGIN SELECT RAISE(ABORT, 'a trail of no open trade'); END",
 ];
 
 /// The triggers of `trade_trails.drift`, squeezed.
@@ -3664,8 +3805,25 @@ final _wordsNoteTriggers = [
   for (final trigger in _wordsNoteTriggersAsWritten) _squeezed(trigger),
 ];
 
-/// The triggers schema 8 replaced (#176), as the `.drift` files wrote them up to schema 7: the migration steps keep them in the schemas of their versions, as drift copies them.
+/// The triggers of the terms of a trade taken over (schema 14, #354), as `found_terms.drift` writes them: never deleted, set once, a side listed (the taker only), only for an open recovered trade without an end of the same order, coordinator, network and role and without a taker's terms, written once.
+const _foundTermsTriggersAsWritten = [
+  "CREATE TRIGGER IF NOT EXISTS found_terms_never_deleted BEFORE DELETE ON found_terms BEGIN SELECT RAISE(ABORT, 'the terms of a trade taken over are kept'); END",
+  "CREATE TRIGGER IF NOT EXISTS found_terms_set_once BEFORE UPDATE ON found_terms BEGIN SELECT RAISE(ABORT, 'the terms of a trade taken over are set once'); END",
+  "CREATE TRIGGER IF NOT EXISTS found_terms_side_known BEFORE INSERT ON found_terms WHEN NEW.side IS NOT 'taker' BEGIN SELECT RAISE(ABORT, 'not a side a trade is taken over at'); END",
+  "CREATE TRIGGER IF NOT EXISTS found_terms_of_their_trade BEFORE INSERT ON found_terms WHEN NOT EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index AND network = NEW.network AND coordinator_alias = NEW.coordinator_alias AND order_id = NEW.order_id AND role = NEW.role AND origin = 'recovered' AND closed_at IS NULL AND found_end IS NULL) OR EXISTS (SELECT 1 FROM trade_terms WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index) BEGIN SELECT RAISE(ABORT, 'terms of no trade taken over'); END",
+  "CREATE TRIGGER IF NOT EXISTS found_terms_inserted_once BEFORE INSERT ON found_terms WHEN EXISTS (SELECT 1 FROM found_terms WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index) BEGIN SELECT RAISE(IGNORE); END",
+];
+
+final _foundTermsTriggers = [
+  for (final trigger in _foundTermsTriggersAsWritten) _squeezed(trigger),
+];
+
+/// The triggers schema 8 replaced (#176), as the `.drift` files wrote them up to schema 7, and the one schema 14 replaced (#354), as written from schema 8 to 13: the migration steps keep them in the schemas of their versions, as drift copies them.
 const _replacedTriggersAsWritten = [
+  // The take's terms' trigger of schemas 8 to 13, before found terms (schema 14, #359).
+  "CREATE TRIGGER IF NOT EXISTS trade_terms_of_their_trade BEFORE INSERT ON trade_terms WHEN NOT EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index AND network = NEW.network AND coordinator_alias = NEW.coordinator_alias AND order_id = NEW.order_id AND role = NEW.role AND origin IN ('takenHere', 'recovered') AND closed_at IS NULL) BEGIN SELECT RAISE(ABORT, 'terms of no open trade'); END",
+  // The trails' first trigger of schemas 8 to 13, before a take-over's terms (schema 14, #354).
+  "CREATE TRIGGER IF NOT EXISTS trade_trails_of_their_trade BEFORE INSERT ON trade_trails WHEN NOT EXISTS (SELECT 1 FROM trades WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.network = NEW.network AND trades.coordinator_alias = NEW.coordinator_alias AND trades.order_id = NEW.order_id AND trades.role = NEW.role AND trades.closed_at IS NULL AND NEW.take = 0 AND ((trades.origin IN ('takenHere', 'recovered') AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM trade_terms WHERE trade_terms.key_fingerprint = trades.key_fingerprint AND trade_terms.robot_index = trades.robot_index)) OR (trades.origin = 'madeHere' AND EXISTS (SELECT 1 FROM maker_terms WHERE maker_terms.key_fingerprint = trades.key_fingerprint AND maker_terms.robot_index = trades.robot_index)))) BEGIN SELECT RAISE(ABORT, 'a trail of no open trade'); END",
   "CREATE TRIGGER IF NOT EXISTS trades_set_once BEFORE UPDATE ON trades WHEN OLD.closed_at IS NOT NULL OR (OLD.confirmed_at IS NOT NULL AND NEW.confirmed_at IS NOT OLD.confirmed_at) OR NEW.network IS NOT OLD.network OR NEW.key_fingerprint IS NOT OLD.key_fingerprint OR NEW.robot_index IS NOT OLD.robot_index OR NEW.coordinator_alias IS NOT OLD.coordinator_alias OR NEW.coordinator_onion IS NOT OLD.coordinator_onion OR NEW.order_id IS NOT OLD.order_id OR NEW.role IS NOT OLD.role OR NEW.origin IS NOT OLD.origin OR NEW.taken_at IS NOT OLD.taken_at BEGIN SELECT RAISE(ABORT, 'a trade record only gains its times'); END",
   "CREATE TRIGGER IF NOT EXISTS trade_terms_of_their_trade BEFORE INSERT ON trade_terms WHEN NOT EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index AND network = NEW.network AND coordinator_alias = NEW.coordinator_alias AND order_id = NEW.order_id AND role = NEW.role AND closed_at IS NULL) BEGIN SELECT RAISE(ABORT, 'terms of no open trade'); END",
   "CREATE TRIGGER IF NOT EXISTS trade_trails_of_their_trade BEFORE INSERT ON trade_trails WHEN NOT EXISTS (SELECT 1 FROM trades JOIN trade_terms ON trade_terms.key_fingerprint = trades.key_fingerprint AND trade_terms.robot_index = trades.robot_index WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.network = NEW.network AND trades.coordinator_alias = NEW.coordinator_alias AND trades.order_id = NEW.order_id AND trades.role = NEW.role AND trades.closed_at IS NULL) BEGIN SELECT RAISE(ABORT, 'a trail of no open trade'); END",
@@ -3686,6 +3844,7 @@ final _driftTriggers = {
   ..._pinTriggers,
   ..._makerTermsTriggers,
   ..._payoutTriggers,
+  ..._foundTermsTriggers,
 };
 
 /// The triggers schema 8 replaced, squeezed: an exemption for the generated migration steps only, which keep them in the schemas of their versions.

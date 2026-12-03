@@ -16,7 +16,7 @@ part 'checked_invoice.dart';
 /// What the trade remembers from one read to the next, so that each answer is checked against the trade's history and not only against itself.
 ///
 /// It must outlive the app: the trade's use cases store its [record] after each read, only when [TradeTrailRecord.mayReplace] allows it over the stored one, and resume a recorded trade with [restore], never with a fresh trail, or a coordinator could swap an invoice, or make a breach forgotten, across a restart (#86, reviews of #106).
-/// A fresh trail comes only from the take's own answer ([TradeStatus.afterTake]), from [forPendingTake] for a take whose answer was lost and which has no trail yet, from the first read of an order made here ([TradeStatus.afterMake]), and from [recovered], for a trade found by recovery, whose history is unknown and on which the wallet never pays.
+/// A fresh trail comes only from the take's own answer ([TradeStatus.afterTake]), from [forPendingTake] for a take whose answer was lost and which has no trail yet, from the first read of an order made here ([TradeStatus.afterMake]), and from [recovered], for a trade found by recovery, whose history is unknown and on which the wallet never pays: since #359, the first trail of a trade found again and taken over, that first read over it, stored with its record and terms (`TradeReader.firstFoundTrail`).
 /// It belongs to one trade (order, coordinator, network, role, and whether it was taken or made here): [TradeStatus.from] refuses terms of another trade, and [restore] a record of another trade.
 /// A maker's trail also keeps its current contract (design note `docs/design/phase-3-making-an-order.md` § 3.2): [take], [takeDeadline], [takerHashId], [takenAmount]; a taker's keeps 0 and none of them.
 @immutable
@@ -462,6 +462,36 @@ final class TradeTrail {
       'TradeTrail($coordinatorAlias#$orderId, ${position.name}, breached: $breached)';
 }
 
+/// A taker's own terms, as the state machine reads them (#354): the fiat amount of the trade, the premium its trace of terms shown otherwise compares (`null` for an order priced in sats), and the checks of each order read against them. A trade taken here has the terms of its take ([_TakerTerms.taken], every check of #86); a trade found again and taken over, those of the first read of the take-over ([_TakerTerms.found]).
+@immutable
+final class _TakerTerms {
+  final FiatAmount amount;
+  final double? ownPremium;
+  final List<TradeWarning> Function(
+    CoordinatorOrder order,
+    TradePosition to,
+    TradePosition from,
+    TradeTrail trail,
+  )
+  checks;
+
+  const _TakerTerms._(this.amount, this.ownPremium, this.checks);
+
+  factory _TakerTerms.taken(TradeTerms<TakenSide> terms) => _TakerTerms._(
+    terms.amount,
+    terms.explicitSatoshis == null ? terms.premium.percent : null,
+    (order, to, from, trail) =>
+        TradeStatus._orderWarnings(order, terms, to, from, trail),
+  );
+
+  factory _TakerTerms.found(TradeTerms<FoundSide> terms) => _TakerTerms._(
+    terms.amount,
+    terms.explicitSatoshis == null ? terms.readPremium?.percent : null,
+    (order, to, from, trail) =>
+        TradeStatus._foundOrderWarnings(order, terms, to, from, trail),
+  );
+}
+
 /// What a maker's read of 6 or later says of its contract, against the one its trail keeps (design note `docs/design/phase-3-making-an-order.md` § 3.2): the trail's contract after the read ([take], [deadline], [taker], [amount], each `null` to keep the trail's), whether the read opens the next contract ([isNext]), whether it moves the contract's deadline back ([movedBack]), and why it is refused ([refusal]), if it is.
 @immutable
 final class _Contract {
@@ -620,8 +650,13 @@ sealed class TradeStatus {
     if (terms is TradeTerms<MadeSide>) {
       return _fromMade(previous, answer, terms, now, reader);
     }
-    // No other side exists: refused, as of a role this state machine does not know, and the trail left as it is.
-    if (terms is! TradeTerms<TakenSide>) {
+    // A taker's trade: taken here, or taken over after it was found again (#354), along the same positions, edges and rules, each answer checked against its own terms ([_TakerTerms]). No other side exists: refused, as of a role this state machine does not know, and the trail left as it is.
+    final _TakerTerms taker;
+    if (terms is TradeTerms<TakenSide>) {
+      taker = _TakerTerms.taken(terms);
+    } else if (terms is TradeTerms<FoundSide>) {
+      taker = _TakerTerms.found(terms);
+    } else {
       return previous._rewarned([
         if (!previous.has<TradeRoleMismatch>()) const TradeRoleMismatch(),
       ], trail);
@@ -710,11 +745,13 @@ sealed class TradeStatus {
           to: to,
           trail: trail,
           terms: terms,
+          amount: taker.amount,
+          ownPremium: taker.ownPremium,
           now: now,
           reader: reader,
           readWarnings: [
             ...readWarnings,
-            ..._orderWarnings(order, terms, to, from, trail),
+            ...taker.checks(order, to, from, trail),
           ],
         );
     }
@@ -956,12 +993,92 @@ sealed class TradeStatus {
     return false;
   }
 
+  /// The status of a taker's [order] read at [now], [amount] the fiat amount of its terms (the amount taken, or the one the first read of a take-over gave, #354) and [ownPremium] the premium its trace of terms shown otherwise compares (`null` for an order priced in sats).
+  /// The checks of an order against the terms of a trade found again and taken over (#354; design note `docs/design/garage-key-from-the-words.md` § 7): those of [_orderWarnings] that need nothing this device never accepted, against the first read of the take-over its terms keep.
+  ///
+  /// - Other terms than that first read's (`TradeTermsChanged`), as for a take, compared as [_termsChanged] compares them ([_foundTermsChanged]).
+  /// - The answer's own agreements: a seller's escrow and a buyer's payout equal to the trade's sats (`EscrowAmountMismatch`, `PayoutAmountMismatch`).
+  /// - A deadline moved back within one step (`DeadlineMovedBack`).
+  /// Never the checks against the book's price or the taker fee announced at a take (`BondAmountOutsideOrder`, `TradePriceOutsideOrder`, `TakerFeeAboveAnnounced`): this device saw neither, and adds no check of its own in their place (decided on 2026-12-03: as the official client, which compares nothing).
+  static List<TradeWarning> _foundOrderWarnings(
+    CoordinatorOrder order,
+    TradeTerms<FoundSide> terms,
+    TradePosition to,
+    TradePosition from,
+    TradeTrail trail,
+  ) {
+    final warnings = <TradeWarning>[];
+    if (_foundTermsChanged(order, terms)) {
+      warnings.add(const TradeTermsChanged());
+    }
+    final trade = order.tradeSatoshis?.value.toInt();
+    switch (terms.role) {
+      case TradeRole.seller:
+        final escrow = order.escrowInvoice?.satoshis.value.toInt();
+        if (escrow != null && escrow != trade) {
+          warnings.add(const EscrowAmountMismatch());
+        }
+      case TradeRole.buyer:
+        final payout = order.payoutInvoiceAmount?.value.toInt();
+        if (payout != null && payout != trade) {
+          warnings.add(const PayoutAmountMismatch());
+        }
+    }
+    if (trail.deadline case final earlier?
+        when from == to && order.expiresAt.isBefore(earlier)) {
+      warnings.add(const DeadlineMovedBack());
+    }
+    return warnings;
+  }
+
+  /// Whether the order's own terms are not those of the first read of the take-over (#354): the same comparisons as [_termsChanged], against [FoundSide].
+  static bool _foundTermsChanged(
+    CoordinatorOrder order,
+    TradeTerms<FoundSide> terms,
+  ) {
+    if (order.currency != terms.currency || order.type != terms.type) {
+      return true;
+    }
+    if (!_samePercent(order.bondSize.percent, terms.bondSize.percent) ||
+        order.escrowDuration != terms.escrowDuration) {
+      return true;
+    }
+    switch ((terms.explicitSatoshis, terms.readPremium)) {
+      case (final sats?, _):
+        if (order.explicitSatoshis != sats) return true;
+      case (null, final own?):
+        if (order.isExplicit) return true;
+        if (order.premium case final premium?
+            when !_samePercent(premium.percent, own.percent)) {
+          return true;
+        }
+      case (null, null):
+        // Never: found terms of an order not priced in sats have a premium.
+        return true;
+    }
+    switch (order.amount) {
+      case FixedOrderAmount(:final amount):
+        if (terms.isRange || !_sameFiat(amount.value, terms.amount.value)) {
+          return true;
+        }
+      case RangeOrderAmount():
+        if (!terms.isRange) return true;
+        final taken = order.takenAmount;
+        if (taken == null || !_sameFiat(taken.value, terms.amount.value)) {
+          return true;
+        }
+    }
+    return false;
+  }
+
   static TradeStatus _ofOrder(
     CoordinatorOrder order, {
     required TradePosition from,
     required TradePosition to,
     required TradeTrail trail,
-    required TradeTerms<TakenSide> terms,
+    required TradeTerms terms,
+    required FiatAmount amount,
+    required double? ownPremium,
     required DateTime now,
     required Bolt11Reader reader,
     required List<TradeWarning> readWarnings,
@@ -1017,9 +1134,7 @@ sealed class TradeStatus {
       termsChange: _TermsChange.of(
         order,
         readWarnings,
-        ownPremium: terms.explicitSatoshis == null
-            ? terms.premium.percent
-            : null,
+        ownPremium: ownPremium,
         now: now,
       ),
     );
@@ -1091,7 +1206,7 @@ sealed class TradeStatus {
           peerAskedToCancel: order.peerAskedToCancel ?? false,
           chatLastIndex: order.chatLastIndex,
           deadline: deadline,
-          amount: terms.amount,
+          amount: amount,
           currency: terms.currency,
         );
       case TradePosition.inDispute:

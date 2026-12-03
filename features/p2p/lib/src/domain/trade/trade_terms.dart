@@ -33,7 +33,7 @@ final class TradeTermsUnusable extends TradeTermsRefusal {
   const TradeTermsUnusable();
 }
 
-/// What depends on the side of a trade in its terms (design note `docs/design/phase-3-making-an-order.md` § 3.2): [TakenSide] for a trade taken here, [MadeSide] for an order made here.
+/// What depends on the side of a trade in its terms (design note `docs/design/phase-3-making-an-order.md` § 3.2): [TakenSide] for a trade taken here, [MadeSide] for an order made here, [FoundSide] for a trade found again whose taker this device took over (schema 14, #354).
 @immutable
 sealed class TradeSide {
   const TradeSide();
@@ -121,10 +121,54 @@ final class MadeSide extends TradeSide {
   String toString() => 'MadeSide';
 }
 
+/// What the terms of a trade found again and taken over hold beside the order's (schema 14, #354; design note `docs/design/garage-key-from-the-words.md` § 7): the order as the first read of the take-over described it to the robot, its taker, and nothing more. This device never accepted these terms: no book price, no fee announced, no ceiling of a bond or an escrow, so nothing that a wallet payment could be bounded by ([TradeTerms.bondCeiling] has none for them); the state machine compares each later read with them (`TradeTermsChanged`) and checks each answer against itself.
+@immutable
+final class FoundSide extends TradeSide {
+  /// The fiat amount traded: the order's fixed amount, or for a range the amount its take chose, as the read gave it (`amount`, `api/views.py:384`).
+  final FiatAmount amount;
+
+  /// Whether the order has a range.
+  final bool isRange;
+
+  /// The sats the maker fixed, for an order priced in sats.
+  final Sats? explicitSatoshis;
+
+  /// The premium the read gave; `null` only for an order priced in sats, whose answer gives a participant none (`premium` is `null` for an order the official client made in sats, `frontend/src/models/Order.model.ts:206`; `premium_now` goes to a participant only before 6, `api/views.py:301-309`).
+  final Premium? premium;
+
+  /// When the first read of the take-over was answered.
+  final DateTime readAt;
+
+  const FoundSide._({
+    required this.amount,
+    required this.isRange,
+    required this.explicitSatoshis,
+    required this.premium,
+    required this.readAt,
+  });
+
+  @override
+  bool operator ==(Object other) =>
+      other is FoundSide &&
+      other.amount == amount &&
+      other.isRange == isRange &&
+      other.explicitSatoshis == explicitSatoshis &&
+      other.premium == premium &&
+      other.readAt == readAt;
+
+  @override
+  int get hashCode =>
+      Object.hash(amount, isRange, explicitSatoshis, premium, readAt);
+
+  /// Never an amount.
+  @override
+  String toString() => 'FoundSide';
+}
+
 /// What a trade was taken or made with, fixed before its request left and never read again from the coordinator: every answer about the trade is checked against it (the phase 2 design note § 3.2; for a maker, `docs/design/phase-3-making-an-order.md` § 3.2).
 ///
 /// It holds what both sides share (the network, the coordinator, the order, the role, the order's type, currency, premium, bond size and escrow duration) and, in [side], what depends on the side: a taker's ([TakenSide], from the public order as the book showed it when the user took it, the amount taken, and the taker fee `/api/info/` announced) or a maker's ([MadeSide], the [MakerTerms] it asked). The coordinator, the network and the order are the ones the request was sent to, never the answer's.
-/// [S] is the side when it is known where the terms are made: the take's own terms are `TradeTerms<TakenSide>` (read with [TakenTradeTerms]), a maker's `TradeTerms<MadeSide>`; every factory instantiates the type of its side, so `terms is TradeTerms<TakenSide>` holds exactly when [side] is a [TakenSide].
+/// [S] is the side when it is known where the terms are made: the take's own terms are `TradeTerms<TakenSide>` (read with [TakenTradeTerms]), a maker's `TradeTerms<MadeSide>`, a trade taken over `TradeTerms<FoundSide>` (read with [FoundTradeTerms]); every factory instantiates the type of its side, so `terms is TradeTerms<TakenSide>` holds exactly when [side] is a [TakenSide].
 @immutable
 final class TradeTerms<S extends TradeSide> {
   static const satsPerBitcoin = 100000000;
@@ -303,6 +347,170 @@ final class TradeTerms<S extends TradeSide> {
     Err(:final failure) => Err(failure),
   };
 
+  /// The terms of a trade found again that its robot takes over (schema 14, #354): [order], the first read of the take-over, answered at [readAt], by the robot that took the order, as its coordinator describes it, figures and all; never terms this device accepted.
+  ///
+  /// Refused with [TradeTermsUnusable] for a read that is not one of a taker (a robot not a participant, its maker, or a side the read does not say), a side that does not follow from the order's type, a coordinator the list does not give on the read's network, an amount of a range the read does not give within its bounds, an order priced in sats without its sats or an order not priced in sats without a premium, or an escrow duration out of the bounds a take checks.
+  static Result<TradeTerms<FoundSide>, TradeTermsRefusal> found(
+    CoordinatorOrder order, {
+    required DateTime readAt,
+  }) {
+    const refused = Err<TradeTerms<FoundSide>, TradeTermsRefusal>(
+      TradeTermsUnusable(),
+    );
+    final isBuyer = order.isBuyer;
+    if (!order.isParticipant ||
+        !order.isTaker ||
+        order.isMaker ||
+        isBuyer == null ||
+        order.id < 1 ||
+        !order.coordinator.isOn(order.network)) {
+      return refused;
+    }
+    final role = isBuyer ? TradeRole.buyer : TradeRole.seller;
+    if (role != tradeRoleTaking(order.type)) return refused;
+    final escrowSeconds = order.escrowDuration.inSeconds;
+    if (escrowSeconds < _minEscrowSeconds ||
+        escrowSeconds > _maxEscrowSeconds) {
+      return refused;
+    }
+    final FiatAmount amount;
+    switch ((order.amount, order.takenAmount)) {
+      case (FixedOrderAmount(amount: final fixed), _):
+        amount = fixed;
+      case (RangeOrderAmount(:final min, :final max), final taken?)
+          when taken.value >= min.value && taken.value <= max.value:
+        amount = taken;
+      default:
+        return refused;
+    }
+    final explicit = order.explicitSatoshis;
+    final premium = order.premium;
+    if (order.isExplicit != (explicit != null) ||
+        (explicit == null && premium == null)) {
+      return refused;
+    }
+    return Ok(
+      TradeTerms<FoundSide>._(
+        network: order.network,
+        coordinator: order.coordinator,
+        orderId: order.id,
+        role: role,
+        type: order.type,
+        currency: order.currency,
+        premium: premium ?? _noPremium,
+        bondSize: order.bondSize,
+        escrowDuration: order.escrowDuration,
+        side: FoundSide._(
+          amount: amount,
+          isRange: order.amount is RangeOrderAmount,
+          explicitSatoshis: explicit,
+          premium: premium,
+          readAt: readAt.toUtc(),
+        ),
+      ),
+    );
+  }
+
+  /// The bounds of an escrow duration a take checks, in seconds, as `trade_terms` and `found_terms` keep them (`api/models/order.py`, `escrow_duration`).
+  static const int _minEscrowSeconds = 1800;
+  static const int _maxEscrowSeconds = 36000;
+
+  /// [premium] of found terms of an order priced in sats, whose read gave none ([FoundSide.premium] is `null`): read by nothing, the trade's own premium of such an order being `null` (`TradeReader.premiumOf`) and its sats, not its premium, compared by the state machine; never stored (`found_terms.premium_percent` is `NULL`).
+  static final Premium _noPremium =
+      Premium.tryCreate(0) ?? (throw StateError('0 % is a premium'));
+
+  /// The terms of a trade found again and taken over that [record] holds, or why not, as [restore] refuses: [TradeCoordinatorGone] for a coordinator no longer in the list on its network, [TradeRecordMalformed] for a record [FoundTradeTerms.record] never wrote (an unknown version, network or side, a role that does not follow from the order's type for a taker, a premium missing for an order not priced in sats or given for one, any value out of the bounds of [found]).
+  static Result<TradeTerms<FoundSide>, TradeRecordRefusal> restoreFound(
+    FoundTermsRecord record,
+  ) {
+    const refused = Err<TradeTerms<FoundSide>, TradeRecordRefusal>(
+      TradeRecordMalformed(),
+    );
+    if (record.version != FoundTermsRecord.currentVersion ||
+        record.side != FoundTermsRecord.takerSide) {
+      return refused;
+    }
+    final network = RobosatsNetwork.values
+        .where((value) => value.name == record.network)
+        .firstOrNull;
+    final coordinator = Federation.robosats.byAlias(record.coordinatorAlias);
+    final type = OrderType.fromWire(record.type);
+    final role = TradeRole.values
+        .where((value) => value.name == record.role)
+        .firstOrNull;
+    final currency = RobosatsCurrency.fromId(record.currencyId);
+    final amount = FiatAmount.tryCreate(record.amount);
+    final percent = record.premiumPercent;
+    final premium = percent == null ? null : Premium.tryCreate(percent);
+    final bondSize = BondSize.tryCreate(record.bondSizePercent);
+    final explicit = record.explicitSatoshis;
+    if (network == null) return refused;
+    if (coordinator == null || !coordinator.isOn(network)) {
+      return const Err(TradeCoordinatorGone());
+    }
+    if (type == null ||
+        role == null ||
+        role != tradeRoleTaking(type) ||
+        currency == null ||
+        amount == null ||
+        (percent != null && premium == null) ||
+        (explicit == null && premium == null) ||
+        bondSize == null ||
+        record.orderId < 1 ||
+        (explicit != null && explicit < 1) ||
+        record.escrowSeconds < _minEscrowSeconds ||
+        record.escrowSeconds > _maxEscrowSeconds ||
+        record.readAtMicros < 0 ||
+        record.readAtMicros > _maxMicros) {
+      return refused;
+    }
+    return Ok(
+      TradeTerms<FoundSide>._(
+        network: network,
+        coordinator: coordinator,
+        orderId: record.orderId,
+        role: role,
+        type: type,
+        currency: currency,
+        premium: premium ?? _noPremium,
+        bondSize: bondSize,
+        escrowDuration: Duration(seconds: record.escrowSeconds),
+        side: FoundSide._(
+          amount: amount,
+          isRange: record.isRange,
+          explicitSatoshis: explicit == null ? null : Sats.fromInt(explicit),
+          premium: premium,
+          readAt: DateTime.fromMicrosecondsSinceEpoch(
+            record.readAtMicros,
+            isUtc: true,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The year 9999, as the trails bound their times.
+  static const int _maxMicros = 253402300799999999;
+
+  /// The exact, storable form of found terms, of which [found] is the side ([FoundTradeTerms.record]).
+  FoundTermsRecord _foundRecord(FoundSide found) => FoundTermsRecord(
+    version: FoundTermsRecord.currentVersion,
+    network: network.name,
+    coordinatorAlias: coordinator.shortAlias,
+    orderId: orderId,
+    role: role.name,
+    side: FoundTermsRecord.takerSide,
+    type: type.wire,
+    currencyId: currency.id,
+    amount: found.amount.value,
+    isRange: found.isRange,
+    premiumPercent: found.premium?.percent,
+    explicitSatoshis: found.explicitSatoshis?.value.toInt(),
+    bondSizePercent: bondSize.percent,
+    escrowSeconds: escrowDuration.inSeconds,
+    readAtMicros: found.readAt.toUtc().microsecondsSinceEpoch,
+  );
+
   /// The exact, storable form of a taker's terms, of which [taken] is the side ([TakenTradeTerms.record]).
   TradeTermsRecord _takenRecord(TakenSide taken) => TradeTermsRecord(
     version: TradeTermsRecord.currentVersion,
@@ -393,6 +601,7 @@ final class TradeTerms<S extends TradeSide> {
   Object get _identity => switch (side) {
     final TakenSide taken => _takenRecord(taken),
     MadeSide(:final maker) => (orderId, maker.record),
+    final FoundSide found => _foundRecord(found),
   };
 
   @override
@@ -403,14 +612,18 @@ final class TradeTerms<S extends TradeSide> {
   int get hashCode => _identity.hashCode;
 
   /// The bond this robot locks, as the order implies it: for a taker, its bond size of [TakenSide.expectedSatoshis] at the book's price (`Logics.gen_taker_hold_invoice`, `api/logics.py:1402-1404`); for a maker, the maker bond at the rate of the creation ([MakerTerms.expectedBond]).
+  ///
+  /// Found terms (#354) imply none: the bond they hold is the coordinator's word only, and asking for one is a bug ([StateError]).
   double get expectedBond => switch (side) {
     final TakenSide taken => taken.expectedSatoshis * bondSize.percent / 100,
     MadeSide(:final maker) => maker.expectedBond,
+    FoundSide() => throw StateError('found terms imply no bond'),
   };
 
   /// The most a bond invoice of this trade may ask: for a taker, [expectedBond] with the state machine's tolerance on it ([TradeTolerances.price] and [TradeTolerances.roundingSats], as `BondAmountOutsideOrder` checks the order's bond), rounded down to the sat; for a maker, [MakerTerms.bondCeiling], the same rule on the maker bond, computed exactly.
   ///
   /// It is what the user accepts by taking or making the order (#100): the wallet pays the invoice's own decoded amount, never more than this, and never the coordinator's `bond_satoshis`.
+  /// Found terms (#354) have none: the user accepted nothing of a trade found again, and the wallet never pays one (`PayBondFromWalletUsecase` refuses them before any ceiling is asked); asking for one is a bug ([StateError]).
   Sats get bondCeiling => switch (side) {
     TakenSide() => Sats.fromInt(
       (expectedBond * (1 + TradeTolerances.price) +
@@ -418,6 +631,7 @@ final class TradeTerms<S extends TradeSide> {
           .floor(),
     ),
     MadeSide(:final maker) => maker.bondCeiling,
+    FoundSide() => throw StateError('found terms have no ceiling'),
   };
 
   /// The Lightning node keys the federation list gives [coordinator] on [network]: an invoice of the trade must be one of theirs.
@@ -449,4 +663,17 @@ extension TakenTradeTerms on TradeTerms<TakenSide> {
 
   /// The exact, storable form of these terms: store it at the take, with the trade (#87).
   TradeTermsRecord get record => _takenRecord(side);
+}
+
+/// What only found terms have, read on terms whose side is known to be [FoundSide] (#354): the fields of [FoundSide], and the record of [FoundTermsRecord].
+extension FoundTradeTerms on TradeTerms<FoundSide> {
+  FiatAmount get amount => side.amount;
+  bool get isRange => side.isRange;
+  Sats? get explicitSatoshis => side.explicitSatoshis;
+
+  /// The premium the first read gave, `null` for an order priced in sats ([FoundSide.premium]).
+  Premium? get readPremium => side.premium;
+
+  /// The exact, storable form of these terms: stored once, with the record of the take-over and its first trail (#354).
+  FoundTermsRecord get record => _foundRecord(side);
 }

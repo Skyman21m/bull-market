@@ -1,3 +1,7 @@
+// Every turn of the tests that stop a step and run it again steps a file to the current schema: with schema 14 (#354), run beside the other migration files on a shared machine, some went past the default 30 s (about 10 s alone). Three minutes for each test of this file.
+@Timeout(Duration(minutes: 3))
+library;
+
 import 'dart:io';
 
 import 'package:drift/drift.dart';
@@ -792,6 +796,8 @@ void main() {
           await database.close();
         }
       },
+      // Each turn steps the file to the current schema: one step more with schema 14 (#354) took it past the default 30 s, and a run beside the other migration files, which share the machine, past 2 minutes once (about 10 s alone); 5 minutes, as the steps' other long tests.
+      timeout: const Timeout(Duration(minutes: 5)),
     );
   });
 

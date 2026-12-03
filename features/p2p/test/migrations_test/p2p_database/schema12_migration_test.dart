@@ -8,6 +8,7 @@ import 'package:test/test.dart';
 
 import 'generated/schema_v11.dart' as v11;
 import 'generated/schema_v8.dart' as v8;
+import 'schema14_objects.dart';
 import 'schema8_rows.dart';
 
 /// The step from schema 11 to schema 12 of `p2p.sqlite` (#81, design note `docs/design/garage-key-from-the-words.md` § 4 and § 9, step 5): two new tables, the links of the note of the words read and what was read and written per network, their triggers, and the trigger R-5 of #297 on the keys of the words; and (#273, completed before any build of schema 12 was given out) the column of the trails that says whether a take's bond never locked, added empty, with its trigger. No row of schema 11 copied, changed or deleted, and no row written.
@@ -89,11 +90,13 @@ void main() {
       await stepped.customStatement(statement);
     }
     await stepped.close();
+    final replaced = await triggersOf13();
     final eleven = v11.DatabaseAtV11(
       NativeDatabase(
         file,
         setup: (raw) {
           for (final statement in [
+            ...schema14Removed(replaced),
             'DROP TRIGGER words_note_links_never_deleted',
             'DROP TRIGGER words_note_links_inserted_once',
             'DROP TRIGGER words_note_links_forward',
@@ -155,7 +158,13 @@ void main() {
       expect(await rowsOf(migrated, 'words_note_readings'), isEmpty);
       expect(
         await tablesOf(migrated),
-        [...kept.keys, 'words_note_links', 'words_note_readings']..sort(),
+        [
+          ...kept.keys,
+          'words_note_links',
+          'words_note_readings',
+          // The terms of a take-over (schema 14, #354), empty.
+          'found_terms',
+        ]..sort(),
       );
       final fresh = P2pDatabase.forTesting(NativeDatabase.memory());
       expect(await namesOf(migrated), await namesOf(fresh));

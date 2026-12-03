@@ -146,6 +146,9 @@ final class PayBondFromWalletUsecase {
       case (TakenSide(), _):
         // Taken above: never here.
         return const Ok(null);
+      // A trade taken over (#354, PR A): never offered, so never quoted; nothing compared.
+      case (FoundSide(), _):
+        return const Ok(null);
       case (MadeSide(:final maker), InvoiceStep.bond):
         final rate = await _wallet.bitcoinRate(maker.network, maker.currency);
         return Ok(
@@ -549,6 +552,10 @@ final class PayBondFromWalletUsecase {
     TradeTerms terms,
     TradeStatus status,
   ) {
+    // A trade found again and taken over (#354, PR A): never paid by the wallet in this version, whatever its status says; its terms hold no ceiling, the user having accepted nothing of it (the next pull request adds the payment with its confirmation).
+    if (terms is TradeTerms<FoundSide>) {
+      return const Err(BondPayNotOffered(WalletPaymentRefusal.checkFailed));
+    }
     final Sats accepted;
     if (terms is TradeTerms<TakenSide>) {
       // A taker is never at a maker's step: its terms are paid at its own steps only.
