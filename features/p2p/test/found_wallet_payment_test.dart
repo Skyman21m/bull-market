@@ -124,32 +124,37 @@ void main() {
   );
 
   test(
-    'a buyer taken over at 6, its read carrying an escrow invoice (a coordinator that cheats): no escrow invoice in its status, the collateral never offered to it (functional review of PR 363, R2)',
+    'a buyer taken over at 6: no escrow invoice in its status, the collateral never offered to it; a read that would give it one is refused by the package (functional review of PR 363, R2)',
     () async {
       final escrow = escrowInvoice();
-      final json = orderJson(
-        6,
-        changes: {
-          'escrow_invoice': escrow.text,
-          'escrow_satoshis': escrow.facts.amount.value.toInt(),
-        },
+      // A coordinator that cheats, an escrow invoice in a buyer's answer: the package refuses the read itself.
+      await expectLater(
+        readOrder(
+          orderJson(
+            6,
+            changes: {
+              'escrow_invoice': escrow.text,
+              'escrow_satoshis': escrow.facts.amount.value.toInt(),
+            },
+          ),
+        ),
+        throwsA(isA<StateError>()),
       );
+      final json = orderJson(6);
       final buyer = await foundOf(json);
       expect(buyer.role, TradeRole.buyer);
-      final six = await firstRead(buyer, json, invoices: [escrow]);
+      final six = await firstRead(buyer, json);
       expect(switch (six.invoice) {
         CheckedInvoice(:final step) => step,
         _ => null,
       }, isNot(InvoiceStep.escrow));
-      expect(
-        decide(
-          six,
-          InvoiceStep.escrow,
-          terms: buyer,
-          accepted: escrow.facts.amount,
-        ),
-        isA<WalletPaymentRefused>(),
-      );
+      for (final step in InvoiceStep.values) {
+        expect(
+          decide(six, step, terms: buyer, accepted: escrow.facts.amount),
+          isA<WalletPaymentRefused>(),
+          reason: '$step',
+        );
+      }
     },
   );
 

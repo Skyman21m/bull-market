@@ -475,12 +475,16 @@ final class PayBondFromWalletUsecase {
     }
   }
 
-  /// For a trade found again and taken over (#359, PR B) with no payment of [step] recorded on this device: the wallet's own payment of the invoice its stored status shows, found by its hash as [checkBond] finds it, followed as a recorded one is ([_watch]), so that a payment the wallet made after the reinstall is said, and the other wallet closed while it may be on its way; none for any other trade, or when the status shows no invoice of [step].
+  /// For a trade found again and taken over (#359, PR B) with no payment of [step] recorded on this device: the wallet's own payment of the step's invoice, by the payment hash its trail pins (a step never changes its invoice), found as [checkBond] finds it and followed as a recorded one is ([_watch]), so that a payment the wallet made after the reinstall is said, and the other wallet closed while it may be on its way; none for any other trade, or before the trail pins an invoice of [step].
   Stream<BondPaymentWatch> _followFound(TradeRecord record) async* {
-    final StepInvoice? invoice;
+    final String? hash;
     switch (await _reader.open(record)) {
       case TradeOpened(:final trade) when trade.terms is TradeTerms<FoundSide>:
-        invoice = trade.seen.status.invoice;
+        final trail = trade.seen.status.trail;
+        hash = switch (step) {
+          InvoiceStep.bond => trail.bondHash,
+          InvoiceStep.escrow => trail.escrowHash,
+        };
       case TradeOpened() || TradeNotRestorable() || TradeTakeNeverSent():
         yield const BondPaymentNone();
         return;
@@ -488,11 +492,11 @@ final class PayBondFromWalletUsecase {
         yield BondPaymentUnreadable(failure);
         return;
     }
-    if (invoice is! CheckedInvoice || invoice.step != step) {
+    if (hash == null) {
       yield const BondPaymentNone();
       return;
     }
-    switch (await _wallet.findPayment(invoice.paymentHash)) {
+    switch (await _wallet.findPayment(hash)) {
       case Err(:final failure):
         yield BondPaymentUnreadable(failure);
       case Ok(value: null):
