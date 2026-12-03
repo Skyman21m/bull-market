@@ -160,7 +160,9 @@ final class PayBondFromWalletUsecase {
     }
     final terms = trade.terms;
     if (terms is TradeTerms<TakenSide>) return _rateOfTake(trade, terms, quote);
-    if (terms is TradeTerms<FoundSide>) return _rateOfFound(trade, terms, quote);
+    if (terms is TradeTerms<FoundSide>) {
+      return _rateOfFound(trade, terms, quote);
+    }
     switch ((terms.side, step)) {
       case (TakenSide(), _):
         // Taken above: never here.

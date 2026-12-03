@@ -2098,6 +2098,10 @@ class P2pLocalizationsFr extends P2pLocalizations {
       'Vérifiez-les, puis confirmez à nouveau.';
 
   @override
+  String get p2pPayFoundPaidBefore =>
+      'Si vous l’aviez payée avant de réinstaller l’app, ne la payez pas une seconde fois.';
+
+  @override
   String get p2pPayConfirmStaleTitle => 'L’ordre a été repris entre-temps';
 
   @override

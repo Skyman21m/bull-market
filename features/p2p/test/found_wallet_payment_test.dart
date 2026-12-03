@@ -7,7 +7,6 @@ import 'package:p2p/src/domain/trade/trade_warning.dart';
 import 'package:p2p/src/domain/trade/wallet_payment.dart';
 import 'package:p2p/src/testing/bolt11_test_invoice.dart';
 import 'package:primitives/primitives.dart';
-import 'package:robosats/robosats.dart';
 
 import 'support/trade_orders.dart';
 

@@ -3,7 +3,8 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart' show SemanticsNode;
+import 'package:flutter/semantics.dart'
+    show DebugSemanticsDumpOrder, SemanticsNode;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
@@ -1010,7 +1011,7 @@ void main() {
 
   group('the wallet pays a trade taken over (#359, PR B, decided on 2026-12-03)', () {
     /// The Bull wallet's price of a bitcoin in EUR that makes temple's 106,900 sats for 100 EUR at +2 % fair.
-    const fair = P2pWalletRateRead(91711);
+    final fair = P2pWalletRateRead(91711);
     final now = DateTime.utc(2026, 12, 2, 12);
 
     Future<void> settle(WidgetTester tester) async {
@@ -1311,26 +1312,30 @@ void main() {
         expect(pay.hitTestable(), findsOneWidget);
         FlutterError.onError = previous;
         expect(shown, isEmpty, reason: shown.join('\n'));
-        // A screen reader reaches the sentence before « Pay ».
+        // A screen reader reaches the sentence before « Pay », in its traversal order.
+        var root = tester.getSemantics(find.byType(TradeScreen));
+        for (var up = root.parent; up != null; up = up.parent) {
+          root = up;
+        }
         final order = <String>[];
         void walk(SemanticsNode node) {
-          final label = node.label;
-          if (label.isNotEmpty) order.add(label);
-          node.visitChildren((child) {
+          if (node.label.isNotEmpty) order.add(node.label);
+          for (final child in node.debugListChildrenInOrder(
+            DebugSemanticsDumpOrder.traversalOrder,
+          )) {
             walk(child);
-            return true;
-          });
+          }
         }
 
-        final root = tester.binding.pipelineOwner.semanticsOwner?.rootSemanticsNode;
-        if (root == null) fail('no semantics');
         walk(root);
         final said = order.indexWhere(
           (label) => label.contains(l10n.p2pPayFoundPaidBefore),
         );
         final paid = order.indexWhere(
           (label) => label.contains(
-            l10n.p2pPayConfirm(P2pFormats(l10n).sats(quote.total.value.toInt())),
+            l10n.p2pPayConfirm(
+              P2pFormats(l10n).sats(quote.total.value.toInt()),
+            ),
           ),
         );
         expect(said, isNonNegative);
