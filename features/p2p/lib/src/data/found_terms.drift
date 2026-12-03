@@ -13,9 +13,9 @@ BEGIN
   SELECT RAISE(ABORT, 'the terms of a trade taken over are set once');
 END;
 
--- The sides a trade may be taken over at (schema 14: its taker only): a trigger rather than the column's CHECK, so that a later version allows the maker by replacing this trigger, never by rebuilding the table (the lesson of `trades_found_end_known`, security review of PR 356, R5).
+-- The sides a trade may be taken over at: its taker, and since #359's third pull request its maker, in the same step to schema 14 (no build carried the taker alone). A trigger rather than the column's CHECK, so that a later version changes the list by replacing this trigger, never by rebuilding the table (the lesson of `trades_found_end_known`, security review of PR 356, R5).
 CREATE TRIGGER IF NOT EXISTS found_terms_side_known BEFORE INSERT ON found_terms
-WHEN NEW.side IS NOT 'taker'
+WHEN NEW.side IS NOT 'taker' AND NEW.side IS NOT 'maker'
 BEGIN
   SELECT RAISE(ABORT, 'not a side a trade is taken over at');
 END;

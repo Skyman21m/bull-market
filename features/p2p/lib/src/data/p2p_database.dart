@@ -476,7 +476,7 @@ final class P2pDatabase extends _$P2pDatabase {
         await m.createTrigger(schema.tradesFoundEndKnown);
       },
       from13To14: (m, schema) async {
-        // The terms of a trade found again and taken over (#354, design note `docs/design/garage-key-from-the-words.md` § 7): one new table and its five triggers, each made only when missing; the trigger of the terms of a take, replaced by its narrowed text (never for a trade taken over: one kind of terms per robot), and the trigger of the trails' first insert, replaced by its widened text (a recovered trade taken over has its terms in `found_terms`, its history unknown), each dropped while it exists and made again, so that a step that stopped after any of them runs again over the file it left. The step writes no row: no row of an older table is copied, changed or deleted, every record and trail keeps its values, and no version before this one took a trade over.
+        // The terms of a trade found again and taken over (#354, design note `docs/design/garage-key-from-the-words.md` § 7): one new table and its five triggers, each made only when missing; the trigger of the terms of a take, replaced by its narrowed text (never for a trade taken over: one kind of terms per robot), and the trigger of the trails' first insert, replaced by its widened text (a recovered trade taken over has its terms in `found_terms`, its history unknown), each dropped while it exists and made again, so that a step that stopped after any of them runs again over the file it left. Since #359's third pull request, in the same step (no build carried schema 14): a maker's side of `found_terms` (its trigger of the sides and the range's smallest amount, in the new table), and the two triggers of a maker's contracts replaced by their texts of the side, never the origin alone, dropped and made again the same way: the trails' updates (`trade_trails_forward`) and the payments' inserts (`trade_payments_of_their_trade`), each the newest of its table after the step, as in a new file. The step writes no row: no row of an older table is copied, changed or deleted, every record and trail keeps its values, and no version before this one took a trade over.
         await m.createTable(schema.foundTerms);
         await m.createTrigger(schema.foundTermsNeverDeleted);
         await m.createTrigger(schema.foundTermsSetOnce);
@@ -487,6 +487,10 @@ final class P2pDatabase extends _$P2pDatabase {
         await m.createTrigger(schema.tradeTermsOfTheirTrade);
         await customStatement(_dropTradeTrailsOfTheirTrade);
         await m.createTrigger(schema.tradeTrailsOfTheirTrade);
+        await customStatement(_dropTradeTrailsForward);
+        await m.createTrigger(schema.tradeTrailsForward);
+        await customStatement(_dropTradePaymentsOfTheirTrade);
+        await m.createTrigger(schema.tradePaymentsOfTheirTrade);
       },
     ),
     // Every connection, the app's and the tests', enforces the foreign key of the trades.
