@@ -844,6 +844,60 @@ class P2pLocalizationsSw extends P2pLocalizations {
   }
 
   @override
+  String get p2pOrderStatusWaitingForMakerBond => 'Waiting for maker bond';
+
+  @override
+  String get p2pOrderStatusPublic => 'Public';
+
+  @override
+  String get p2pOrderStatusPaused => 'Paused';
+
+  @override
+  String get p2pOrderStatusWaitingForTakerBond => 'Waiting for taker bond';
+
+  @override
+  String get p2pOrderStatusWaitingForCollateralAndInvoice =>
+      'Waiting for trade collateral and buyer invoice';
+
+  @override
+  String get p2pOrderStatusWaitingForCollateral =>
+      'Waiting only for seller trade collateral';
+
+  @override
+  String get p2pOrderStatusWaitingForInvoice =>
+      'Waiting only for buyer invoice';
+
+  @override
+  String get p2pOrderStatusSendingFiat => 'Sending fiat - In chatroom';
+
+  @override
+  String get p2pOrderStatusFiatSent => 'Fiat sent - In chatroom';
+
+  @override
+  String get p2pOrderStatusInDispute => 'In dispute';
+
+  @override
+  String get p2pOrderStatusSendingSats => 'Sending satoshis to buyer';
+
+  @override
+  String get p2pOrderStatusRoutingFailed => 'Failed lightning network routing';
+
+  @override
+  String get p2pOrderStatusWaitingDisputeResolution =>
+      'Wait for dispute resolution';
+
+  @override
+  String get p2pFoundOrderViewOnly => 'View only';
+
+  @override
+  String get p2pFoundOrderViewOnlyLine =>
+      'Bull Market cannot resume this trade yet.';
+
+  @override
+  String get p2pFoundOrderViewOnlyDetail =>
+      'You can follow it with the official RoboSats app, by pasting your Garage Key there.';
+
+  @override
   String p2pFoundOrderTitle(String orderId) {
     return 'Order #$orderId';
   }

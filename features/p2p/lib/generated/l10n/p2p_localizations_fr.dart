@@ -855,6 +855,65 @@ class P2pLocalizationsFr extends P2pLocalizations {
   }
 
   @override
+  String get p2pOrderStatusWaitingForMakerBond =>
+      'Attente de la caution du créateur';
+
+  @override
+  String get p2pOrderStatusPublic => 'Public';
+
+  @override
+  String get p2pOrderStatusPaused => 'En pause';
+
+  @override
+  String get p2pOrderStatusWaitingForTakerBond =>
+      'Attente de la caution du preneur';
+
+  @override
+  String get p2pOrderStatusWaitingForCollateralAndInvoice =>
+      'En attente de la garantie de transaction et de la facture de l\'acheteur';
+
+  @override
+  String get p2pOrderStatusWaitingForCollateral =>
+      'En attente uniquement de la garantie de transaction du vendeur';
+
+  @override
+  String get p2pOrderStatusWaitingForInvoice =>
+      'En attente uniquement de la facture de l\'acheteur';
+
+  @override
+  String get p2pOrderStatusSendingFiat =>
+      'Envoi de fiat - Dans le salon de discussion';
+
+  @override
+  String get p2pOrderStatusFiatSent =>
+      'Fiat envoyé - Dans le salon de discussion';
+
+  @override
+  String get p2pOrderStatusInDispute => 'En litige';
+
+  @override
+  String get p2pOrderStatusSendingSats => 'Envoi de satoshis à l\'acheteur';
+
+  @override
+  String get p2pOrderStatusRoutingFailed =>
+      'Échec du routage du réseau lightning';
+
+  @override
+  String get p2pOrderStatusWaitingDisputeResolution =>
+      'Attendre la résolution du litige';
+
+  @override
+  String get p2pFoundOrderViewOnly => 'Consultation seulement';
+
+  @override
+  String get p2pFoundOrderViewOnlyLine =>
+      'Bull Market ne sait pas encore reprendre cet échange.';
+
+  @override
+  String get p2pFoundOrderViewOnlyDetail =>
+      'Vous pouvez le suivre avec l’application officielle RoboSats, en y collant votre clé de garage.';
+
+  @override
   String p2pFoundOrderTitle(String orderId) {
     return 'Ordre #$orderId';
   }

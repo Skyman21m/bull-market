@@ -509,3 +509,37 @@ extension MakeOrderRequestL10n on MakeOrderRequest {
     return '$start$shown ${currency.code}$price';
   }
 }
+
+/// The label of a status of an order in progress (#354): the label the coordinator gives in `status_message` (`api/models/order.py:35-54`), word for word, with the translations the reference's locales carry for it (the reference's client does not show it itself; « Paused » has no translation there, its French is the project's own); for the read-only sheet of a found order, shown there as decided on 2026-12-02 on the mock-ups; `null` for a status the sheet says otherwise (an end, a cancellation).
+extension OrderStatusLabelL10n on CoordinatorOrderStatus {
+  String? toLabel(BuildContext context) {
+    final l10n = P2pLocalizations.of(context);
+    return switch (this) {
+      CoordinatorOrderStatus.waitingForMakerBond =>
+        l10n.p2pOrderStatusWaitingForMakerBond,
+      CoordinatorOrderStatus.public => l10n.p2pOrderStatusPublic,
+      CoordinatorOrderStatus.paused => l10n.p2pOrderStatusPaused,
+      CoordinatorOrderStatus.waitingForTakerBond =>
+        l10n.p2pOrderStatusWaitingForTakerBond,
+      CoordinatorOrderStatus.waitingForCollateralAndInvoice =>
+        l10n.p2pOrderStatusWaitingForCollateralAndInvoice,
+      CoordinatorOrderStatus.waitingForCollateral =>
+        l10n.p2pOrderStatusWaitingForCollateral,
+      CoordinatorOrderStatus.waitingForInvoice =>
+        l10n.p2pOrderStatusWaitingForInvoice,
+      CoordinatorOrderStatus.sendingFiat => l10n.p2pOrderStatusSendingFiat,
+      CoordinatorOrderStatus.fiatSent => l10n.p2pOrderStatusFiatSent,
+      CoordinatorOrderStatus.inDispute => l10n.p2pOrderStatusInDispute,
+      CoordinatorOrderStatus.sendingSats => l10n.p2pOrderStatusSendingSats,
+      CoordinatorOrderStatus.routingFailed => l10n.p2pOrderStatusRoutingFailed,
+      CoordinatorOrderStatus.waitingForDisputeResolution =>
+        l10n.p2pOrderStatusWaitingDisputeResolution,
+      CoordinatorOrderStatus.cancelled ||
+      CoordinatorOrderStatus.expired ||
+      CoordinatorOrderStatus.collaborativelyCancelled ||
+      CoordinatorOrderStatus.successful ||
+      CoordinatorOrderStatus.makerLostDispute ||
+      CoordinatorOrderStatus.takerLostDispute => null,
+    };
+  }
+}

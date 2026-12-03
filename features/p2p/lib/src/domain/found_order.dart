@@ -47,7 +47,7 @@ sealed class FoundOrderView {
 
   /// The view of [order], an order this robot takes part in (the read checked it).
   ///
-  /// The four ends that leave nothing due are [FoundOrderAtEnd], the only views recorded; 13 and 15, where the coordinator still pays the buyer or waits for its invoice again, are [FoundOrderPaying] and [FoundOrderPayoutFailed], never recorded, so that the take-over of a later step can still hold that robot; any other status, which a « Last order » never is (the reference's last order is one out of its active statuses, `api/logics.py:75-115`), is [FoundOrderStatusUnknown], with nothing of the order shown: the answers at those statuses may carry a bond or an escrow invoice.
+  /// The four ends that leave nothing due are [FoundOrderAtEnd], the only views recorded: the rule follows what the read shows, whichever line of the panel opened the sheet, so an « Active order » found finished is recorded as any finished order, and shows no alert. A status of a cancelled order (4, 12), which a coordinator answers as error 1043 rather than describe it, is [FoundOrderCancelled], never recorded. Every other status, the order still in progress for the coordinator, 13 and 15 included (it still pays the buyer, or waits for an invoice again), is [FoundOrderInProgress], never recorded, so that the take-over of a later step can still hold that robot (#354, the second pull request, decided on 2026-12-02).
   static FoundOrderView of(CoordinatorOrder order) => switch (order.status) {
     CoordinatorOrderStatus.successful => FoundOrderAtEnd(
       order,
@@ -62,22 +62,24 @@ sealed class FoundOrderView {
       order,
       FoundEnd.takerLostDispute,
     ),
-    CoordinatorOrderStatus.sendingSats => FoundOrderPaying(order),
-    CoordinatorOrderStatus.routingFailed => FoundOrderPayoutFailed(order),
+    CoordinatorOrderStatus.cancelled ||
+    CoordinatorOrderStatus.collaborativelyCancelled =>
+      const FoundOrderCancelled(),
     CoordinatorOrderStatus.waitingForMakerBond ||
     CoordinatorOrderStatus.public ||
     CoordinatorOrderStatus.paused ||
     CoordinatorOrderStatus.waitingForTakerBond ||
-    CoordinatorOrderStatus.cancelled ||
     CoordinatorOrderStatus.waitingForCollateralAndInvoice ||
     CoordinatorOrderStatus.waitingForCollateral ||
     CoordinatorOrderStatus.waitingForInvoice ||
     CoordinatorOrderStatus.sendingFiat ||
     CoordinatorOrderStatus.fiatSent ||
     CoordinatorOrderStatus.inDispute ||
-    CoordinatorOrderStatus.collaborativelyCancelled ||
-    CoordinatorOrderStatus.waitingForDisputeResolution =>
-      const FoundOrderStatusUnknown(),
+    CoordinatorOrderStatus.sendingSats ||
+    CoordinatorOrderStatus.routingFailed ||
+    CoordinatorOrderStatus.waitingForDisputeResolution => FoundOrderInProgress(
+      order,
+    ),
   };
 }
 
@@ -96,28 +98,23 @@ final class FoundOrderAtEnd extends FoundOrderView {
   };
 }
 
-/// 13: the coordinator is paying the buyer. Shown, never recorded.
-final class FoundOrderPaying extends FoundOrderView {
+/// An order still in progress for its coordinator (0 to 3, 6 to 11, 13, 15, 16): shown read-only with its status in the reference's words, its time left, the alert « View only », the summary when given and its details; never recorded, never an invoice, a QR code or an action (its details say what the order trades, the sats a seller sends at 6 and 7 included, as the coordinator's `trade_satoshis` gives them), though the answer at 0, 1, 3, 6 and 7 may carry a bond or an escrow invoice.
+final class FoundOrderInProgress extends FoundOrderView {
   final CoordinatorOrder order;
 
-  const FoundOrderPaying(this.order);
+  const FoundOrderInProgress(this.order);
+
+  /// Whether the order's step runs against a time the coordinator gives (its `expires_at`): not at 13, 15 and 16, where no step expires, as the reference's order details show no countdown there (`components/OrderDetails/index.tsx:494`).
+  bool get hasTimeLeft => !const {
+    CoordinatorOrderStatus.sendingSats,
+    CoordinatorOrderStatus.routingFailed,
+    CoordinatorOrderStatus.waitingForDisputeResolution,
+  }.contains(order.status);
 }
 
-/// 15: the payment of the buyer failed, and the coordinator waits for its invoice again. Shown, never recorded: a later step takes it over.
-final class FoundOrderPayoutFailed extends FoundOrderView {
-  final CoordinatorOrder order;
-
-  const FoundOrderPayoutFailed(this.order);
-}
-
-/// Error 1043: the order was cancelled, and the coordinator shows nothing more of it. Shown, never recorded: the answer does not say which side the robot was on.
+/// Error 1043, or a status of a cancelled order (4, 12): the order was cancelled, and the coordinator shows nothing more of it. Shown, never recorded: the answer to a cancelled order does not say which side the robot was on.
 final class FoundOrderCancelled extends FoundOrderView {
   const FoundOrderCancelled();
-}
-
-/// A status a last order never has: the reference's default title alone, nothing of the order (no amount, no invoice).
-final class FoundOrderStatusUnknown extends FoundOrderView {
-  const FoundOrderStatusUnknown();
 }
 
 /// What one read of a found order gave (`RecoverTradeUsecase.read`).

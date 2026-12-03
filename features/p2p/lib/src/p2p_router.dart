@@ -791,7 +791,7 @@ class _P2pPageState extends State<_P2pPage> {
     if (exit == P2pOrderExit.garage && mounted) _show(P2pDestination.garage);
   }
 
-  /// « Last order #N » of the Garage's robot panel (#354): the trade screen of a record this device made or took of that robot's order, as the « Last order #N » lines open it; the read-only sheet of the order otherwise, a found order already recorded included, and when the records cannot be read, which the sheet then says.
+  /// « Active order #N » and « Last order #N » of the Garage's robot panel (#354): the trade screen of a record this device made or took of that robot's order, as the « Last order #N » lines open it; the read-only sheet of the order otherwise, a found order already recorded included, and when the records cannot be read, which the sheet then says.
   Future<void> _openFoundOrder(
     BuildContext context,
     RobotSlot robot,
@@ -938,7 +938,7 @@ class _P2pPageState extends State<_P2pPage> {
                     lastOrders && locator.isRegistered<OrderHistoryCubit>()
                     ? (key) => locator<OrderHistoryCubit>(param1: key)
                     : null,
-                // « Last order #N » of the robot panel (#354), where the feature reads the orders of the robots found again.
+                // « Active order #N » and « Last order #N » of the robot panel (#354), where the feature reads the orders of the robots found again.
                 onOpenFoundOrder:
                     lastOrders && locator.isRegistered<RecoverTradeUsecase>()
                     ? (robot, coordinator, orderId) =>
