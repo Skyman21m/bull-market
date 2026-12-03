@@ -12,6 +12,7 @@ typedef FoundOrderReader =
       RobotSlot robot,
       int orderId, {
       required RobotCallOwner owner,
+      required bool Function() stillShown,
     });
 
 /// [RecoverTradeUsecase.release], which the locator gives the cubit.
@@ -77,7 +78,13 @@ class FoundOrderCubit extends Cubit<FoundOrderState> {
   Future<void> _readOnce() async {
     _reading = true;
     try {
-      final read = await _read(_robot, _orderId, owner: _calls);
+      // The order is recorded only while this sheet is open when the answer comes (functional review of PR 356, R3).
+      final read = await _read(
+        _robot,
+        _orderId,
+        owner: _calls,
+        stillShown: () => !isClosed,
+      );
       if (!isClosed) emit(FoundOrderReadDone(read));
     } finally {
       _reading = false;

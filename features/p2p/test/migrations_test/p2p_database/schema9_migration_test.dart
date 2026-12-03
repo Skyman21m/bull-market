@@ -653,6 +653,7 @@ const _stepKinds = [
   // Then the step to schema 13 (#354): the end of a found order, a column of the trades, and its trigger, no row written.
   'add trades.found_end',
   'trigger trades_found_end_once',
+  'trigger trades_found_end_known',
 ];
 
 Future<int> _versionOf(GeneratedDatabase database) async =>

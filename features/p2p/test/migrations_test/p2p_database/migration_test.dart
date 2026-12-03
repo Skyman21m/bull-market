@@ -716,7 +716,7 @@ void main() {
       for (final row
           in await database
               .customSelect(
-                "SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL AND (tbl_name = 'trades' OR name = 'robot_bindings_network') AND name NOT IN ('trades_one_open_per_order', 'trades_one_open_per_order_update', 'trades_made_pending', 'trades_found_end_once')",
+                "SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL AND (tbl_name = 'trades' OR name = 'robot_bindings_network') AND name NOT IN ('trades_one_open_per_order', 'trades_one_open_per_order_update', 'trades_made_pending', 'trades_found_end_once', 'trades_found_end_known')",
               )
               .get())
         row.read<String>('name'): row

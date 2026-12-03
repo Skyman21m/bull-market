@@ -105,6 +105,7 @@ void main() {
             'DROP TRIGGER trade_trails_bond_never_locked',
             'ALTER TABLE trade_trails DROP COLUMN bond_never_locked',
             'DROP TRIGGER trades_found_end_once',
+            'DROP TRIGGER trades_found_end_known',
             'ALTER TABLE trades DROP COLUMN found_end',
             'DROP TABLE words_note_links',
             'DROP TABLE words_note_readings',

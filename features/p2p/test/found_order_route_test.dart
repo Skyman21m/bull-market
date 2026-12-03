@@ -14,6 +14,8 @@ import 'package:p2p/p2p.dart';
 import 'package:p2p/src/data/p2p_database.dart';
 import 'package:p2p/src/domain/found_order.dart';
 import 'package:p2p/src/domain/network_garage_key.dart';
+import 'package:p2p/src/domain/p2p_failure.dart';
+import 'package:p2p/src/presentation/found_order_cubit.dart';
 import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/repositories/trade_record_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
@@ -60,6 +62,9 @@ final class _Coordinators implements CoordinatorTransport {
   /// Every robot request, in order.
   final List<CoordinatorRequest> robotRequests = [];
 
+  /// When set, every read of an order waits for it before it is answered.
+  Completer<void>? holdOrders;
+
   @override
   Future<Result<CoordinatorResponse, CoordinatorTransportFailure>> send(
     CoordinatorRequest request,
@@ -68,6 +73,7 @@ final class _Coordinators implements CoordinatorTransport {
     if (robot == null) return rest.send(request);
     robotRequests.add(request);
     if (request.url.path == '/api/order/') {
+      if (holdOrders case final hold?) await hold.future;
       final id = int.parse(request.url.queryParameters['order_id'] ?? '0');
       final (status, body) =
           orders[id] ?? (404, {'bad_request': 'Invalid Order Id'});
@@ -233,6 +239,7 @@ final class _Scene {
     WidgetTester tester, {
     required Locale locale,
     int lastOrder = 1717,
+    Map<String, Object?>? robotFields,
     Size size = const Size(390, 2600),
     double textScale = 1,
   }) async {
@@ -308,7 +315,8 @@ final class _Scene {
       final pair = pairOf(robot.identity);
       pairs[robot.identity.hashId] = pair;
       robots.keepFor(robot.identity, 'temple', _net, pair);
-      robots.fields[robot.identity.sessionKey] = {'last_order_id': lastOrder};
+      robots.fields[robot.identity.sessionKey] =
+          robotFields ?? {'last_order_id': lastOrder};
     });
     transport.robots = robots;
     final router = GoRouter(
@@ -886,7 +894,10 @@ void main() {
         // Robot 2: no binding.
         final two = _Scene.robotOf(scene.key0, 2).slot;
         expect(
-          await _wait(tester, () => usecase.read(two, 1717, owner: owner)),
+          await _wait(
+            tester,
+            () => usecase.read(two, 1717, owner: owner, stillShown: () => true),
+          ),
           isA<FoundOrderRefused>(),
         );
         // Robot 1, bound on testnet: read for mainnet.
@@ -895,6 +906,8 @@ void main() {
           _coordinator('lake'),
           RobosatsNetwork.testnet,
         );
+        // The fixture is required: a missing lake on testnet fails the test, never skips this case (functional review of PR 356, R6).
+        expect(lake, isNotNull);
         if (lake != null) {
           await _wait(
             tester,
@@ -913,13 +926,16 @@ void main() {
                 _Scene.robotOf(scene.key0, 1).slot,
                 1717,
                 owner: owner,
+                stillShown: () => true,
               ),
             ),
             isA<FoundOrderRefused>(),
           );
         }
         // Robot 3, bound to temple at an onion address the list no longer gives it: a coordinator changed.
-        final temple = CoordinatorIdentity.of(_coordinator('temple'), _net)!;
+        final temple =
+            CoordinatorIdentity.of(_coordinator('temple'), _net) ??
+            (throw StateError('temple without an onion address'));
         await _wait(
           tester,
           () => database.customStatement(
@@ -937,6 +953,7 @@ void main() {
               _Scene.robotOf(scene.key0, 3).slot,
               1717,
               owner: owner,
+              stillShown: () => true,
             ),
           ),
           isA<FoundOrderRefused>(),
@@ -952,7 +969,12 @@ void main() {
         expect(
           await _wait(
             tester,
-            () => usecase.read(scene.slot0, 1717, owner: owner),
+            () => usecase.read(
+              scene.slot0,
+              1717,
+              owner: owner,
+              stillShown: () => true,
+            ),
           ),
           isA<FoundOrderNotRead>().having(
             (read) => read.failure,
@@ -971,7 +993,9 @@ void main() {
       (tester) async {
         final scene = await _Scene.open(tester, locale: locale);
         final fingerprint = scene.slot0.keyFingerprint.hex;
-        final temple = CoordinatorIdentity.of(_coordinator('temple'), _net)!;
+        final temple =
+            CoordinatorIdentity.of(_coordinator('temple'), _net) ??
+            (throw StateError('temple without an onion address'));
         // A take of this robot still open on the device: no « Last order #N » line above shows it, so the panel's link is there.
         final database = scene.locator<P2pDatabase>();
         await _wait(
@@ -1012,6 +1036,155 @@ void main() {
         ]);
         // The trade screen reads its own order; the sheet sent none.
         expect(scene.transport.orderReads.length, lessThanOrEqualTo(reads + 1));
+        await scene.close();
+      },
+    );
+  });
+
+  group('what the first pull request leaves out, and its guards, in en', () {
+    const locale = Locale('en');
+    testWidgets(
+      '« Active order #N » stays text: no link, no button, no read (its sheet and the alert « View only » come with the second pull request)',
+      (tester) async {
+        final scene = await _Scene.open(
+          tester,
+          locale: locale,
+          robotFields: {'active_order_id': 4242},
+        );
+        final l10n = scene.l10n;
+        final line = find.text(l10n.p2pRobotActiveOrder('4242'));
+        expect(line, findsOneWidget);
+        expect(scene.link, findsNothing);
+        expect(
+          find.ancestor(of: line, matching: find.byType(ButtonStyleButton)),
+          findsNothing,
+        );
+        expect(
+          find.ancestor(of: line, matching: find.byType(InkWell)),
+          findsNothing,
+        );
+        await tester.tap(line, warnIfMissed: false);
+        await scene.pumpFor(const Duration(seconds: 2));
+        expect(find.byType(FoundOrderScreen), findsNothing);
+        expect(scene.transport.orderReads, isEmpty);
+        await scene.close();
+      },
+    );
+
+    testWidgets(
+      'the sheet left during its read: the answer that comes after records nothing',
+      (tester) async {
+        final scene = await _Scene.open(tester, locale: locale);
+        final l10n = scene.l10n;
+        scene.answer(
+          1717,
+          _order(scene.robot0, scene.peer, id: 1717, status: 14),
+        );
+        final hold = Completer<void>();
+        scene.transport.holdOrders = hold;
+        await tester.ensureVisible(scene.link);
+        await tester.tap(scene.link);
+        await scene.pumpFor(const Duration(seconds: 1));
+        expect(find.byType(FoundOrderScreen), findsOneWidget);
+        expect(
+          find.text(l10n.p2pTradeFirstRead('Temple of Sats')),
+          findsOneWidget,
+        );
+        await scene.back();
+        expect(find.byType(FoundOrderScreen), findsNothing);
+        hold.complete();
+        await scene.pumpFor(const Duration(seconds: 2));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 200)),
+        );
+        await scene.pumpFor(const Duration(seconds: 1));
+        expect(scene.transport.orderReads, hasLength(1));
+        expect(await scene.trades(), isEmpty);
+        await scene.close();
+      },
+    );
+
+    testWidgets(
+      'records that cannot be read: the read sends nothing and says so, with « Retry »',
+      (tester) async {
+        final scene = await _Scene.open(tester, locale: locale);
+        final usecase = RecoverTradeUsecase(
+          scene.locator(),
+          scene.locator(),
+          _UnreadableRecords(),
+          scene.locator(),
+          scene.locator(),
+          scene.locator(),
+          Federation.robosats,
+        );
+        final before = scene.transport.robotRequests.length;
+        expect(
+          await _wait(
+            tester,
+            () => usecase.read(
+              scene.slot0,
+              1717,
+              owner: RobotCallOwner(),
+              stillShown: () => true,
+            ),
+          ),
+          isA<FoundOrderRefused>().having(
+            (read) => read.failure,
+            'failure',
+            isA<P2pStorageFailure>(),
+          ),
+        );
+        expect(scene.transport.robotRequests.length, before);
+        expect(
+          const FoundOrderReadDone(
+            FoundOrderRefused(P2pStorageFailure()),
+          ).mayRetry,
+          isTrue,
+        );
+        await scene.close();
+      },
+    );
+
+    testWidgets(
+      'a found order whose coordinator the list no longer has: its history line says it and opens nothing',
+      (tester) async {
+        final scene = await _Scene.open(tester, locale: locale);
+        final l10n = scene.l10n;
+        final database = scene.locator<P2pDatabase>();
+        final fingerprint = scene.slot0.keyFingerprint.hex;
+        await _wait(
+          tester,
+          () => database.customStatement(
+            'INSERT INTO robot_bindings (network, key_fingerprint, robot_index, '
+            'coordinator_alias, coordinator_onion, coordinator_node_keys, '
+            'coordinator_nostr_key, bound_at, provenance) VALUES '
+            "('mainnet', '$fingerprint', 2, 'gone', 'http://${'b' * 56}.onion', "
+            "'k', 'n', 5, 'acknowledged')",
+          ),
+        );
+        await _wait(
+          tester,
+          () => database.customInsert(
+            'INSERT INTO trades (network, key_fingerprint, robot_index, '
+            'coordinator_alias, coordinator_onion, order_id, role, origin, '
+            'taken_at, confirmed_at, closed_at, found_end) VALUES '
+            "('mainnet', '$fingerprint', 2, 'gone', 'http://${'b' * 56}.onion', "
+            "1999, 'buyer', 'recovered', 5, 5, 5, 'succeeded')",
+            updates: {database.trades},
+          ),
+        );
+        await scene.pumpFor(const Duration(seconds: 2));
+        await tester.ensureVisible(find.text(l10n.p2pHistoryShow));
+        await tester.tap(find.text(l10n.p2pHistoryShow));
+        await scene.pumpFor(const Duration(seconds: 1));
+        final title = find.text(l10n.p2pHistoryTitle('1999', 'gone'));
+        expect(title, findsOneWidget);
+        final row = find.ancestor(of: title, matching: find.byType(InkWell));
+        expect(tester.widget<InkWell>(row.first).onTap, isNull);
+        await tester.tap(title, warnIfMissed: false);
+        await scene.pumpFor(const Duration(seconds: 2));
+        expect(find.byType(FoundOrderScreen), findsNothing);
+        expect(find.byType(TradeScreen), findsNothing);
         await scene.close();
       },
     );
@@ -1058,5 +1231,57 @@ void main() {
         await scene.close();
       },
     );
+
+    testWidgets(
+      '320 × 568 at text ×3: a failed read says why first, above the fold and to a screen reader, « Retry » right under it, the host after (functional review of PR 356, R7)',
+      (tester) async {
+        final scene = await _Scene.open(
+          tester,
+          locale: const Locale('fr'),
+          size: const Size(320, 568),
+          textScale: 3,
+        );
+        final l10n = scene.l10n;
+        scene.answer(1717, {'detail': 'boom'}, status: 500);
+        await scene.openFromPanel();
+        final error = find.text(l10n.p2pRobotBadAnswer('Temple of Sats'));
+        final retry = find.text(l10n.p2pCommonRetry);
+        expect(error, findsOneWidget);
+        expect(retry, findsOneWidget);
+        // The failure is the first thing of the sheet, under its title, above the fold; « Retry » follows it at once and is built, so a screen reader reaches both (at text ×3 the message alone may be taller than the screen with the test's font).
+        final list = tester.getRect(find.byKey(FoundOrderScreen.list));
+        expect(tester.getRect(error).top, lessThan(568));
+        expect(tester.getRect(error).top, lessThan(list.top + 40));
+        expect(
+          tester.getRect(retry).top,
+          greaterThan(tester.getRect(error).bottom),
+        );
+        // « Retry » is built under it (a scroll away at this size with the test's font, whose message alone fills what the top bar leaves).
+        expect(retry, findsOneWidget);
+        // Built, in a live region a screen reader announces.
+        expect(
+          find.ancestor(
+            of: error,
+            matching: find.byWidgetPredicate(
+              (widget) => widget is Semantics && widget.properties.liveRegion == true,
+            ),
+          ),
+          findsWidgets,
+        );
+        await scene.close();
+      },
+    );
   });
+}
+
+/// Records that cannot be read: every stream gives a [P2pStorageFailure] (functional review of PR 356, R5).
+final class _UnreadableRecords implements TradeRecordRepository {
+  @override
+  Stream<Result<List<TradeRecord>, P2pFailure>> watchTrades(
+    RobosatsNetwork network,
+  ) => Stream.value(const Err(P2pStorageFailure()));
+
+  @override
+  Object? noSuchMethod(Invocation invocation) =>
+      throw StateError('not used: ${invocation.memberName}');
 }

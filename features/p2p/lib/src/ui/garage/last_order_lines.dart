@@ -275,7 +275,15 @@ class _LastOrderLinesState extends State<LastOrderLines> {
                         external:
                             widget.externalKey ==
                             order.record.robot.keyFingerprint,
-                        onTap: () => _open(order.record, current: current),
+                        // A found order whose coordinator the list no longer has has no sheet to open: its line is not a button (functional review of PR 356, R5); its name stays said.
+                        onTap:
+                            order.record.origin == TradeOrigin.recovered &&
+                                Federation.robosats.byAlias(
+                                      order.record.coordinatorAlias,
+                                    ) ==
+                                    null
+                            ? null
+                            : () => _open(order.record, current: current),
                       ),
                     ],
                     if (history.hasMore)
@@ -313,7 +321,9 @@ class _HistoryRow extends StatelessWidget {
 
   /// Whether the robot's key is the external key of the network (#81).
   final bool external;
-  final VoidCallback onTap;
+
+  /// `null` for a line that opens nothing.
+  final VoidCallback? onTap;
 
   const _HistoryRow({
     super.key,

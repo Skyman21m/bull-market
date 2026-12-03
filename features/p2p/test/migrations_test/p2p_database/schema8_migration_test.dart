@@ -392,6 +392,7 @@ void main() {
           'trades_inserted_once',
           // Schema 13 (#354): an update's trigger, made last, after the inserts' order above.
           'trades_found_end_once',
+          'trades_found_end_known',
         ],
       );
       final born = <int, GeneratedDatabase Function(QueryExecutor)>{

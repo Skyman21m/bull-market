@@ -618,7 +618,7 @@
             "getter_name": "foundEnd",
             "moor_type": "string",
             "nullable": true,
-            "customConstraints": "NULL CHECK (found_end IS NULL OR (origin = 'recovered' AND closed_at IS NOT NULL AND found_end IN ('succeeded', 'expired', 'makerLostDispute', 'takerLostDispute')))",
+            "customConstraints": "NULL CHECK (found_end IS NULL OR (typeof(found_end) = 'text' AND origin = 'recovered' AND closed_at IS NOT NULL))",
             "default_dart": null,
             "default_client_dart": null,
             "dsl_features": []
@@ -2825,6 +2825,21 @@
         "name": "trades_found_end_once",
         "sql": "CREATE TRIGGER IF NOT EXISTS trades_found_end_once BEFORE UPDATE ON trades\nWHEN NEW.found_end IS NOT OLD.found_end\nBEGIN\n  SELECT RAISE(ABORT, 'the end of a found order is set once');\nEND;"
       }
+    },
+    {
+      "id": 74,
+      "references": [
+        10
+      ],
+      "type": "trigger",
+      "data": {
+        "on": 10,
+        "references_in_body": [
+          10
+        ],
+        "name": "trades_found_end_known",
+        "sql": "CREATE TRIGGER IF NOT EXISTS trades_found_end_known BEFORE INSERT ON trades\nWHEN NEW.found_end IS NOT NULL AND NEW.found_end NOT IN ('succeeded', 'expired', 'makerLostDispute', 'takerLostDispute')\nBEGIN\n  SELECT RAISE(ABORT, 'not an end a found order is recorded with');\nEND;"
+      }
     }
   ],
   "fixed_sql": [
@@ -2923,7 +2938,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"trades\" (\"network\" TEXT NOT NULL, \"key_fingerprint\" TEXT NOT NULL, \"robot_index\" INTEGER NOT NULL, \"coordinator_alias\" TEXT NOT NULL, \"coordinator_onion\" TEXT NOT NULL, \"order_id\" INTEGER NULL, \"role\" TEXT NOT NULL, \"origin\" TEXT NOT NULL, \"taken_at\" INTEGER NOT NULL, \"confirmed_at\" INTEGER NULL, \"closed_at\" INTEGER NULL, \"found_end\" TEXT NULL CHECK (found_end IS NULL OR (origin = 'recovered' AND closed_at IS NOT NULL AND found_end IN ('succeeded', 'expired', 'makerLostDispute', 'takerLostDispute'))), PRIMARY KEY (\"key_fingerprint\", \"robot_index\"), CHECK (network IN ('mainnet', 'testnet')), CHECK (length(key_fingerprint) = 64 AND key_fingerprint NOT GLOB '*[^0-9a-f]*'), CHECK (robot_index BETWEEN 0 AND 2147483647), CHECK (length(coordinator_alias) > 0), CHECK (length(coordinator_onion) > 0), CHECK ((order_id IS NOT NULL AND order_id > 0) OR (order_id IS NULL AND origin = 'madeHere' AND confirmed_at IS NULL)), CHECK (role IN ('buyer', 'seller')), CHECK (origin IN ('takenHere', 'madeHere', 'recovered')), CHECK (origin <> 'madeHere' OR ((order_id IS NULL) = (confirmed_at IS NULL))), CHECK (origin <> 'recovered' OR confirmed_at IS NOT NULL), CHECK (taken_at BETWEEN 0 AND 8640000000000000), CHECK (confirmed_at IS NULL OR confirmed_at BETWEEN 0 AND 8640000000000000), CHECK (closed_at IS NULL OR closed_at BETWEEN 0 AND 8640000000000000), FOREIGN KEY (key_fingerprint, robot_index, network) REFERENCES robot_bindings (key_fingerprint, robot_index, network));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"trades\" (\"network\" TEXT NOT NULL, \"key_fingerprint\" TEXT NOT NULL, \"robot_index\" INTEGER NOT NULL, \"coordinator_alias\" TEXT NOT NULL, \"coordinator_onion\" TEXT NOT NULL, \"order_id\" INTEGER NULL, \"role\" TEXT NOT NULL, \"origin\" TEXT NOT NULL, \"taken_at\" INTEGER NOT NULL, \"confirmed_at\" INTEGER NULL, \"closed_at\" INTEGER NULL, \"found_end\" TEXT NULL CHECK (found_end IS NULL OR (typeof(found_end) = 'text' AND origin = 'recovered' AND closed_at IS NOT NULL)), PRIMARY KEY (\"key_fingerprint\", \"robot_index\"), CHECK (network IN ('mainnet', 'testnet')), CHECK (length(key_fingerprint) = 64 AND key_fingerprint NOT GLOB '*[^0-9a-f]*'), CHECK (robot_index BETWEEN 0 AND 2147483647), CHECK (length(coordinator_alias) > 0), CHECK (length(coordinator_onion) > 0), CHECK ((order_id IS NOT NULL AND order_id > 0) OR (order_id IS NULL AND origin = 'madeHere' AND confirmed_at IS NULL)), CHECK (role IN ('buyer', 'seller')), CHECK (origin IN ('takenHere', 'madeHere', 'recovered')), CHECK (origin <> 'madeHere' OR ((order_id IS NULL) = (confirmed_at IS NULL))), CHECK (origin <> 'recovered' OR confirmed_at IS NOT NULL), CHECK (taken_at BETWEEN 0 AND 8640000000000000), CHECK (confirmed_at IS NULL OR confirmed_at BETWEEN 0 AND 8640000000000000), CHECK (closed_at IS NULL OR closed_at BETWEEN 0 AND 8640000000000000), FOREIGN KEY (key_fingerprint, robot_index, network) REFERENCES robot_bindings (key_fingerprint, robot_index, network));"
         }
       ]
     },
@@ -3491,6 +3506,15 @@
         {
           "dialect": "sqlite",
           "sql": "CREATE TRIGGER IF NOT EXISTS trades_found_end_once BEFORE UPDATE ON trades WHEN NEW.found_end IS NOT OLD.found_end BEGIN SELECT RAISE (ABORT, 'the end of a found order is set once');END"
+        }
+      ]
+    },
+    {
+      "name": "trades_found_end_known",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE TRIGGER IF NOT EXISTS trades_found_end_known BEFORE INSERT ON trades WHEN NEW.found_end IS NOT NULL AND NEW.found_end NOT IN ('succeeded', 'expired', 'makerLostDispute', 'takerLostDispute') BEGIN SELECT RAISE (ABORT, 'not an end a found order is recorded with');END"
         }
       ]
     }

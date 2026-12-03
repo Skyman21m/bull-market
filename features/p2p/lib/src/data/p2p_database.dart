@@ -466,11 +466,12 @@ final class P2pDatabase extends _$P2pDatabase {
         await m.createTrigger(schema.tradeTrailsBondNeverLocked);
       },
       from12To13: (m, schema) async {
-        // The end of a found order (#354, design note `docs/design/garage-key-from-the-words.md` § 5, « As step 6 built it »): one column of the trades added in place with its own constraint, while missing, and its trigger, made while missing; no row is copied, changed or deleted, every record keeps its values and the new column absent, as no version before this one recorded a found order.
+        // The end of a found order (#354, design note `docs/design/garage-key-from-the-words.md` § 5, « As step 6 built it »): one column of the trades added in place with its own constraint, while missing, and its two triggers (set once; the ends allowed), made while missing; no row is copied, changed or deleted, every record keeps its values and the new column absent, as no version before this one recorded a found order.
         if (!await _hasColumn('trades', 'found_end')) {
           await m.addColumn(schema.trades, schema.trades.foundEnd);
         }
         await m.createTrigger(schema.tradesFoundEndOnce);
+        await m.createTrigger(schema.tradesFoundEndKnown);
       },
     ),
     // Every connection, the app's and the tests', enforces the foreign key of the trades.

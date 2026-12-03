@@ -50,3 +50,10 @@ WHEN NEW.found_end IS NOT OLD.found_end
 BEGIN
   SELECT RAISE(ABORT, 'the end of a found order is set once');
 END;
+
+-- The ends a found order may be recorded with (schema 13, #354): a trigger rather than the column's CHECK, so that a later version allows one more by replacing this trigger, never by rebuilding the table; the CHECK keeps the rest (only a recovered record written closed, as text), and `trades_found_end_once` refuses any update of the column.
+CREATE TRIGGER IF NOT EXISTS trades_found_end_known BEFORE INSERT ON trades
+WHEN NEW.found_end IS NOT NULL AND NEW.found_end NOT IN ('succeeded', 'expired', 'makerLostDispute', 'takerLostDispute')
+BEGIN
+  SELECT RAISE(ABORT, 'not an end a found order is recorded with');
+END;

@@ -1806,7 +1806,7 @@ class Trades extends Table with TableInfo<Trades, TradesData> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
     $customConstraints:
-        'NULL CHECK (found_end IS NULL OR(origin = \'recovered\' AND closed_at IS NOT NULL AND found_end IN (\'succeeded\', \'expired\', \'makerLostDispute\', \'takerLostDispute\')))',
+        'NULL CHECK (found_end IS NULL OR(typeof(found_end) = \'text\' AND origin = \'recovered\' AND closed_at IS NOT NULL))',
   );
   @override
   List<GeneratedColumn> get $columns => [
@@ -8067,6 +8067,10 @@ class DatabaseAtV13 extends GeneratedDatabase {
     'CREATE TRIGGER IF NOT EXISTS trades_found_end_once BEFORE UPDATE ON trades WHEN NEW.found_end IS NOT OLD.found_end BEGIN SELECT RAISE (ABORT, \'the end of a found order is set once\');END',
     'trades_found_end_once',
   );
+  late final Trigger tradesFoundEndKnown = Trigger(
+    'CREATE TRIGGER IF NOT EXISTS trades_found_end_known BEFORE INSERT ON trades WHEN NEW.found_end IS NOT NULL AND NEW.found_end NOT IN (\'succeeded\', \'expired\', \'makerLostDispute\', \'takerLostDispute\') BEGIN SELECT RAISE (ABORT, \'not an end a found order is recorded with\');END',
+    'trades_found_end_known',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -8146,6 +8150,7 @@ class DatabaseAtV13 extends GeneratedDatabase {
     tradesMadePending,
     tradesInsertedOnce,
     tradesFoundEndOnce,
+    tradesFoundEndKnown,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -8545,6 +8550,13 @@ class DatabaseAtV13 extends GeneratedDatabase {
       on: TableUpdateQuery.onTableName(
         'trades',
         limitUpdateKind: UpdateKind.update,
+      ),
+      result: [],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'trades',
+        limitUpdateKind: UpdateKind.insert,
       ),
       result: [],
     ),

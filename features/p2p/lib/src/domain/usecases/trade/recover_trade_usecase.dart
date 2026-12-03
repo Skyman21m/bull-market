@@ -70,11 +70,18 @@ final class RecoverTradeUsecase {
   }
 
   /// One read of order [orderId] by [robot] at the coordinator of its binding, and its record when it ended with nothing left due.
+  ///
+  /// The device's records are read first: records that cannot be read send nothing and are said as such ([P2pStorageFailure]), so that the Garage, which could not tell whether it holds the order, opens the sheet and lets it say why (functional review of PR 356, R5).
+  /// The record is written only while [stillShown] holds when the answer comes, its sheet still on the screen: an order whose sheet was left during its read is not recorded unseen (functional review of PR 356, R3).
   Future<FoundOrderRead> read(
     RobotSlot robot,
     int orderId, {
     required RobotCallOwner owner,
+    required bool Function() stillShown,
   }) async {
+    if (await heldRecordOf(robot, orderId) case Err(:final failure)) {
+      return FoundOrderRefused(failure);
+    }
     final NetworkRobot derived;
     switch (await _robots.robotOfSlot(robot)) {
       case Ok(:final value):
@@ -159,7 +166,8 @@ final class RecoverTradeUsecase {
           false => TradeRole.seller,
           null => null,
         };
-        if (role == null) return FoundOrderShown(view);
+        // A sheet left during the read records nothing: the user never saw this end.
+        if (role == null || !stillShown()) return FoundOrderShown(view);
         return switch (await _records.recordFoundOrder(
           robot,
           identity,

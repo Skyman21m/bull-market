@@ -651,6 +651,22 @@ void main() {
     );
 
     test(
+      'the read of a found order, which sends a robot request and writes a record for good, is given to its sheet by the composition alone (#354, security review of PR 356, C1)',
+      () {
+        // Its cubit gets `read` and `release` from the composition only; the Garage asks the router whether the device holds the order, and the read asks it of itself first.
+        for (final member in ['read', 'release']) {
+          expect(referring((r) => r == 'RecoverTradeUsecase.$member'), {
+            'lib/src/p2p_locator.dart',
+          }, reason: member);
+        }
+        expect(referring((r) => r == 'RecoverTradeUsecase.heldRecordOf'), {
+          'lib/src/p2p_router.dart',
+          _recoverTradeUseCase,
+        });
+      },
+    );
+
+    test(
       'only the take reaches the takes prepared, which hold reserved robots and their tokens',
       () {
         // A screen holds a prepared take, never its robot: only the take use case keeps, reads or forgets one (#119, review of #126).
@@ -1545,6 +1561,7 @@ class RobotCoordinatorCubit {
       // Schema 13 (#354): the end of a found order, a column of the trades, and its trigger.
       'm.addColumn(schema.trades, schema.trades.foundEnd)',
       'm.createTrigger(schema.tradesFoundEndOnce)',
+      'm.createTrigger(schema.tradesFoundEndKnown)',
     ]);
     // The `customStatement`s the database runs itself: the rebuild of the payments in the step to schema 7 (#97), which names the payments' table and its copy only; the rebuild of the trades, their trails and their payments in the step to schema 8 (#176), which names those tables, their copies and their triggers and the trigger it replaces on `trade_terms` only, and turns the foreign keys off when a connection has them on; and the foreign keys of the trades, on, at each opening.
     expect(database.calls.where((call) => call.startsWith('customStatement(')), [
@@ -1728,6 +1745,7 @@ class RobotCoordinatorCubit {
       '_hasColumn(\'trades\', \'found_end\')',
       'addColumn(schema.trades, schema.trades.foundEnd)',
       'createTrigger(schema.tradesFoundEndOnce)',
+      'createTrigger(schema.tradesFoundEndKnown)',
       'customStatement(_foreignKeysOn)',
     ]);
     // What the two checks read (an invocation is listed before the one it is made on).
@@ -3063,6 +3081,8 @@ const _watched = {
       'abandonRead',
     },
   ),
+  // The read of a found order (#354): who reads, who lets the robot go, who asks whether the device holds the order.
+  'RecoverTradeUsecase': ('package:p2p/', {'read', 'release', 'heldRecordOf'}),
   // The takes prepared and not sent, which hold a reserved robot and its token (review of #126).
   'PreparedTakes': (
     'package:p2p/',
@@ -3499,7 +3519,7 @@ final _tradeTriggers = {
   for (final trigger in _tradeTriggersAsWritten) _squeezed(trigger),
 };
 
-/// The five triggers, as `trades.drift` writes them (the fifth since schema 13, #354): since schema 8 (#176), `trades_set_once` lets a pending make gain its order id once, with its confirmation, once its terms are recorded, and `trades_made_pending` records a make pending only.
+/// The six triggers, as `trades.drift` writes them (the last two since schema 13, #354): since schema 8 (#176), `trades_set_once` lets a pending make gain its order id once, with its confirmation, once its terms are recorded, and `trades_made_pending` records a make pending only.
 const _tradeTriggersAsWritten = [
   "CREATE TRIGGER IF NOT EXISTS trades_never_deleted BEFORE DELETE ON trades BEGIN SELECT RAISE(ABORT, 'a trade record is kept'); END",
   "CREATE TRIGGER IF NOT EXISTS trades_set_once BEFORE UPDATE ON trades WHEN OLD.closed_at IS NOT NULL OR (OLD.confirmed_at IS NOT NULL AND NEW.confirmed_at IS NOT OLD.confirmed_at) OR NEW.network IS NOT OLD.network OR NEW.key_fingerprint IS NOT OLD.key_fingerprint OR NEW.robot_index IS NOT OLD.robot_index OR NEW.coordinator_alias IS NOT OLD.coordinator_alias OR NEW.coordinator_onion IS NOT OLD.coordinator_onion OR (NEW.order_id IS NOT OLD.order_id AND NOT (OLD.origin IS 'madeHere' AND OLD.order_id IS NULL AND OLD.confirmed_at IS NULL AND NEW.confirmed_at IS NOT NULL AND EXISTS (SELECT 1 FROM maker_terms WHERE key_fingerprint = OLD.key_fingerprint AND robot_index = OLD.robot_index))) OR NEW.role IS NOT OLD.role OR NEW.origin IS NOT OLD.origin OR NEW.taken_at IS NOT OLD.taken_at BEGIN SELECT RAISE(ABORT, 'a trade record only gains its times'); END",
@@ -3507,6 +3527,8 @@ const _tradeTriggersAsWritten = [
   "CREATE TRIGGER IF NOT EXISTS trades_inserted_once BEFORE INSERT ON trades WHEN EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index) BEGIN SELECT RAISE(IGNORE); END",
   // Schema 13 (#354): the end of a found order, written by its insert only, never set, changed nor cleared by an update.
   "CREATE TRIGGER IF NOT EXISTS trades_found_end_once BEFORE UPDATE ON trades WHEN NEW.found_end IS NOT OLD.found_end BEGIN SELECT RAISE(ABORT, 'the end of a found order is set once'); END",
+  // And the ends it may be recorded with, a trigger a later version replaces without rebuilding the table (security review of PR 356, R5).
+  "CREATE TRIGGER IF NOT EXISTS trades_found_end_known BEFORE INSERT ON trades WHEN NEW.found_end IS NOT NULL AND NEW.found_end NOT IN ('succeeded', 'expired', 'makerLostDispute', 'takerLostDispute') BEGIN SELECT RAISE(ABORT, 'not an end a found order is recorded with'); END",
 ];
 
 /// The statements of `trades.drift`, in order.

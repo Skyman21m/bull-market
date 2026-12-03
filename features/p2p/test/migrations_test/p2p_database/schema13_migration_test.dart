@@ -99,6 +99,7 @@ void main() {
         setup: (raw) {
           for (final statement in [
             'DROP TRIGGER trades_found_end_once',
+            'DROP TRIGGER trades_found_end_known',
             'ALTER TABLE trades DROP COLUMN found_end',
             'PRAGMA user_version = 12',
           ]) {
@@ -195,7 +196,7 @@ void main() {
         NativeDatabase(
           file,
           setup: (raw) => raw.execute(
-            "ALTER TABLE trades ADD COLUMN found_end TEXT NULL CHECK (found_end IS NULL OR (origin = 'recovered' AND closed_at IS NOT NULL AND found_end IN ('succeeded', 'expired', 'makerLostDispute', 'takerLostDispute')))",
+            "ALTER TABLE trades ADD COLUMN found_end TEXT NULL CHECK (found_end IS NULL OR (typeof(found_end) = 'text' AND origin = 'recovered' AND closed_at IS NOT NULL))",
           ),
         ),
       );
@@ -270,6 +271,56 @@ void main() {
         await database.customStatement('$columns${trade(1, end: 'NULL')}');
         expect(await rowsOf(database, 'trades'), hasLength(1));
         await database.close();
+      },
+    );
+
+    test(
+      'no way of writing passes the triggers and the CHECK: INSERT, INSERT OR REPLACE, REPLACE INTO, an upsert, UPDATE OR REPLACE, recursive triggers off then on (security review of PR 356, R5)',
+      () async {
+        for (final recursive in [false, true]) {
+          final database = await bound();
+          await database.customStatement(
+            'PRAGMA recursive_triggers = ${recursive ? 'ON' : 'OFF'}',
+          );
+          await database.customStatement('$columns${trade(0)}');
+          const insert =
+              'INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at, found_end) VALUES ';
+          for (final statement in [
+            // A word the trigger does not know, on a robot without a record, by each way of inserting.
+            'INSERT $insert${trade(1, end: "'cancelled'")}',
+            'INSERT OR REPLACE $insert${trade(1, end: "'cancelled'")}',
+            'REPLACE $insert${trade(1, end: "'cancelled'")}',
+            'INSERT OR IGNORE $insert${trade(1, end: "'cancelled'")}',
+            'INSERT $insert${trade(1, end: "'cancelled'")} ON CONFLICT DO NOTHING',
+            // Not text, or on a record open or not recovered.
+            'INSERT $insert${trade(1, end: '1')}',
+            'INSERT $insert${trade(1, end: "x'00'")}',
+            'INSERT $insert${trade(1, closed: 'NULL')}',
+            'INSERT $insert${trade(1, origin: 'takenHere')}',
+            // On the robot that has its record: another word, or an upsert that changes its end.
+            'INSERT OR REPLACE $insert${trade(0, end: "'expired'")}',
+            'REPLACE $insert${trade(0, end: "'cancelled'")}',
+            'INSERT $insert${trade(0, end: "'expired'")} ON CONFLICT (key_fingerprint, robot_index) DO UPDATE SET found_end = excluded.found_end',
+            'INSERT $insert${trade(0)} ON CONFLICT (key_fingerprint, robot_index) DO UPDATE SET found_end = NULL',
+            "UPDATE OR REPLACE trades SET found_end = 'expired' WHERE robot_index = 0",
+            'UPDATE OR REPLACE trades SET found_end = NULL WHERE robot_index = 0',
+            "UPDATE OR IGNORE trades SET found_end = 'cancelled' WHERE robot_index = 0",
+          ]) {
+            try {
+              await database.customStatement(statement);
+            } on Exception {
+              // Refused: as it should be.
+            }
+          }
+          expect(
+            await rowsOf(database, 'trades'),
+            [
+              "text:'mainnet' | text:'$fingerprint' | integer:0 | text:'temple' | text:'$onion' | integer:1700 | text:'buyer' | text:'recovered' | integer:5 | integer:6 | integer:7 | text:'succeeded'",
+            ],
+            reason: 'recursive triggers ${recursive ? 'on' : 'off'}',
+          );
+          await database.close();
+        }
       },
     );
 

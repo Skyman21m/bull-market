@@ -791,7 +791,7 @@ class _P2pPageState extends State<_P2pPage> {
     if (exit == P2pOrderExit.garage && mounted) _show(P2pDestination.garage);
   }
 
-  /// « Last order #N » of the Garage's robot panel (#354): the trade screen of a record this device made or took of that robot's order, as the « Last order #N » lines open it; the read-only sheet of the order otherwise, a found order already recorded included. A records that cannot be read opens nothing.
+  /// « Last order #N » of the Garage's robot panel (#354): the trade screen of a record this device made or took of that robot's order, as the « Last order #N » lines open it; the read-only sheet of the order otherwise, a found order already recorded included, and when the records cannot be read, which the sheet then says.
   Future<void> _openFoundOrder(
     BuildContext context,
     RobotSlot robot,
@@ -806,13 +806,12 @@ class _P2pPageState extends State<_P2pPage> {
     switch (held) {
       case Ok(value: final record?) when record.origin != TradeOrigin.recovered:
         return _openTrade(context, record);
-      case Ok():
+      // Records that cannot be read: the sheet, whose read checks them first and says so, with « Retry » (functional review of PR 356, R5).
+      case Ok() || Err():
         return _openFoundOrderSheet(
           context,
           P2pFoundOrderRouteArgs(robot, coordinator, orderId),
         );
-      case Err():
-        return;
     }
   }
 

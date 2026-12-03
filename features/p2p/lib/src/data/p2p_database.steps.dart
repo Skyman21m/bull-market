@@ -6083,6 +6083,7 @@ final class Schema13 extends i0.VersionedSchema {
     tradesMadePending,
     tradesInsertedOnce,
     tradesFoundEndOnce,
+    tradesFoundEndKnown,
   ];
   late final Shape18 wordsNoteLinks = Shape18(
     source: i0.VersionedTable(
@@ -6803,6 +6804,10 @@ final class Schema13 extends i0.VersionedSchema {
     'CREATE TRIGGER IF NOT EXISTS trades_found_end_once BEFORE UPDATE ON trades WHEN NEW.found_end IS NOT OLD.found_end BEGIN SELECT RAISE (ABORT, \'the end of a found order is set once\');END',
     'trades_found_end_once',
   );
+  final i1.Trigger tradesFoundEndKnown = i1.Trigger(
+    'CREATE TRIGGER IF NOT EXISTS trades_found_end_known BEFORE INSERT ON trades WHEN NEW.found_end IS NOT NULL AND NEW.found_end NOT IN (\'succeeded\', \'expired\', \'makerLostDispute\', \'takerLostDispute\') BEGIN SELECT RAISE (ABORT, \'not an end a found order is recorded with\');END',
+    'trades_found_end_known',
+  );
 }
 
 class Shape21 extends i0.VersionedTable {
@@ -6841,7 +6846,7 @@ i1.GeneratedColumn<String> _column_90(
   true,
   type: i1.DriftSqlType.string,
   $customConstraints:
-      'NULL CHECK (found_end IS NULL OR(origin = \'recovered\' AND closed_at IS NOT NULL AND found_end IN (\'succeeded\', \'expired\', \'makerLostDispute\', \'takerLostDispute\')))',
+      'NULL CHECK (found_end IS NULL OR(typeof(found_end) = \'text\' AND origin = \'recovered\' AND closed_at IS NOT NULL))',
 );
 i0.MigrationStepWithVersion migrationSteps({
   required Future<void> Function(i1.Migrator m, Schema2 schema) from1To2,

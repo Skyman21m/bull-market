@@ -16,7 +16,7 @@ import 'trade/trade_order_details.dart';
 import 'widgets/order_detail_row.dart';
 import 'widgets/testnet_banner.dart';
 
-/// The read-only sheet of the order of a robot found again (#354, decided on 2026-12-02 on mock-ups), titled « Order #N »: while its read runs, « Your robot is reading the order from … »; then the order's state in the words the app has for it, the trade summary when the coordinator gives one, and the order's details (`TradeOrderDetails`), from the top.
+/// The read-only sheet of the order of a robot found again (#354, decided on 2026-12-02 on mock-ups), titled « Order #N »: while its read runs, « Your robot is reading the order from … », then the order's host; a failure says why with « Retry » before the host, so that on a small phone with a large text neither is pushed below the fold, where the lazy list would not even build them for a screen reader (functional review of PR 356, R7); then the order's state in the words the app has for it, the trade summary when the coordinator gives one, and the order's details (`TradeOrderDetails`), from the top.
 ///
 /// It offers no action: no payment, no invoice, no QR code, no amount to pay, no cancel, no confirmation, no message, no way to the trade screen; nothing in it is a button but « Retry » after a read that did not show the order, the back arrow, and the copy of the trade summary, as on the trade screen. The order's host is not a link here: its dialog would read the coordinator again.
 /// A cancelled order shows the coordinator's message alone, since the coordinator describes it no more; a status a last order never has shows the reference's default title alone, nothing of the order.
@@ -69,8 +69,9 @@ class FoundOrderScreen extends StatelessWidget {
                   padding: const EdgeInsets.all(BullSpacing.md),
                   children: switch (state) {
                     FoundOrderReading() => [
-                      OrderHostRow(coordinator: coordinator, orderId: orderId),
+                      // The wait first, the host after it: on a small phone with a large text the host would push the wait below the fold (functional review of PR 356, R7).
                       TradeFirstReadWait(coordinator: name),
+                      OrderHostRow(coordinator: coordinator, orderId: orderId),
                     ],
                     FoundOrderReadDone(:final read) => _of(
                       context,
@@ -133,18 +134,18 @@ class FoundOrderScreen extends StatelessWidget {
         failure: OrderNotAvailable() || OrderNotPublic() || OrderNotFound(),
       ) => [_Message(l10n.p2pOrderNotAvailable), host],
       FoundOrderNotRead(:final failure) => [
-        host,
         _Failure(
           failure.toRobotText(context, coordinator: name),
           mayRetry: mayRetry,
         ),
+        host,
       ],
       FoundOrderRefused(:final failure) => [
-        host,
         _Failure(
           failure.toRobotText(context, coordinator: name),
           mayRetry: mayRetry,
         ),
+        host,
       ],
     };
   }
