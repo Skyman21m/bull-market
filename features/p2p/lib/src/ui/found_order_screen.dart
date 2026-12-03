@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:robosats/robosats.dart';
@@ -229,54 +230,68 @@ class _Head extends StatelessWidget {
     final colors = context.bull;
     final text = Theme.of(context).textTheme;
     final below = this.below;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Semantics(
-          container: true,
-          header: true,
-          liveRegion: true,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (finished) ...[
-                ExcludeSemantics(
-                  child: Icon(Icons.bolt, color: colors.warning),
-                ),
-                const Gap(BullSpacing.xs),
-              ],
-              Flexible(
-                child: Text(
-                  title,
-                  textAlign: TextAlign.center,
-                  style: text.headlineLarge?.copyWith(
-                    color: finished ? colors.success : colors.primary,
+    // Read in this order, whatever the geometry: the state, then what is under it (the time left, a full-width line that starts at the left edge, came first by the geometric order, functional review of PR 358, C5).
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            sortKey: const OrdinalSortKey(0),
+            container: true,
+            header: true,
+            liveRegion: true,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (finished) ...[
+                  ExcludeSemantics(
+                    child: Icon(Icons.bolt, color: colors.warning),
+                  ),
+                  const Gap(BullSpacing.xs),
+                ],
+                Flexible(
+                  child: Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: text.headlineLarge?.copyWith(
+                      color: finished ? colors.success : colors.primary,
+                    ),
                   ),
                 ),
-              ),
-              if (finished) ...[
-                const Gap(BullSpacing.xs),
-                ExcludeSemantics(
-                  child: Icon(Icons.bolt, color: colors.warning),
-                ),
+                if (finished) ...[
+                  const Gap(BullSpacing.xs),
+                  ExcludeSemantics(
+                    child: Icon(Icons.bolt, color: colors.warning),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
-        if (below != null) ...[
-          const Gap(BullSpacing.xs),
-          Text(
-            below,
-            textAlign: TextAlign.center,
-            style: text.bodyMedium?.copyWith(color: colors.text),
-          ),
+          if (below != null) ...[
+            const Gap(BullSpacing.xs),
+            Semantics(
+              sortKey: const OrdinalSortKey(1),
+              container: true,
+              child: Text(
+                below,
+                textAlign: TextAlign.center,
+                style: text.bodyMedium?.copyWith(color: colors.text),
+              ),
+            ),
+          ],
+          if ((timeLeft, now) case (final expires?, final at?)) ...[
+            const Gap(BullSpacing.xs),
+            Semantics(
+              sortKey: const OrdinalSortKey(2),
+              container: true,
+              child: _TimeLeft(left: expires.difference(at)),
+            ),
+          ],
+          Divider(height: BullSpacing.lg, color: colors.outlineVariant),
         ],
-        if ((timeLeft, now) case (final expires?, final at?)) ...[
-          const Gap(BullSpacing.xs),
-          _TimeLeft(left: expires.difference(at)),
-        ],
-        Divider(height: BullSpacing.lg, color: colors.outlineVariant),
-      ],
+      ),
     );
   }
 }

@@ -4,7 +4,8 @@ import 'dart:math';
 
 import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart' show SemanticsNode;
+import 'package:flutter/semantics.dart'
+    show DebugSemanticsDumpOrder, SemanticsNode;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1990,6 +1991,99 @@ void main() {
       },
     );
   });
+
+  // The whole sheet as a screen reader reads it (functional review of PR 358, C5): the title, the state, the time left, the alert, its button, then the order's details; the same at the step's end.
+  for (final locale in const [Locale('en'), Locale('fr')]) {
+    for (final (size, scale, label) in const [
+      (Size(360, 640), 1.0, '360 × 640'),
+      (Size(320, 568), 2.0, '320 × 568, text ×2'),
+    ]) {
+      testWidgets(
+        'in ${locale.languageCode}, $label: a screen reader reads the title, the state, the time left, the alert, « Show details », then the details; at the end, « The order has expired » in the same place',
+        (tester) async {
+          final semantics = tester.ensureSemantics();
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            robotFields: {'active_order_id': 4242},
+            size: size,
+            textScale: scale,
+          );
+          final l10n = scene.l10n;
+          scene.answer(
+            4242,
+            _caseOrder(
+              scene.robot0,
+              scene.peer,
+              id: 4242,
+              status: 9,
+              maker: false,
+              buyOrder: false,
+            ),
+          );
+          final link = find.byKey(RobotCoordinatorPanel.activeOrderLink);
+          await tester.ensureVisible(link);
+          await tester.tap(link);
+          await scene.pumpFor(const Duration(seconds: 2));
+          final list = find.byKey(FoundOrderScreen.list);
+
+          Future<void> expectOrder(String time) async {
+            final items = <(String, bool Function(String))>[
+              (
+                'title',
+                (text) => text.contains(l10n.p2pFoundOrderTitle('4242')),
+              ),
+              ('state', (text) => text == l10n.p2pOrderStatusSendingFiat),
+              ('time left', (text) => text == time),
+              ('alert', (text) => text.startsWith(l10n.p2pFoundOrderViewOnly)),
+              ('Show details', (text) => text == l10n.p2pDetailShow),
+              ('details', (text) => text.contains('Temple of Sats')),
+            ];
+            final seen = <String>{};
+            // Each view of the list, from the top down to the details (under the fold on a small phone): whatever of the six is in the tree is read in that order.
+            for (var i = 0; i < 10 && !seen.contains('details'); i++) {
+              final read = readingOrder(tester);
+              final positions = [
+                for (final (what, test) in items)
+                  if (read.indexWhere(test) case final index when index != -1)
+                    (what, index),
+              ];
+              final indexes = [for (final (_, index) in positions) index];
+              expect(
+                indexes,
+                orderedEquals([...indexes]..sort()),
+                reason: '$positions in ${read.join(' ‖ ')}',
+              );
+              expect(indexes.toSet(), hasLength(indexes.length));
+              seen.addAll([for (final (what, _) in positions) what]);
+              if (i == 0) {
+                // At the top, the head and the alert's title are all there.
+                expect(
+                  seen,
+                  containsAll(['title', 'state', 'time left', 'alert']),
+                  reason: read.join(' ‖ '),
+                );
+              }
+              await tester.drag(list, const Offset(0, -150));
+              await scene.pumpFor(const Duration(milliseconds: 300));
+            }
+            expect(seen, hasLength(items.length));
+            await tester.drag(list, const Offset(0, 3000));
+            await scene.pumpFor(const Duration(milliseconds: 300));
+          }
+
+          await expectOrder(
+            '${l10n.p2pOrderExpiresIn} ${P2pFormats(l10n).countdown(const Duration(seconds: 101))}',
+          );
+          scene.advance(const Duration(seconds: 101));
+          await tester.pump(const Duration(seconds: 1));
+          await expectOrder(l10n.p2pOrderExpired);
+          await scene.close();
+          semantics.dispose();
+        },
+      );
+    }
+  }
 }
 
 /// Records that cannot be read: every stream gives a [P2pStorageFailure] (functional review of PR 356, R5).
@@ -2009,4 +2103,24 @@ void expectTitleThenLine(WidgetTester tester, String title, String line) {
   final node = tester.getSemantics(find.text(title));
   expect(node.label, '$title\n$line');
   expect(tester.getSemantics(find.text(line)), same(node));
+}
+
+/// The labels of the screen, in the order a screen reader reads them (functional review of PR 358, C5).
+List<String> readingOrder(WidgetTester tester) {
+  var root = tester.getSemantics(find.byType(FoundOrderScreen));
+  for (var up = root.parent; up != null; up = up.parent) {
+    root = up;
+  }
+  final labels = <String>[];
+  void visit(SemanticsNode node) {
+    if (node.label.isNotEmpty) labels.add(node.label);
+    for (final child in node.debugListChildrenInOrder(
+      DebugSemanticsDumpOrder.traversalOrder,
+    )) {
+      visit(child);
+    }
+  }
+
+  visit(root);
+  return labels;
 }
