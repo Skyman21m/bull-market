@@ -3008,6 +3008,7 @@ void main() {
           );
           await show(find.text(l10n.p2pRobotCoordinatorTitle));
           await capture('1-panneau-lien-actif');
+
           /// The trade screen of the robot shown, opened from its « Active order » link, which takes the trade over, waited for until [shown] is drawn, captured as [name], then once more half a screen down; then left.
           Future<void> takenOver(String name, Finder shown) async {
             final link = find.byKey(const ValueKey('robot-active-order-link'));
