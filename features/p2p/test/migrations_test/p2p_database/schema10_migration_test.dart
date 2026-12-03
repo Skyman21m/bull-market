@@ -8,6 +8,7 @@ import 'package:test/test.dart';
 
 import 'generated/schema_v8.dart' as v8;
 import 'generated/schema_v9.dart' as v9;
+import 'schema14_objects.dart';
 import 'schema8_rows.dart';
 
 /// The step from schema 9 to schema 10 of `p2p.sqlite` (#81, design note `docs/design/garage-key-from-the-words.md` § 2, § 8): three new tables and their triggers, and no row of schema 9 copied, changed or deleted: nothing is erased, and the records of the key the vault kept before #81, the external Garage Key since, stay under its fingerprint. That its trade in progress goes on after the update is played in `test/garage_key_repository_test.dart`.
@@ -84,11 +85,13 @@ void main() {
     final stepped = P2pDatabase.forTesting(NativeDatabase(file));
     expect(await versionOf(stepped), P2pDatabase.schema);
     await stepped.close();
+    final trailsTrigger = await trailsTriggerOf13();
     final nine = v9.DatabaseAtV9(
       NativeDatabase(
         file,
         setup: (raw) {
           for (final statement in [
+            ...schema14Removed(trailsTrigger),
             'DROP TRIGGER words_note_links_never_deleted',
             'DROP TRIGGER words_note_links_inserted_once',
             'DROP TRIGGER words_note_links_forward',
@@ -186,6 +189,8 @@ void main() {
         await tablesOf(migrated),
         [
           ...kept.keys,
+          // The terms of a take-over (schema 14, #354), empty.
+          'found_terms',
           'derived_garage_keys',
           'garage_notices',
           'garage_recovery_notes',
