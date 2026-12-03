@@ -271,7 +271,7 @@ void main() {
       const takeTerms =
           'INSERT INTO trade_terms VALUES (?1, ?2, 1, \'mainnet\', \'temple\', ?3, \'buyer\', 1, 2, 100.0, 0, 2.0, NULL, 3.0, 10800, 91234.0, 0.00175)';
       const foundTerms =
-          'INSERT INTO found_terms VALUES (?1, ?2, 1, \'mainnet\', \'temple\', ?3, \'buyer\', \'taker\', 1, 2, 100.0, 0, 2.0, NULL, 3.0, 10800, 5)';
+          'INSERT INTO found_terms VALUES (?1, ?2, 1, \'mainnet\', \'temple\', ?3, \'buyer\', \'taker\', 1, 2, 100.0, 0, NULL, 2.0, NULL, 3.0, 10800, 5)';
       const trail =
           'INSERT INTO trade_trails (key_fingerprint, robot_index, version, network, coordinator_alias, order_id, role, position, read_at, breached, history_unknown) VALUES (?1, ?2, 1, \'mainnet\', \'temple\', ?3, \'buyer\', \'chatting\', 5, 0, ?4)';
       Future<int> count(
@@ -357,6 +357,252 @@ void main() {
           // A recovered trade with a take's terms keeps its rule: either value.
           await database.customStatement(trail, [key, 2, 4302, 0]);
           expect(await count(database, 'trade_trails', 2), 1, reason: reason);
+          await database.close();
+          if (file != null) await file.delete();
+        }
+      }
+    },
+  );
+
+  test(
+    'the trails\' update trigger, the payments\' insert trigger and the sides of found terms (#359, third pull request): made again by the step with the new file\'s texts, in its order, table by table',
+    () async {
+      final file = await schema13File();
+      final before = v13.DatabaseAtV13(NativeDatabase(file));
+      final old = {
+        for (final name in ['trade_trails_forward', 'trade_payments_of_their_trade'])
+          name: await sqlOf(before, name),
+      };
+      await before.close();
+      final migrated = P2pDatabase.forTesting(NativeDatabase(file));
+      final fresh = P2pDatabase.forTesting(NativeDatabase.memory());
+      for (final name in [
+        'trade_trails_forward',
+        'trade_payments_of_their_trade',
+        'found_terms_side_known',
+      ]) {
+        final text = await sqlOf(migrated, name);
+        expect(text, await sqlOf(fresh, name), reason: name);
+        if (old.containsKey(name)) {
+          expect(text, isNot(old[name]), reason: name);
+          expect(text, contains("found_terms.side = 'maker'"), reason: name);
+        }
+      }
+      // The order SQLite fires the triggers of one event in, newest first: a migrated file's, table by table, is a new file's.
+      Future<List<String>> objectsOf(GeneratedDatabase database) async => [
+        for (final row
+            in await database
+                .customSelect(
+                  "SELECT tbl_name || ' ' || name AS name FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND tbl_name IN ('trade_trails', 'trade_payments', 'found_terms') ORDER BY tbl_name, rowid",
+                )
+                .get())
+          row.read<String>('name'),
+      ];
+      expect(await objectsOf(migrated), await objectsOf(fresh));
+      await fresh.close();
+      await migrated.close();
+    },
+  );
+
+  test(
+    'on a new file and on a file of schema 13 migrated, recursive triggers off then on: the four triggers take a recovered trade taken over as its maker, and refuse all they refused, a taker taken over included (#359, third pull request)',
+    () async {
+      final key = 'ef' * 32;
+      const onion = 'http://temple.onion';
+      final taker = 'ab' * 32;
+      final next = 'cd' * 32;
+      Future<bool> refused(GeneratedDatabase database, String sql) async {
+        try {
+          await database.customStatement(sql);
+          return false;
+        } on Exception {
+          return true;
+        }
+      }
+
+      Future<int> count(
+        GeneratedDatabase database,
+        String table,
+        int index,
+      ) async =>
+          (await database
+                  .customSelect(
+                    'SELECT COUNT(*) AS n FROM $table WHERE key_fingerprint = ? AND robot_index = ?',
+                    variables: [
+                      Variable.withString(key),
+                      Variable.withInt(index),
+                    ],
+                  )
+                  .getSingle())
+              .read<int>('n');
+      String found(
+        int index, {
+        String role = 'seller',
+        String side = 'maker',
+        int type = 1,
+        String amount = '200.0',
+        int range = 1,
+        String min = '50.0',
+      }) =>
+          "INSERT INTO found_terms (key_fingerprint, robot_index, version, network, coordinator_alias, order_id, role, side, order_type, currency_id, amount, is_range, min_amount, premium_percent, explicit_satoshis, bond_size_percent, escrow_seconds, read_at) VALUES ('$key', $index, 1, 'mainnet', 'temple', ${4300 + index}, '$role', '$side', $type, 2, $amount, $range, $min, 2.0, NULL, 3.0, 10800, 5)";
+      String firstTrail(
+        int index, {
+        required String role,
+        int unknown = 1,
+        String position = 'public',
+        String deadline = 'NULL',
+        String takerHash = 'NULL',
+        String taken = 'NULL',
+        int take = 0,
+      }) =>
+          "INSERT INTO trade_trails (key_fingerprint, robot_index, version, network, coordinator_alias, order_id, role, position, read_at, breached, history_unknown, take, take_deadline, taker_hash_id, taken_amount) VALUES ('$key', $index, 1, 'mainnet', 'temple', ${4300 + index}, '$role', '$position', 5, 0, $unknown, $take, $deadline, $takerHash, $taken)";
+      String payment(int index, int take, String hash) =>
+          "INSERT INTO trade_payments (key_fingerprint, robot_index, step, payment_hash, started_at, take, confirmed_sats) VALUES ('$key', $index, 'escrow', '$hash', 7, $take, 1000)";
+      // The contract a maker's step opens, written with `take` unchanged: its deadline, its taker, the amount it took.
+      String opened(int index) =>
+          "UPDATE trade_trails SET position = 'waitingForEscrow', read_at = 6, take_deadline = 100, taker_hash_id = '$taker', taken_amount = 120.0 WHERE key_fingerprint = '$key' AND robot_index = $index";
+      // The next contract, after a return to the book: `take` + 1, a later deadline, another taker.
+      String nextContract(int index) =>
+          "UPDATE trade_trails SET position = 'waitingForEscrow', read_at = 7, take = 1, take_deadline = 200, taker_hash_id = '$next', taken_amount = 150.0 WHERE key_fingerprint = '$key' AND robot_index = $index";
+
+      for (final migrated in [false, true]) {
+        for (final recursive in [false, true]) {
+          final file = migrated ? await schema13File() : null;
+          final database = P2pDatabase.forTesting(
+            file == null ? NativeDatabase.memory() : NativeDatabase(file),
+          );
+          expect(await versionOf(database), 14);
+          await database.customStatement(
+            'PRAGMA recursive_triggers = ${recursive ? 'ON' : 'OFF'}',
+          );
+          final reason =
+              '${migrated ? 'migrated' : 'new'}, recursive $recursive';
+          for (var index = 1; index <= 7; index++) {
+            await database.customStatement(
+              "INSERT INTO robot_bindings VALUES ('mainnet', '$key', $index, 'temple', '$onion', 'k', 'n', 5, 'acknowledged')",
+            );
+          }
+          // 1: recovered, taken over as the maker who sells (a sell order of 50 to 200). 2: recovered, taken over as the taker who buys. 3: taken here, a buyer. 4: recovered with a take's terms (« already taken by this robot »), a buyer. 5: made here, a seller. 6: recovered, for the found terms refused. 7: recovered, taken over as a maker who buys a fixed amount.
+          for (final (index, role, origin) in [
+            (1, 'seller', 'recovered'),
+            (2, 'buyer', 'recovered'),
+            (3, 'buyer', 'takenHere'),
+            (4, 'buyer', 'recovered'),
+            (6, 'seller', 'recovered'),
+            (7, 'buyer', 'recovered'),
+          ]) {
+            await database.customStatement(
+              "INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ('mainnet', '$key', $index, 'temple', '$onion', ${4300 + index}, '$role', '$origin', 5, 5, NULL)",
+            );
+          }
+          await database.customStatement(
+            "INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ('mainnet', '$key', 5, 'temple', '$onion', NULL, 'seller', 'madeHere', 5, NULL, NULL)",
+          );
+          await database.customStatement(
+            "INSERT INTO maker_terms VALUES ('$key', 5, 1, 'mainnet', 'temple', 'seller', 1, 2, 100.0, NULL, NULL, 2.0, 'Revolut', 3.0, 86340, 10800, NULL, 0, NULL, NULL, 91711.15, 0.00025)",
+          );
+          await database.customStatement(
+            "UPDATE trades SET order_id = 4305, confirmed_at = 6 WHERE key_fingerprint = '$key' AND robot_index = 5",
+          );
+          for (final (index, role) in [(3, 'buyer'), (4, 'buyer')]) {
+            await database.customStatement(
+              "INSERT INTO trade_terms VALUES ('$key', $index, 1, 'mainnet', 'temple', ${4300 + index}, '$role', 1, 2, 100.0, 0, 2.0, NULL, 3.0, 10800, 91234.0, 0.00175)",
+            );
+          }
+
+          // `found_terms_side_known` and the table's CHECKs: a maker's side, with a range's smallest amount exactly for a maker's range, and the role a maker's side implies; nothing else.
+          await database.customStatement(found(1));
+          await database.customStatement(
+            found(2, role: 'buyer', side: 'taker', amount: '120.0', min: 'NULL'),
+          );
+          for (final bad in [
+            found(6, side: 'other'),
+            found(6, side: 'makers'),
+            found(6, type: 0),
+            found(6, min: 'NULL'),
+            found(6, min: '250.0'),
+            found(6, min: '0.0'),
+            found(6, range: 0),
+            found(6, side: 'taker', type: 0, min: '50.0'),
+            "INSERT INTO found_terms (key_fingerprint, robot_index, version, network, coordinator_alias, order_id, role, side, order_type, currency_id, amount, is_range, min_amount, premium_percent, explicit_satoshis, bond_size_percent, escrow_seconds, read_at) VALUES ('$key', 6, 1, 'mainnet', 'temple', 4306, 'seller', NULL, 1, 2, 200.0, 1, 50.0, 2.0, NULL, 3.0, 10800, 5)",
+            "INSERT INTO found_terms (key_fingerprint, robot_index, version, network, coordinator_alias, order_id, role, side, order_type, currency_id, amount, is_range, min_amount, premium_percent, explicit_satoshis, bond_size_percent, escrow_seconds, read_at) VALUES ('$key', 6, 1, 'mainnet', 'temple', 4306, 'seller', 'maker', 1, 2, 200.0, 1, x'3530', 2.0, NULL, 3.0, 10800, 5)",
+          ]) {
+            expect(await refused(database, bad), isTrue, reason: '$reason: $bad');
+          }
+          expect(await count(database, 'found_terms', 6), 0, reason: reason);
+          await database.customStatement(
+            found(7, role: 'buyer', type: 0, amount: '100.0', range: 0, min: 'NULL'),
+          );
+
+          // `trade_trails_of_their_trade`: a maker taken over may hold its first read's contract, its history unknown, at the first contract seen; a taker taken over, a take, a recovered take, never.
+          for (final bad in [
+            firstTrail(1, role: 'seller', unknown: 0, position: 'waitingForEscrow', deadline: '100', takerHash: "'$taker'", taken: '120.0'),
+            firstTrail(1, role: 'seller', position: 'waitingForEscrow', deadline: '100', takerHash: "'$taker'", taken: '120.0', take: 1),
+            firstTrail(2, role: 'buyer', position: 'waitingForPayout', deadline: '100'),
+            firstTrail(2, role: 'buyer', position: 'chatting', takerHash: "'$taker'"),
+            firstTrail(2, role: 'buyer', position: 'chatting', taken: '120.0'),
+            firstTrail(3, role: 'buyer', unknown: 0, position: 'waitingForPayout', deadline: '100'),
+            firstTrail(4, role: 'buyer', position: 'chatting', takerHash: "'$taker'"),
+          ]) {
+            expect(await refused(database, bad), isTrue, reason: '$reason: $bad');
+          }
+          for (final index in [1, 2, 3, 4]) {
+            expect(await count(database, 'trade_trails', index), 0, reason: reason);
+          }
+          await database.customStatement(
+            firstTrail(7, role: 'buyer', position: 'chatting', deadline: '100', takerHash: "'$taker'"),
+          );
+          expect(await count(database, 'trade_trails', 7), 1, reason: reason);
+          await database.customStatement(firstTrail(1, role: 'seller'));
+          await database.customStatement(firstTrail(2, role: 'buyer', position: 'waitingForPayout'));
+          await database.customStatement(firstTrail(3, role: 'buyer', unknown: 0, position: 'waitingForPayout'));
+          await database.customStatement(firstTrail(4, role: 'buyer', unknown: 0, position: 'waitingForPayout'));
+          await database.customStatement(firstTrail(5, role: 'seller', unknown: 0));
+
+          // `trade_trails_forward`: the contract's columns written, then the next contract, for a maker taken over as for an order made here; a contract never written on a taker's trail, whatever its origin.
+          for (final index in [2, 3, 4]) {
+            expect(await refused(database, opened(index)), isTrue, reason: '$reason: robot $index');
+            final row = await database
+                .customSelect(
+                  'SELECT take, take_deadline, taker_hash_id, taken_amount FROM trade_trails WHERE key_fingerprint = ? AND robot_index = ?',
+                  variables: [Variable.withString(key), Variable.withInt(index)],
+                )
+                .getSingle();
+            expect(
+              [row.read<int>('take'), row.read<int?>('take_deadline'), row.read<String?>('taker_hash_id'), row.read<double?>('taken_amount')],
+              [0, null, null, null],
+              reason: '$reason: robot $index',
+            );
+          }
+          for (final index in [1, 5]) {
+            await database.customStatement(opened(index));
+            await database.customStatement(nextContract(index));
+          }
+
+          // `trade_payments_of_their_trade`: a payment of a later contract for a maker taken over as for an order made here; for a taker's trade, never, even with its trail written at a later contract past the trails' triggers (dropped for that write only, then made again as they were).
+          await database.customStatement(payment(2, 0, '2${'0' * 63}'));
+          final forward = await sqlOf(database, 'trade_trails_forward') ??
+              (throw StateError('no trade_trails_forward'));
+          await database.customStatement('DROP TRIGGER trade_trails_forward');
+          for (final index in [2, 3, 4]) {
+            await database.customStatement(
+              "UPDATE trade_trails SET take = 1, take_deadline = 200 WHERE key_fingerprint = '$key' AND robot_index = $index",
+            );
+          }
+          await database.customStatement(forward);
+          for (final index in [2, 3, 4]) {
+            expect(
+              await refused(database, payment(index, 1, '0$index${'0' * 62}')),
+              isTrue,
+              reason: '$reason: robot $index',
+            );
+            expect(await count(database, 'trade_payments', index), 0, reason: reason);
+          }
+          await database.customStatement(payment(1, 1, '1${'0' * 63}'));
+          await database.customStatement(payment(5, 1, '5${'0' * 63}'));
+          for (final index in [1, 2, 5]) {
+            expect(await count(database, 'trade_payments', index), 1, reason: '$reason: robot $index');
+          }
           await database.close();
           if (file != null) await file.delete();
         }
