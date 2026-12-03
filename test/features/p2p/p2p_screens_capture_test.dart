@@ -3275,10 +3275,36 @@ void main() {
             await tester.pump(const Duration(milliseconds: 700));
             await settle();
             await capture(name);
-            if (pay.hitTestable().evaluate().isEmpty) {
+            if (scale > 1) {
+              // The larger text: the card from its amount down to the sentence, then down to « Pay ».
+              await Scrollable.ensureVisible(
+                tester.element(
+                  find.byKey(const ValueKey('pay-confirmation-amount')),
+                ),
+                alignment: 0.05,
+              );
+              await settle();
+              await capture('$name-haut');
               await tester.ensureVisible(pay.last);
               await settle();
               await capture('$name-bas');
+            } else {
+              // « Show details » opened: what the detail says of a trade taken over.
+              final toggle = find.byKey(
+                const ValueKey('pay-confirmation-detail-toggle'),
+              );
+              await tester.ensureVisible(toggle);
+              await settle();
+              await tester.tap(toggle);
+              await settle();
+              await Scrollable.ensureVisible(
+                tester.element(
+                  find.byKey(const ValueKey('pay-confirmation-detail')),
+                ),
+                alignment: 0.3,
+              );
+              await settle();
+              await capture('$name-detail');
             }
             final back = find.byKey(const ValueKey('pay-confirmation-go-back'));
             await tester.ensureVisible(back);
