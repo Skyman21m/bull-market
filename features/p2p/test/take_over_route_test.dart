@@ -1137,18 +1137,25 @@ void main() {
               invoice.facts.paymentHash,
               reason: reason,
             );
-            scene.wallet.scriptPayment(
-              Ok(
-                P2pWalletPayment(
-                  id: 'swap-found-$status',
-                  paymentHash: invoice.facts.paymentHash,
-                ),
-              ),
+            final payment = P2pWalletPayment(
+              id: 'swap-found-$status',
+              paymentHash: invoice.facts.paymentHash,
             );
+            // Where the wallet's records put the payment once it is sent, as the swap service would.
+            scene.wallet
+              ..scriptPayment(Ok(payment))
+              ..setProgress(payment, const Ok(P2pWalletPaymentPending()));
             await tester.tap(pay);
             await tester.tap(pay, warnIfMissed: false);
             await tester.pump();
             await settle(tester);
+            scene.wallet.setFound(
+              payment.paymentHash,
+              P2pWalletPaymentFound(
+                payment: payment,
+                progress: const P2pWalletPaymentPending(),
+              ),
+            );
             expect(scene.wallet.paid, hasLength(1), reason: reason);
             final (paidInvoice, paidQuote) = scene.wallet.paid.single;
             expect(paidInvoice.paymentHash, invoice.facts.paymentHash);
@@ -1238,8 +1245,14 @@ void main() {
               await tester.pump(const Duration(seconds: 1));
             }
             expect(gone, findsOneWidget);
+            // The panel checks the wallet again for the status now shown, through the records.
+            await settle(tester);
           }
-          expect(find.text(l10n.p2pPayWithThisWallet), findsNothing);
+          expect(
+            find.text(l10n.p2pPayWithThisWallet),
+            findsNothing,
+            reason: cheat,
+          );
           expect(scene.wallet.quoted, isEmpty, reason: cheat);
           expect(scene.wallet.paid, isEmpty, reason: cheat);
           await scene.close();
