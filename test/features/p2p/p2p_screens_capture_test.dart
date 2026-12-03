@@ -5116,9 +5116,9 @@ void main() {
             final scrollable = find
                 .ancestor(of: title(), matching: find.byType(Scrollable))
                 .first;
-            // The reveal button of the card of the Garage Key, under the panel.
+            // The card of the Garage Key, under the panel: its « New internal Garage Key ».
             final card = needed(
-              find.text(l10n.p2pGarageKeyReveal, skipOffstage: false),
+              find.text(l10n.p2pGarageNewKey, skipOffstage: false),
               'the card under the panel',
             );
             for (var page = 2; page <= pages; page++) {
@@ -5130,20 +5130,10 @@ void main() {
                   .state<ScrollableState>(scrollable)
                   .position;
               if (position.extentAfter <= 0) break;
-              position.jumpTo(
-                position.pixels + (size.height / 2) * 0.6,
-              );
+              position.jumpTo(position.pixels + (size.height / 2) * 0.6);
               await drawn();
               await capture('$name-$page');
             }
-          }
-
-          Future<void> arrow() async {
-            final next = find.byTooltip(l10n.p2pGarageNextAccount);
-            await Scrollable.ensureVisible(tester.element(next), alignment: 0.2);
-            await tester.pump(Duration.zero);
-            await tester.tap(next);
-            await tester.pump(const Duration(milliseconds: 100));
           }
 
           FakeSecureStoragePlatform().install();
@@ -5193,6 +5183,20 @@ void main() {
           addTearDown(tor.close);
           addTearDown(locator.reset);
           addTearDown(relays.answer);
+
+          Future<void> arrow() async {
+            final next = find.byTooltip(l10n.p2pGarageNextAccount);
+            await Scrollable.ensureVisible(
+              tester.element(next),
+              alignment: 0.2,
+            );
+            await tester.pump(Duration.zero);
+            await tester.tap(next);
+            await tester.pump(const Duration(milliseconds: 100));
+            tor.add(P2pTorState.ready);
+            await tester.pump(Duration.zero);
+          }
+
           setUpP2pForTesting(
             locator,
             transport: _RecordedTransport(
@@ -5225,20 +5229,35 @@ void main() {
           await settle();
           await tester.pump(const Duration(seconds: 6));
           await settle();
+          // Tor said ready again, for the panel built meanwhile, as the tab's own reports do.
+          tor.add(P2pTorState.ready);
+          await tester.pump(const Duration(seconds: 3));
+          await settle();
 
           // 1: robot 0, looked up, known by no coordinator: the panel of today.
-          needed(find.text(l10n.p2pRobotNoCoordinator), 'robot 0 known nowhere');
+          needed(
+            find.text(l10n.p2pRobotNoCoordinator),
+            'robot 0 known nowhere',
+          );
           await panel('1-personne', pages: 2);
 
           // 2: robot 1, before its lookup starts; 3: while it runs (lake and ammanaya answered, the others still asked); 4: still waiting; 5: bound to temple.
           final held = {
-            for (final alias in const ['temple', 'bazaar', 'freeport', 'gumpellite'])
+            for (final alias in const [
+              'temple',
+              'bazaar',
+              'freeport',
+              'gumpellite',
+            ])
               alias: Completer<void>(),
           };
           robots.holdAt.addAll(held);
           await arrow();
           await drawn();
-          needed(find.text(l10n.p2pRobotCoordinatorsTitle), 'before the lookup');
+          needed(
+            find.text(l10n.p2pRobotCoordinatorsTitle),
+            'before the lookup',
+          );
           await panel('2-avant', pages: 1);
           await tester.pump(const Duration(seconds: 2));
           await settle();
