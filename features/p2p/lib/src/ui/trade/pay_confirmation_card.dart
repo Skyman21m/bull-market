@@ -8,6 +8,7 @@ import '../../../public/p2p_wallet_port.dart';
 import '../../domain/trade/shown_alerts.dart';
 import '../../domain/trade/trade_status.dart';
 import '../../domain/trade/trade_tolerances.dart';
+import '../../domain/trade/trade_warning.dart';
 import '../../domain/trade/trade_watch.dart';
 import '../../domain/trade/wallet_rate_check.dart';
 import '../../presentation/bond_payment_cubit.dart';
@@ -84,6 +85,9 @@ class PayConfirmationCard extends StatefulWidget {
   static const earlierDetail = ValueKey('pay-confirmation-earlier-detail');
   static const heldParagraph = ValueKey('pay-confirmation-held');
   static const holdInvoice = ValueKey('pay-confirmation-hold-invoice');
+
+  /// The sentence against paying twice of a trade found again and taken over (#359).
+  static const foundPaidBefore = ValueKey('pay-confirmation-found-paid-before');
 
   @override
   State<PayConfirmationCard> createState() => _PayConfirmationCardState();
@@ -207,6 +211,12 @@ class _PayConfirmationCardState extends State<PayConfirmationCard> {
       ),
     );
     final blocks = <Widget>[
+      // A trade found again and taken over (#359, decided on 2026-12-03): the one sentence against paying twice, the wallet having lost with the reinstall the trace of a payment begun before it. Its status carries the unknown history, which the wallet accepts for found terms only (`walletPaymentFor`): never the confirmation of a trade taken or made here.
+      if (widget.seen.status.has<TradeHistoryUnknown>())
+        KeyedSubtree(
+          key: PayConfirmationCard.foundPaidBefore,
+          child: alertLine(l10n.p2pPayFoundPaidBefore),
+        ),
       if (confirming.stale)
         block(
           PayConfirmationCard.staleBlock,

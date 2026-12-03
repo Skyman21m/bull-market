@@ -4,6 +4,7 @@ import 'package:robosats/robosats.dart' show FiatAmount, RobosatsCurrency;
 
 import '../../../public/p2p_wallet_port.dart';
 import 'exact_ratio.dart';
+import 'sats_at_price.dart';
 import 'trade_terms.dart';
 import 'trade_tolerances.dart';
 
@@ -189,6 +190,78 @@ sealed class WalletRateCheck {
       case P2pWalletRateRead(:final price):
         final sats = terms.satsAtPrice(price);
         // The bond: its bond size of those sats, exactly (a bond size is a finite percentage, `BondSize.tryCreate`).
+        final size = ExactRatio.ofDouble(terms.bondSize.percent);
+        final ExactRatio? expected = !bond
+            ? sats
+            : sats == null || size == null
+            ? null
+            : sats * size / ExactRatio.integer(100);
+        return switch (expected) {
+          final expected? => WalletRateAtWallet._of(
+            asked,
+            expected,
+            price,
+            currency,
+            side: side,
+            amount: amount,
+          ),
+          null => WalletRateUnverified._(
+            asked,
+            currency,
+            side: side,
+            amount: amount,
+          ),
+        };
+      case P2pWalletRateNotPriced():
+        return TakenRateRules.notPriced(
+          asked,
+          currency,
+          side: side,
+          amount: amount,
+        );
+      case P2pWalletRateUnavailable():
+        return WalletRateUnverified._(
+          asked,
+          currency,
+          side: side,
+          amount: amount,
+        );
+    }
+  }
+
+  /// The check of a taker bond of [asked] sats for a trade found again and taken over (#359, PR B), as [ofTakerBond] with the figures of the first read of the take-over ([FoundSide]: the coordinator's amount, premium and bond size); `null` for an order priced in sats, whose read gave no premium to compare with.
+  static WalletRateCheck? ofFoundBond(
+    TradeTerms<FoundSide> terms, {
+    required Sats asked,
+    required P2pWalletBitcoinRate wallet,
+  }) => _ofFound(terms, asked: asked, wallet: wallet, bond: true);
+
+  /// The check of a taker seller's escrow of [asked] sats for a trade found again and taken over (#359, PR B), as [ofTakerEscrow] with the figures of the first read of the take-over; `null` as [ofFoundBond].
+  static WalletRateCheck? ofFoundEscrow(
+    TradeTerms<FoundSide> terms, {
+    required Sats asked,
+    required P2pWalletBitcoinRate wallet,
+  }) => _ofFound(terms, asked: asked, wallet: wallet, bond: false);
+
+  /// [_ofTaker]'s rule, the figures of found terms in place of a take's: the sats of the amount at the wallet's price with the read's premium ([amountSatsAtPrice]), its bond size for a bond; nothing compared for a currency the wallet does not price or a price that could not be read.
+  static WalletRateCheck? _ofFound(
+    TradeTerms<FoundSide> terms, {
+    required Sats asked,
+    required P2pWalletBitcoinRate wallet,
+    required bool bond,
+  }) {
+    final premium = terms.readPremium;
+    if (premium == null) return null;
+    final currency = terms.currency;
+    final amount = terms.amount;
+    const side = WalletRateSide.pays;
+    switch (wallet) {
+      case P2pWalletRateRead(:final price):
+        final sats = amountSatsAtPrice(
+          amount: amount,
+          premium: premium,
+          price: price,
+        );
         final size = ExactRatio.ofDouble(terms.bondSize.percent);
         final ExactRatio? expected = !bond
             ? sats
