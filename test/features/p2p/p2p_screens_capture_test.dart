@@ -247,6 +247,12 @@ final class _Robots {
   /// The answer of each coordinator to a robot's read of an order, by (alias, order number): a status code and a body (#354).
   final Map<(String, int), (int, Object)> orders = {};
 
+  /// The next replies of one coordinator to one robot, by (alias, session key), before [replies] (#360: a robot looked up at every coordinator).
+  final Map<(String, Object), List<String>> repliesAt = {};
+
+  /// When set for a coordinator, its robot requests wait for it (#360): a coordinator still answering.
+  final Map<String, Completer<void>> holdAt = {};
+
   int requests = 0;
 
   _Robots(Iterable<RobotIdentity> robots)
@@ -258,10 +264,11 @@ final class _Robots {
   ) async {
     requests++;
     if (hold case final hold?) await hold.future;
+    if (holdAt[alias] case final held?) await held.future;
     final key = request.robot;
     final identity = identities[key];
     if (key == null || identity == null) throw StateError('no such robot');
-    final next = replies[key] ?? const <String>[];
+    final next = repliesAt[(alias, key)] ?? replies[key] ?? const <String>[];
     CoordinatorResponse json(int status, Object body) => CoordinatorResponse(
       statusCode: status,
       headers: const {'content-type': 'application/json'},
@@ -5009,6 +5016,286 @@ void main() {
       },
     );
   }
+  // A robot nothing on the device places, looked up at every coordinator (#360, step 8 of the note of the words, its first pull request; decided on 2026-12-01 with no button, and on 2026-12-03: as the reference client does, in the compact form of the mock-ups), on mainnet so that the six coordinators of the list are asked, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), a reinstall whose notes say nothing: robot 0, which no coordinator knows (the panel of today); robot 1, before its lookup starts, while it runs, still waiting, then bound to temple, the one that knows it; robot 2, which temple and lake both know; robot 3, whose answer from freeport cannot be read, while the others answer, then above « Select Host ». In each language, on a phone of 360 × 640 points, then of 320 × 568 points with the text twice as large. Nothing is read of a real relay or coordinator, and no money moves.
+  for (final locale in const [Locale('fr'), Locale('en')]) {
+    for (final (size, scale, label) in const [
+      (Size(720, 1280), 1.0, '360x640'),
+      (Size(640, 1136), 2.0, '320x568-texte-x2'),
+    ]) {
+      testWidgets(
+        'captures of the lookup of a robot at every coordinator in ${locale.languageCode}, $label',
+        skip: directory == null,
+        timeout: const Timeout(Duration(minutes: 8)),
+        (tester) async {
+          final out = Directory(directory ?? '.')..createSync(recursive: true);
+          tester.view
+            ..physicalSize = size
+            ..devicePixelRatio = 2;
+          addTearDown(tester.view.reset);
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final messenger =
+              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+          messenger.setMockMethodCallHandler(
+            _privacyChannel,
+            (call) async => true,
+          );
+          addTearDown(
+            () => messenger.setMockMethodCallHandler(_privacyChannel, null),
+          );
+
+          Future<void> capture(String name) async {
+            await tester.pump(const Duration(milliseconds: 50));
+            await tester.runAsync(() async {
+              final boundary =
+                  tester.renderObject(find.byKey(_frame))
+                      as RenderRepaintBoundary;
+              final image = await boundary.toImage(pixelRatio: 2);
+              final png = await image.toByteData(
+                format: ui.ImageByteFormat.png,
+              );
+              if (png == null) throw StateError('no PNG for $name');
+              File(
+                '${out.path}/${locale.languageCode}-$label-recherche-$name.png',
+              ).writeAsBytesSync(png.buffer.asUint8List());
+            });
+          }
+
+          Future<void> settle() async {
+            for (var i = 0; i < 10; i++) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 20)),
+              );
+              await tester.pump(const Duration(milliseconds: 20));
+            }
+            await tester.pump(const Duration(seconds: 1));
+          }
+
+          /// The images decoded and the frame drawn, almost no time passing on the screen's clock: before the lookup starts.
+          Future<void> drawn() async {
+            for (var i = 0; i < 8; i++) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 30)),
+              );
+              await tester.pump(Duration.zero);
+            }
+          }
+
+          Finder needed(Finder finder, String what) {
+            if (finder.evaluate().isEmpty) throw StateError('not shown: $what');
+            return finder;
+          }
+
+          /// [finder] shown, the reads and the proofs of the robot's pair, away from the UI isolate, done.
+          Future<void> shownAfterReads(Finder finder, String what) async {
+            for (var i = 0; i < 60 && finder.evaluate().isEmpty; i++) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 200)),
+              );
+              await settle();
+            }
+            needed(finder, what);
+          }
+
+          final l10n = lookupP2pLocalizations(locale);
+          Finder title() {
+            final plural = find.text(l10n.p2pRobotCoordinatorsTitle);
+            return plural.evaluate().isNotEmpty
+                ? plural
+                : find.text(l10n.p2pRobotCoordinatorTitle);
+          }
+
+          /// The panel from its title, at the top of the screen, captured as [name]; then, while the Garage goes on below, page after page, as when scrolling, [pages] at most.
+          Future<void> panel(String name, {int pages = 5}) async {
+            await Scrollable.ensureVisible(
+              tester.element(needed(title(), 'the title of $name')),
+              alignment: 0.02,
+            );
+            await drawn();
+            await capture(name);
+            final scrollable = find
+                .ancestor(of: title(), matching: find.byType(Scrollable))
+                .first;
+            // The reveal button of the card of the Garage Key, under the panel.
+            final card = needed(
+              find.text(l10n.p2pGarageKeyReveal, skipOffstage: false),
+              'the card under the panel',
+            );
+            for (var page = 2; page <= pages; page++) {
+              // Done once the card of the Garage Key, under the panel, is on the screen.
+              if (tester.getTopLeft(card.first).dy < size.height / 2 - 40) {
+                break;
+              }
+              final position = tester
+                  .state<ScrollableState>(scrollable)
+                  .position;
+              if (position.extentAfter <= 0) break;
+              position.jumpTo(
+                position.pixels + (size.height / 2) * 0.6,
+              );
+              await drawn();
+              await capture('$name-$page');
+            }
+          }
+
+          Future<void> arrow() async {
+            final next = find.byTooltip(l10n.p2pGarageNextAccount);
+            await Scrollable.ensureVisible(tester.element(next), alignment: 0.2);
+            await tester.pump(Duration.zero);
+            await tester.tap(next);
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+
+          FakeSecureStoragePlatform().install();
+          final secrets = Secrets(scratchDirectory: () async => '.');
+          final imported = await tester.runAsync(
+            () => secrets.import(words: _abandonWords),
+          );
+          final fingerprint = switch (imported) {
+            Ok(:final value) => value.id.hex,
+            _ => throw StateError('the test words were not stored'),
+          };
+          final key0 = switch (GarageKey.parse(_abandonMainnetKey0)) {
+            Ok(:final value) => value,
+            Err() => throw StateError('not a key'),
+          };
+          RobotIdentity identityOf(int index) =>
+              switch (key0.deriveIdentity(index)) {
+                Ok(:final value) => value,
+                Err() => throw StateError('no robot $index'),
+              };
+          final robots = _Robots([for (var i = 0; i < 8; i++) identityOf(i)]);
+          // Robot 1 known at temple (order 4242 in progress); robot 2 at temple (4243 in progress) and at lake (last order 1717); each with its own pair.
+          for (final (index, alias, fields) in [
+            (1, 'temple', {'active_order_id': 4242}),
+            (2, 'temple', {'active_order_id': 4243}),
+            (2, 'lake', {'last_order_id': 1717}),
+          ]) {
+            final identity = identityOf(index);
+            final pair = switch (await tester.runAsync(
+              () async => RobotPgpKey.generate(identity),
+            )) {
+              Ok(:final value) => value,
+              _ => throw StateError('no pair'),
+            };
+            robots.kept[(alias, identity.sessionKey)] = {
+              'public_key': pair.publicKey.armored,
+              'encrypted_private_key': pair.encryptedPrivateKeyArmored,
+              'nostr_pubkey': identity.nostrKeyPair().publicKeyHex,
+              ...fields,
+            };
+          }
+          // Robot 3: freeport's answer cannot be read.
+          robots.repliesAt[('freeport', identityOf(3).sessionKey)] = ['html'];
+          final relays = QuietNoteRelaysForTesting();
+          final locator = GetIt.asNewInstance();
+          final tor = StreamController<P2pTorState>.broadcast();
+          addTearDown(tor.close);
+          addTearDown(locator.reset);
+          addTearDown(relays.answer);
+          setUpP2pForTesting(
+            locator,
+            transport: _RecordedTransport(
+              RobosatsNetwork.mainnet,
+              robots: robots,
+            ),
+            torStates: () => tor.stream,
+            clock: () => _now,
+            garageKeys: secrets.garageKeys(),
+            derivedGarageKeys: DerivedGarageKeyAdapter(
+              secrets,
+              () => _DefaultWallet(fingerprint, mainnet: true),
+            ),
+            noteRelays: relays,
+          );
+          await tester.pumpWidget(
+            _App(
+              locale: locale,
+              locator: locator,
+              network: RobosatsNetwork.mainnet,
+            ),
+          );
+          tor.add(P2pTorState.ready);
+          await settle();
+          await tester.tap(find.text(l10n.p2pNavGarage));
+          await settle();
+          tor.add(P2pTorState.ready);
+          // The relays answer, with no note: a reinstall whose notes say nothing.
+          relays.answer();
+          await settle();
+          await tester.pump(const Duration(seconds: 6));
+          await settle();
+
+          // 1: robot 0, looked up, known by no coordinator: the panel of today.
+          needed(find.text(l10n.p2pRobotNoCoordinator), 'robot 0 known nowhere');
+          await panel('1-personne', pages: 2);
+
+          // 2: robot 1, before its lookup starts; 3: while it runs (lake and ammanaya answered, the others still asked); 4: still waiting; 5: bound to temple.
+          final held = {
+            for (final alias in const ['temple', 'bazaar', 'freeport', 'gumpellite'])
+              alias: Completer<void>(),
+          };
+          robots.holdAt.addAll(held);
+          await arrow();
+          await drawn();
+          needed(find.text(l10n.p2pRobotCoordinatorsTitle), 'before the lookup');
+          await panel('2-avant', pages: 1);
+          await tester.pump(const Duration(seconds: 2));
+          await settle();
+          await shownAfterReads(
+            find.text(l10n.p2pRobotUnknownTitle),
+            'the first answers',
+          );
+          await panel('3-en-cours');
+          await tester.pump(const Duration(seconds: 30));
+          await settle();
+          await panel('4-toujours-en-attente');
+          for (final hold in held.values) {
+            hold.complete();
+          }
+          robots.holdAt.clear();
+          await shownAfterReads(
+            find.byKey(const ValueKey('robot-active-order-link')),
+            'robot 1 bound',
+          );
+          await panel('5-un-seul', pages: 2);
+
+          // 6: robot 2, known by temple and lake: nothing bound.
+          await arrow();
+          await tester.pump(const Duration(seconds: 3));
+          await shownAfterReads(
+            find.text(l10n.p2pRobotLastOrder('1717')),
+            'robot 2 at lake',
+          );
+          await shownAfterReads(
+            find.text(l10n.p2pRobotActiveOrder('4243')),
+            'robot 2 at temple',
+          );
+          await panel('6-plusieurs');
+
+          // 7: robot 3, freeport in error while bazaar is still asked; 8: known by none, its line above « Select Host ».
+          final bazaar = Completer<void>();
+          robots.holdAt['bazaar'] = bazaar;
+          await arrow();
+          await tester.pump(const Duration(seconds: 3));
+          await shownAfterReads(find.text(l10n.p2pCommonRetry), 'freeport');
+          await panel('7-erreur-en-cours');
+          bazaar.complete();
+          robots.holdAt.clear();
+          await shownAfterReads(
+            find.text(l10n.p2pRobotSelectHost),
+            'robot 3 known by none',
+          );
+          await panel('8-erreur-puis-selectionner');
+
+          await tester.pumpWidget(const SizedBox.shrink());
+          await settle();
+          await tester.pump(const Duration(minutes: 8));
+          await settle();
+        },
+      );
+    }
+  }
 }
 
 const _frame = ValueKey('p2p-capture-frame');
@@ -5377,7 +5664,10 @@ const _abandonTestnetKey0 =
 final class _DefaultWallet implements WalletRepository {
   final String fingerprint;
 
-  _DefaultWallet(this.fingerprint);
+  /// Whether a default mainnet wallet over the same test words is given too (#360's captures, on mainnet).
+  final bool mainnet;
+
+  _DefaultWallet(this.fingerprint, {this.mainnet = false});
 
   @override
   Future<Result<List<Wallet>, WalletFailure>> getWallets({
@@ -5387,16 +5677,21 @@ final class _DefaultWallet implements WalletRepository {
     bool? onlyLiquid,
     bool sync = false,
   }) async => Ok([
-    if (environment == Environment.testnet)
+    if (environment == Environment.testnet ||
+        (mainnet && environment == Environment.mainnet))
       Wallet(
-        origin: 'testnet-default',
+        origin: environment == Environment.testnet
+            ? 'testnet-default'
+            : 'mainnet-default',
         label: 'Secure Bitcoin',
-        network: Network.bitcoinTestnet,
+        network: environment == Environment.testnet
+            ? Network.bitcoinTestnet
+            : Network.bitcoinMainnet,
         isDefault: true,
         masterFingerprint: fingerprint,
         xpubFingerprint: fingerprint,
         scriptType: ScriptType.bip84,
-        xpub: 'tpub',
+        xpub: environment == Environment.testnet ? 'tpub' : 'xpub',
         externalPublicDescriptor: 'desc',
         internalPublicDescriptor: 'desc',
         signer: SignerEntity.local,
