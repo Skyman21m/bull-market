@@ -1493,7 +1493,7 @@ abstract class P2pLocalizations {
   /// **'Still waiting for {coordinator}. Tor can take a minute.'**
   String p2pRobotStillWaiting(String coordinator);
 
-  /// The order the robot is the maker or the taker of, as its coordinator says; plain text, since Troc has no page for it yet. RoboSats text (`basic/GaragePage/GarageKeyProfile.tsx`). {orderId} is the number of the order.
+  /// The order the robot is the maker or the taker of, as its coordinator says. RoboSats text (`basic/GaragePage/GarageKeyProfile.tsx`). In the robot panel, for a bound robot, a red text link with a chevron, as the reference's button, which opens the read-only sheet of the order (#354, decided on 2026-12-02); also the second line of the card of a bond waiting above the book. {orderId} is the number of the order.
   ///
   /// In en, this message translates to:
   /// **'Active order #{orderId}'**
@@ -1504,6 +1504,102 @@ abstract class P2pLocalizations {
   /// In en, this message translates to:
   /// **'Last order #{orderId}'**
   String p2pRobotLastOrder(String orderId);
+
+  /// RoboSats, word for word: the label of status 0 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:827`, `fr.json:827`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for maker bond'**
+  String get p2pOrderStatusWaitingForMakerBond;
+
+  /// RoboSats, word for word: the label of status 1 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:828`, `fr.json:828`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  ///
+  /// In en, this message translates to:
+  /// **'Public'**
+  String get p2pOrderStatusPublic;
+
+  /// RoboSats, word for word: the coordinator's label of status 2 (`api/models/order.py:38`, « Paused »), which the reference's locales do not list, so its every language shows it in English; on the read-only sheet of a found order in progress (#354, decided on 2026-12-02).
+  ///
+  /// In en, this message translates to:
+  /// **'Paused'**
+  String get p2pOrderStatusPaused;
+
+  /// RoboSats, word for word: the label of status 3 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:829`, `fr.json:829`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for taker bond'**
+  String get p2pOrderStatusWaitingForTakerBond;
+
+  /// RoboSats, word for word: the label of status 6 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:832`, `fr.json:832`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for trade collateral and buyer invoice'**
+  String get p2pOrderStatusWaitingForCollateralAndInvoice;
+
+  /// RoboSats, word for word: the label of status 7 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:833`, `fr.json:833`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting only for seller trade collateral'**
+  String get p2pOrderStatusWaitingForCollateral;
+
+  /// RoboSats, word for word: the label of status 8 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:834`, `fr.json:834`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting only for buyer invoice'**
+  String get p2pOrderStatusWaitingForInvoice;
+
+  /// RoboSats, word for word: the label of status 9 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:835`, `fr.json:835`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  ///
+  /// In en, this message translates to:
+  /// **'Sending fiat - In chatroom'**
+  String get p2pOrderStatusSendingFiat;
+
+  /// RoboSats, word for word: the label of status 10 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:836`, `fr.json:836`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  ///
+  /// In en, this message translates to:
+  /// **'Fiat sent - In chatroom'**
+  String get p2pOrderStatusFiatSent;
+
+  /// RoboSats, word for word: the label of status 11 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:837`, `fr.json:837`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  ///
+  /// In en, this message translates to:
+  /// **'In dispute'**
+  String get p2pOrderStatusInDispute;
+
+  /// RoboSats, word for word: the label of status 13 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:839`, `fr.json:839`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  ///
+  /// In en, this message translates to:
+  /// **'Sending satoshis to buyer'**
+  String get p2pOrderStatusSendingSats;
+
+  /// RoboSats, word for word: the label of status 15 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:841`, `fr.json:841`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  ///
+  /// In en, this message translates to:
+  /// **'Failed lightning network routing'**
+  String get p2pOrderStatusRoutingFailed;
+
+  /// RoboSats, word for word: the label of status 16 as the reference translates the coordinator's `status_message` (`frontend/static/locales/en.json:842`, `fr.json:842`, commit babf62e; `api/models/order.py`); on the read-only sheet of a found order in progress, under its title (#354, decided on 2026-12-02).
+  ///
+  /// In en, this message translates to:
+  /// **'Wait for dispute resolution'**
+  String get p2pOrderStatusWaitingDisputeResolution;
+
+  /// Not in the RoboSats texts: the project's own (#354, decided on 2026-12-02 on mock-ups, variant C): the bold first line of the red alert of the sheet of a found order in progress, which can only be looked at here.
+  ///
+  /// In en, this message translates to:
+  /// **'View only'**
+  String get p2pFoundOrderViewOnly;
+
+  /// Not in the RoboSats texts: the project's own (#354, decided on 2026-12-02 on mock-ups, variant C): the second line of that alert, in red.
+  ///
+  /// In en, this message translates to:
+  /// **'Bull Market cannot resume this trade yet.'**
+  String get p2pFoundOrderViewOnlyLine;
+
+  /// Not in the RoboSats texts: the project's own (#354, decided on 2026-12-02 on mock-ups, variant C): the explanation of that alert, behind « Show details », never shown by itself; the sentence of p2pRobotChangedInProgressDetail, without its « also ».
+  ///
+  /// In en, this message translates to:
+  /// **'You can follow it with the official RoboSats app, by pasting your Garage Key there.'**
+  String get p2pFoundOrderViewOnlyDetail;
 
   /// Not in the RoboSats texts: the project's own (#354, decided on 2026-12-02 on mock-ups): the title of the read-only sheet of the order of a robot found again after a reinstall, opened from « Last order #N » of the Garage's robot panel or from its line in the history. {orderId} is the number of the order.
   ///

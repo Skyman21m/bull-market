@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -8,6 +10,7 @@ import '../../generated/l10n/p2p_localizations.dart';
 import '../domain/found_order.dart';
 import '../presentation/coordinator_text.dart';
 import '../presentation/found_order_cubit.dart';
+import '../presentation/p2p_formats.dart';
 import '../presentation/p2p_failure_l10n.dart';
 import '../presentation/trade_l10n.dart';
 import 'trade/successful_panel.dart';
@@ -15,14 +18,22 @@ import 'trade/trade_first_read_wait.dart';
 import 'trade/trade_order_details.dart';
 import 'widgets/order_detail_row.dart';
 import 'widgets/testnet_banner.dart';
+import 'widgets/two_line_alert.dart';
 
-/// The read-only sheet of the order of a robot found again (#354, decided on 2026-12-02 on mock-ups), titled « Order #N »: while its read runs, « Your robot is reading the order from … », then the order's host; a failure says why with « Retry » before the host, so that on a small phone with a large text neither is pushed below the fold, where the lazy list would not even build them for a screen reader (functional review of PR 356, R7); then the order's state in the words the app has for it, the trade summary when the coordinator gives one, and the order's details (`TradeOrderDetails`), from the top.
+/// The read-only sheet of the order of a robot found again (#354, decided on 2026-12-02 on mock-ups), titled « Order #N »: while its read runs, « Your robot is reading the order from … », then the order's host; a failure says why with « Retry » before the host, so that on a small phone with a large text neither is pushed below the fold, where the lazy list would not even build them for a screen reader (functional review of PR 356, R7); then, for a finished order, its end in the words the app has for it, the trade summary when the coordinator gives one, and the order's details (`TradeOrderDetails`), from the top.
 ///
-/// It offers no action: no payment, no invoice, no QR code, no amount to pay, no cancel, no confirmation, no message, no way to the trade screen; nothing in it is a button but « Retry » after a read that did not show the order, the back arrow, and the copy of the trade summary, as on the trade screen. The order's host is not a link here: its dialog would read the coordinator again.
-/// A cancelled order shows the coordinator's message alone, since the coordinator describes it no more; a status a last order never has shows the reference's default title alone, nothing of the order.
+/// An order in progress (the second pull request of #354, variant C decided on 2026-12-02): the reference's label of its status, word for word, its time left under it (counted down each second from the read, no request), the red alert « View only » with its explanation folded behind « Show details », then the summary when given and the details, which never read an invoice (`TradeOrderDetails.readsInvoices`).
+///
+/// It offers no action: no payment, no invoice, no QR code, no amount to pay, no cancel, no confirmation, no message, no way to the trade screen; nothing in it is a button but « Retry » after a read that did not show the order, the back arrow, the alert's « Show details », and the copy of the trade summary, as on the trade screen. The order's host is not a link here: its dialog would read the coordinator again.
+/// A cancelled order shows the coordinator's message alone, since the coordinator describes it no more.
 class FoundOrderScreen extends StatelessWidget {
   /// The list of the sheet, for the tests.
   static const list = ValueKey('found-order-list');
+
+  /// The alert « View only » of an order in progress, its toggle and its explanation (#354).
+  static const viewOnlyAlert = ValueKey('found-order-view-only');
+  static const viewOnlyToggle = ValueKey('found-order-view-only-toggle');
+  static const viewOnlyDetail = ValueKey('found-order-view-only-detail');
 
   /// The coordinator of the robot's binding, as the Garage showed it: named while the order is read, and on its host row when nothing else is shown. The read itself goes to the coordinator of the binding, never to this one.
   final Coordinator coordinator;
@@ -64,22 +75,35 @@ class FoundOrderScreen extends StatelessWidget {
             ),
             Expanded(
               child: BlocBuilder<FoundOrderCubit, FoundOrderState>(
-                builder: (context, state) => ListView(
-                  key: list,
-                  padding: const EdgeInsets.all(BullSpacing.md),
-                  children: switch (state) {
-                    FoundOrderReading() => [
-                      // The wait first, the host after it: on a small phone with a large text the host would push the wait below the fold (functional review of PR 356, R7).
-                      TradeFirstReadWait(coordinator: name),
-                      OrderHostRow(coordinator: coordinator, orderId: orderId),
-                    ],
-                    FoundOrderReadDone(:final read) => _of(
-                      context,
-                      read,
-                      name: name,
-                      mayRetry: state.mayRetry,
-                    ),
+                // An order in progress is drawn again each second, so that its time left counts down from the read's `expires_at`, with no request (#354).
+                builder: (context, state) => _EverySecond(
+                  ticks: switch (state) {
+                    FoundOrderReadDone(
+                      read: FoundOrderShown(view: FoundOrderInProgress()),
+                    ) =>
+                      true,
+                    _ => false,
                   },
+                  builder: (context) => ListView(
+                    key: list,
+                    padding: const EdgeInsets.all(BullSpacing.md),
+                    children: switch (state) {
+                      FoundOrderReading() => [
+                        // The wait first, the host after it: on a small phone with a large text the host would push the wait below the fold (functional review of PR 356, R7).
+                        TradeFirstReadWait(coordinator: name),
+                        OrderHostRow(
+                          coordinator: coordinator,
+                          orderId: orderId,
+                        ),
+                      ],
+                      FoundOrderReadDone(:final read) => _of(
+                        context,
+                        read,
+                        name: name,
+                        mayRetry: state.mayRetry,
+                      ),
+                    },
+                  ),
                 ),
               ),
             ),
@@ -113,20 +137,28 @@ class FoundOrderScreen extends StatelessWidget {
         ),
         ..._orderOf(view.order),
       ],
-      FoundOrderShown(view: FoundOrderPaying(:final order)) => [
-        _Head(title: l10n.p2pTradeTitleSendingSats),
-        ..._orderOf(order),
-      ],
-      FoundOrderShown(view: FoundOrderPayoutFailed(:final order)) => [
-        _Head(title: l10n.p2pTradeTitleRoutingFailed),
-        ..._orderOf(order),
+      // An order in progress (#354, variant C decided on 2026-12-02): the reference's label of its status, its time left under it, the alert « View only » with its explanation folded, then the summary and the details; no action, nothing of an invoice.
+      FoundOrderShown(view: final FoundOrderInProgress view) => [
+        _Head(
+          title:
+              view.order.status.toLabel(context) ?? l10n.p2pTradeTitleUnknown,
+          timeLeft: view.hasTimeLeft ? view.order.expiresAt : null,
+          now: now(),
+        ),
+        TwoLineAlert(
+          label: l10n.p2pFoundOrderViewOnly,
+          line: l10n.p2pFoundOrderViewOnlyLine,
+          detail: l10n.p2pFoundOrderViewOnlyDetail,
+          red: true,
+          alertKey: viewOnlyAlert,
+          toggleKey: viewOnlyToggle,
+          detailKey: viewOnlyDetail,
+        ),
+        const Gap(BullSpacing.md),
+        ..._orderOf(view.order),
       ],
       FoundOrderShown(view: FoundOrderCancelled()) => [
         _Message(l10n.p2pOrderCancelled),
-        host,
-      ],
-      FoundOrderShown(view: FoundOrderStatusUnknown()) => [
-        _Message(l10n.p2pTradeTitleUnknown),
         host,
       ],
       FoundOrderNotParticipant() ||
@@ -160,7 +192,7 @@ class FoundOrderScreen extends StatelessWidget {
       ),
       const Gap(BullSpacing.md),
     ],
-    TradeOrderDetails(order: order, now: now()),
+    TradeOrderDetails(order: order, now: now(), readsInvoices: false),
   ];
 }
 
@@ -170,7 +202,17 @@ class _Head extends StatelessWidget {
   final bool finished;
   final String? below;
 
-  const _Head({required this.title, this.finished = false, this.below});
+  /// When the order's step expires, said under the title as « Expires in … » (an order in progress, #354); `null` for none.
+  final DateTime? timeLeft;
+  final DateTime? now;
+
+  const _Head({
+    required this.title,
+    this.finished = false,
+    this.below,
+    this.timeLeft,
+    this.now,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -219,10 +261,91 @@ class _Head extends StatelessWidget {
             style: text.bodyMedium?.copyWith(color: colors.text),
           ),
         ],
+        if ((timeLeft, now) case (final expires?, final at?)) ...[
+          const Gap(BullSpacing.xs),
+          _TimeLeft(left: expires.difference(at)),
+        ],
         Divider(height: BullSpacing.lg, color: colors.outlineVariant),
       ],
     );
   }
+}
+
+/// « Expires in 0 h 01 min 41 s », in bold under the state of an order in progress (variant C of the mock-ups, #354): the existing words of the order details, the label and the time apart; « The order has expired » once the time is past.
+class _TimeLeft extends StatelessWidget {
+  final Duration left;
+
+  const _TimeLeft({required this.left});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.bull;
+    final l10n = P2pLocalizations.of(context);
+    final style = Theme.of(context).textTheme.bodyLarge?.copyWith(
+      color: colors.text,
+      fontWeight: FontWeight.bold,
+    );
+    return MergeSemantics(
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        spacing: BullSpacing.xs,
+        children: [
+          Text(l10n.p2pOrderExpiresIn, style: style),
+          Text(
+            left.isNegative
+                ? l10n.p2pOrderExpired
+                : P2pFormats.of(context).countdown(left),
+            style: style,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Draws [builder] again each second while [ticks], with no request: the time left of an order in progress counts down from the read (#354).
+class _EverySecond extends StatefulWidget {
+  final bool ticks;
+  final WidgetBuilder builder;
+
+  const _EverySecond({required this.ticks, required this.builder});
+
+  @override
+  State<_EverySecond> createState() => _EverySecondState();
+}
+
+class _EverySecondState extends State<_EverySecond> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _follow();
+  }
+
+  @override
+  void didUpdateWidget(_EverySecond oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ticks != widget.ticks) _follow();
+  }
+
+  void _follow() {
+    _timer?.cancel();
+    _timer = widget.ticks
+        ? Timer.periodic(const Duration(seconds: 1), (_) {
+            if (mounted) setState(() {});
+          })
+        : null;
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context);
 }
 
 /// A message alone, as the trade screen says a cancelled order: the coordinator describes nothing more.

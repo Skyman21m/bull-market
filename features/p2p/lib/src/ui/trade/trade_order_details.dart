@@ -25,12 +25,16 @@ class TradeOrderDetails extends StatelessWidget {
   /// Opens the dialog of the coordinator, as a tap on the host does in the official client.
   final VoidCallback? onOpenCoordinator;
 
+  /// Whether the sats this robot sends or receives may be read from an invoice of the answer (the escrow's, when the coordinator gives no `trade_satoshis`); `false` on the read-only sheet of a found order (#354), which never reads anything of an invoice, and falls back on the reference's estimate.
+  final bool readsInvoices;
+
   const TradeOrderDetails({
     super.key,
     required this.order,
     required this.now,
     this.info,
     this.onOpenCoordinator,
+    this.readsInvoices = true,
   });
 
   /// The statuses whose order shows no countdown (`components/OrderDetails/index.tsx:494`).
@@ -56,7 +60,8 @@ class TradeOrderDetails extends StatelessWidget {
         ? order.type == OrderType.sell
         : order.type == OrderType.buy;
     final given = seller
-        ? order.tradeSatoshis ?? order.escrowInvoice?.satoshis
+        ? order.tradeSatoshis ??
+              (readsInvoices ? order.escrowInvoice?.satoshis : null)
         : order.payoutInvoiceAmount ?? order.tradeSatoshis;
     // The fee of this robot's side: the maker's for a maker (`tradeFee`, `components/OrderDetails/index.tsx:194-196`, #182).
     final fee = (order.isMaker ? info?.makerFee : info?.takerFee) ?? 0;

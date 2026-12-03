@@ -47,7 +47,7 @@ class GarageView extends StatefulWidget {
   /// Makes the cubit of the history of finished orders of a Garage Key, under « Last order #N » on the profile (#253); `null` where the feature holds no trades, and the profile shows no history.
   final OrderHistoryCubit Function(NetworkGarageKey key)? orderHistory;
 
-  /// Opens the order that the coordinator of a robot's binding names as its last order, from « Last order #N » of the robot panel (#354): the trade screen of a record the device holds of it, its read-only sheet otherwise; `null` where the feature opens no order, and the panel's line stays text.
+  /// Opens the order that the coordinator of a robot's binding names as its active or last order, from « Active order #N » or « Last order #N » of the robot panel (#354): the trade screen of a record the device holds of it, its read-only sheet otherwise; `null` where the feature opens no order, and the panel's lines stay text.
   final Future<void> Function(
     RobotSlot robot,
     Coordinator coordinator,

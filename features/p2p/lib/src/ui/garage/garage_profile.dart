@@ -54,7 +54,7 @@ class GarageProfile extends StatefulWidget {
   /// Makes the cubit of the history of finished orders of the key shown, under the « Last order #N » lines (#253); `null`, and no history, where the feature holds no trades.
   final OrderHistoryCubit Function(NetworkGarageKey key)? orderHistory;
 
-  /// Opens the order that the coordinator of a robot's binding names as its last order, from « Last order #N » of the robot panel (#354): the trade screen of a record the device holds of it, its read-only sheet otherwise; `null` where the feature opens no order, and the panel's line stays text.
+  /// Opens the order that the coordinator of a robot's binding names as its active or last order, from « Active order #N » or « Last order #N » of the robot panel (#354): the trade screen of a record the device holds of it, its read-only sheet otherwise; `null` where the feature opens no order, and the panel's lines stay text.
   final Future<void> Function(
     RobotSlot robot,
     Coordinator coordinator,
@@ -79,8 +79,8 @@ class GarageProfile extends StatefulWidget {
 }
 
 class _GarageProfileState extends State<GarageProfile> {
-  /// « Last order #N » of the panel of the robot shown (#354), opened through [GarageProfile.onOpenFoundOrder] for that robot; `null` where the Garage opens no order, or the key's fingerprint cannot be had.
-  Future<void> Function(Coordinator coordinator, int orderId)? _opensLastOrder(
+  /// « Active order #N » and « Last order #N » of the panel of the robot shown (#354), opened through [GarageProfile.onOpenFoundOrder] for that robot; `null` where the Garage opens no order, or the key's fingerprint cannot be had.
+  Future<void> Function(Coordinator coordinator, int orderId)? _opensOrder(
     GarageWithKey state,
   ) {
     final open = widget.onOpenFoundOrder;
@@ -175,7 +175,7 @@ class _GarageProfileState extends State<GarageProfile> {
                       network: state.network,
                       coordinatorDetails: widget.coordinatorDetails,
                       ordersNotServed: state.ordersNotServed,
-                      onOpenLastOrder: _opensLastOrder(state),
+                      onOpenOrder: _opensOrder(state),
                     )
                   // The orders the « Last order #N » lines open, so that the panel does not say them again (functional review of #220, R4).
                   : BlocBuilder<LastOrdersCubit, LastOrdersState>(
@@ -184,7 +184,7 @@ class _GarageProfileState extends State<GarageProfile> {
                         network: state.network,
                         coordinatorDetails: widget.coordinatorDetails,
                         ordersNotServed: state.ordersNotServed,
-                        onOpenLastOrder: _opensLastOrder(state),
+                        onOpenOrder: _opensOrder(state),
                         lastOrdersShown: switch (last) {
                           LastOrdersListed(:final orders) => {
                             for (final record in orders)
