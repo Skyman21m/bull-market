@@ -163,10 +163,7 @@ void main() {
           reason: table,
         );
       }
-      expect(
-        await tablesOf(migrated),
-        [...kept.keys, 'found_terms']..sort(),
-      );
+      expect(await tablesOf(migrated), [...kept.keys, 'found_terms']..sort());
       final fresh = P2pDatabase.forTesting(NativeDatabase.memory());
       expect(await namesOf(migrated), await namesOf(fresh));
       await fresh.close();

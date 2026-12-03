@@ -114,9 +114,11 @@ void main() {
         take: take,
       );
 
-  Future<int> countOf(String table) async => (await database
-      .customSelect('SELECT COUNT(*) AS n FROM $table')
-      .getSingle()).read<int>('n');
+  Future<int> countOf(String table) async =>
+      (await database
+              .customSelect('SELECT COUNT(*) AS n FROM $table')
+              .getSingle())
+          .read<int>('n');
 
   Future<List<String>> foundRows() async => [
     for (final row
@@ -299,22 +301,23 @@ void main() {
         'INTO found_terms (key_fingerprint, robot_index, version, network, coordinator_alias, order_id, role, side, order_type, currency_id, amount, is_range, premium_percent, explicit_satoshis, bond_size_percent, escrow_seconds, read_at) VALUES ';
     String terms(
       int index, {
-      int order = 4242,
+      int? order,
       String role = 'buyer',
       String side = 'taker',
       int type = 1,
       String premium = '2.0',
       String explicit = 'NULL',
     }) =>
-        "('$key', $index, 1, 'testnet', 'temple', $order, '$role', '$side', $type, 2, 100.0, 0, $premium, $explicit, 3.0, 10800, 5)";
+        "('$key', $index, 1, 'testnet', 'temple', ${order ?? 4200 + index}, '$role', '$side', $type, 2, 100.0, 0, $premium, $explicit, 3.0, 10800, 5)";
 
+    // Each robot's order its own, as one order has one open trade.
     Future<void> trade(
       int index, {
       String origin = 'recovered',
       String closed = 'NULL',
       String end = 'NULL',
-      int order = 4242,
     }) async {
+      final order = 4200 + index;
       await database.customStatement(
         'INSERT INTO robot_bindings (network, key_fingerprint, robot_index, '
         'coordinator_alias, coordinator_onion, coordinator_node_keys, '
@@ -342,7 +345,7 @@ void main() {
         await trade(5);
         await trade(6);
         await database.customStatement(
-          "INSERT INTO trade_terms VALUES ('$key', 6, 1, 'testnet', 'temple', 4242, 'buyer', 1, 2, 100.0, 0, 2.0, NULL, 3.0, 10800, 91234.0, 0.00175)",
+          "INSERT INTO trade_terms VALUES ('$key', 6, 1, 'testnet', 'temple', 4206, 'buyer', 1, 2, 100.0, 0, 2.0, NULL, 3.0, 10800, 91234.0, 0.00175)",
         );
         for (final bad in [
           terms(1),
@@ -354,7 +357,7 @@ void main() {
           terms(4, side: 'other'),
           terms(4, type: 0),
           terms(4, premium: 'NULL'),
-          terms(4, premium: "'2.0'"),
+          terms(4, premium: "'two'"),
           terms(6),
           terms(9),
         ]) {
@@ -370,8 +373,8 @@ void main() {
           'INSERT $insert${terms(5, premium: 'NULL', explicit: '120000')}',
         );
         expect(await foundRows(), [
-          '0:4242:buyer:taker:2.0',
-          '5:4242:buyer:taker:NULL',
+          '0:4200:buyer:taker:2.0',
+          '5:4205:buyer:taker:NULL',
         ]);
       },
     );
@@ -408,7 +411,7 @@ void main() {
           }
           expect(
             await foundRows(),
-            ['0:4242:buyer:taker:2.0'],
+            ['0:4200:buyer:taker:2.0'],
             reason: 'recursive triggers ${recursive ? 'on' : 'off'}',
           );
           await database.close();
@@ -426,19 +429,19 @@ void main() {
             'INSERT INTO trade_trails (key_fingerprint, robot_index, version, network, coordinator_alias, order_id, role, position, read_at, breached, history_unknown, take) VALUES ';
         await expectLater(
           database.customStatement(
-            "$trail('$key', 0, 1, 'testnet', 'temple', 4242, 'buyer', 'chatting', 5, 0, 1, 0)",
+            "$trail('$key', 0, 1, 'testnet', 'temple', 4200, 'buyer', 'chatting', 5, 0, 1, 0)",
           ),
           throwsA(isA<Exception>()),
         );
         await database.customStatement('INSERT $insert${terms(1)}');
         await expectLater(
           database.customStatement(
-            "$trail('$key', 1, 1, 'testnet', 'temple', 4242, 'buyer', 'chatting', 5, 0, 1, 1)",
+            "$trail('$key', 1, 1, 'testnet', 'temple', 4201, 'buyer', 'chatting', 5, 0, 1, 1)",
           ),
           throwsA(isA<Exception>()),
         );
         await database.customStatement(
-          "$trail('$key', 1, 1, 'testnet', 'temple', 4242, 'buyer', 'chatting', 5, 0, 1, 0)",
+          "$trail('$key', 1, 1, 'testnet', 'temple', 4201, 'buyer', 'chatting', 5, 0, 1, 0)",
         );
         expect(await countOf('trade_trails'), 1);
       },

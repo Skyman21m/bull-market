@@ -177,7 +177,11 @@ void main() {
       }
       expect(
         kept['trades'],
-        contains(endsWith("text:'recovered' | integer:6 | integer:6 | integer:6 | text:'succeeded'")),
+        contains(
+          endsWith(
+            "text:'recovered' | integer:6 | integer:6 | integer:6 | text:'succeeded'",
+          ),
+        ),
       );
 
       final migrated = P2pDatabase.forTesting(NativeDatabase(file));
@@ -187,10 +191,7 @@ void main() {
         expect(await rowsOf(migrated, table), rows, reason: table);
       }
       expect(await rowsOf(migrated, 'found_terms'), isEmpty);
-      expect(
-        await tablesOf(migrated),
-        [...kept.keys, 'found_terms']..sort(),
-      );
+      expect(await tablesOf(migrated), [...kept.keys, 'found_terms']..sort());
       final newTrigger = await sqlOf(migrated, 'trade_trails_of_their_trade');
       expect(newTrigger, isNot(oldTrigger));
       expect(newTrigger, contains('found_terms'));

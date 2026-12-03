@@ -6922,11 +6922,11 @@ final class Schema14 extends i0.VersionedSchema {
     tradeTermsOfTheirTrade,
     tradeTrailsNeverDeleted,
     tradeTrailsInsertedOnce,
-    tradeTrailsOfTheirTrade,
     tradeTrailsClosed,
     tradeTrailsForward,
     tradeTrailsTermsTrace,
     tradeTrailsBondNeverLocked,
+    tradeTrailsOfTheirTrade,
     robotBindingsNetwork,
     tradesNeverDeleted,
     tradesSetOnce,
@@ -7679,10 +7679,6 @@ final class Schema14 extends i0.VersionedSchema {
     'CREATE TRIGGER IF NOT EXISTS trade_trails_inserted_once BEFORE INSERT ON trade_trails WHEN EXISTS (SELECT 1 FROM trade_trails WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index) BEGIN SELECT RAISE (IGNORE);END',
     'trade_trails_inserted_once',
   );
-  final i1.Trigger tradeTrailsOfTheirTrade = i1.Trigger(
-    'CREATE TRIGGER IF NOT EXISTS trade_trails_of_their_trade BEFORE INSERT ON trade_trails WHEN NOT EXISTS (SELECT 1 FROM trades WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.network = NEW.network AND trades.coordinator_alias = NEW.coordinator_alias AND trades.order_id = NEW.order_id AND trades.role = NEW.role AND trades.closed_at IS NULL AND NEW.take = 0 AND((trades.origin IN (\'takenHere\', \'recovered\') AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM trade_terms WHERE trade_terms.key_fingerprint = trades.key_fingerprint AND trade_terms.robot_index = trades.robot_index))OR(trades.origin = \'recovered\' AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = trades.key_fingerprint AND found_terms.robot_index = trades.robot_index))OR(trades.origin = \'madeHere\' AND EXISTS (SELECT 1 FROM maker_terms WHERE maker_terms.key_fingerprint = trades.key_fingerprint AND maker_terms.robot_index = trades.robot_index)))) BEGIN SELECT RAISE (ABORT, \'a trail of no open trade\');END',
-    'trade_trails_of_their_trade',
-  );
   final i1.Trigger tradeTrailsClosed = i1.Trigger(
     'CREATE TRIGGER IF NOT EXISTS trade_trails_closed BEFORE UPDATE ON trade_trails WHEN EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = OLD.key_fingerprint AND robot_index = OLD.robot_index AND closed_at IS NOT NULL) BEGIN SELECT RAISE (IGNORE);END',
     'trade_trails_closed',
@@ -7698,6 +7694,10 @@ final class Schema14 extends i0.VersionedSchema {
   final i1.Trigger tradeTrailsBondNeverLocked = i1.Trigger(
     'CREATE TRIGGER IF NOT EXISTS trade_trails_bond_never_locked BEFORE UPDATE ON trade_trails WHEN(OLD.bond_never_locked IS NOT NULL AND NEW.bond_never_locked IS NOT OLD.bond_never_locked)OR(OLD.bond_never_locked IS NULL AND NEW.bond_never_locked IS NOT NULL AND OLD.position IN (\'publicAgain\', \'notAvailable\'))BEGIN SELECT RAISE (ABORT, \'whether the bond never locked is set once\');END',
     'trade_trails_bond_never_locked',
+  );
+  final i1.Trigger tradeTrailsOfTheirTrade = i1.Trigger(
+    'CREATE TRIGGER IF NOT EXISTS trade_trails_of_their_trade BEFORE INSERT ON trade_trails WHEN NOT EXISTS (SELECT 1 FROM trades WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.network = NEW.network AND trades.coordinator_alias = NEW.coordinator_alias AND trades.order_id = NEW.order_id AND trades.role = NEW.role AND trades.closed_at IS NULL AND NEW.take = 0 AND((trades.origin IN (\'takenHere\', \'recovered\') AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM trade_terms WHERE trade_terms.key_fingerprint = trades.key_fingerprint AND trade_terms.robot_index = trades.robot_index))OR(trades.origin = \'recovered\' AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = trades.key_fingerprint AND found_terms.robot_index = trades.robot_index))OR(trades.origin = \'madeHere\' AND EXISTS (SELECT 1 FROM maker_terms WHERE maker_terms.key_fingerprint = trades.key_fingerprint AND maker_terms.robot_index = trades.robot_index)))) BEGIN SELECT RAISE (ABORT, \'a trail of no open trade\');END',
+    'trade_trails_of_their_trade',
   );
   final i1.Index robotBindingsNetwork = i1.Index(
     'robot_bindings_network',

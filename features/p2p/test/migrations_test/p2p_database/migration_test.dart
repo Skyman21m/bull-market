@@ -792,6 +792,8 @@ void main() {
           await database.close();
         }
       },
+      // Each turn steps the file to the current schema: one step more with schema 14 (#354) took it past the default 30 s.
+      timeout: const Timeout(Duration(minutes: 2)),
     );
   });
 

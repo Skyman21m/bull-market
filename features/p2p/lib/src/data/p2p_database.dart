@@ -483,7 +483,7 @@ final class P2pDatabase extends _$P2pDatabase {
         await m.createTrigger(schema.foundTermsSideKnown);
         await m.createTrigger(schema.foundTermsOfTheirTrade);
         await m.createTrigger(schema.foundTermsInsertedOnce);
-        await m.drop(schema.tradeTrailsOfTheirTrade);
+        await customStatement(_dropTradeTrailsOfTheirTrade);
         await m.createTrigger(schema.tradeTrailsOfTheirTrade);
       },
     ),
