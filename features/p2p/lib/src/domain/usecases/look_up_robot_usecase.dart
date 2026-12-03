@@ -173,7 +173,8 @@ final class LookUpRobotUsecase {
 
   /// [robot], of [key], looked up at every coordinator of its network that this run holds no settled answer of, as the type says; where it stands is read first ([plan]), and nothing is sent when it is not to be looked up ([RobotLookupNotRead]).
   ///
-  /// A release of the robot by [owner] drops the requests still waiting, and nothing is bound then; one in flight runs to its end and its answer is kept for the run.
+  /// A release of the robot by [owner] drops the requests still waiting for a place, and nothing is bound then; requests already in flight run to their end and their answers are kept for the run, so that when every request had left, the robot one coordinator alone knows is bound once they settled, the panel closed or not (security review of PR 362, R2).
+  /// A request of another lookup of the same robot still in flight is waited for rather than sent again.
   /// While it runs, [retries] may ask again a coordinator whose request failed (« Retry » of its line), at once; the outcome is decided once that request settled too.
   Future<RobotLookupRead> execute(
     NetworkGarageKey key,
@@ -199,18 +200,21 @@ final class LookUpRobotUsecase {
       void ask(Coordinator coordinator) {
         final alias = coordinator.shortAlias;
         inFlight.add(alias);
+        // A request of another lookup of this robot still in flight is waited for, never sent twice (reviews of PR 362, R1).
+        final awaited = _memory.askingOf(robot.slot, alias);
+        final answering = awaited ?? _read(requests, robot, coordinator);
+        if (awaited == null) _memory.asking(robot.slot, alias, answering);
         late final Future<void> read;
-        read =
-            _read(requests, robot, coordinator)
-                .then((answer) {
-                  _memory.keep(robot.slot, answer);
-                  answers[alias] = answer;
-                  onAnswer?.call(answer);
-                })
-                .whenComplete(() {
-                  inFlight.remove(alias);
-                  pending.remove(read);
-                });
+        read = answering
+            .then((answer) {
+              _memory.keep(robot.slot, answer);
+              answers[alias] = answer;
+              onAnswer?.call(answer);
+            })
+            .whenComplete(() {
+              inFlight.remove(alias);
+              pending.remove(read);
+            });
         pending.add(read);
       }
 

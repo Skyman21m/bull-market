@@ -10,6 +10,7 @@ import 'package:p2p/src/domain/repositories/robot_binding_repository.dart';
 import 'package:p2p/src/domain/repositories/words_note_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/robot_lookup_memory.dart';
+import 'package:p2p/src/domain/trade_record.dart';
 import 'package:p2p/src/domain/usecases/look_up_robot_usecase.dart';
 import 'package:p2p/src/domain/usecases/fetch_robot_usecase.dart';
 import 'package:p2p/src/domain/words_note_links.dart';
@@ -582,6 +583,83 @@ void main() {
     );
   });
 
+  group('reviews of PR 362', () {
+    test(
+      'the guard of one line fails on the phone (records that cannot be read) while another coordinator knows the robot: that coordinator was not asked, nothing is bound (security review, C1)',
+      () async {
+        keptBy('temple', {'active_order_id': 4242});
+        final phone = await device();
+        // The plan's read, temple's guard, then lake's guard fails.
+        final guarded = _GuardFailingAt(phone.bindingsRepository, 3);
+        final read = await lookUpOf(
+          phone,
+          RobotLookupMemory(),
+          bindings: guarded,
+        ).execute(internalKey, robotAt(0));
+        expect(read, isA<RobotLookupAnswered>());
+        final answered = read as RobotLookupAnswered;
+        expect(answered.knowing, 1);
+        expect([
+          for (final answer in answered.answers)
+            if (answer.shown case Err(failure: P2pStorageFailure()))
+              answer.alias,
+        ], hasLength(1));
+        expect(await phone.bindingRows(), isEmpty);
+        expect(received().values.expand((each) => each), hasLength(5));
+      },
+    );
+
+    test(
+      'a key the device knows by the floor of its RoboSats note alone: the robot its next trade would take is asked of nobody, the next one is (security review, C2)',
+      () async {
+        final phone = await device();
+        // No robot of the key bound, recorded or named; the note's floor at robot 2: the next trade takes robot 3.
+        final lookUp = LookUpRobotUsecase(
+          phone.fetch,
+          phone.bindingsRepository,
+          phone.limiter,
+          Federation.robosats,
+          RobotLookupMemory(),
+          standing: (network, key) async =>
+              Ok(NewTradeStanding(indexesInUse: const [], noteFloor: 2)),
+          clock: () => now,
+        );
+        expect(
+          await lookUp.execute(internalKey, robotAt(3)),
+          isA<RobotLookupNotRead>(),
+        );
+        expect(coordinators.requests, isEmpty);
+        expect(
+          await lookUp.execute(internalKey, robotAt(2)),
+          isA<RobotLookupAnswered>(),
+        );
+        expect(received(), everyone());
+      },
+    );
+
+    test(
+      'two lookups of the same robot at once (the robot shown again while its requests are in flight): one request per coordinator, both get the answers (reviews, R1)',
+      () async {
+        keptBy('temple', {'active_order_id': 4242});
+        keptBy('lake', {'last_order_id': 1717});
+        final phone = await device();
+        final memory = RobotLookupMemory();
+        final hold = Completer<void>();
+        coordinators.hold = hold;
+        final first = lookUpOf(phone, memory).execute(internalKey, robotAt(0));
+        await pumpEventQueue(times: 200);
+        final second = lookUpOf(phone, memory).execute(internalKey, robotAt(0));
+        await pumpEventQueue(times: 200);
+        hold.complete();
+        final reads = await Future.wait([first, second]);
+        for (final read in reads) {
+          expect((read as RobotLookupAnswered).knowing, 2);
+        }
+        expect(received(), everyone());
+      },
+    );
+  });
+
   group('the binding of a robot found', () {
     test(
       'written once, acknowledged, refused to a robot bound or named, whatever the network of the binding',
@@ -645,6 +723,22 @@ void main() {
       },
     );
   });
+}
+
+/// Bindings whose guard of the lookup fails (records that cannot be read) at its [at]-th read only.
+final class _GuardFailingAt extends _ReservingAfter {
+  final int at;
+  int _guards = 0;
+
+  _GuardFailingAt(RobotBindingRepository bindings, this.at)
+    : super(bindings, 1 << 30, () async {});
+
+  @override
+  Future<Result<bool, P2pFailure>> unboundAndUnnamed(RobotSlot robot) async {
+    _guards++;
+    if (_guards == at) return const Err(P2pStorageFailure());
+    return super.unboundAndUnnamed(robot);
+  }
 }
 
 /// An [Ok] of [value].

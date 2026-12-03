@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'robot_binding.dart';
 import 'usecases/read_robot_at_named_coordinators_usecase.dart'
     show RobotNamedAnswer;
@@ -10,6 +12,26 @@ import 'usecases/read_robot_at_named_coordinators_usecase.dart'
 /// It holds no token and no key: robot slots, aliases, and what each coordinator said of the robot's orders.
 final class RobotLookupMemory {
   final Map<RobotSlot, Map<String, RobotNamedAnswer>> _answers = {};
+
+  /// The requests of a lookup still in flight, by robot and coordinator: a lookup of the same robot meanwhile (the robot shown again) waits for them rather than asking that coordinator a second time (reviews of PR 362, R1).
+  final Map<RobotSlot, Map<String, Future<RobotNamedAnswer>>> _asking = {};
+
+  /// The answer still awaited from the coordinator of short alias [alias] for [robot], if a request of a lookup is in flight.
+  Future<RobotNamedAnswer>? askingOf(RobotSlot robot, String alias) =>
+      _asking[robot]?[alias];
+
+  /// Records that [answer] is awaited from [alias] for [robot], until it comes.
+  void asking(RobotSlot robot, String alias, Future<RobotNamedAnswer> answer) {
+    (_asking[robot] ??= {})[alias] = answer;
+    void done() {
+      final asked = _asking[robot];
+      if (asked == null || !identical(asked[alias], answer)) return;
+      asked.remove(alias);
+      if (asked.isEmpty) _asking.remove(robot);
+    }
+
+    unawaited(answer.then<void>((_) => done(), onError: (Object _) => done()));
+  }
 
   /// The settled answers kept for [robot], by the coordinator's short alias.
   Map<String, RobotNamedAnswer> answersOf(RobotSlot robot) =>

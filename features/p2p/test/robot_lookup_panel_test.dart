@@ -87,8 +87,7 @@ void main() {
       robotAt(0).identity,
       alias,
       network,
-      pairs[robotAt(pairFrom).identity.hashId] ??
-          (throw StateError('no pair')),
+      pairs[robotAt(pairFrom).identity.hashId] ?? (throw StateError('no pair')),
     );
     coordinators.kept[(hostOf(alias), robotAt(0).identity.sessionKey)]?.addAll(
       fields,
@@ -480,6 +479,9 @@ void main() {
       final bad = texts.p2pRobotBadAnswer(coordinator('freeport').longAlias);
       expect(inPanel(bad), findsOneWidget);
       expect(received(), everyone());
+      // freeport's next answer waits, so that its line is seen while asked again.
+      final again = Completer<void>();
+      coordinators.holdByHost[hostOf('freeport')] = again;
       final retry = find.byKey(RobotCoordinatorPanel.lookupRetryButton);
       await tester.ensureVisible(retry);
       await tester.tap(retry);
@@ -489,6 +491,10 @@ void main() {
       expect(retry, findsNothing);
       await pumpFor(tester, const Duration(milliseconds: 500));
       expect(received(), {...everyone(), 'freeport': 2});
+      expect(cubit.state, isA<RobotLookingUp>(), reason: 'bazaar still silent');
+      again.complete();
+      await pumpFor(tester, const Duration(milliseconds: 500));
+      expect(inPanel(texts.p2pRobotUnknownTitle), findsNWidgets(5));
       expect(cubit.state, isA<RobotLookingUp>(), reason: 'bazaar still silent');
       slow.complete();
       await pumpFor(tester, const Duration(seconds: 1));
@@ -544,7 +550,10 @@ void main() {
         ]) {
           expect(inPanel(absent), findsNothing, reason: absent);
         }
-        expect(find.byKey(RobotCoordinatorPanel.lookupRetryButton), findsNothing);
+        expect(
+          find.byKey(RobotCoordinatorPanel.lookupRetryButton),
+          findsNothing,
+        );
         expect(find.byType(LinearProgressIndicator), findsNothing);
         expect(await real(tester, phone.bindingRows), isEmpty);
         expect(received(), everyone());
@@ -572,7 +581,11 @@ void main() {
         await tester.pump();
         final label = find.descendant(
           of: button,
-          matching: find.byType(RichText),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is RichText &&
+                widget.text.toPlainText() == l10n(tester).p2pCommonRetry,
+          ),
         );
         expect(label, findsOneWidget);
         final frame = tester.getRect(button);
@@ -608,6 +621,53 @@ void main() {
   }
 
   testWidgets(
+    'what a lookup showed is shown again, with no request, after a pass of the links and Tor ready again; only « Retry » asks the failed line again (security review of PR 362, R4)',
+    (tester) async {
+      coordinators.scriptByHost[hostOf('freeport')] = [RobotReply.notJson];
+      await book(tester);
+      final cubit = await showPanel(tester, 0);
+      await pumpFor(tester, const Duration(seconds: 3));
+      expect(cubit.state, isA<RobotWithoutCoordinator>());
+      expect((cubit.state as RobotWithoutCoordinator).lookedUp, hasLength(6));
+      expect(received(), everyone());
+      for (var i = 0; i < 2; i++) {
+        await real(tester, () => phone.bindings.linksRead(network));
+        await pumpFor(tester, const Duration(seconds: 3));
+      }
+      tor.embedded.connecting();
+      await pumpFor(tester, const Duration(seconds: 1));
+      tor.embedded.ready();
+      await pumpFor(tester, const Duration(seconds: 3));
+      expect(received(), everyone());
+      expect((cubit.state as RobotWithoutCoordinator).lookedUp, hasLength(6));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'the robot shown again while its requests are in flight: no coordinator asked twice, six requests in all (reviews of PR 362, R1)',
+    (tester) async {
+      final hold = Completer<void>();
+      coordinators.hold = hold;
+      await book(tester);
+      await showPanel(tester, 0);
+      await pumpFor(tester, const Duration(seconds: 3));
+      expect(received(), everyone());
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpFor(tester, const Duration(milliseconds: 500));
+      final cubit = await showPanel(tester, 0);
+      await pumpFor(tester, const Duration(seconds: 3));
+      expect(received(), everyone());
+      expect(inPanel(l10n(tester).p2pRobotLookingForOrders), findsNWidgets(6));
+      hold.complete();
+      await pumpFor(tester, const Duration(seconds: 1));
+      expect(cubit.state, isA<RobotWithoutCoordinator>());
+      expect(received(), everyone());
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
     'a screen reader reads each line as one node, its name then what it said; only an answer is announced, « Looking for orders! » never; « Retry » a button of its own (functional review of PR 362, C5)',
     (tester) async {
       final semantics = tester.ensureSemantics();
@@ -625,25 +685,30 @@ void main() {
         lake.label,
         '${coordinator('lake').longAlias}\n${texts.p2pRobotUnknownTitle}',
       );
-      expect(lake.hasFlag(SemanticsFlag.isLiveRegion), isTrue);
+      expect(lake, containsSemantics(isLiveRegion: true));
       final bazaar = nodeOf('bazaar');
       expect(
         bazaar.label,
         '${coordinator('bazaar').longAlias}\n${texts.p2pRobotLookingForOrders}',
       );
-      expect(bazaar.hasFlag(SemanticsFlag.isLiveRegion), isFalse);
+      expect(bazaar, containsSemantics(isLiveRegion: false));
       final freeport = nodeOf('freeport');
       expect(
         freeport.label,
         '${coordinator('freeport').longAlias}\n${texts.p2pRobotBadAnswer(coordinator('freeport').longAlias)}',
       );
-      expect(freeport.hasFlag(SemanticsFlag.isLiveRegion), isTrue);
+      expect(freeport, containsSemantics(isLiveRegion: true));
       final retry = tester.getSemantics(
         find.byKey(RobotCoordinatorPanel.lookupRetryButton),
       );
-      expect(retry.label, texts.p2pCommonRetry);
-      expect(retry.hasFlag(SemanticsFlag.isButton), isTrue);
-      expect(retry.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+      expect(
+        retry,
+        containsSemantics(
+          label: texts.p2pCommonRetry,
+          isButton: true,
+          hasTapAction: true,
+        ),
+      );
       expect(retry, isNot(same(freeport)));
       slow.complete();
       await pumpFor(tester, const Duration(seconds: 1));

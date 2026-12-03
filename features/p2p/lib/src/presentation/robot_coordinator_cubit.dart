@@ -455,8 +455,9 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
     for (final alias in [...lines.keys]) {
       final line = lines[alias];
       if (line == null) continue;
-      if (line.activity case RobotFailed(:final problem)
-          when problem.wayOut != RobotWayOut.none && retries.ask(alias)) {
+      if (line.activity case RobotFailed(
+        :final problem,
+      ) when problem.wayOut != RobotWayOut.none && retries.ask(alias)) {
         lines[alias] = RobotNamedCoordinator(
           line.alias,
           line.listed,
@@ -710,22 +711,22 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
     final RobotLookupRead read;
     try {
       read = await lookUp.execute(
-      _key,
-      robot,
-      owner: _calls,
-      retries: retries,
-      onAnswer: (answer) {
-        final line = lines[answer.alias];
-        if (line == null) return;
-        lines[answer.alias] = RobotNamedCoordinator(
-          line.alias,
-          line.listed,
-          activity: _activityOf(answer),
-        );
-        if (isClosed || state is! RobotLookingUp) return;
-        emit(shownNow());
-      },
-    );
+        _key,
+        robot,
+        owner: _calls,
+        retries: retries,
+        onAnswer: (answer) {
+          final line = lines[answer.alias];
+          if (line == null) return;
+          lines[answer.alias] = RobotNamedCoordinator(
+            line.alias,
+            line.listed,
+            activity: _activityOf(answer),
+          );
+          if (isClosed || state is! RobotLookingUp) return;
+          emit(shownNow());
+        },
+      );
     } finally {
       _lookupRetries = null;
       _lookupLines = null;
@@ -753,8 +754,7 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
           allUnknown: answers.every((answer) => answer.doesNotKnow),
           // A coordinator that answered with this robot's token but with another robot or a pair the token does not prove (decided on 2026-12-03, functional review of PR 362, C4).
           otherRobot: answers.any(
-            (answer) =>
-                answer.settled && !answer.knows && !answer.doesNotKnow,
+            (answer) => answer.settled && !answer.knows && !answer.doesNotKnow,
           ),
         );
         emit(_afterLookup(shown, standing));
