@@ -1362,7 +1362,27 @@ class RobotCoordinatorCubit {
               !isSchema8Rebuild(facts, text),
         ),
       ),
-      {'lib/src/data/trade_record_repository_impl.dart'},
+      {
+        'lib/src/data/trade_record_repository_impl.dart',
+        // The end of a selection by default (#364) reads whether a trade is recorded on its network, in its one statement, and writes the selection only, pinned below.
+        'lib/src/data/garage_key_book_repository_impl.dart',
+      },
+    );
+    // That statement, as written: it names the trades and the bindings in `NOT EXISTS` only, and updates the selection alone.
+    expect(
+      [
+        for (final text
+            in libraries['lib/src/data/garage_key_book_repository_impl.dart']
+                    ?.strings ??
+                const <String>[])
+          if (RegExp(r'\b(trades|robot_bindings)\b').hasMatch(text)) text,
+      ],
+      // The statement, then its two parts that name them, as the scan reads adjacent strings.
+      [
+        _selectFromNoteText,
+        'AND NOT EXISTS (SELECT 1 FROM trades WHERE network = ?1) ',
+        "AND NOT EXISTS (SELECT 1 FROM robot_bindings WHERE network = ?1 AND provenance = 'generated')) ",
+      ],
     );
   });
 
@@ -1508,6 +1528,8 @@ class RobotCoordinatorCubit {
       'addColumn(schema.tradeTrails, schema.tradeTrails.bondNeverLocked)',
       // Schema 13 (#354): the end of a found order, a column of the trades.
       'addColumn(schema.trades, schema.trades.foundEnd)',
+      // Schema 14, completed by #364: whether the key selected is the default of a first opening, a column of the selection.
+      'addColumn(schema.selectedGarageKeys, schema.selectedGarageKeys.byDefault)',
     ]);
     // Every call of the migrator, in order: nothing else changes a table; schema 3 adds the table of the trades, the unique index its foreign key needs on the bindings, and its two triggers.
     expect(database.qualifiedCalls.where((call) => call.startsWith('m.')), [
@@ -1634,6 +1656,8 @@ class RobotCoordinatorCubit {
       'm.createTrigger(schema.foundTermsInsertedOnce)',
       'm.createTrigger(schema.tradeTermsOfTheirTrade)',
       'm.createTrigger(schema.tradeTrailsOfTheirTrade)',
+      // Completed by #364: the column of the selection that says it is the default of a first opening.
+      'm.addColumn(schema.selectedGarageKeys, schema.selectedGarageKeys.byDefault)',
     ]);
     // The `customStatement`s the database runs itself: the rebuild of the payments in the step to schema 7 (#97), which names the payments' table and its copy only; the rebuild of the trades, their trails and their payments in the step to schema 8 (#176), which names those tables, their copies and their triggers and the trigger it replaces on `trade_terms` only, and turns the foreign keys off when a connection has them on; and the foreign keys of the trades, on, at each opening.
     expect(database.calls.where((call) => call.startsWith('customStatement(')), [
@@ -1832,6 +1856,9 @@ class RobotCoordinatorCubit {
       'createTrigger(schema.tradeTermsOfTheirTrade)',
       'customStatement(_dropTradeTrailsOfTheirTrade)',
       'createTrigger(schema.tradeTrailsOfTheirTrade)',
+      // Completed by #364 before any build of schema 14 was given out: the column of the selection that says it is the default of a first opening, added only while missing.
+      '_hasColumn(\'selected_garage_keys\', \'by_default\')',
+      'addColumn(schema.selectedGarageKeys, schema.selectedGarageKeys.byDefault)',
       'customStatement(_foreignKeysOn)',
     ]);
     // What the two checks read (an invocation is listed before the one it is made on).
@@ -4065,3 +4092,16 @@ final class _IdentifierNames extends RecursiveAstVisitor<void> {
     super.visitMethodInvocation(node);
   }
 }
+
+/// The one statement of `GarageKeyBookRepositoryImpl` that names the trades and the bindings (#364): the end of a selection by default, after a reading of the note of the words with a majority.
+const _selectFromNoteText =
+    'WITH moved (note_index) AS (SELECT ?2 WHERE ?2 IS NOT NULL '
+    'AND EXISTS (SELECT 1 FROM derived_garage_keys WHERE network = ?1 AND key_index = ?2) '
+    'AND NOT EXISTS (SELECT 1 FROM trades WHERE network = ?1) '
+    "AND NOT EXISTS (SELECT 1 FROM robot_bindings WHERE network = ?1 AND provenance = 'generated')) "
+    'UPDATE selected_garage_keys SET '
+    'key_index = coalesce((SELECT note_index FROM moved), key_index), '
+    'last_internal_index = coalesce((SELECT note_index FROM moved), last_internal_index), '
+    'by_default = 0 '
+    'WHERE network = ?1 AND by_default = 1 '
+    'RETURNING key_index';
