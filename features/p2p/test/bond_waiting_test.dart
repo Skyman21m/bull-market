@@ -4,17 +4,23 @@ import 'package:p2p/generated/l10n/p2p_localizations.dart';
 import 'package:p2p/src/domain/garage_key_fingerprint.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/trade/active_trade.dart';
+import 'package:p2p/src/domain/trade/bolt11.dart';
 import 'package:p2p/src/domain/trade/trade_edges.dart';
+import 'package:p2p/src/domain/trade/trade_status.dart';
 import 'package:p2p/src/domain/trade/trade_storable.dart';
+import 'package:p2p/src/domain/trade/trade_watch.dart';
 import 'package:p2p/src/domain/trade_record.dart';
 import 'package:p2p/src/presentation/active_trades_cubit.dart';
 import 'package:p2p/src/presentation/p2p_formats.dart';
+import 'package:p2p/src/testing/bolt11_test_invoice.dart';
 import 'package:p2p/src/ui/bond_waiting_card.dart';
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart';
 
 import 'support/harness.dart';
 import 'support/trade_harness.dart' show tradeKey;
+import 'support/trade_orders.dart'
+    show bondInvoice, bookBond, orderJson, takeStarted, tradeNow, tradeTerms;
 
 /// Which trade the card above the book shows (#346): a trade taken here whose stored trail stands at the bond step, while the trade screen's countdown of its deadline would show a second or more; the one whose time runs out first when several wait. From the records only: nothing here reads a coordinator.
 void main() {
@@ -172,6 +178,52 @@ void main() {
       await tester.pump();
       expect(opened, [sooner.record, later.record]);
       await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  // The amount comes only from a stored status of the pre-take whose deadline is the one the stored trail holds: one of another read (another deadline) gives none, never its amount (review of PR 348, R5).
+  test(
+    'the bond in memory is given only for the deadline the stored trail holds',
+    () async {
+      final terms = await tradeTerms();
+      final decoder = Bolt11TestDecoder();
+      final invoice = bondInvoice();
+      decoder.add(invoice);
+      final started = await takeStarted(orderJson(3, bond: invoice));
+      final status = TradeStatus.afterTake(
+        started,
+        terms: terms,
+        now: tradeNow,
+        reader: Bolt11Reader(decoder),
+      );
+      expect(status, isA<WaitingForTakerBond>());
+      final deadline = status.trail.deadline;
+      expect(deadline, isNotNull);
+      final kept = TradeSeen(status, order: started.order, stored: true);
+      final cubit = ActiveTradesCubit(
+        RobosatsNetwork.mainnet,
+        (_) => const Stream.empty(),
+        lastStored: (_) => kept,
+      );
+      addTearDown(cubit.close);
+      ActiveTrade waiting(DateTime? until) => ActiveTrade(
+        recordOf(0),
+        ActiveTradeAt(
+          TradePosition.bondStep,
+          deadline: until,
+          breached: false,
+          historyUnknown: false,
+        ),
+      );
+      // The same deadline: the coordinator's bond of that read.
+      expect(cubit.takerBondOf(waiting(deadline)), Sats.fromInt(bookBond));
+      // Another deadline, a microsecond or a pre-take away: none.
+      for (final other in [
+        deadline?.add(const Duration(microseconds: 1)),
+        deadline?.add(const Duration(seconds: 160)),
+      ]) {
+        expect(cubit.takerBondOf(waiting(other)), isNull, reason: '$other');
+      }
     },
   );
 

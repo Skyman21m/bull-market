@@ -14,6 +14,7 @@ import 'package:p2p/src/data/p2p_database.dart';
 import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/repositories/trade_record_repository.dart';
+import 'package:p2p/src/domain/repositories/words_note_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/words_note_bindings.dart';
 import 'package:p2p/src/presentation/garage_cubit.dart';
@@ -34,7 +35,7 @@ import 'support/robot_coordinators.dart';
 
 /// A robot the note of the words places at two coordinators, read at each of them without a binding (#349, decided on 2026-12-02), on the app's real composition: `P2pFeature().route` over `setUpP2pForTesting`, relays and coordinators played in memory (never real ones), the keys of the public test phrase « abandon ×11 about » derived by the real package, in English and in French.
 ///
-/// The four outcomes (one coordinator knows the robot, both, neither, one silent), a pair not proven, names the list does not give with that very identity, and a robot in conflict that the Garage does not show; the robot requests counted per coordinator and per header, the bindings and the robots a new trade never takes checked in each.
+/// The four outcomes (one coordinator knows the robot, both, neither, one silent), a pair not proven, names the list does not give with that very identity, a coordinator that does not know the robot where the note says its trade is in progress (that answer read during the display, or kept from before a pass of the note marked its link open), and a robot in conflict that the Garage does not show; the robot requests counted per coordinator and per header, the bindings and the robots a new trade never takes checked in each.
 const _net = RobosatsNetwork.mainnet;
 
 /// The `no_screenshot` plugin behind the Garage's `PrivacyScreen`.
@@ -827,6 +828,87 @@ void main() {
             'lake': ['short'],
           });
           expect(await scene.bindings(), isEmpty);
+          expect(find.text(l10n.p2pCommonRetry), findsOneWidget);
+          scene.expectNoFirstContact();
+          expect(await scene.inUse(), contains(0));
+          await scene.close();
+        },
+      );
+
+      testWidgets(
+        'an « unknown » kept from before a pass of the note marked its link open: « Retry » reads it again, nothing bound, nothing set aside, « Does not know this robot » with « Retry » (security review of PR 353, R7)',
+        (tester) async {
+          final lakeHost = FakeRobotCoordinators.hostOf('lake', _net);
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            coordinators: () => [_tagOf('temple'), _tagOf('lake')],
+            links: () => [
+              WordsNoteLink.internal(0, 0, _tagOf('temple')),
+              WordsNoteLink.internal(0, 0, _tagOf('lake')),
+            ],
+            known: [
+              (0, 'lake', {'last_order_id': 1717}, 0),
+            ],
+            // lake offline at the first display.
+            before: (robots) {
+              robots.scriptByHost[lakeHost] = [RobotReply.unreachable];
+            },
+          );
+          final l10n = scene.l10n;
+          await scene.pumpFor(const Duration(seconds: 2));
+          scene.expectTitle(plural: true);
+          // temple does not know the robot, an ordinary answer: no button under it; lake's « Retry ».
+          scene.expectBelow(l10n.p2pRobotUnknownTitle, temple);
+          final retry = find.text(l10n.p2pCommonRetry);
+          expect(retry, findsOneWidget);
+          scene.expectBelow(l10n.p2pCommonRetry, lake);
+          expect(await scene.bindings(), isEmpty);
+          // A pass of the note marks temple's link open: shown again as it is, nothing sent.
+          await tester.runAsync(() async {
+            expect(
+              await scene.locator<WordsNoteRepository>().recordLinks(_net, [
+                WordsNoteLinkRead(
+                  WordsNoteLink.internal(0, 0, _tagOf('temple'), open: true),
+                  _tagOf('temple'),
+                ),
+              ]),
+              isA<Ok<Object?, Failure>>(),
+            );
+            await scene.locator<WordsNoteBindings>().linksRead(_net);
+          });
+          await scene.pumpFor(const Duration(seconds: 1));
+          expect(scene.received(), {
+            'temple': ['short'],
+            'lake': ['short'],
+          });
+          // « Retry »: lake knows the robot now; temple read again, under the rule.
+          await tester.ensureVisible(retry);
+          await tester.tap(retry);
+          await scene.pumpFor(const Duration(seconds: 2));
+          expect(scene.received(), {
+            'temple': ['short', 'short'],
+            'lake': ['short', 'short'],
+          });
+          expect(await scene.bindings(), isEmpty);
+          final links = await _wait(
+            tester,
+            () => scene.locator<WordsNoteRepository>().linksNaming(
+              _Scene._robotOf(scene.key0, 0).slot,
+            ),
+          );
+          expect(
+            switch (links) {
+              Ok(:final value) => [for (final link in value) link.setAside],
+              Err(:final failure) => throw StateError('$failure'),
+            },
+            [false, false],
+          );
+          scene.expectTitle(plural: true);
+          scene.expectBelow(l10n.p2pRobotUnknownTitle, temple);
+          scene.expectBelow(l10n.p2pCommonRetry, l10n.p2pRobotUnknownTitle);
+          scene.expectBelow(lake, l10n.p2pCommonRetry);
+          scene.expectBelow(l10n.p2pRobotLastOrder('1717'), lake);
           expect(find.text(l10n.p2pCommonRetry), findsOneWidget);
           scene.expectNoFirstContact();
           expect(await scene.inUse(), contains(0));
