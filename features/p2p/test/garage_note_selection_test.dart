@@ -317,7 +317,10 @@ void main() {
         ]) {
           await device.database.customStatement(statement);
         }
-        expect(await readOnce(await relaysHolding(mainnet, 1), mainnet), isTrue);
+        expect(
+          await readOnce(await relaysHolding(mainnet, 1), mainnet),
+          isTrue,
+        );
         expect(await device.highest(mainnet), 1);
         expect(await device.selection(mainnet), (0, 0));
       },
