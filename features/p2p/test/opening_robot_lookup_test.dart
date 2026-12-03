@@ -53,6 +53,8 @@ void main() {
 
   late FakeRobotCoordinators coordinators;
   final devices = <WordsNoteDevice>[];
+  // The page of the tab that shows it.
+  final page = Object();
 
   setUp(() {
     coordinators = FakeRobotCoordinators([
@@ -155,7 +157,7 @@ void main() {
     () async {
       final phone = await device();
       final (:opening, :waits) = openingOf(phone);
-      opening.opened(network);
+      opening.opened(network, page);
       await pumpEventQueue(times: 200);
       expect(waits.single.$1, OpeningRobotLookup.lookupAfter);
       expect(coordinators.requests, isEmpty, reason: 'before two seconds');
@@ -166,8 +168,8 @@ void main() {
         expect(request.robot, robotAt(0).identity.sessionKey);
       }
       // Shown again: no second wait, no second lookup.
-      opening.opened(network);
-      opening.opened(network);
+      opening.opened(network, page);
+      opening.opened(network, page);
       await pumpEventQueue(times: 200);
       expect(waits, hasLength(1));
       expect(received(), everyone());
@@ -181,22 +183,53 @@ void main() {
     () async {
       final phone = await device();
       final (:opening, :waits) = openingOf(phone);
-      opening.opened(network);
+      opening.opened(network, page);
       await pumpEventQueue(times: 50);
-      opening.left(network);
+      opening.left(network, page);
       waits.single.$2.complete();
       await pumpEventQueue(times: 400);
       expect(coordinators.requests, isEmpty);
       // Shown again: a new wait.
-      opening.opened(network);
+      opening.opened(network, page);
       await pumpEventQueue(times: 50);
       expect(waits, hasLength(2));
       waits.last.$2.complete();
       await pumpEventQueue(times: 400);
       expect(received(), everyone());
       // Left and shown again after the lookup: nothing more.
-      opening.left(network);
-      opening.opened(network);
+      opening.left(network, page);
+      opening.opened(network, page);
+      await pumpEventQueue(times: 200);
+      expect(waits, hasLength(2));
+      expect(received(), everyone());
+    },
+  );
+
+  test(
+    'a page that leaves after the next page showed the tab leaves the next one\'s showing alone: the lookup goes two seconds after the next page showed it, once (review of PR 366, C2)',
+    () async {
+      final phone = await device();
+      final (:opening, :waits) = openingOf(phone);
+      final before = Object();
+      final next = Object();
+      opening.opened(network, before);
+      await pumpEventQueue(times: 50);
+      // The next page is built before the page leaving is destroyed.
+      opening.opened(network, next);
+      opening.opened(network, next);
+      opening.left(network, before);
+      await pumpEventQueue(times: 50);
+      expect(waits, hasLength(2));
+      // The leaving page's two seconds end: nothing, its showing was replaced.
+      waits.first.$2.complete();
+      await pumpEventQueue(times: 400);
+      expect(coordinators.requests, isEmpty);
+      // The next page's two seconds end: the lookup, once.
+      waits.last.$2.complete();
+      await pumpEventQueue(times: 400);
+      expect(received(), everyone());
+      opening.left(network, next);
+      opening.opened(network, before);
       await pumpEventQueue(times: 200);
       expect(waits, hasLength(2));
       expect(received(), everyone());
@@ -215,7 +248,7 @@ void main() {
         phone,
         noted: RobotSlot(network, fingerprint, 2),
       );
-      opening.opened(network);
+      opening.opened(network, page);
       await pumpEventQueue(times: 200);
       waits.single.$2.complete();
       await pumpEventQueue(times: 400);
@@ -237,7 +270,7 @@ void main() {
       ]);
       final phone = await device();
       final (:opening, :waits) = openingOf(phone, key: key1);
-      opening.opened(network);
+      opening.opened(network, page);
       await pumpEventQueue(times: 200);
       waits.single.$2.complete();
       await pumpEventQueue(times: 400);
@@ -264,7 +297,7 @@ void main() {
     ).withInternalKey();
     devices.add(phone);
     final (:opening, :waits) = openingOf(phone);
-    opening.opened(network);
+    opening.opened(network, page);
     await pumpEventQueue(times: 200);
     waits.single.$2.complete();
     await pumpEventQueue(times: 600);
@@ -277,7 +310,7 @@ void main() {
     () async {
       final phone = await device();
       final (:opening, :waits) = openingOf(phone);
-      opening.opened(network);
+      opening.opened(network, page);
       await pumpEventQueue(times: 200);
       await phone.reserve(robotAt(0), identityOf('temple'));
       waits.single.$2.complete();
@@ -294,7 +327,7 @@ void main() {
       // Robot 1 reserved: the device knows the key; the Garage opens on robot 0, the robot of the next trade.
       await phone.reserve(robotAt(1), identityOf('temple'));
       final (:opening, :waits) = openingOf(phone);
-      opening.opened(network);
+      opening.opened(network, page);
       await pumpEventQueue(times: 200);
       waits.single.$2.complete();
       await pumpEventQueue(times: 400);
@@ -311,7 +344,7 @@ void main() {
         phone,
         noteReading: (_) => reading.isCompleted ? null : reading.future,
       );
-      opening.opened(network);
+      opening.opened(network, page);
       await pumpEventQueue(times: 200);
       waits.single.$2.complete();
       await pumpEventQueue(times: 400);
@@ -329,7 +362,7 @@ void main() {
       final tor = StreamController<P2pTorReport>.broadcast();
       addTearDown(tor.close);
       final (:opening, :waits) = openingOf(phone, torReports: () => tor.stream);
-      opening.opened(network);
+      opening.opened(network, page);
       await pumpEventQueue(times: 200);
       waits.single.$2.complete();
       await pumpEventQueue(times: 400);
@@ -347,7 +380,7 @@ void main() {
     ]);
     final phone = await device();
     final (:opening, :waits) = openingOf(phone, key: testnetKey);
-    opening.opened(RobosatsNetwork.testnet);
+    opening.opened(RobosatsNetwork.testnet, page);
     await pumpEventQueue(times: 200);
     waits.single.$2.complete();
     await pumpEventQueue(times: 400);
@@ -373,7 +406,7 @@ void main() {
       ]);
       final memory = RobotLookupMemory();
       final (:opening, :waits) = openingOf(phone, memory: memory);
-      opening.opened(network);
+      opening.opened(network, page);
       await pumpEventQueue(times: 200);
       waits.single.$2.complete();
       await pumpEventQueue(times: 400);

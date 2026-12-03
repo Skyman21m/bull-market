@@ -54,7 +54,20 @@ final class _Coordinators implements CoordinatorTransport {
     CoordinatorRequest request,
   ) async {
     final robot = request.robot;
-    if (robot == null) return rest.send(request);
+    if (robot == null) {
+      // The other network's coordinators (#360, its second pull request: a network changed in the page) answer an empty book.
+      try {
+        return await rest.send(request);
+      } on StateError {
+        return Ok(
+          CoordinatorResponse(
+            statusCode: 404,
+            headers: const {'content-type': 'application/json'},
+            body: utf8.encode(jsonEncode({'not_found': 'No orders found'})),
+          ),
+        );
+      }
+    }
     robotRequests.add((
       request.url.host,
       robot,
@@ -106,6 +119,7 @@ final class _Scene {
     bool pairOfRobot0 = false,
     bool garage = true,
     bool showTab = true,
+    bool testnet = false,
   }) async {
     tester.view
       ..physicalSize = const Size(390 * 3, 2600 * 3)
@@ -123,7 +137,10 @@ final class _Scene {
     final relays = FakeNoteRelays();
     final noteRelays = nostrRelaysOfNetwork(Federation.robosats, _net);
     await tester.runAsync(() async {
-      await words.precompute([(_net, 0)], noteKeys: [_net]);
+      await words.precompute(
+        [(_net, 0), if (testnet) (RobosatsNetwork.testnet, 0)],
+        noteKeys: [_net, if (testnet) RobosatsNetwork.testnet],
+      );
       final material = switch (await words.wordsNoteKey(_net)) {
         Ok(:final value) => value,
         Err(:final failure) => throw StateError('$failure'),
@@ -158,6 +175,15 @@ final class _Scene {
       await _wait(tester, () => locator<GarageKeyRepository>().keyring(_net)),
       isA<Ok<Object?, Failure>>(),
     );
+    if (testnet) {
+      expect(
+        await _wait(
+          tester,
+          () => locator<GarageKeyRepository>().keyring(RobosatsNetwork.testnet),
+        ),
+        isA<Ok<Object?, Failure>>(),
+      );
+    }
     final key0 = switch (await _wait(
       tester,
       () => locator<GarageKeyRepository>().derived(_net, 0),
@@ -613,6 +639,107 @@ void main() {
       );
 
       testWidgets(
+        'with the shell\'s own navigation, the tab left and shown again quickly (P2P, wallet at 0.5 s, P2P at 1 s, wallet at 1.5 s, P2P at 2 s, kept): the lookup goes two seconds after the last showing, once (review of PR 366, C2)',
+        (tester) async {
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            showTab: false,
+          );
+          final router = GoRouter(
+            initialLocation: P2pFeature.path,
+            routes: [
+              ShellRoute(
+                builder: (context, state, child) => child,
+                routes: [
+                  GoRoute(
+                    path: '/wallet',
+                    builder: (context, state) => const SizedBox.shrink(),
+                  ),
+                  const P2pFeature().route(
+                    scene.locator,
+                    network: (_) => _net,
+                  ),
+                ],
+              ),
+            ],
+          );
+          addTearDown(router.dispose);
+          await tester.pumpWidget(routerHarness(router, locale: locale));
+          for (final to in [
+            '/wallet',
+            P2pFeature.path,
+            '/wallet',
+            P2pFeature.path,
+          ]) {
+            await scene.pumpFor(const Duration(milliseconds: 500));
+            router.go(to);
+          }
+          await scene.pumpFor(const Duration(milliseconds: 1500));
+          expect(
+            scene.received(),
+            isEmpty,
+            reason: 'within two seconds of the last showing',
+          );
+          await scene.pumpFor(const Duration(seconds: 4));
+          expect(scene.received(robot: 0), scene.everyone());
+          expect(scene.received(), scene.everyone());
+          await scene.close();
+        },
+      );
+
+      testWidgets(
+        'mainnet shown, then testnet in the same page before two seconds: nothing for mainnet; testnet\'s two coordinators two seconds after it is shown (review of PR 366, R5)',
+        (tester) async {
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            showTab: false,
+            testnet: true,
+          );
+          final shown = ValueNotifier(_net);
+          addTearDown(shown.dispose);
+          await tester.pumpWidget(
+            _NetworkShown(
+              notifier: shown,
+              child: routerHarness(
+                GoRouter(
+                  initialLocation: P2pFeature.path,
+                  routes: [
+                    const P2pFeature().route(
+                      scene.locator,
+                      network: _NetworkShown.of,
+                    ),
+                  ],
+                ),
+                locale: locale,
+              ),
+            ),
+          );
+          await scene.pumpFor(const Duration(seconds: 1));
+          shown.value = RobosatsNetwork.testnet;
+          await scene.pumpFor(const Duration(milliseconds: 1500));
+          expect(scene.transport.robotRequests, isEmpty);
+          await scene.pumpFor(const Duration(seconds: 5));
+          final testnetHosts = {
+            for (final listed in Federation.robosats.on(RobosatsNetwork.testnet))
+              FakeRobotCoordinators.hostOf(
+                listed.shortAlias,
+                RobosatsNetwork.testnet,
+              ),
+          };
+          final hosts = [
+            for (final (host, _, short) in scene.transport.robotRequests)
+              if (short) host,
+          ];
+          expect(scene.transport.robotRequests, hasLength(2));
+          expect(hosts.toSet(), testnetHosts);
+          expect(scene.received(), isEmpty, reason: 'nothing to mainnet');
+          await scene.close();
+        },
+      );
+
+      testWidgets(
         'the composition set up, the tab never shown: nothing sent (#360, its second pull request)',
         (tester) async {
           final scene = await _Scene.open(
@@ -651,4 +778,16 @@ Future<T> _wait<T>(WidgetTester tester, Future<T> Function() run) async {
   if (error case final error?) throw error;
   if (!done) throw StateError('never done');
   return value;
+}
+
+/// The network the test's page shows, which a test changes (#360, its second pull request: the network changed in the page).
+final class _NetworkShown extends InheritedNotifier<ValueNotifier<RobosatsNetwork>> {
+  const _NetworkShown({required super.notifier, required super.child});
+
+  static RobosatsNetwork of(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_NetworkShown>()
+          ?.notifier
+          ?.value ??
+      _net;
 }

@@ -35,8 +35,8 @@ final class OpeningRobotLookup {
   final Stream<P2pTorReport> Function()? _torReports;
   final Future<void> Function(Duration wait) _delay;
 
-  /// The tab of each network shown now, by the token of that showing: [left] ends it, and a lookup waiting for its two seconds goes only while that very showing lasts (review of PR 366, C1).
-  final Map<RobosatsNetwork, Object> _showing = {};
+  /// The tab of each network shown now: the page that shows it (its owner) and the token of that showing. [left] by that page ends it, and a lookup waiting for its two seconds goes only while that very showing lasts (review of PR 366, C1); a page leaving after the next one was built leaves the next one's showing alone (C2).
+  final Map<RobosatsNetwork, ({Object owner, Object token})> _showing = {};
 
   /// The networks whose lookup was launched in this run: once each.
   final Set<RobosatsNetwork> _launched = {};
@@ -52,21 +52,31 @@ final class OpeningRobotLookup {
     Future<void> Function(Duration wait)? delay,
   }) : _delay = delay ?? Future<void>.delayed;
 
-  /// The P2P tab of [network] is shown (called at each build while it is): when it was not shown already and no lookup was launched for [network] in this run, the robot the Garage would open on is looked up in the background once the tab has stayed shown [lookupAfter]; later calls while it is shown do nothing.
-  void opened(RobosatsNetwork network) {
-    if (_launched.contains(network) || _showing.containsKey(network)) return;
-    final showing = Object();
-    _showing[network] = showing;
-    unawaited(_afterShown(network, showing));
+  /// The P2P tab of [network] is shown by the page [owner] (called at each build while it is): when that page did not show it already and no lookup was launched for [network] in this run, the robot the Garage would open on is looked up in the background once that page has shown it [lookupAfter]; later calls of the same page while it shows it do nothing. Another page showing it replaces the showing, and waits its own two seconds.
+  void opened(RobosatsNetwork network, Object owner) {
+    if (_launched.contains(network)) return;
+    if (_showing[network] case (owner: final shownBy, token: _)
+        when identical(shownBy, owner)) {
+      return;
+    }
+    final token = Object();
+    _showing[network] = (owner: owner, token: token);
+    unawaited(_afterShown(network, token));
   }
 
-  /// The P2P tab of [network] is no longer shown (the page left, or another network shown): a lookup still waiting for its two seconds does not go, and the next showing waits its own (review of PR 366, C1); a lookup already launched goes on, as for a Garage's panel closed.
-  void left(RobosatsNetwork network) => _showing.remove(network);
+  /// The page [owner] no longer shows the P2P tab of [network] (it left, or it shows another network): its lookup still waiting for its two seconds does not go, and the next showing waits its own (review of PR 366, C1); the showing of another page is left alone (C2); a lookup already launched goes on, as for a Garage's panel closed.
+  void left(RobosatsNetwork network, Object owner) {
+    if (_showing[network] case (owner: final shownBy, token: _)
+        when identical(shownBy, owner)) {
+      _showing.remove(network);
+    }
+  }
 
-  /// The lookup, launched only when the showing [showing] of [network] lasted [lookupAfter], once per network and run.
-  Future<void> _afterShown(RobosatsNetwork network, Object showing) async {
+  /// The lookup, launched only when the showing [token] of [network] lasted [lookupAfter], once per network and run.
+  Future<void> _afterShown(RobosatsNetwork network, Object token) async {
     await _delay(lookupAfter);
-    if (!identical(_showing[network], showing) || !_launched.add(network)) {
+    if (!identical(_showing[network]?.token, token) ||
+        !_launched.add(network)) {
       return;
     }
     await _lookUpOpening(network);

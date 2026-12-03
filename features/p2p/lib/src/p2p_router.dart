@@ -724,10 +724,10 @@ class _P2pPageState extends State<_P2pPage> {
 
   @override
   void dispose() {
-    // The tab is no longer shown: a lookup of its opening robot still waiting for its two seconds does not go (review of PR 366, C1).
+    // This page no longer shows the tab: its lookup of the opening robot still waiting for its two seconds does not go (review of PR 366, C1); a page shown since keeps its own (C2).
     if (_shownNetwork case final shown?
         when widget.locator.isRegistered<OpeningRobotLookup>()) {
-      widget.locator<OpeningRobotLookup>().left(shown);
+      widget.locator<OpeningRobotLookup>().left(shown, this);
     }
     super.dispose();
   }
@@ -922,9 +922,9 @@ class _P2pPageState extends State<_P2pPage> {
     if (locator.isRegistered<OpeningRobotLookup>()) {
       // Another network shown in the same page: the one shown before is left.
       if (_shownNetwork case final before? when before != current) {
-        locator<OpeningRobotLookup>().left(before);
+        locator<OpeningRobotLookup>().left(before, this);
       }
-      locator<OpeningRobotLookup>().opened(current);
+      locator<OpeningRobotLookup>().opened(current, this);
       _shownNetwork = current;
     }
     // Registered only when the shell gave the feature the vault's handle: otherwise the Garage is disabled and nothing reads the vault.
