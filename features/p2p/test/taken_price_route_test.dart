@@ -1273,6 +1273,11 @@ void main() {
           final (journey, lean, quote) = await bond(tester);
           final l10n = journey.l10n;
           lean.expectArrival(quote, escrow: false);
+          // The sentence against paying twice is a trade taken over's only (#359): never on the card of a take.
+          expect(
+            find.byKey(PayConfirmationCard.foundPaidBefore),
+            findsNothing,
+          );
           expect(
             lean.row(PriceCheckLines.gapRow),
             '${l10n.p2pPayoutBreakdownGap} | ${journey.gap(-1)}',

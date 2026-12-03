@@ -1,0 +1,207 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:p2p/src/domain/trade/bolt11.dart';
+import 'package:p2p/src/domain/trade/trade_answer.dart';
+import 'package:p2p/src/domain/trade/trade_status.dart';
+import 'package:p2p/src/domain/trade/trade_terms.dart';
+import 'package:p2p/src/domain/trade/trade_warning.dart';
+import 'package:p2p/src/domain/trade/wallet_payment.dart';
+import 'package:p2p/src/testing/bolt11_test_invoice.dart';
+import 'package:primitives/primitives.dart';
+import 'package:robosats/robosats.dart';
+
+import 'support/trade_orders.dart';
+
+/// The wallet's gate for a trade found again and taken over (#359, PR B, decided on 2026-12-03): `walletPaymentFor` lets the unknown history alone through, for found terms only, for the invoice's own amount; any other warning beside it still refuses; a trade taken here whose history is unknown (« already taken by this robot ») keeps its refusal; nothing changes without the terms.
+void main() {
+  late Bolt11TestDecoder decoder;
+  late Bolt11Reader reader;
+  late TradeTerms<TakenSide> takenSeller;
+
+  setUpAll(() async {
+    takenSeller = await tradeTerms(role: TradeRole.seller);
+  });
+
+  setUp(() {
+    decoder = Bolt11TestDecoder();
+    reader = Bolt11Reader(decoder);
+  });
+
+  /// The found terms of the read of [json], at [tradeNow].
+  Future<TradeTerms<FoundSide>> foundOf(Map<String, Object?> json) async =>
+      switch (TradeTerms.found(await readOrder(json), readAt: tradeNow)) {
+        Ok(:final value) => value,
+        Err(:final failure) => fail('$failure'),
+      };
+
+  /// The first status of a take-over of [terms] read as [json], with [invoices] readable.
+  Future<TradeStatus> firstRead(
+    TradeTerms terms,
+    Map<String, Object?> json, {
+    List<Bolt11TestInvoice> invoices = const [],
+    TradeStatus? previous,
+  }) async {
+    invoices.forEach(decoder.add);
+    return TradeStatus.from(
+      previous:
+          previous ??
+          TradeStatus.beforeFirstRead(TradeTrail.recovered(terms, tradeNow)),
+      answer: TradeOrderRead(await readOrder(json)),
+      terms: terms,
+      now: tradeNow,
+      reader: reader,
+    );
+  }
+
+  WalletPaymentDecision decide(
+    TradeStatus status,
+    InvoiceStep step, {
+    TradeTerms? terms,
+    Sats? accepted,
+  }) => walletPaymentFor(
+    accepted: accepted ?? Sats.fromInt(1 << 40),
+    status: status,
+    step: step,
+    now: tradeNow,
+    terms: terms,
+  );
+
+  test(
+    'a seller\'s escrow at 6 and a bond at 3 of found terms: offered with the unknown history alone, for the invoice\'s own amount; without the terms, never',
+    () async {
+      final escrow = escrowInvoice();
+      final sellerJson = orderJson(6, role: TradeRole.seller, escrow: escrow);
+      final seller = await foundOf(sellerJson);
+      final six = await firstRead(seller, sellerJson, invoices: [escrow]);
+      expect(six.warnings, [isA<TradeHistoryUnknown>()]);
+      final offered = decide(
+        six,
+        InvoiceStep.escrow,
+        terms: seller,
+        accepted: escrow.facts.amount,
+      );
+      expect(offered, isA<WalletPaymentOffered>());
+      expect(
+        (offered as WalletPaymentOffered).walletInvoice.amount,
+        escrow.facts.amount,
+      );
+      expect(decide(six, InvoiceStep.escrow), isA<WalletPaymentRefused>());
+      // One sat less accepted than the invoice asks: refused, as for any trade.
+      expect(
+        decide(
+          six,
+          InvoiceStep.escrow,
+          terms: seller,
+          accepted: Sats(escrow.facts.amount.value - BigInt.one),
+        ),
+        isA<WalletPaymentRefused>(),
+      );
+      final bond = bondInvoice();
+      final buyerJson = orderJson(3, bond: bond);
+      final buyer = await foundOf(buyerJson);
+      final three = await firstRead(buyer, buyerJson, invoices: [bond]);
+      expect(
+        decide(three, InvoiceStep.bond, terms: buyer),
+        isA<WalletPaymentOffered>(),
+      );
+      expect(decide(three, InvoiceStep.bond), isA<WalletPaymentRefused>());
+    },
+  );
+
+  test(
+    'a taker\'s terms whose history is unknown (« already taken by this robot »): still refused, with or without the terms',
+    () async {
+      final escrow = escrowInvoice();
+      final json = orderJson(6, role: TradeRole.seller, escrow: escrow);
+      final six = await firstRead(takenSeller, json, invoices: [escrow]);
+      expect(six.has<TradeHistoryUnknown>(), isTrue);
+      expect(
+        decide(six, InvoiceStep.escrow, terms: takenSeller),
+        isA<WalletPaymentRefused>(),
+      );
+      expect(decide(six, InvoiceStep.escrow), isA<WalletPaymentRefused>());
+    },
+  );
+
+  test(
+    'found terms with any other warning beside the unknown history: refused, each one',
+    () async {
+      final escrow = escrowInvoice();
+      final json = orderJson(6, role: TradeRole.seller, escrow: escrow);
+      final seller = await foundOf(json);
+      Future<void> refused(
+        Map<String, Object?> read,
+        String reason, {
+        List<Bolt11TestInvoice> invoices = const [],
+        TradeStatus? previous,
+      }) async {
+        final status = await firstRead(
+          seller,
+          read,
+          invoices: invoices,
+          previous: previous,
+        );
+        expect(
+          status.warnings.whereType<TradeHistoryUnknown>(),
+          hasLength(1),
+          reason: reason,
+        );
+        expect(
+          status.warnings.length > 1 ||
+              switch (status.invoice) {
+                CheckedInvoice(:final warnings) => warnings.length > 1,
+                _ => true,
+              },
+          isTrue,
+          reason: reason,
+        );
+        expect(
+          decide(status, InvoiceStep.escrow, terms: seller),
+          isA<WalletPaymentRefused>(),
+          reason: reason,
+        );
+      }
+
+      // The escrow not the trade's sats.
+      final wrong = escrowInvoice(sats: 200000, seed: 40);
+      await refused(
+        orderJson(6, role: TradeRole.seller, escrow: wrong),
+        'escrow amount',
+        invoices: [wrong],
+      );
+      // Other terms than the first read's.
+      await refused(
+        orderJson(
+          6,
+          role: TradeRole.seller,
+          escrow: escrow,
+          changes: {'premium': '5.00'},
+        ),
+        'terms changed',
+        invoices: [escrow],
+      );
+      // The invoice expires within the margin.
+      final short = Bolt11TestInvoice(
+        network: Bolt11Network.mainnet,
+        sats: escrowOf(bookSats),
+        seed: 41,
+        createdAt: tradeNow.subtract(const Duration(minutes: 1)),
+        expiry: const Duration(seconds: 90),
+        description: "temple - Escrow amount for 'Order 42'",
+      );
+      await refused(
+        orderJson(6, role: TradeRole.seller, escrow: short),
+        'expiring',
+        invoices: [short],
+      );
+      // Another invoice for the step after the first one was pinned.
+      final first = await firstRead(seller, json, invoices: [escrow]);
+      final other = escrowInvoice(seed: 42);
+      await refused(
+        orderJson(6, role: TradeRole.seller, escrow: other),
+        'invoice replaced',
+        invoices: [other],
+        previous: first,
+      );
+    },
+  );
+}
