@@ -588,10 +588,7 @@ void main() {
       () async {
         final phone = await device();
         final bindings = phone.bindingsRepository;
-        expect(
-          await bindings.unboundAndUnnamed(robotAt(0).slot),
-          okOf(true),
-        );
+        expect(await bindings.unboundAndUnnamed(robotAt(0).slot), okOf(true));
         expect(
           await bindings.bindFound(
             robotAt(0).slot,
@@ -600,10 +597,7 @@ void main() {
           ),
           okOf(true),
         );
-        expect(
-          await bindings.unboundAndUnnamed(robotAt(0).slot),
-          okOf(false),
-        );
+        expect(await bindings.unboundAndUnnamed(robotAt(0).slot), okOf(false));
         expect(
           await bindings.bindFound(
             robotAt(0).slot,
@@ -619,10 +613,7 @@ void main() {
             tag('lake'),
           ),
         ]);
-        expect(
-          await bindings.unboundAndUnnamed(robotAt(1).slot),
-          okOf(false),
-        );
+        expect(await bindings.unboundAndUnnamed(robotAt(1).slot), okOf(false));
         expect(
           await bindings.bindFound(
             robotAt(1).slot,
@@ -657,11 +648,8 @@ void main() {
 }
 
 /// An [Ok] of [value].
-Matcher okOf(bool value) => isA<Ok<bool, P2pFailure>>().having(
-  (ok) => ok.value,
-  'value',
-  value,
-);
+Matcher okOf(bool value) =>
+    isA<Ok<bool, P2pFailure>>().having((ok) => ok.value, 'value', value);
 
 /// Bindings whose guard of the lookup turns false from its [after]-th read on, once [then] ran: a robot reserved between two requests of a lookup.
 final class _ReservingAfter implements RobotBindingRepository {

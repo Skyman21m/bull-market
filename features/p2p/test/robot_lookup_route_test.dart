@@ -14,7 +14,6 @@ import 'package:p2p/src/data/p2p_database.dart';
 import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/repositories/trade_record_repository.dart';
-import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/presentation/garage_cubit.dart';
 import 'package:p2p/src/presentation/garage_state.dart';
 import 'package:p2p/src/ui/garage/garage_profile.dart';
@@ -104,6 +103,7 @@ final class _Scene {
     required Locale locale,
     List<(int, String, Map<String, Object?>, int)> known = const [],
     void Function(FakeRobotCoordinators robots)? before,
+    bool pairOfRobot0 = false,
   }) async {
     tester.view
       ..physicalSize = const Size(390 * 3, 2600 * 3)
@@ -128,11 +128,7 @@ final class _Scene {
       };
       final note = WordsNote.compose(
         WordsNoteKeys.fromNoteKey(material.bytes),
-        WordsNoteContent(
-          index: 0,
-          coordinators: const [],
-          links: const [],
-        ),
+        WordsNoteContent(index: 0, coordinators: const [], links: const []),
         now: now.subtract(const Duration(days: 2)),
         random: Random(7),
       );
@@ -171,6 +167,11 @@ final class _Scene {
       for (var i = 0; i < 4; i++) _robotOf(key0, i).identity,
     ]);
     await tester.runAsync(() async {
+      // The pair a first contact of robot 0 sends, for « Select Host ».
+      if (pairOfRobot0) {
+        final robot = _robotOf(key0, 0).identity;
+        pairs[robot.hashId] ??= pairOf(robot);
+      }
       for (final (index, alias, fields, pairFrom) in known) {
         final robot = _robotOf(key0, index);
         final owner = _robotOf(key0, pairFrom);
@@ -347,7 +348,11 @@ void main() {
       testWidgets(
         'no coordinator knows it: nothing sent before two seconds, then one short request each; the panel of today; « Select Host » puts it on the coordinator chosen only',
         (tester) async {
-          final scene = await _Scene.open(tester, locale: locale);
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            pairOfRobot0: true,
+          );
           final l10n = scene.l10n;
           await scene.lookupShown();
           expect(scene.received(), isEmpty);
@@ -452,17 +457,16 @@ void main() {
         },
       );
 
-      testWidgets(
-        'a robot left before two seconds is asked of nobody',
-        (tester) async {
-          final scene = await _Scene.open(tester, locale: locale);
-          await scene.lookupShown();
-          await scene.arrow(next: true);
-          await scene.pumpFor(const Duration(seconds: 4));
-          expect(scene.received(robot: 0), isEmpty);
-          await scene.close();
-        },
-      );
+      testWidgets('a robot left before two seconds is asked of nobody', (
+        tester,
+      ) async {
+        final scene = await _Scene.open(tester, locale: locale);
+        await scene.lookupShown();
+        await scene.arrow(next: true);
+        await scene.pumpFor(const Duration(seconds: 4));
+        expect(scene.received(robot: 0), isEmpty);
+        await scene.close();
+      });
     });
   }
 }
