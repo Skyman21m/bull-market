@@ -597,10 +597,7 @@ void main() {
               GoRouter(
                 initialLocation: P2pFeature.path,
                 routes: [
-                  const P2pFeature().route(
-                    scene.locator,
-                    network: (_) => _net,
-                  ),
+                  const P2pFeature().route(scene.locator, network: (_) => _net),
                 ],
               ),
               locale: locale,

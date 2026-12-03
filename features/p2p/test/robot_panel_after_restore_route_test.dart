@@ -578,7 +578,7 @@ void main() {
           expect(find.text(l10n.p2pRobotCoordinatorsTitle), findsNothing);
           expect(scene.received(), {
             for (final listed in Federation.robosats.on(_net))
-              listed.shortAlias: listed.shortAlias == 'temple' ? 99 : 1,
+              listed.shortAlias: listed.shortAlias == 'temple' ? 2 : 1,
           });
           expect(scene.robots.firstContacts, isEmpty);
           await scene.close();
