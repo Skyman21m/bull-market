@@ -840,118 +840,121 @@ void main() {
     },
   );
 
-  group('the checks kept for a trade taken over, against a coordinator that cheats after the take-over (#359, security review of PR 361, C2), in en', () {
-    const locale = Locale('en');
+  group(
+    'the checks kept for a trade taken over, against a coordinator that cheats after the take-over (#359, security review of PR 361, C2), in en',
+    () {
+      const locale = Locale('en');
 
-    /// The watch's reads within its cadence.
-    Future<void> reads(WidgetTester tester) async {
-      for (var i = 0; i < 40; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-        await tester.pump(const Duration(seconds: 2));
+      /// The watch's reads within its cadence.
+      Future<void> reads(WidgetTester tester) async {
+        for (var i = 0; i < 40; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(seconds: 2));
+        }
       }
-    }
 
-    testWidgets(
-      'a seller at 6 whose collateral invoice is not the trade\'s sats: « The amounts … do not add up », nothing asked of the wallet',
-      (tester) async {
-        final scene = await _Scene.open(
-          tester,
-          locale: locale,
-          status: 6,
-          seller: true,
-        );
-        final l10n = scene.l10n;
-        scene.temple.escrowInvoiceSats = 200000;
-        await scene.tapActive();
-        expect(find.byType(TradeScreen), findsOneWidget);
-        expect(
-          find.text(l10n.p2pTradeWarnAmounts('Temple of Sats')),
-          findsOneWidget,
-        );
-        expect(find.text(l10n.p2pPayWithThisWallet), findsNothing);
-        scene.expectNoWalletPayment();
-        await scene.close();
-      },
-    );
+      testWidgets(
+        'a seller at 6 whose collateral invoice is not the trade\'s sats: « The amounts … do not add up », nothing asked of the wallet',
+        (tester) async {
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            status: 6,
+            seller: true,
+          );
+          final l10n = scene.l10n;
+          scene.temple.escrowInvoiceSats = 200000;
+          await scene.tapActive();
+          expect(find.byType(TradeScreen), findsOneWidget);
+          expect(
+            find.text(l10n.p2pTradeWarnAmounts('Temple of Sats')),
+            findsOneWidget,
+          );
+          expect(find.text(l10n.p2pPayWithThisWallet), findsNothing);
+          scene.expectNoWalletPayment();
+          await scene.close();
+        },
+      );
 
-    testWidgets(
-      'a seller at 6 whose collateral invoice the coordinator replaces after the take-over: the new invoice is refused as a breach, the hash pinned at the take-over kept',
-      (tester) async {
-        final scene = await _Scene.open(
-          tester,
-          locale: locale,
-          status: 6,
-          seller: true,
-        );
-        final l10n = scene.l10n;
-        await scene.tapActive();
-        final pinned = (await scene.rows(
-          'SELECT escrow_hash FROM trade_trails',
-        )).single['escrow_hash'];
-        expect(pinned, isA<String>());
-        expect(
-          find.text(l10n.p2pTradeWarnHashChanged('Temple of Sats')),
-          findsNothing,
-        );
-        // Another invoice for the same step, at the next read.
-        scene.temple.escrowInvoice = null;
-        await reads(tester);
-        expect(
-          find.text(l10n.p2pTradeWarnHashChanged('Temple of Sats')),
-          findsOneWidget,
-        );
-        expect(
-          (await scene.rows(
-            'SELECT escrow_hash, breached FROM trade_trails',
-          )).single,
-          {'escrow_hash': pinned, 'breached': 1},
-        );
-        expect(find.text(l10n.p2pPayWithThisWallet), findsNothing);
-        scene.expectNoWalletPayment();
-        await scene.close();
-      },
-    );
+      testWidgets(
+        'a seller at 6 whose collateral invoice the coordinator replaces after the take-over: the new invoice is refused as a breach, the hash pinned at the take-over kept',
+        (tester) async {
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            status: 6,
+            seller: true,
+          );
+          final l10n = scene.l10n;
+          await scene.tapActive();
+          final pinned = (await scene.rows(
+            'SELECT escrow_hash FROM trade_trails',
+          )).single['escrow_hash'];
+          expect(pinned, isA<String>());
+          expect(
+            find.text(l10n.p2pTradeWarnHashChanged('Temple of Sats')),
+            findsNothing,
+          );
+          // Another invoice for the same step, at the next read.
+          scene.temple.escrowInvoice = null;
+          await reads(tester);
+          expect(
+            find.text(l10n.p2pTradeWarnHashChanged('Temple of Sats')),
+            findsOneWidget,
+          );
+          expect(
+            (await scene.rows(
+              'SELECT escrow_hash, breached FROM trade_trails',
+            )).single,
+            {'escrow_hash': pinned, 'breached': 1},
+          );
+          expect(find.text(l10n.p2pPayWithThisWallet), findsNothing);
+          scene.expectNoWalletPayment();
+          await scene.close();
+        },
+      );
 
-    testWidgets(
-      'a buyer at 9 whose step\'s deadline the coordinator moves back: it is said',
-      (tester) async {
-        final scene = await _Scene.open(tester, locale: locale, status: 9);
-        final l10n = scene.l10n;
-        await scene.tapActive();
-        expect(
-          find.text(l10n.p2pTradeWarnDeadline('Temple of Sats')),
-          findsNothing,
-        );
-        scene.temple.moveDeadline(
-          DateTime.utc(2026, 12, 2, 12).add(const Duration(hours: 1)),
-        );
-        await reads(tester);
-        expect(
-          find.text(l10n.p2pTradeWarnDeadline('Temple of Sats')),
-          findsOneWidget,
-        );
-        scene.expectNoWalletPayment();
-        await scene.close();
-      },
-    );
+      testWidgets(
+        'a buyer at 9 whose step\'s deadline the coordinator moves back: it is said',
+        (tester) async {
+          final scene = await _Scene.open(tester, locale: locale, status: 9);
+          final l10n = scene.l10n;
+          await scene.tapActive();
+          expect(
+            find.text(l10n.p2pTradeWarnDeadline('Temple of Sats')),
+            findsNothing,
+          );
+          scene.temple.moveDeadline(
+            DateTime.utc(2026, 12, 2, 12).add(const Duration(hours: 1)),
+          );
+          await reads(tester);
+          expect(
+            find.text(l10n.p2pTradeWarnDeadline('Temple of Sats')),
+            findsOneWidget,
+          );
+          scene.expectNoWalletPayment();
+          await scene.close();
+        },
+      );
 
-    testWidgets(
-      'a buyer at 8 whose payout asked is not the trade\'s sats: « The amounts … do not add up »',
-      (tester) async {
-        final scene = await _Scene.open(tester, locale: locale, status: 8);
-        final l10n = scene.l10n;
-        scene.temple.payoutAmountAnswered = 90000;
-        await scene.tapActive();
-        expect(find.byType(TradeScreen), findsOneWidget);
-        expect(
-          find.text(l10n.p2pTradeWarnAmounts('Temple of Sats')),
-          findsOneWidget,
-        );
-        scene.expectNoWalletPayment();
-        await scene.close();
-      },
-    );
-  });
+      testWidgets(
+        'a buyer at 8 whose payout asked is not the trade\'s sats: « The amounts … do not add up »',
+        (tester) async {
+          final scene = await _Scene.open(tester, locale: locale, status: 8);
+          final l10n = scene.l10n;
+          scene.temple.payoutAmountAnswered = 90000;
+          await scene.tapActive();
+          expect(find.byType(TradeScreen), findsOneWidget);
+          expect(
+            find.text(l10n.p2pTradeWarnAmounts('Temple of Sats')),
+            findsOneWidget,
+          );
+          scene.expectNoWalletPayment();
+          await scene.close();
+        },
+      );
+    },
+  );
 }

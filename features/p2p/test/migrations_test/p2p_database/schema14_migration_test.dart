@@ -270,11 +270,18 @@ void main() {
           'INSERT INTO found_terms VALUES (?1, ?2, 1, \'mainnet\', \'temple\', ?3, \'buyer\', \'taker\', 1, 2, 100.0, 0, 2.0, NULL, 3.0, 10800, 5)';
       const trail =
           'INSERT INTO trade_trails (key_fingerprint, robot_index, version, network, coordinator_alias, order_id, role, position, read_at, breached, history_unknown) VALUES (?1, ?2, 1, \'mainnet\', \'temple\', ?3, \'buyer\', \'chatting\', 5, 0, ?4)';
-      Future<int> count(GeneratedDatabase database, String table, int index) async =>
+      Future<int> count(
+        GeneratedDatabase database,
+        String table,
+        int index,
+      ) async =>
           (await database
                   .customSelect(
-                    'SELECT COUNT(*) AS n FROM $table WHERE robot_index = ?',
-                    variables: [Variable.withInt(index)],
+                    'SELECT COUNT(*) AS n FROM $table WHERE key_fingerprint = ? AND robot_index = ?',
+                    variables: [
+                      Variable.withString(key),
+                      Variable.withInt(index),
+                    ],
                   )
                   .getSingle())
               .read<int>('n');
@@ -301,7 +308,8 @@ void main() {
           await database.customStatement(
             'PRAGMA recursive_triggers = ${recursive ? 'ON' : 'OFF'}',
           );
-          final reason = '${migrated ? 'migrated' : 'new'}, recursive $recursive';
+          final reason =
+              '${migrated ? 'migrated' : 'new'}, recursive $recursive';
           for (var index = 1; index <= 3; index++) {
             await database.customStatement(
               'INSERT INTO robot_bindings VALUES (\'mainnet\', \'$key\', $index, \'temple\', \'$onion\', \'k\', \'n\', 5, \'acknowledged\')',
@@ -318,11 +326,11 @@ void main() {
             'REPLACE',
             'INSERT OR IGNORE',
           ]) {
-            await refused(
-              database,
-              takeTerms.replaceFirst('INSERT', verb),
-              [key, 1, 4301],
-            );
+            await refused(database, takeTerms.replaceFirst('INSERT', verb), [
+              key,
+              1,
+              4301,
+            ]);
           }
           expect(await count(database, 'trade_terms', 1), 0, reason: reason);
           // Robot 2 with a take's terms: found terms after them are refused.
