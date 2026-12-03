@@ -518,17 +518,20 @@ void main() {
                 const [_Read(1), _Read(0)],
               ),
             ]) {
+          // The maker bond of the order's largest amount: 200 EUR for the range, twice the fixed order's.
+          Bolt11TestInvoice bondOf(bool range) =>
+              makerBondInvoice(sats: range ? makerBond * 2 : makerBond);
           final madeTerms0 = madeTerms(role: role, range: range);
           final found = await foundOf(role, range: range);
           var madeStatus = TradeStatus.afterMake(
-            await made(0, role: role, range: range),
+            await made(0, role: role, range: range, bond: bondOf(range)),
             terms: madeTerms0,
             now: tradeNow,
             reader: reader,
           );
           var foundStatus = firstRead(
             found,
-            await made(0, role: role, range: range),
+            await made(0, role: role, range: range, bond: bondOf(range)),
           );
           void same(String step) {
             final why = '$label, $step';
@@ -683,7 +686,8 @@ void main() {
           checkedOf(served).warnings.whereType<EscrowNotOfThisContract>(),
           hasLength(1),
         );
-        expect(served.trail.escrowHash, isNull);
+        // The second contract's escrow stays the one pinned.
+        expect(served.trail.escrowHash, checkedOf(again).paymentHash);
         expect(served.trail.breached, isTrue);
       },
     );

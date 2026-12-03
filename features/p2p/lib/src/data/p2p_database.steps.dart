@@ -6909,11 +6909,11 @@ final class Schema14 extends i0.VersionedSchema {
     tradeChatNostrPinsOfTheirTrade,
     tradePaymentsNeverDeleted,
     tradePaymentsInsertedOnce,
-    tradePaymentsOfTheirTrade,
     tradePaymentsForward,
     tradePaymentsHashOnce,
     tradePaymentsSatsKnown,
     tradePaymentsSatsForward,
+    tradePaymentsOfTheirTrade,
     tradesOneOpenPerOrder,
     tradesOneOpenPerOrderUpdate,
     tradeTermsNeverDeleted,
@@ -6923,10 +6923,10 @@ final class Schema14 extends i0.VersionedSchema {
     tradeTrailsNeverDeleted,
     tradeTrailsInsertedOnce,
     tradeTrailsClosed,
-    tradeTrailsForward,
     tradeTrailsTermsTrace,
     tradeTrailsBondNeverLocked,
     tradeTrailsOfTheirTrade,
+    tradeTrailsForward,
     robotBindingsNetwork,
     tradesNeverDeleted,
     tradesSetOnce,
@@ -7022,6 +7022,7 @@ final class Schema14 extends i0.VersionedSchema {
         'CHECK((side = \'taker\' AND((order_type = 1 AND role = \'buyer\')OR(order_type = 0 AND role = \'seller\')))OR(side = \'maker\' AND((order_type = 0 AND role = \'buyer\')OR(order_type = 1 AND role = \'seller\'))))',
         'CHECK(currency_id > 0)',
         'CHECK(typeof(amount) = \'real\' AND amount > 0 AND amount < 1000000000000000)',
+        'CHECK((min_amount IS NULL AND(side = \'taker\' OR is_range = 0))OR(min_amount IS NOT NULL AND side = \'maker\' AND is_range = 1 AND typeof(min_amount) = \'real\' AND min_amount > 0 AND min_amount <= amount))',
         'CHECK(premium_percent IS NULL OR(typeof(premium_percent) = \'real\' AND premium_percent >= -100 AND premium_percent < 1000000000000000))',
         'CHECK(explicit_satoshis IS NULL OR explicit_satoshis BETWEEN 1 AND 2100000000000000)',
         'CHECK(premium_percent IS NOT NULL OR explicit_satoshis IS NOT NULL)',
@@ -7043,6 +7044,7 @@ final class Schema14 extends i0.VersionedSchema {
         _column_18,
         _column_19,
         _column_20,
+        _column_47,
         _column_92,
         _column_22,
         _column_23,
@@ -7062,7 +7064,7 @@ final class Schema14 extends i0.VersionedSchema {
     'found_terms_set_once',
   );
   final i1.Trigger foundTermsSideKnown = i1.Trigger(
-    'CREATE TRIGGER IF NOT EXISTS found_terms_side_known BEFORE INSERT ON found_terms WHEN NEW.side IS NOT \'taker\' BEGIN SELECT RAISE (ABORT, \'not a side a trade is taken over at\');END',
+    'CREATE TRIGGER IF NOT EXISTS found_terms_side_known BEFORE INSERT ON found_terms WHEN NEW.side IS NOT \'taker\' AND NEW.side IS NOT \'maker\' BEGIN SELECT RAISE (ABORT, \'not a side a trade is taken over at\');END',
     'found_terms_side_known',
   );
   late final Shape3 tradeTerms = Shape3(
@@ -7627,10 +7629,6 @@ final class Schema14 extends i0.VersionedSchema {
     'CREATE TRIGGER IF NOT EXISTS trade_payments_inserted_once BEFORE INSERT ON trade_payments WHEN EXISTS (SELECT 1 FROM trade_payments WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index AND step = NEW.step AND take = NEW.take) BEGIN SELECT RAISE (IGNORE);END',
     'trade_payments_inserted_once',
   );
-  final i1.Trigger tradePaymentsOfTheirTrade = i1.Trigger(
-    'CREATE TRIGGER IF NOT EXISTS trade_payments_of_their_trade BEFORE INSERT ON trade_payments WHEN NOT EXISTS (SELECT 1 FROM trades JOIN trade_trails ON trade_trails.key_fingerprint = trades.key_fingerprint AND trade_trails.robot_index = trades.robot_index WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.closed_at IS NULL AND trade_trails.take = NEW.take AND(NEW.take = 0 OR trades.origin = \'madeHere\')) BEGIN SELECT RAISE (ABORT, \'a payment of no open trade\');END',
-    'trade_payments_of_their_trade',
-  );
   final i1.Trigger tradePaymentsForward = i1.Trigger(
     'CREATE TRIGGER IF NOT EXISTS trade_payments_forward BEFORE UPDATE ON trade_payments WHEN NEW.key_fingerprint IS NOT OLD.key_fingerprint OR NEW.robot_index IS NOT OLD.robot_index OR NEW.step IS NOT OLD.step OR NEW.payment_hash IS NOT OLD.payment_hash OR NEW.started_at < OLD.started_at OR NEW.take IS NOT OLD.take BEGIN SELECT RAISE (ABORT, \'a payment only moves forward\');END',
     'trade_payments_forward',
@@ -7646,6 +7644,10 @@ final class Schema14 extends i0.VersionedSchema {
   final i1.Trigger tradePaymentsSatsForward = i1.Trigger(
     'CREATE TRIGGER IF NOT EXISTS trade_payments_sats_forward BEFORE UPDATE ON trade_payments WHEN(OLD.confirmed_sats IS NULL AND NEW.confirmed_sats IS NOT NULL)OR(OLD.confirmed_sats IS NOT NULL AND(NEW.confirmed_sats IS NULL OR NEW.confirmed_sats < OLD.confirmed_sats))BEGIN SELECT RAISE (ABORT, \'the amount of a payment never goes down\');END',
     'trade_payments_sats_forward',
+  );
+  final i1.Trigger tradePaymentsOfTheirTrade = i1.Trigger(
+    'CREATE TRIGGER IF NOT EXISTS trade_payments_of_their_trade BEFORE INSERT ON trade_payments WHEN NOT EXISTS (SELECT 1 FROM trades JOIN trade_trails ON trade_trails.key_fingerprint = trades.key_fingerprint AND trade_trails.robot_index = trades.robot_index WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.closed_at IS NULL AND trade_trails.take = NEW.take AND(NEW.take = 0 OR trades.origin = \'madeHere\' OR(trades.origin = \'recovered\' AND EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = trades.key_fingerprint AND found_terms.robot_index = trades.robot_index AND found_terms.side = \'maker\')))) BEGIN SELECT RAISE (ABORT, \'a payment of no open trade\');END',
+    'trade_payments_of_their_trade',
   );
   final i1.Trigger tradesOneOpenPerOrder = i1.Trigger(
     'CREATE TRIGGER IF NOT EXISTS trades_one_open_per_order BEFORE INSERT ON trades WHEN EXISTS (SELECT 1 FROM trades WHERE network = NEW.network AND coordinator_alias = NEW.coordinator_alias AND order_id = NEW.order_id AND closed_at IS NULL) BEGIN SELECT RAISE (ABORT, \'an order has one open trade\');END',
@@ -7683,10 +7685,6 @@ final class Schema14 extends i0.VersionedSchema {
     'CREATE TRIGGER IF NOT EXISTS trade_trails_closed BEFORE UPDATE ON trade_trails WHEN EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = OLD.key_fingerprint AND robot_index = OLD.robot_index AND closed_at IS NOT NULL) BEGIN SELECT RAISE (IGNORE);END',
     'trade_trails_closed',
   );
-  final i1.Trigger tradeTrailsForward = i1.Trigger(
-    'CREATE TRIGGER IF NOT EXISTS trade_trails_forward BEFORE UPDATE ON trade_trails WHEN NEW.key_fingerprint IS NOT OLD.key_fingerprint OR NEW.robot_index IS NOT OLD.robot_index OR NEW.network IS NOT OLD.network OR NEW.coordinator_alias IS NOT OLD.coordinator_alias OR NEW.order_id IS NOT OLD.order_id OR NEW.role IS NOT OLD.role OR NEW.version < OLD.version OR NEW.read_at < OLD.read_at OR NEW.breached < OLD.breached OR NEW.history_unknown IS NOT OLD.history_unknown OR(OLD.bond_hash IS NOT NULL AND NEW.bond_hash IS NOT OLD.bond_hash)OR(OLD.escrow_hash IS NOT NULL AND NEW.escrow_hash IS NOT OLD.escrow_hash AND NEW.take IS OLD.take)OR(OLD.escrow_hash IS NOT NULL AND NEW.escrow_hash IS OLD.escrow_hash AND NEW.take IS NOT OLD.take)OR(OLD.bond_step_seen_at IS NOT NULL AND(NEW.bond_step_seen_at IS NULL OR NEW.bond_step_seen_at < OLD.bond_step_seen_at))OR(OLD.bond_step_deadline IS NOT NULL AND NEW.bond_step_deadline IS NULL)OR(OLD.position IN (\'succeeded\', \'makerLostDispute\', \'takerLostDispute\', \'expired\', \'cancelled\', \'publicAgain\', \'notAvailable\') AND NEW.position IS NOT OLD.position)OR(NEW.take IS NOT OLD.take AND NOT(NEW.take IS OLD.take + 1 AND OLD.position IN (\'public\', \'paused\', \'waitingForBoth\', \'waitingForEscrow\', \'waitingForPayout\') AND NOT(OLD.position = \'waitingForPayout\' AND OLD.role = \'buyer\')AND OLD.take_deadline IS NOT NULL AND((NEW.position IN (\'waitingForBoth\', \'waitingForEscrow\', \'waitingForPayout\') AND NEW.take_deadline IS NOT NULL AND NEW.take_deadline > OLD.take_deadline AND NEW.seen_late = 0)OR(NEW.position IN (\'chatting\', \'fiatSent\', \'inDispute\', \'sendingSats\', \'succeeded\', \'routingFailed\', \'waitingDisputeResolution\', \'makerLostDispute\', \'takerLostDispute\') AND NEW.take_deadline IS OLD.take_deadline AND NEW.taker_hash_id IS NOT NULL AND NEW.escrow_hash IS NULL AND(OLD.position IN (\'public\', \'paused\') OR NEW.taker_hash_id IS NOT OLD.taker_hash_id)AND NEW.seen_late = 1))AND NEW.earlier_escrows IS(OLD.earlier_escrows || coalesce(OLD.escrow_hash || \';\', \'\'))AND EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = OLD.key_fingerprint AND robot_index = OLD.robot_index AND origin = \'madeHere\')))OR(NEW.take IS OLD.take AND(NEW.earlier_escrows IS NOT OLD.earlier_escrows OR NEW.seen_late IS NOT OLD.seen_late))OR(NEW.escrow_hash IS NOT NULL AND instr(\';\' || NEW.earlier_escrows, \';\' || NEW.escrow_hash || \';\') > 0)OR(OLD.take_deadline IS NOT NULL AND NEW.take_deadline IS NULL)OR(OLD.taker_hash_id IS NOT NULL AND NEW.taker_hash_id IS NULL)OR(OLD.taken_amount IS NOT NULL AND NEW.taken_amount IS NULL)OR(NEW.take IS OLD.take AND OLD.take_deadline IS NOT NULL AND NEW.take_deadline IS NOT OLD.take_deadline)OR(NEW.take IS OLD.take AND OLD.taker_hash_id IS NOT NULL AND NEW.taker_hash_id IS NOT OLD.taker_hash_id)OR(NEW.take IS OLD.take AND OLD.taken_amount IS NOT NULL AND NEW.taken_amount IS NOT OLD.taken_amount)OR(NEW.take IS NOT OLD.take AND OLD.taker_hash_id IS NULL AND NEW.taker_hash_id IS NOT NULL)OR(NEW.take IS NOT OLD.take AND OLD.taken_amount IS NULL AND NEW.taken_amount IS NOT NULL)OR((NEW.take_deadline IS NOT NULL OR NEW.taker_hash_id IS NOT NULL OR NEW.taken_amount IS NOT NULL)AND NOT EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = OLD.key_fingerprint AND robot_index = OLD.robot_index AND origin = \'madeHere\'))BEGIN SELECT RAISE (ABORT, \'a trail only moves forward\');END',
-    'trade_trails_forward',
-  );
   final i1.Trigger tradeTrailsTermsTrace = i1.Trigger(
     'CREATE TRIGGER IF NOT EXISTS trade_trails_terms_trace BEFORE UPDATE ON trade_trails WHEN(OLD.terms_changed_at IS NOT NULL AND NEW.terms_changed_at IS NOT OLD.terms_changed_at)OR(OLD.terms_changed_at IS NULL AND NEW.terms_changed_at IS NOT NULL AND NEW.terms_changed_at IS NOT NEW.read_at)OR(OLD.terms_changed_premium_low IS NOT NULL AND(NEW.terms_changed_premium_low IS NULL OR NEW.terms_changed_premium_low > OLD.terms_changed_premium_low))OR(OLD.terms_changed_premium_high IS NOT NULL AND(NEW.terms_changed_premium_high IS NULL OR NEW.terms_changed_premium_high < OLD.terms_changed_premium_high))BEGIN SELECT RAISE (ABORT, \'the trace of terms shown otherwise is kept\');END',
     'trade_trails_terms_trace',
@@ -7696,8 +7694,12 @@ final class Schema14 extends i0.VersionedSchema {
     'trade_trails_bond_never_locked',
   );
   final i1.Trigger tradeTrailsOfTheirTrade = i1.Trigger(
-    'CREATE TRIGGER IF NOT EXISTS trade_trails_of_their_trade BEFORE INSERT ON trade_trails WHEN NOT EXISTS (SELECT 1 FROM trades WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.network = NEW.network AND trades.coordinator_alias = NEW.coordinator_alias AND trades.order_id = NEW.order_id AND trades.role = NEW.role AND trades.closed_at IS NULL AND NEW.take = 0 AND((trades.origin IN (\'takenHere\', \'recovered\') AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM trade_terms WHERE trade_terms.key_fingerprint = trades.key_fingerprint AND trade_terms.robot_index = trades.robot_index))OR(trades.origin = \'recovered\' AND NEW.history_unknown = 1 AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = trades.key_fingerprint AND found_terms.robot_index = trades.robot_index))OR(trades.origin = \'madeHere\' AND EXISTS (SELECT 1 FROM maker_terms WHERE maker_terms.key_fingerprint = trades.key_fingerprint AND maker_terms.robot_index = trades.robot_index)))) BEGIN SELECT RAISE (ABORT, \'a trail of no open trade\');END',
+    'CREATE TRIGGER IF NOT EXISTS trade_trails_of_their_trade BEFORE INSERT ON trade_trails WHEN NOT EXISTS (SELECT 1 FROM trades WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.network = NEW.network AND trades.coordinator_alias = NEW.coordinator_alias AND trades.order_id = NEW.order_id AND trades.role = NEW.role AND trades.closed_at IS NULL AND NEW.take = 0 AND((trades.origin IN (\'takenHere\', \'recovered\') AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM trade_terms WHERE trade_terms.key_fingerprint = trades.key_fingerprint AND trade_terms.robot_index = trades.robot_index))OR(trades.origin = \'recovered\' AND NEW.history_unknown = 1 AND EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = trades.key_fingerprint AND found_terms.robot_index = trades.robot_index AND(found_terms.side = \'maker\' OR(NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL))))OR(trades.origin = \'madeHere\' AND EXISTS (SELECT 1 FROM maker_terms WHERE maker_terms.key_fingerprint = trades.key_fingerprint AND maker_terms.robot_index = trades.robot_index)))) BEGIN SELECT RAISE (ABORT, \'a trail of no open trade\');END',
     'trade_trails_of_their_trade',
+  );
+  final i1.Trigger tradeTrailsForward = i1.Trigger(
+    'CREATE TRIGGER IF NOT EXISTS trade_trails_forward BEFORE UPDATE ON trade_trails WHEN NEW.key_fingerprint IS NOT OLD.key_fingerprint OR NEW.robot_index IS NOT OLD.robot_index OR NEW.network IS NOT OLD.network OR NEW.coordinator_alias IS NOT OLD.coordinator_alias OR NEW.order_id IS NOT OLD.order_id OR NEW.role IS NOT OLD.role OR NEW.version < OLD.version OR NEW.read_at < OLD.read_at OR NEW.breached < OLD.breached OR NEW.history_unknown IS NOT OLD.history_unknown OR(OLD.bond_hash IS NOT NULL AND NEW.bond_hash IS NOT OLD.bond_hash)OR(OLD.escrow_hash IS NOT NULL AND NEW.escrow_hash IS NOT OLD.escrow_hash AND NEW.take IS OLD.take)OR(OLD.escrow_hash IS NOT NULL AND NEW.escrow_hash IS OLD.escrow_hash AND NEW.take IS NOT OLD.take)OR(OLD.bond_step_seen_at IS NOT NULL AND(NEW.bond_step_seen_at IS NULL OR NEW.bond_step_seen_at < OLD.bond_step_seen_at))OR(OLD.bond_step_deadline IS NOT NULL AND NEW.bond_step_deadline IS NULL)OR(OLD.position IN (\'succeeded\', \'makerLostDispute\', \'takerLostDispute\', \'expired\', \'cancelled\', \'publicAgain\', \'notAvailable\') AND NEW.position IS NOT OLD.position)OR(NEW.take IS NOT OLD.take AND NOT(NEW.take IS OLD.take + 1 AND OLD.position IN (\'public\', \'paused\', \'waitingForBoth\', \'waitingForEscrow\', \'waitingForPayout\') AND NOT(OLD.position = \'waitingForPayout\' AND OLD.role = \'buyer\')AND OLD.take_deadline IS NOT NULL AND((NEW.position IN (\'waitingForBoth\', \'waitingForEscrow\', \'waitingForPayout\') AND NEW.take_deadline IS NOT NULL AND NEW.take_deadline > OLD.take_deadline AND NEW.seen_late = 0)OR(NEW.position IN (\'chatting\', \'fiatSent\', \'inDispute\', \'sendingSats\', \'succeeded\', \'routingFailed\', \'waitingDisputeResolution\', \'makerLostDispute\', \'takerLostDispute\') AND NEW.take_deadline IS OLD.take_deadline AND NEW.taker_hash_id IS NOT NULL AND NEW.escrow_hash IS NULL AND(OLD.position IN (\'public\', \'paused\') OR NEW.taker_hash_id IS NOT OLD.taker_hash_id)AND NEW.seen_late = 1))AND NEW.earlier_escrows IS(OLD.earlier_escrows || coalesce(OLD.escrow_hash || \';\', \'\'))AND EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = OLD.key_fingerprint AND robot_index = OLD.robot_index AND(origin = \'madeHere\' OR(origin = \'recovered\' AND EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = OLD.key_fingerprint AND found_terms.robot_index = OLD.robot_index AND found_terms.side = \'maker\'))))))OR(NEW.take IS OLD.take AND(NEW.earlier_escrows IS NOT OLD.earlier_escrows OR NEW.seen_late IS NOT OLD.seen_late))OR(NEW.escrow_hash IS NOT NULL AND instr(\';\' || NEW.earlier_escrows, \';\' || NEW.escrow_hash || \';\') > 0)OR(OLD.take_deadline IS NOT NULL AND NEW.take_deadline IS NULL)OR(OLD.taker_hash_id IS NOT NULL AND NEW.taker_hash_id IS NULL)OR(OLD.taken_amount IS NOT NULL AND NEW.taken_amount IS NULL)OR(NEW.take IS OLD.take AND OLD.take_deadline IS NOT NULL AND NEW.take_deadline IS NOT OLD.take_deadline)OR(NEW.take IS OLD.take AND OLD.taker_hash_id IS NOT NULL AND NEW.taker_hash_id IS NOT OLD.taker_hash_id)OR(NEW.take IS OLD.take AND OLD.taken_amount IS NOT NULL AND NEW.taken_amount IS NOT OLD.taken_amount)OR(NEW.take IS NOT OLD.take AND OLD.taker_hash_id IS NULL AND NEW.taker_hash_id IS NOT NULL)OR(NEW.take IS NOT OLD.take AND OLD.taken_amount IS NULL AND NEW.taken_amount IS NOT NULL)OR((NEW.take_deadline IS NOT NULL OR NEW.taker_hash_id IS NOT NULL OR NEW.taken_amount IS NOT NULL)AND NOT EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = OLD.key_fingerprint AND robot_index = OLD.robot_index AND(origin = \'madeHere\' OR(origin = \'recovered\' AND EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = OLD.key_fingerprint AND found_terms.robot_index = OLD.robot_index AND found_terms.side = \'maker\')))))BEGIN SELECT RAISE (ABORT, \'a trail only moves forward\');END',
+    'trade_trails_forward',
   );
   final i1.Index robotBindingsNetwork = i1.Index(
     'robot_bindings_network',
@@ -7755,6 +7757,8 @@ class Shape22 extends i0.VersionedTable {
       columnsByName['amount']! as i1.GeneratedColumn<double>;
   i1.GeneratedColumn<int> get isRange =>
       columnsByName['is_range']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<double> get minAmount =>
+      columnsByName['min_amount']! as i1.GeneratedColumn<double>;
   i1.GeneratedColumn<double> get premiumPercent =>
       columnsByName['premium_percent']! as i1.GeneratedColumn<double>;
   i1.GeneratedColumn<int> get explicitSatoshis =>
