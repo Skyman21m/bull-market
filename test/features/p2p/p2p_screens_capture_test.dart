@@ -2723,6 +2723,291 @@ void main() {
     }
   }
 
+  // The order of a robot found again still in progress, opened read-only from the Garage (#354, its second pull request, variant C decided on 2026-12-02), on testnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), the links of the note recorded as a reading records them (test values): robots 1 to 4 bound again to temple, which names their orders 4242 (active, the taker bond awaited, its invoice slipped in), 4243 (active, the chat open), 1720 (last, sending the sats) and 1721 (last, the payout failed). The panel's « Active order » link, the sheet of each with its alert « View only », the alert's detail opened. In each language, on a phone of 360 × 640 points, then of 320 × 568 points with the text twice as large. Nothing is read of a real relay or coordinator, and no money moves: the sheet offers no action.
+  for (final locale in const [Locale('fr'), Locale('en')]) {
+    for (final (size, scale, label) in const [
+      (Size(720, 1280), 1.0, '360x640'),
+      (Size(640, 1136), 2.0, '320x568-texte-x2'),
+    ]) {
+      testWidgets(
+        'captures of the sheet of a found order in progress in ${locale.languageCode}, $label',
+        skip: directory == null,
+        timeout: const Timeout(Duration(minutes: 8)),
+        (tester) async {
+          final out = Directory(directory ?? '.')..createSync(recursive: true);
+          tester.view
+            ..physicalSize = size
+            ..devicePixelRatio = 2;
+          addTearDown(tester.view.reset);
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final messenger =
+              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+          messenger.setMockMethodCallHandler(
+            _privacyChannel,
+            (call) async => true,
+          );
+          addTearDown(
+            () => messenger.setMockMethodCallHandler(_privacyChannel, null),
+          );
+
+          Future<void> capture(String name) async {
+            await tester.pump(const Duration(milliseconds: 50));
+            await tester.runAsync(() async {
+              final boundary =
+                  tester.renderObject(find.byKey(_frame))
+                      as RenderRepaintBoundary;
+              final image = await boundary.toImage(pixelRatio: 2);
+              final png = await image.toByteData(
+                format: ui.ImageByteFormat.png,
+              );
+              if (png == null) throw StateError('no PNG for $name');
+              File(
+                '${out.path}/${locale.languageCode}-$label-fiche-en-cours-$name.png',
+              ).writeAsBytesSync(png.buffer.asUint8List());
+            });
+          }
+
+          Future<void> settle() async {
+            for (var i = 0; i < 10; i++) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 20)),
+              );
+              await tester.pump(const Duration(milliseconds: 20));
+            }
+            await tester.pump(const Duration(seconds: 1));
+          }
+
+          Finder needed(Finder finder, String what) {
+            if (finder.evaluate().isEmpty) throw StateError('not shown: $what');
+            return finder;
+          }
+
+          /// Scrolls [finder] to a fifth of the screen's height, under the tabs.
+          Future<void> show(Finder finder, {double alignment = 0.2}) async {
+            await Scrollable.ensureVisible(
+              tester.element(finder),
+              alignment: alignment,
+            );
+            await settle();
+          }
+
+          /// [finder] shown, the reads and the proofs of the robot's pair, away from the UI isolate, done.
+          Future<void> shownAfterReads(Finder finder, String what) async {
+            for (var i = 0; i < 60 && finder.evaluate().isEmpty; i++) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 200)),
+              );
+              await settle();
+            }
+            needed(finder, what);
+          }
+
+          final l10n = lookupP2pLocalizations(locale);
+          FakeSecureStoragePlatform().install();
+          final secrets = Secrets(scratchDirectory: () async => '.');
+          final imported = await tester.runAsync(
+            () => secrets.import(words: _abandonWords),
+          );
+          final fingerprint = switch (imported) {
+            Ok(:final value) => value.id.hex,
+            _ => throw StateError('the test words were not stored'),
+          };
+          final key0 = switch (GarageKey.parse(_abandonTestnetKey0)) {
+            Ok(:final value) => value,
+            Err() => throw StateError('not a key'),
+          };
+          RobotIdentity identityOf(int index) =>
+              switch (key0.deriveIdentity(index)) {
+                Ok(:final value) => value,
+                Err() => throw StateError('no robot $index'),
+              };
+          final robots = _Robots([for (var i = 0; i < 8; i++) identityOf(i)]);
+          final relays = QuietNoteRelaysForTesting();
+          final locator = GetIt.asNewInstance();
+          final tor = StreamController<P2pTorState>.broadcast();
+          addTearDown(tor.close);
+          addTearDown(locator.reset);
+          // Registered last, so run first: whatever happened, the reads still waiting end before the composition goes.
+          addTearDown(relays.answer);
+          setUpP2pForTesting(
+            locator,
+            transport: _RecordedTransport(
+              RobosatsNetwork.testnet,
+              robots: robots,
+            ),
+            torStates: () => tor.stream,
+            clock: () => _now,
+            garageKeys: secrets.garageKeys(),
+            derivedGarageKeys: DerivedGarageKeyAdapter(
+              secrets,
+              () => _DefaultWallet(fingerprint),
+            ),
+            noteRelays: relays,
+          );
+          await tester.pumpWidget(
+            _App(
+              locale: locale,
+              locator: locator,
+              network: RobosatsNetwork.testnet,
+            ),
+          );
+          tor.add(P2pTorState.ready);
+          await settle();
+          await tester.tap(find.text(l10n.p2pNavGarage));
+          await settle();
+          tor.add(P2pTorState.ready);
+          await settle();
+          await tester.pump(const Duration(seconds: 6));
+          await settle();
+
+          // Robots 1, 2 and 3 bound again to temple by the note, each with its own pair kept there and its last order.
+          await tester.runAsync(
+            () => recordWordsNoteLinksForTesting(
+              locator,
+              RobosatsNetwork.testnet,
+              [
+                for (final robot in const [1, 2, 3, 4])
+                  (
+                    key: 0,
+                    robot: robot,
+                    alias: 'temple',
+                    changedOnion: null,
+                    open: false,
+                  ),
+              ],
+            ),
+          );
+          await settle();
+          final peer = identityOf(7);
+          for (final (index, orderId, status, active) in [
+            (1, 4242, 3, true),
+            (2, 4243, 9, true),
+            (3, 1720, 13, false),
+            (4, 1721, 15, false),
+          ]) {
+            final identity = identityOf(index);
+            final pair = switch (await tester.runAsync(
+              () async => RobotPgpKey.generate(identity),
+            )) {
+              Ok(:final value) => value,
+              _ => throw StateError('no pair'),
+            };
+            robots.kept[('temple', identity.sessionKey)] = {
+              'public_key': pair.publicKey.armored,
+              'encrypted_private_key': pair.encryptedPrivateKeyArmored,
+              'nostr_pubkey': identity.nostrKeyPair().publicKeyHex,
+              active ? 'active_order_id' : 'last_order_id': orderId,
+            };
+            robots.orders[('temple', orderId)] = (
+              200,
+              _inProgressFoundOrder(identity, peer, id: orderId, status: status),
+            );
+          }
+
+          Future<void> nextRobot() async {
+            final next = find.byTooltip(l10n.p2pGarageNextAccount);
+            await tester.ensureVisible(next);
+            await settle();
+            await tester.tap(next);
+            await settle();
+            tor.add(P2pTorState.ready);
+            await settle();
+            await settle();
+          }
+
+          /// The sheet of the robot shown, opened from its link, captured as [name], then scrolled to its end when it goes past the screen, then left.
+          Future<void> sheet(
+            String name,
+            String head, {
+            bool active = true,
+            bool detail = false,
+          }) async {
+            final link = find.byKey(
+              ValueKey(active ? 'robot-active-order-link' : 'robot-last-order-link'),
+            );
+            await tester.ensureVisible(link);
+            await settle();
+            await tester.tap(link);
+            await shownAfterReads(find.text(head), name);
+            await capture(name);
+            if (detail) {
+              final toggle = find.descendant(
+                of: find.byKey(const ValueKey('found-order-view-only-toggle')),
+                matching: find.byType(TextButton),
+              );
+              await tester.ensureVisible(toggle);
+              await settle();
+              await tester.tap(toggle);
+              await settle();
+              await capture('$name-detail');
+              await tester.drag(
+                find.byKey(const ValueKey('found-order-list')),
+                Offset(0, size.height),
+              );
+              await settle();
+            }
+            final list = find.byKey(const ValueKey('found-order-list'));
+            final scrollable = find.descendant(
+              of: list,
+              matching: find.byType(Scrollable),
+            );
+            var page = 1;
+            while (page < 6 &&
+                tester
+                        .state<ScrollableState>(scrollable.first)
+                        .position
+                        .extentAfter >
+                    0) {
+              await tester.drag(list, Offset(0, -size.height / 2 * 0.7));
+              await settle();
+              page++;
+              await capture('$name-suite-$page');
+            }
+            await tester.tap(find.byIcon(Icons.arrow_back).first);
+            await settle();
+          }
+
+          // 1: robot 1, its active order a link.
+          await nextRobot();
+          await shownAfterReads(
+            find.byKey(const ValueKey('robot-active-order-link')),
+            'the link',
+          );
+          await show(find.text(l10n.p2pRobotCoordinatorTitle));
+          await capture('1-panneau-lien-actif');
+          // 2: the taker bond awaited, its detail opened; 3: the chat open; 4: sending the sats; 5: the payout failed.
+          await sheet(
+            '2-caution-attend',
+            l10n.p2pOrderStatusWaitingForTakerBond,
+            detail: true,
+          );
+          await nextRobot();
+          await sheet('3-chat-ouvert', l10n.p2pOrderStatusSendingFiat);
+          await nextRobot();
+          await sheet(
+            '4-envoi-des-sats',
+            l10n.p2pOrderStatusSendingSats,
+            active: false,
+          );
+          await nextRobot();
+          await sheet(
+            '5-paiement-echoue',
+            l10n.p2pOrderStatusRoutingFailed,
+            active: false,
+          );
+
+          relays.answer();
+          await settle();
+          await tester.pumpWidget(const SizedBox.shrink());
+          await settle();
+          await tester.pump(const Duration(minutes: 8));
+          await settle();
+        },
+      );
+    }
+  }
+
   // The take and the trade screen (#88), on mainnet, the whole path of the app: a Garage Key drawn in the Garage (so recorded as drawn here, which a take needs), the book, the order details with « Take Order », « Store your garage key », the take for a fresh robot of the key, then each panel as the coordinator moves the order on.
   // Temple of Sats is the `ScriptedCoordinator` of the test seam, which plays the reference backend with invoices made by the tests; the other coordinators answer an empty book, but Lake, whose book holds one range order of the test for the amount field. Nothing leaves the test, no money moves, and the key, drawn in memory, is never captured.
   for (final locale in const [Locale('fr'), Locale('en')]) {
@@ -5246,3 +5531,43 @@ Map<String, Object?> _foundOrder(
   },
   if (status == 5) ...{'public_duration': 86399, 'expiry_reason': 2},
 };
+
+/// An order of 100 EUR by Revolut on testnet as temple describes it to its taker [robot], who buys, still in progress at [status] (#354, the second pull request): at 3 a pre-take with its bond invoice (never shown by the sheet), at 9 the chat open, at 13 and 15 the payout; time left 101 s at the captures' clock. Test values only.
+Map<String, Object?> _inProgressFoundOrder(
+  RobotIdentity robot,
+  RobotIdentity peer, {
+  required int id,
+  required int status,
+}) {
+  final taken = status >= 6;
+  return {
+    ..._foundOrder(robot, peer, id: id, status: 14)
+      ..remove('trade_satoshis')
+      ..removeWhere((key, _) => key.endsWith('_summary')),
+    'status': status,
+    'expires_at': _now.add(const Duration(seconds: 101)).toIso8601String(),
+    'total_secs_exp': 101,
+    'taker': taken ? 8 : null,
+    'taker_nick': taken ? robot.nickname : 'None',
+    if (!taken) 'taker_hash_id': null,
+    if (!taken) 'taker_nostr_pubkey': null,
+    'is_fiat_sent': status == 10,
+    'taker_locked': taken,
+    'escrow_locked': status >= 8,
+    if (status == 3) ...{
+      'bond_invoice': Bolt11TestInvoice(
+        network: Bolt11Network.testnet,
+        sats: 3207,
+        seed: 31,
+        createdAt: _now,
+        description: 'Taker bond',
+      ).text,
+      'bond_satoshis': 3207,
+    },
+    if (status == 13 || status == 15) ...{
+      'trade_satoshis': 106713,
+      ...(_foundOrder(robot, peer, id: id, status: 14)
+        ..removeWhere((key, _) => !key.endsWith('_summary'))),
+    },
+  };
+}
