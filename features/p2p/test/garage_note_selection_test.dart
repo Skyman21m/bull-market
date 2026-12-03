@@ -307,6 +307,24 @@ void main() {
     }
 
     test(
+      'a trade taken over on this device before the reading ends (a recovered trade, its robot bound again from a link, no reservation): nothing moves, and the default ends',
+      () async {
+        await device.firstOpening(mainnet);
+        final key = 'ef' * 32;
+        for (final statement in [
+          "INSERT INTO robot_bindings VALUES ('mainnet', '$key', 0, 'temple', 'http://temple.onion', 'k', 'n', 5, 'acknowledged')",
+          "INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ('mainnet', '$key', 0, 'temple', 'http://temple.onion', 1717, 'buyer', 'recovered', 6, 6, NULL)",
+        ]) {
+          await device.database.customStatement(statement);
+        }
+        expect(await readOnce(await relaysHolding(mainnet, 1), mainnet), isTrue);
+        expect(await device.highest(mainnet), 1);
+        expect(await device.selection(mainnet), (0, 0));
+      },
+      timeout: slow,
+    );
+
+    test(
       'a reading with a majority and no note ends the default; a note another device writes later, key 3, is activated and moves nothing',
       () async {
         await device.firstOpening(mainnet);
