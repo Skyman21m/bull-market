@@ -665,6 +665,11 @@ const _stepKinds = [
   'trigger trade_terms_of_their_trade',
   'drop trigger trade_trails_of_their_trade',
   'trigger trade_trails_of_their_trade',
+  // Completed by #359's third pull request before any build of schema 14: the trails' update trigger and the payments' insert trigger made again with their texts of the side.
+  'drop trigger trade_trails_forward',
+  'trigger trade_trails_forward',
+  'drop trigger trade_payments_of_their_trade',
+  'trigger trade_payments_of_their_trade',
 ];
 
 Future<int> _versionOf(GeneratedDatabase database) async =>
