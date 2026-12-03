@@ -270,7 +270,8 @@ final class _Robots {
     if (request.url.path == '/api/order/') {
       final id = int.tryParse(request.url.queryParameters['order_id'] ?? '');
       final (status, body) =
-          orders[(alias, id ?? 0)] ?? (404, {'bad_request': 'Invalid Order Id'});
+          orders[(alias, id ?? 0)] ??
+          (404, {'bad_request': 'Invalid Order Id'});
       return Ok(json(status, body));
     }
     final reply = next.isEmpty ? 'keep' : next.removeAt(0);
@@ -2602,8 +2603,8 @@ void main() {
             () => recordWordsNoteLinksForTesting(
               locator,
               RobosatsNetwork.testnet,
-              const [
-                for (final robot in [1, 2, 3])
+              [
+                for (final robot in const [1, 2, 3])
                   (
                     key: 0,
                     robot: robot,
@@ -2642,7 +2643,10 @@ void main() {
                       'bad_request': 'This order has been cancelled',
                     },
                   )
-                : (200, _foundOrder(identity, peer, id: orderId, status: status));
+                : (
+                    200,
+                    _foundOrder(identity, peer, id: orderId, status: status),
+                  );
           }
 
           Future<void> nextRobot() async {
