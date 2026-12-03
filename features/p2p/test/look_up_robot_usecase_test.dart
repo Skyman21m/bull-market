@@ -1,0 +1,694 @@
+import 'dart:async';
+
+import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/native.dart';
+import 'package:p2p/src/data/p2p_database.dart';
+import 'package:p2p/src/domain/garage_key_fingerprint.dart';
+import 'package:p2p/src/domain/network_garage_key.dart';
+import 'package:p2p/src/domain/p2p_failure.dart';
+import 'package:p2p/src/domain/repositories/robot_binding_repository.dart';
+import 'package:p2p/src/domain/repositories/words_note_repository.dart';
+import 'package:p2p/src/domain/robot_binding.dart';
+import 'package:p2p/src/domain/robot_lookup_memory.dart';
+import 'package:p2p/src/domain/usecases/look_up_robot_usecase.dart';
+import 'package:p2p/src/domain/usecases/fetch_robot_usecase.dart';
+import 'package:p2p/src/domain/words_note_links.dart';
+import 'package:primitives/primitives.dart';
+import 'package:robosats/robosats.dart';
+import 'package:test/test.dart';
+
+import 'support/note_relays.dart';
+import 'support/robot_coordinators.dart';
+import 'support/words_note_device.dart';
+
+/// The lookup of a robot that nothing on the device places, at every coordinator of its network (#360, step 8 of the design note; decided on 2026-12-01 with no button, and on 2026-12-03: as the reference client does), on the feature's real database, repositories and use cases, against coordinators played in memory (never real ones) whose requests are counted per coordinator and header.
+///
+/// One request with the short header per coordinator of the network, never the long one; the outcomes (none knows the robot, one, one with another silent, several, a pair not proven); the memory of the run; the robots never looked up (bound, reserved, named by a link, the fresh robot of a key the device knows); the guard read again before each request, and the binding refused to a robot reserved or named meanwhile; testnet.
+///
+/// Keys: fixed test bytes standing for internal Garage Key 0 of the words, never a wallet's.
+void main() {
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  const network = RobosatsNetwork.mainnet;
+  final now = DateTime.utc(2026, 12, 3, 12);
+
+  GarageKey keyOf(int first) => switch (GarageKey.fromBytes(
+    Uint8List.fromList(List<int>.generate(32, (i) => i + first)),
+  )) {
+    Ok(:final value) => value,
+    Err(:final failure) => throw StateError('$failure'),
+  };
+  // Fixed test bytes 0x01 to 0x20, standing for internal Garage Key 0; 0x41 to 0x60, for an external key the tests do not use.
+  final internalKey = NetworkGarageKey(network, keyOf(1));
+  final externalKey = NetworkGarageKey(network, keyOf(0x41));
+  NetworkRobot robotAt(int index, {NetworkGarageKey? key}) =>
+      switch ((key ?? internalKey).firstUsableRobot(index)) {
+        Ok(:final value) when value.accountIndex == index => value,
+        _ => throw StateError('no robot $index'),
+      };
+  GarageKeyFingerprint fingerprintOf(NetworkGarageKey key) =>
+      switch (key.fingerprint) {
+        Ok(:final value) => value,
+        Err(:final failure) => throw StateError('$failure'),
+      };
+
+  Coordinator coordinator(String alias) =>
+      Federation.robosats.byAlias(alias) ?? (throw StateError(alias));
+  CoordinatorIdentity identityOf(String alias) =>
+      CoordinatorIdentity.of(coordinator(alias), network) ??
+      (throw StateError('no onion'));
+  WordsNoteCoordinator tag(String alias) =>
+      WordsNoteLinks.tagOf(identityOf(alias)) ?? (throw StateError('no tag'));
+  final mainnetAliases = [
+    for (final listed in Federation.robosats.on(network)) listed.shortAlias,
+  ];
+
+  late Map<RobotHashId, RobotPgpKey> pairs;
+  setUpAll(() {
+    // The pairs the coordinators keep, made once: one S2K of 32 MiB each.
+    pairs = {
+      for (final robot in [robotAt(0), robotAt(1)])
+        robot.identity.hashId: pairOf(robot.identity),
+    };
+  });
+
+  late FakeRobotCoordinators coordinators;
+  final devices = <WordsNoteDevice>[];
+
+  setUp(() {
+    coordinators = FakeRobotCoordinators([
+      for (var i = 0; i < 4; i++) robotAt(i).identity,
+    ]);
+  });
+
+  tearDown(() async {
+    for (final device in devices) {
+      await device.database.close();
+    }
+    devices.clear();
+  });
+
+  String hostOf(String alias, {RobosatsNetwork on = network}) =>
+      FakeRobotCoordinators.hostOf(alias, on);
+
+  /// The requests each coordinator received, by alias, each as `short` (the short header, no key) or `long` (a first contact, with a key pair).
+  Map<String, List<String>> received({RobosatsNetwork on = network}) {
+    final byHost = {
+      for (final listed in Federation.robosats.on(on))
+        hostOf(listed.shortAlias, on: on): listed.shortAlias,
+    };
+    final sent = <String, List<String>>{};
+    for (final request in coordinators.requests) {
+      final parts = (request.headers['Authorization'] ?? '').split(' | ');
+      sent
+          .putIfAbsent(byHost[request.url.host] ?? '?', () => [])
+          .add(parts.length == 1 ? 'short' : 'long');
+    }
+    return sent;
+  }
+
+  /// One short request at each coordinator of the network, times [times].
+  Map<String, List<String>> everyone({int times = 1}) => {
+    for (final alias in mainnetAliases)
+      alias: List<String>.filled(times, 'short'),
+  };
+
+  /// Robot [index] kept by [alias] with the pair of robot [pairFrom] (its own by default) and [fields] in every answer of that coordinator.
+  void keptBy(
+    String alias,
+    Map<String, Object?> fields, {
+    int index = 0,
+    int? pairFrom,
+  }) {
+    final robot = robotAt(index);
+    final owner = robotAt(pairFrom ?? index);
+    coordinators.keepFor(
+      robot.identity,
+      alias,
+      network,
+      pairs[owner.identity.hashId] ?? (throw StateError('no pair')),
+    );
+    coordinators.kept[(hostOf(alias), robot.identity.sessionKey)]?.addAll(
+      fields,
+    );
+  }
+
+  Future<WordsNoteDevice> device() async {
+    final phone = await WordsNoteDevice(
+      P2pDatabase.forTesting(NativeDatabase.memory()),
+      coordinators,
+      FakeNoteRelays(),
+      pairs,
+      () => throw StateError('no note in this test'),
+      now: () => now,
+      internalKey: internalKey,
+      externalKey: externalKey,
+      // No background read: the requests of these tests alone.
+      delay: (_) => Completer<void>().future,
+    ).withInternalKey();
+    devices.add(phone);
+    return phone;
+  }
+
+  /// The lookup of [phone], over [memory] (one run of the app) and [bindings] when given.
+  LookUpRobotUsecase lookUpOf(
+    WordsNoteDevice phone,
+    RobotLookupMemory memory, {
+    RobotBindingRepository? bindings,
+  }) => LookUpRobotUsecase(
+    bindings == null
+        ? phone.fetch
+        : FetchRobotUsecase(
+            CoordinatorClient(coordinators, clock: () => now),
+            bindings,
+            PairsByRobot(pairs),
+          ),
+    bindings ?? phone.bindingsRepository,
+    phone.limiter,
+    Federation.robosats,
+    memory,
+    standing: phone.records.newTradeStandingOf,
+    clock: () => now,
+  );
+
+  /// What each coordinator said, in the list's order: `knows`, `unknown`, or the failure.
+  List<(String, String)> said(RobotLookupRead read) => switch (read) {
+    RobotLookupAnswered(:final answers) => [
+      for (final answer in answers)
+        (
+          answer.alias,
+          answer.knows
+              ? 'knows'
+              : answer.doesNotKnow
+              ? 'unknown'
+              : switch (answer.shown) {
+                  Ok(value: Err(:final failure)) => '${failure.runtimeType}',
+                  Err(:final failure) => '${failure.runtimeType}',
+                  Ok(value: Ok()) => 'face',
+                },
+        ),
+    ],
+    _ => throw StateError('not answered: $read'),
+  };
+
+  group('a robot nothing places', () {
+    test(
+      'no coordinator knows it: one short request at each of the six, none long, nothing written; the same run asks nobody again, a new run asks all six',
+      () async {
+        final phone = await device();
+        final memory = RobotLookupMemory();
+        final seen = <String>[];
+        final read = await lookUpOf(phone, memory).execute(
+          internalKey,
+          robotAt(0),
+          onAnswer: (answer) => seen.add(answer.alias),
+        );
+        expect(read, isA<RobotLookupAnswered>());
+        expect((read as RobotLookupAnswered).knowing, 0);
+        expect(said(read), [for (final alias in mainnetAliases) (alias, 'unknown')]);
+        expect(seen..sort(), [...mainnetAliases]..sort());
+        expect(received(), everyone());
+        expect(coordinators.firstContacts, isEmpty);
+        expect(await phone.bindingRows(), isEmpty);
+        // The robot stays free: robot 0 is still the robot of the next trade.
+        expect(await phone.inUse(fingerprintOf(internalKey)), isEmpty);
+        // The memory of the run: shown again, nobody asked.
+        final again = await lookUpOf(phone, memory).execute(
+          internalKey,
+          robotAt(0),
+        );
+        expect(said(again), said(read));
+        expect(received(), everyone());
+        // A new run of the app, on the same database: all six again, as the official client at each start.
+        await lookUpOf(phone, RobotLookupMemory()).execute(
+          internalKey,
+          robotAt(0),
+        );
+        expect(received(), everyone(times: 2));
+        expect(coordinators.firstContacts, isEmpty);
+      },
+    );
+
+    test(
+      'one coordinator knows it: bound there once every request answered, provenance acknowledged, never taken by a new trade; the robot is no longer looked up',
+      () async {
+        keptBy('temple', {'active_order_id': 4242});
+        final phone = await device();
+        final memory = RobotLookupMemory();
+        final read = await lookUpOf(phone, memory).execute(
+          internalKey,
+          robotAt(0),
+        );
+        expect(read, isA<RobotLookupBound>());
+        final bound = read as RobotLookupBound;
+        expect(bound.coordinator.shortAlias, 'temple');
+        expect(bound.face.activeOrderId, 4242);
+        expect(received(), everyone());
+        expect(await phone.bindingRows(), [(0, 'temple', 'acknowledged')]);
+        expect(await phone.inUse(fingerprintOf(internalKey)), {0});
+        expect(await phone.reserved(robotAt(0), identityOf('lake')), isFalse);
+        // Bound: not looked up again, in this run or the next; read at its coordinator only, as any binding.
+        for (final again in [memory, RobotLookupMemory()]) {
+          expect(
+            await lookUpOf(phone, again).execute(internalKey, robotAt(0)),
+            isA<RobotLookupNotRead>(),
+          );
+        }
+        expect(received(), everyone());
+        expect(
+          await phone.read.execute(robotAt(0)),
+          isA<Ok<Object?, P2pFailure>>(),
+        );
+        expect(received()['temple'], ['short', 'short']);
+        expect(coordinators.firstContacts, isEmpty);
+      },
+    );
+
+    test(
+      'one coordinator knows it while another is silent: nothing bound while it is silent, bound once its request failed, never waiting longer',
+      () async {
+        keptBy('temple', {'active_order_id': 4242});
+        final phone = await device();
+        final silent = Completer<void>();
+        coordinators.holdByHost[hostOf('lake')] = silent;
+        coordinators.scriptByHost[hostOf('lake')] = [RobotReply.unreachable];
+        final seen = <String>[];
+        final reading = lookUpOf(phone, RobotLookupMemory()).execute(
+          internalKey,
+          robotAt(0),
+          onAnswer: (answer) => seen.add(answer.alias),
+        );
+        await pumpEventQueue(times: 400);
+        expect(seen, hasLength(5), reason: 'all but lake answered');
+        expect(
+          await phone.bindingRows(),
+          isEmpty,
+          reason: 'never before every request settled',
+        );
+        silent.complete();
+        final read = await reading;
+        expect(read, isA<RobotLookupBound>());
+        expect(await phone.bindingRows(), [(0, 'temple', 'acknowledged')]);
+        expect(received(), everyone());
+      },
+    );
+
+    test(
+      'two coordinators know it: nothing bound, both answers with their orders; the same run asks nobody again',
+      () async {
+        keptBy('temple', {'active_order_id': 4242});
+        keptBy('lake', {'last_order_id': 1717});
+        final phone = await device();
+        final memory = RobotLookupMemory();
+        final read = await lookUpOf(phone, memory).execute(
+          internalKey,
+          robotAt(0),
+        );
+        expect(read, isA<RobotLookupAnswered>());
+        expect((read as RobotLookupAnswered).knowing, 2);
+        expect(
+          [
+            for (final answer in read.answers)
+              if (answer.knows)
+                switch (answer.shown) {
+                  Ok(value: Ok(value: final face)) => (
+                    answer.alias,
+                    face.activeOrderId,
+                    face.lastOrderId,
+                  ),
+                  _ => null,
+                },
+          ],
+          [('temple', 4242, null), ('lake', null, 1717)],
+        );
+        expect(await phone.bindingRows(), isEmpty);
+        // Kept for the run only: not out of new trades beyond it (the decision of 2026-12-03, a known limit).
+        expect(await phone.inUse(fingerprintOf(internalKey)), isEmpty);
+        expect(
+          said(await lookUpOf(phone, memory).execute(internalKey, robotAt(0))),
+          said(read),
+        );
+        expect(received(), everyone());
+      },
+    );
+
+    test(
+      'a coordinator that says it knows the robot with a pair its token does not prove does not know it: nothing bound, and it is not asked again',
+      () async {
+        // temple describes robot 0 with the pair of robot 1, which robot 0's token does not unlock.
+        keptBy('temple', {'active_order_id': 4242}, pairFrom: 1);
+        final phone = await device();
+        final memory = RobotLookupMemory();
+        final read = await lookUpOf(phone, memory).execute(
+          internalKey,
+          robotAt(0),
+        );
+        expect((read as RobotLookupAnswered).knowing, 0);
+        expect(said(read).first, ('temple', 'RobotPgpKeyNotProven'));
+        expect(await phone.bindingRows(), isEmpty);
+        await lookUpOf(phone, memory).execute(internalKey, robotAt(0));
+        expect(received(), everyone());
+      },
+    );
+
+    test(
+      'a coordinator whose answer cannot be read fails alone; the next call asks it alone, the others kept',
+      () async {
+        final phone = await device();
+        coordinators.scriptByHost[hostOf('freeport')] = [RobotReply.notJson];
+        final memory = RobotLookupMemory();
+        final read = await lookUpOf(phone, memory).execute(
+          internalKey,
+          robotAt(0),
+        );
+        expect(
+          said(read).where((each) => each.$2 != 'unknown'),
+          [('freeport', 'CoordinatorNotJson')],
+        );
+        final again = await lookUpOf(phone, memory).execute(
+          internalKey,
+          robotAt(0),
+        );
+        expect(said(again).every((each) => each.$2 == 'unknown'), isTrue);
+        expect(received(), {
+          ...everyone(),
+          'freeport': ['short', 'short'],
+        });
+      },
+    );
+
+    test('on testnet: the two coordinators of testnet, one request each', () async {
+      final testnetKey = NetworkGarageKey(RobosatsNetwork.testnet, keyOf(1));
+      coordinators = FakeRobotCoordinators([
+        robotAt(0, key: testnetKey).identity,
+      ]);
+      final phone = await device();
+      final read = await lookUpOf(phone, RobotLookupMemory()).execute(
+        testnetKey,
+        robotAt(0, key: testnetKey),
+      );
+      expect((read as RobotLookupAnswered).answers, hasLength(2));
+      final testnetAliases = [
+        for (final listed in Federation.robosats.on(RobosatsNetwork.testnet))
+          listed.shortAlias,
+      ];
+      expect(testnetAliases, hasLength(2));
+      expect(received(on: RobosatsNetwork.testnet), {
+        for (final alias in testnetAliases) alias: ['short'],
+      });
+    });
+  });
+
+  group('robots never looked up', () {
+    test(
+      'a robot bound, reserved or named by a link: no request, nothing written',
+      () async {
+        final phone = await device();
+        // Robot 0 reserved for a new trade at temple, robot 2 named by a link at lake.
+        await phone.reserve(robotAt(0), identityOf('temple'));
+        await phone.recordLinks([
+          WordsNoteLinkRead(
+            WordsNoteLink(key: '0', robot: 2, handle: tag('lake').handle),
+            tag('lake'),
+          ),
+        ]);
+        for (final index in [0, 2]) {
+          final lookUp = lookUpOf(phone, RobotLookupMemory());
+          expect(
+            await lookUp.plan(internalKey, robotAt(index)),
+            const Ok<RobotLookupPlan?, P2pFailure>(null),
+            reason: 'robot $index',
+          );
+          expect(
+            await lookUp.execute(internalKey, robotAt(index)),
+            isA<RobotLookupNotRead>(),
+          );
+        }
+        expect(coordinators.requests, isEmpty);
+        // And the request itself, called directly, refuses them all, sending nothing.
+        for (final index in [0, 2]) {
+          for (final alias in mainnetAliases) {
+            expect(
+              await phone.fetch.lookUp(coordinator(alias), robotAt(index)),
+              isA<Err<Object?, P2pFailure>>().having(
+                (refused) => refused.failure,
+                'failure',
+                isA<RobotBoundToAnotherCoordinatorFailure>(),
+              ),
+            );
+          }
+        }
+        expect(coordinators.requests, isEmpty);
+        expect(await phone.bindingRows(), [(0, 'temple', 'generated')]);
+      },
+    );
+
+    test(
+      'the robot the next trade of a key the device knows would take is never looked up; another robot of that key is, and so is the fresh robot of a key the device knows nothing of',
+      () async {
+        final phone = await device();
+        // Nothing known of the key: robot 0, its fresh robot, is looked up.
+        final memory = RobotLookupMemory();
+        expect(
+          await lookUpOf(phone, memory).plan(internalKey, robotAt(0)),
+          isA<Ok<RobotLookupPlan?, P2pFailure>>().having(
+            (plan) => plan.value?.coordinators.length,
+            'coordinators',
+            6,
+          ),
+        );
+        // A link names robot 0 elsewhere: the device knows the key; robot 1 is now the fresh robot, never looked up; robot 2 is.
+        await phone.recordLinks([
+          WordsNoteLinkRead(
+            WordsNoteLink(key: '0', robot: 0, handle: tag('lake').handle),
+            tag('lake'),
+          ),
+        ]);
+        expect(
+          await lookUpOf(phone, memory).execute(internalKey, robotAt(1)),
+          isA<RobotLookupNotRead>(),
+        );
+        expect(coordinators.requests, isEmpty);
+        await lookUpOf(phone, memory).execute(internalKey, robotAt(2));
+        expect(received(), everyone());
+      },
+    );
+
+    test(
+      'a coordinator that is not the list\'s, under a listed alias: refused, nothing sent',
+      () async {
+        final phone = await device();
+        final listed = coordinator('lake');
+        // lake under another onion address than the list's.
+        final forged = Coordinator(
+          shortAlias: listed.shortAlias,
+          longAlias: listed.longAlias,
+          identifier: listed.identifier,
+          description: listed.description,
+          motto: listed.motto,
+          color: listed.color,
+          established: listed.established,
+          nostrHexPubkey: listed.nostrHexPubkey,
+          contact: listed.contact,
+          badges: listed.badges,
+          policies: listed.policies,
+          mainnet: CoordinatorOrigins(onion: 'http://${'a' * 56}.onion'),
+          testnet: listed.testnet,
+          mainnetNodesPubkeys: listed.mainnetNodesPubkeys,
+          testnetNodesPubkeys: listed.testnetNodesPubkeys,
+          federated: listed.federated,
+        );
+        expect(
+          await phone.fetch.lookUp(forged, robotAt(0)),
+          isA<Err<Object?, P2pFailure>>().having(
+            (refused) => refused.failure,
+            'failure',
+            isA<RobotCoordinatorChangedFailure>(),
+          ),
+        );
+        expect(coordinators.requests, isEmpty);
+      },
+    );
+  });
+
+  group('races', () {
+    test(
+      'a reservation written while the lookup runs: the requests not sent yet are refused by their guard, nothing is decided, nothing bound by the lookup',
+      () async {
+        keptBy('temple', {'active_order_id': 4242});
+        final phone = await device();
+        // The guard is read once by the plan, then before each request: the robot is reserved right after the first request's guard.
+        final guarded = _ReservingAfter(phone.bindingsRepository, 2, () async {
+          await phone.reserve(robotAt(0), identityOf('bazaar'));
+        });
+        final read = await lookUpOf(
+          phone,
+          RobotLookupMemory(),
+          bindings: guarded,
+        ).execute(internalKey, robotAt(0));
+        expect(read, isA<RobotLookupNotRead>());
+        expect(received().values.expand((each) => each), ['short']);
+        expect(await phone.bindingRows(), [(0, 'bazaar', 'generated')]);
+      },
+    );
+
+    test(
+      'the lookup binds first: a new trade\'s reservation of that robot writes nothing, and the next trade takes another robot',
+      () async {
+        keptBy('temple', {'active_order_id': 4242});
+        final phone = await device();
+        expect(
+          await lookUpOf(
+            phone,
+            RobotLookupMemory(),
+          ).execute(internalKey, robotAt(0)),
+          isA<RobotLookupBound>(),
+        );
+        expect(await phone.reserved(robotAt(0), identityOf('lake')), isFalse);
+        expect(await phone.reserved(robotAt(1), identityOf('lake')), isTrue);
+      },
+    );
+
+    test(
+      'a link recorded while the requests are in flight: the binding the lookup would write is refused in its statement',
+      () async {
+        keptBy('temple', {'active_order_id': 4242});
+        final phone = await device();
+        final hold = Completer<void>();
+        coordinators.hold = hold;
+        final reading = lookUpOf(
+          phone,
+          RobotLookupMemory(),
+        ).execute(internalKey, robotAt(0));
+        await pumpEventQueue(times: 400);
+        expect(coordinators.requests, hasLength(6));
+        await phone.recordLinks([
+          WordsNoteLinkRead(
+            WordsNoteLink(key: '0', robot: 0, handle: tag('lake').handle),
+            tag('lake'),
+          ),
+        ]);
+        hold.complete();
+        expect(await reading, isA<RobotLookupNotRead>());
+        expect(await phone.bindingRows(), isEmpty);
+      },
+    );
+  });
+
+  group('the binding of a robot found', () {
+    test(
+      'written once, acknowledged, refused to a robot bound or named, whatever the network of the binding',
+      () async {
+        final phone = await device();
+        final bindings = phone.bindingsRepository;
+        expect(await bindings.unboundAndUnnamed(robotAt(0).slot), const Ok<bool, P2pFailure>(true));
+        expect(
+          await bindings.bindFound(robotAt(0).slot, identityOf('temple'), at: now),
+          const Ok<bool, P2pFailure>(true),
+        );
+        expect(await bindings.unboundAndUnnamed(robotAt(0).slot), const Ok<bool, P2pFailure>(false));
+        expect(
+          await bindings.bindFound(robotAt(0).slot, identityOf('lake'), at: now),
+          const Ok<bool, P2pFailure>(false),
+        );
+        // A robot named by a link.
+        await phone.recordLinks([
+          WordsNoteLinkRead(
+            WordsNoteLink(key: '0', robot: 1, handle: tag('lake').handle),
+            tag('lake'),
+          ),
+        ]);
+        expect(await bindings.unboundAndUnnamed(robotAt(1).slot), const Ok<bool, P2pFailure>(false));
+        expect(
+          await bindings.bindFound(robotAt(1).slot, identityOf('temple'), at: now),
+          const Ok<bool, P2pFailure>(false),
+        );
+        // The same index on testnet: bound whatever the network.
+        final testnetKey = NetworkGarageKey(RobosatsNetwork.testnet, keyOf(1));
+        expect(
+          await bindings.unboundAndUnnamed(robotAt(0, key: testnetKey).slot),
+          const Ok<bool, P2pFailure>(false),
+        );
+        // A coordinator of another network than the robot's: refused, nothing written.
+        expect(
+          await bindings.bindFound(
+            robotAt(2).slot,
+            CoordinatorIdentity.of(
+                  Federation.robosats.on(RobosatsNetwork.testnet).first,
+                  RobosatsNetwork.testnet,
+                ) ??
+                (throw StateError('no onion')),
+            at: now,
+          ),
+          isA<Err<bool, P2pFailure>>(),
+        );
+        expect(await phone.bindingRows(), [(0, 'temple', 'acknowledged')]);
+      },
+    );
+  });
+}
+
+/// Bindings whose guard of the lookup turns false from its [after]-th read on, once [then] ran: a robot reserved between two requests of a lookup.
+final class _ReservingAfter implements RobotBindingRepository {
+  final RobotBindingRepository _bindings;
+  final int after;
+  final Future<void> Function() then;
+  int _reads = 0;
+
+  Future<void>? _reserving;
+
+  _ReservingAfter(this._bindings, this.after, this.then);
+
+  @override
+  Future<Result<bool, P2pFailure>> unboundAndUnnamed(RobotSlot robot) async {
+    _reads++;
+    // Every read from that one on waits for the reservation, as reads that come after its commit.
+    if (_reads > after) await (_reserving ??= then());
+    return _bindings.unboundAndUnnamed(robot);
+  }
+
+  @override
+  Future<Result<bool, P2pFailure>> bindFound(
+    RobotSlot robot,
+    CoordinatorIdentity coordinator, {
+    required DateTime at,
+  }) => _bindings.bindFound(robot, coordinator, at: at);
+
+  @override
+  Future<Result<void, P2pFailure>> bind(
+    RobotSlot robot,
+    CoordinatorIdentity coordinator,
+  ) => _bindings.bind(robot, coordinator);
+
+  @override
+  Future<Result<void, P2pFailure>> recordGeneratedKey(
+    RobosatsNetwork network,
+    GarageKeyFingerprint key,
+  ) => _bindings.recordGeneratedKey(network, key);
+
+  @override
+  Future<Result<void, P2pFailure>> recordImportedKey(
+    RobosatsNetwork network,
+    GarageKeyFingerprint key,
+  ) => _bindings.recordImportedKey(network, key);
+
+  @override
+  Future<Result<void, P2pFailure>> recordAcknowledgedKey(
+    RobosatsNetwork network,
+    GarageKeyFingerprint key,
+  ) => _bindings.recordAcknowledgedKey(network, key);
+
+  @override
+  Future<Result<GarageKeyExposure, P2pFailure>> exposureOf(
+    RobosatsNetwork network,
+    GarageKeyFingerprint key,
+  ) => _bindings.exposureOf(network, key);
+
+  @override
+  Future<Result<RobotStanding, P2pFailure>> standingOf(RobotSlot robot) =>
+      _bindings.standingOf(robot);
+
+  @override
+  Future<Result<List<WordsNoteCoordinator>, P2pFailure>> tagsNamingUnbound(
+    RobotSlot robot,
+  ) => _bindings.tagsNamingUnbound(robot);
+}
