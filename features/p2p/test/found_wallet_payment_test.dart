@@ -124,6 +124,67 @@ void main() {
   );
 
   test(
+    'a buyer taken over at 6, its read carrying an escrow invoice (a coordinator that cheats): no escrow invoice in its status, the collateral never offered to it (functional review of PR 363, R2)',
+    () async {
+      final escrow = escrowInvoice();
+      final json = orderJson(
+        6,
+        changes: {
+          'escrow_invoice': escrow.text,
+          'escrow_satoshis': escrow.facts.amount.value.toInt(),
+        },
+      );
+      final buyer = await foundOf(json);
+      expect(buyer.role, TradeRole.buyer);
+      final six = await firstRead(buyer, json, invoices: [escrow]);
+      expect(switch (six.invoice) {
+        CheckedInvoice(:final step) => step,
+        _ => null,
+      }, isNot(InvoiceStep.escrow));
+      expect(
+        decide(
+          six,
+          InvoiceStep.escrow,
+          terms: buyer,
+          accepted: escrow.facts.amount,
+        ),
+        isA<WalletPaymentRefused>(),
+      );
+    },
+  );
+
+  test(
+    'a trade taken over after a breach: a clean read beside the unknown history still carries the breach, and the wallet stays refused (security review of PR 363, R2)',
+    () async {
+      final escrow = escrowInvoice();
+      final json = orderJson(6, role: TradeRole.seller, escrow: escrow);
+      final seller = await foundOf(json);
+      final first = await firstRead(seller, json, invoices: [escrow]);
+      // Another invoice for the step: refused as a breach.
+      final other = escrowInvoice(seed: 43);
+      final breached = await firstRead(
+        seller,
+        orderJson(6, role: TradeRole.seller, escrow: other),
+        invoices: [other],
+        previous: first,
+      );
+      // The first invoice again: a read with nothing wrong of its own.
+      final clean = await firstRead(seller, json, previous: breached);
+      expect(clean.has<CoordinatorInconsistent>(), isTrue);
+      expect(clean.has<TradeHistoryUnknown>(), isTrue);
+      expect(
+        decide(
+          clean,
+          InvoiceStep.escrow,
+          terms: seller,
+          accepted: escrow.facts.amount,
+        ),
+        isA<WalletPaymentRefused>(),
+      );
+    },
+  );
+
+  test(
     'the comparison with the Bull price of a trade taken over: the first read\'s amount and premium, within the threshold quiet, beyond it red, never a refusal; nothing for an order priced in sats',
     () async {
       final seller = await foundOf(orderJson(6, role: TradeRole.seller));

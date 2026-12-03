@@ -88,10 +88,14 @@ final class PayBondFromWalletUsecase {
       case Err(:final failure):
         return Err(failure);
     }
-    // A trade taken over (#359, PR B): its payments begun before the reinstall are not in this device's records, which the follow reads; the wallet's own records are asked of the invoice's hash before it is offered, a payment the wallet started for it shown and never offered again (« This wallet already paid this invoice. »), records it cannot read never offering it.
+    // A trade taken over (#359, PR B): a payment of its invoice the wallet made after the reinstall may be missing from this device's records of the trade; the wallet's own records are asked of the invoice's hash before it is offered. A payment whose funds may have left, or left signed, is never offered again: refused with that payment, which the panel then follows ([followBond] finds it by the same hash) as it follows a payment recorded here, the other wallet closed while it may be on its way. One that provably moved nothing (preparing, or ended with nothing sent) offers the wallet again, as the follow of a payment recorded here does. Records the wallet cannot read never offer it.
     if (terms is TradeTerms<FoundSide>) {
       switch (await _wallet.findPayment(offered.walletInvoice.paymentHash)) {
         case Ok(value: null):
+          break;
+        case Ok(value: final found?)
+            when !found.progress.fundsMayHaveLeft &&
+                found.progress is! P2pWalletPaymentSigned:
           break;
         case Ok(value: final found?):
           return Err(
@@ -462,10 +466,39 @@ final class PayBondFromWalletUsecase {
     switch (recorded) {
       case Err(:final failure):
         yield BondPaymentUnreadable(failure);
+      case Ok(value: null) when record.origin == TradeOrigin.recovered:
+        yield* _followFound(record);
       case Ok(value: null):
         yield const BondPaymentNone();
       case Ok(value: final payment?):
         yield* _follow(record, payment);
+    }
+  }
+
+  /// For a trade found again and taken over (#359, PR B) with no payment of [step] recorded on this device: the wallet's own payment of the invoice its stored status shows, found by its hash as [checkBond] finds it, followed as a recorded one is ([_watch]), so that a payment the wallet made after the reinstall is said, and the other wallet closed while it may be on its way; none for any other trade, or when the status shows no invoice of [step].
+  Stream<BondPaymentWatch> _followFound(TradeRecord record) async* {
+    final StepInvoice? invoice;
+    switch (await _reader.open(record)) {
+      case TradeOpened(:final trade) when trade.terms is TradeTerms<FoundSide>:
+        invoice = trade.seen.status.invoice;
+      case TradeOpened() || TradeNotRestorable() || TradeTakeNeverSent():
+        yield const BondPaymentNone();
+        return;
+      case TradeNotOpened(:final failure):
+        yield BondPaymentUnreadable(failure);
+        return;
+    }
+    if (invoice is! CheckedInvoice || invoice.step != step) {
+      yield const BondPaymentNone();
+      return;
+    }
+    switch (await _wallet.findPayment(invoice.paymentHash)) {
+      case Err(:final failure):
+        yield BondPaymentUnreadable(failure);
+      case Ok(value: null):
+        yield const BondPaymentNone();
+      case Ok(value: final found?):
+        yield* _watch(found);
     }
   }
 
@@ -578,6 +611,11 @@ final class PayBondFromWalletUsecase {
         take: payment.take,
       );
     }
+    yield* _watch(found);
+  }
+
+  /// [found] at once, then its progress at each change the wallet records; a refusal of the wallet ends it, unreadable.
+  Stream<BondPaymentWatch> _watch(P2pWalletPaymentFound found) async* {
     yield BondPaymentFollowed(found.payment, found.progress);
     await for (final progress in _wallet.watchPayment(found.payment)) {
       switch (progress) {

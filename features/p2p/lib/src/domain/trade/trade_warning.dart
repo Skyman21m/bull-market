@@ -90,7 +90,7 @@ final class CoordinatorInconsistent extends TradeWarning {
   TradeWarningEffect get effect => TradeWarningEffect.shown;
 }
 
-/// The trade was found by recovery, without its history: its invoices cannot be checked against the first ones of their step, so the wallet never pays on it, while another wallet still can (`TradeTrail.recovered`).
+/// The trade was found by recovery, without its history: its invoices cannot be checked against the first ones of their step (`TradeTrail.recovered`). The wallet pays on it only for a trade taken over with found terms, this warning alone beside the invoice (`walletPaymentFor`, #359, decided on 2026-12-03); for any other trade it closes the wallet, while another wallet still can pay.
 final class TradeHistoryUnknown extends TradeWarning {
   const TradeHistoryUnknown();
 

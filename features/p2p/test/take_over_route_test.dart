@@ -12,6 +12,9 @@ import 'package:go_router/go_router.dart';
 import 'package:p2p/generated/l10n/p2p_localizations.dart';
 import 'package:p2p/p2p.dart';
 import 'package:p2p/src/data/p2p_database.dart';
+import 'package:p2p/src/domain/trade/bond_payment.dart';
+import 'package:p2p/src/domain/usecases/trade/pay_bond_from_wallet_usecase.dart';
+import 'package:p2p/src/domain/usecases/trade/trade_reader.dart';
 import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
@@ -19,6 +22,7 @@ import 'package:p2p/src/ui/bond_waiting_card.dart';
 import 'package:p2p/src/presentation/p2p_formats.dart';
 import 'package:p2p/src/ui/found_order_screen.dart';
 import 'package:p2p/src/ui/garage/robot_coordinator_panel.dart';
+import 'package:p2p/src/ui/trade/bond_payment_panel.dart';
 import 'package:p2p/src/ui/trade/pay_confirmation_card.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
@@ -404,7 +408,7 @@ void main() {
     for (final seller in [false, true]) {
       final side = seller ? 'seller' : 'buyer';
       testWidgets(
-        '« Active order #4242 » of a robot restored by the note, taker and $side, at each status 3 and 6 to 16, in $lang: one read at temple, the take-over recorded (the record recovered and open, the terms of that read, the first trail at its position), the trade screen opened; its warning of an unknown history, at the steps that pay « Pay with this wallet » (since #359\'s PR B) with the invoice, its QR code and its copy (the bond\'s under « Pay with another wallet »), nothing asked of the wallet until it is tapped',
+        '« Active order #4242 » of a robot restored by the note, taker and $side, at each status 3 and 6 to 16, in $lang: one read at temple, the take-over recorded (the record recovered and open, the terms of that read, the first trail at its position), the trade screen opened; its warning of an unknown history, at the steps that pay « Pay with this wallet » (since #359\'s PR B) with the invoice, its QR code and its copy (the bond\'s under « Pay with another wallet »), nothing quoted or paid before it is tapped (the wallet\'s records are read for a payment of the invoice)',
         (tester) async {
           for (final MapEntry(key: status, value: position)
               in _positions.entries) {
@@ -1255,8 +1259,113 @@ void main() {
       },
     );
 
+    for (final locale in const [Locale('en'), Locale('fr')]) {
+      testWidgets(
+        'a payment the wallet already holds for the invoice (begun before the screen opened), in ${locale.languageCode}: followed as a payment made here is (functional review of PR 363, C1): on its way or kept, said with the other wallet closed and never offered; refunding, said; ended with nothing sent, the wallet offered again; the screen opened again: the same',
+        (tester) async {
+          for (final (status, seller, progress) in [
+            (
+              3,
+              false,
+              const P2pWalletPaymentPending() as P2pWalletPaymentProgress,
+            ),
+            (3, false, const P2pWalletPaymentPaid()),
+            (3, false, const P2pWalletPaymentRefundPending()),
+            (3, false, const P2pWalletPaymentFailed(P2pWalletFunds.notSent)),
+            (6, true, const P2pWalletPaymentPending()),
+          ]) {
+            final reason = 'status $status, $progress';
+            final scene = await _Scene.open(
+              tester,
+              locale: locale,
+              status: status,
+              seller: seller,
+            );
+            final l10n = scene.l10n;
+            scene.wallet.rate = fair;
+            final invoice = invoiceOf(scene, status);
+            final payment = P2pWalletPayment(
+              id: 'swap-before',
+              paymentHash: invoice.facts.paymentHash,
+            );
+            scene.wallet
+              ..setFound(
+                invoice.facts.paymentHash,
+                P2pWalletPaymentFound(payment: payment, progress: progress),
+              )
+              ..setProgress(payment, Ok(progress));
+            for (var round = 0; round < 2; round++) {
+              await scene.tapActive();
+              await settle(tester);
+              expect(find.byType(TradeScreen), findsOneWidget, reason: reason);
+              // Never « already paid » beside a payment the wallet follows, nor of one that moved nothing.
+              expect(
+                find.text(l10n.p2pPayAlreadyPaid),
+                findsNothing,
+                reason: reason,
+              );
+              final again = progress is P2pWalletPaymentFailed;
+              expect(
+                find.text(l10n.p2pPayWithThisWallet),
+                again ? findsOneWidget : findsNothing,
+                reason: reason,
+              );
+              switch (progress) {
+                case P2pWalletPaymentPending():
+                  expect(
+                    find.text(
+                      seller
+                          ? l10n.p2pPayEscrowSent('Temple of Sats')
+                          : l10n.p2pPaySent('Temple of Sats'),
+                    ),
+                    findsOneWidget,
+                    reason: reason,
+                  );
+                case P2pWalletPaymentPaid():
+                  expect(
+                    find.text(l10n.p2pPaySettled('Temple of Sats')),
+                    findsOneWidget,
+                    reason: reason,
+                  );
+                case P2pWalletPaymentRefundPending():
+                  expect(
+                    find.text(l10n.p2pPayServiceCouldNotPay),
+                    findsOneWidget,
+                    reason: reason,
+                  );
+                case _:
+                  break;
+              }
+              if (progress.fundsMayHaveLeft &&
+                  progress is! P2pWalletPaymentRefundPending) {
+                // On its way or kept: no QR code, no copy, no other wallet to pay it a second time.
+                expect(find.byType(QrImageView), findsNothing, reason: reason);
+                expect(
+                  find.text(l10n.p2pTradePayOtherWallet),
+                  findsNothing,
+                  reason: reason,
+                );
+                expect(
+                  find.text(l10n.p2pTradeCopyToClipboard),
+                  findsNothing,
+                  reason: reason,
+                );
+              }
+              await tester.tap(find.byIcon(Icons.arrow_back).first);
+              await scene.pumpFor(const Duration(seconds: 2));
+            }
+            expect(scene.wallet.found, contains(invoice.facts.paymentHash));
+            expect(scene.wallet.quoted, isEmpty, reason: reason);
+            expect(scene.wallet.paid, isEmpty, reason: reason);
+            await scene.close();
+          }
+        },
+        timeout: const Timeout(Duration(minutes: 8)),
+      );
+    }
+
     testWidgets(
-      'a payment the wallet already holds for the invoice (begun before the screen opened): said, never offered; the screen opened again: still never offered',
+      'the wallet\'s records that cannot be read: « Pay with this wallet » never offered, nothing quoted or paid; the check itself refuses (security review of PR 363, C1)',
       (tester) async {
         final scene = await _Scene.open(
           tester,
@@ -1264,32 +1373,133 @@ void main() {
           status: 3,
         );
         final l10n = scene.l10n;
-        scene.wallet.rate = fair;
-        final invoice = invoiceOf(scene, 3);
-        scene.wallet.setFound(
-          invoice.facts.paymentHash,
-          P2pWalletPaymentFound(
-            payment: P2pWalletPayment(
-              id: 'swap-before',
-              paymentHash: invoice.facts.paymentHash,
+        scene.wallet
+          ..rate = fair
+          ..findRefusal = const P2pWalletUnavailable();
+        await scene.tapActive();
+        await settle(tester);
+        expect(find.byType(TradeScreen), findsOneWidget);
+        expect(find.text(l10n.p2pPayWithThisWallet), findsNothing);
+        expect(find.text(l10n.p2pPayAlreadyPaid), findsNothing);
+        // The check behind the offer, asked directly: refused with the wallet's own refusal, whatever the follow says.
+        final record = tester
+            .widget<BondPaymentPanel>(find.byType(BondPaymentPanel))
+            .request
+            .record;
+        final checked = await tester.runAsync(() async {
+          final opened = await scene.locator<TradeReader>().open(record);
+          if (opened is! TradeOpened) fail('not opened: $opened');
+          return scene.locator<PayBondFromWalletUsecase>().checkBond(
+            record,
+            opened.trade.seen,
+          );
+        });
+        expect(
+          checked,
+          isA<Err<Object?, BondPayRefusal>>().having(
+            (e) => e.failure,
+            'failure',
+            isA<BondPayWalletRefused>().having(
+              (refused) => refused.refusal,
+              'refusal',
+              isA<P2pWalletUnavailable>(),
             ),
-            progress: const P2pWalletPaymentPending(),
           ),
         );
-        for (var round = 0; round < 2; round++) {
-          await scene.tapActive();
-          expect(find.byType(TradeScreen), findsOneWidget);
-          expect(find.text(l10n.p2pPayAlreadyPaid), findsOneWidget);
-          expect(find.text(l10n.p2pPayWithThisWallet), findsNothing);
-          await tester.tap(find.byIcon(Icons.arrow_back).first);
-          await scene.pumpFor(const Duration(seconds: 2));
-        }
-        expect(scene.wallet.found, contains(invoice.facts.paymentHash));
         expect(scene.wallet.quoted, isEmpty);
         expect(scene.wallet.paid, isEmpty);
         await scene.close();
       },
     );
+
+    testWidgets(
+      'an invoice of the same payment hash and another amount served between the card and « Pay », for a seller taken over at 6: nothing paid (security review of PR 363, R3)',
+      (tester) async {
+        final scene = await _Scene.open(
+          tester,
+          locale: const Locale('en'),
+          status: 6,
+          seller: true,
+        );
+        scene.wallet.rate = fair;
+        await scene.tapActive();
+        final shown = invoiceOf(scene, 6);
+        final quote = await confirm(scene, shown);
+        // The seed that makes the shown invoice's payment hash (`Bolt11TestInvoice`): the same hash, another text and amount, its sats agreed by the read.
+        final seed = [
+          for (var seed = 0; seed < 4096; seed++)
+            if (Bolt11TestInvoice(
+                  network: shown.facts.network,
+                  sats: 1,
+                  seed: seed,
+                  createdAt: now,
+                ).facts.paymentHash ==
+                shown.facts.paymentHash)
+              seed,
+        ].first;
+        final sats = shown.facts.amount.value.toInt() + 5000;
+        final other = Bolt11TestInvoice(
+          network: shown.facts.network,
+          sats: sats,
+          seed: seed,
+          createdAt: shown.facts.createdAt,
+          expiry: shown.facts.expiry,
+          description: shown.facts.description,
+        );
+        expect(other.facts.paymentHash, shown.facts.paymentHash);
+        expect(other.text, isNot(shown.text));
+        scene.temple.decoder.add(other);
+        scene.temple
+          ..escrowInvoice = other
+          ..tradeSatoshisAnswered = sats;
+        await scene.tester.tap(payOf(scene, quote));
+        await settle(tester);
+        expect(scene.wallet.paid, isEmpty);
+        expect(await scene.rows('SELECT * FROM trade_payments'), isEmpty);
+        await scene.close();
+      },
+    );
+
+    for (final (locale, scale, status, seller) in const [
+      (Locale('fr'), 2.0, 6, true),
+      (Locale('fr'), 3.0, 3, false),
+      (Locale('en'), 2.0, 3, false),
+    ]) {
+      testWidgets(
+        '320 × 568 at text ×${scale.toInt()}, in ${locale.languageCode}, ${seller ? 'a seller at' : 'a buyer at'} $status: the card of a trade taken over opens with its sentence at the top of the view, wholly under the header, « Pay » reached (functional review of PR 363, R1)',
+        (tester) async {
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            status: status,
+            seller: seller,
+            size: const Size(320, 568),
+            textScale: scale,
+          );
+          scene.wallet.rate = fair;
+          await scene.tapActive();
+          final quote = await confirm(scene, invoiceOf(scene, status));
+          await settle(tester);
+          final view = tester.getRect(
+            find
+                .descendant(
+                  of: find.byType(TradeScreen),
+                  matching: find.byType(ListView),
+                )
+                .first,
+          );
+          final sentence = find.byKey(PayConfirmationCard.foundPaidBefore);
+          final top = tester.getTopLeft(sentence).dy;
+          expect(top, greaterThanOrEqualTo(view.top - 0.5));
+          expect(top, lessThan(view.top + view.height / 3));
+          final pay = payOf(scene, quote);
+          await tester.ensureVisible(pay);
+          await tester.pump();
+          expect(pay.hitTestable(), findsOneWidget);
+          await scene.close();
+        },
+      );
+    }
 
     testWidgets(
       '320 × 568 at text ×3, in fr: the card of a seller at 6 overflows nowhere; the sentence and « Pay » are reached, the sentence read before « Pay »',

@@ -47,6 +47,9 @@ class PayConfirmationCard extends StatefulWidget {
 
   /// The key of « Pay », brought into view when the confirmation opens.
   final GlobalKey payKey;
+
+  /// The key of the sentence against paying twice of a trade taken over (#359), brought to the top of the view when the confirmation opens and « Pay » brought in left it above; `null` where none is asked.
+  final GlobalKey? foundSentenceKey;
   final VoidCallback onCancel;
   final VoidCallback onPay;
   final VoidCallback onRetry;
@@ -63,6 +66,7 @@ class PayConfirmationCard extends StatefulWidget {
     required this.onPay,
     required this.onRetry,
     this.bondPaidHere = WalletPaidHere.no,
+    this.foundSentenceKey,
   });
 
   /// The keys of the card's parts, for the tests.
@@ -215,7 +219,10 @@ class _PayConfirmationCardState extends State<PayConfirmationCard> {
       if (widget.seen.status.has<TradeHistoryUnknown>())
         KeyedSubtree(
           key: PayConfirmationCard.foundPaidBefore,
-          child: alertLine(l10n.p2pPayFoundPaidBefore),
+          child: KeyedSubtree(
+            key: widget.foundSentenceKey,
+            child: alertLine(l10n.p2pPayFoundPaidBefore),
+          ),
         ),
       if (confirming.stale)
         block(

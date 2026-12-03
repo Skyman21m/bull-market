@@ -310,7 +310,7 @@ const testPaymentHash =
 /// The balance of each network is the one given to the constructor, or the last given to [setBalance], at each subscription, then each value given to [setBalance]; a refusal given there ends the subscriptions open, as the port's does.
 /// Each [quote] takes the next answer of [scriptQuote], in order, and each [payInvoice] the next of [scriptPayment]; either fails with a `StateError` when none is left, so that a test never gets an answer it did not write.
 /// Like the real port, [payInvoice] takes a quote once (a quote presented again is `P2pWalletQuoteStale`, without taking an answer) and gives an invoice one attempt: once a payment of a payment hash was answered with a handle (or `P2pWalletBroadcastUnknown`, `P2pWalletPaymentInterrupted`), a later payment of that hash is `P2pWalletPaymentExists` with the progress last set for it (preparing when none), without taking an answer either.
-/// [watchPayment] gives the last progress given to [setProgress] for that payment, then each new one; a refusal ends the stream. [findPayment] answers what [setFound] gave for the hash, `null` otherwise.
+/// [watchPayment] gives the last progress given to [setProgress] for that payment, then each new one; a refusal ends the stream. [findPayment] answers what [setFound] gave for the hash, `null` otherwise, or [findRefusal] while it is set.
 /// Each [newLightningInvoice] takes the next answer of [scriptInvoice], each [newReceiveAddress] the next of [scriptAddress], in order, and fails with a `StateError` when none is left.
 /// [bitcoinRate] answers [rate], `P2pWalletRateUnavailable` until the test sets it.
 /// It records what it was asked: [balanceRequests], [quoted], [paid], [found], [invoicesAsked], [addressesAsked] and [ratesAsked].
@@ -418,6 +418,9 @@ final class FakeP2pWalletPort implements P2pWalletPort {
   void setFound(String paymentHash, P2pWalletPaymentFound payment) =>
       _found[paymentHash] = payment;
 
+  /// While set, what [findPayment] answers for every hash: the wallet's records that cannot be read.
+  P2pWalletRefusal? findRefusal;
+
   @override
   Stream<Result<Sats, P2pWalletRefusal>> instantBalance(
     RobosatsNetwork network,
@@ -519,6 +522,7 @@ final class FakeP2pWalletPort implements P2pWalletPort {
     String paymentHash,
   ) async {
     found.add(paymentHash);
+    if (findRefusal case final refusal?) return Err(refusal);
     return Ok(_found[paymentHash]);
   }
 

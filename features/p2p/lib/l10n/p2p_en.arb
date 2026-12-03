@@ -3106,7 +3106,7 @@
   },
   "p2pPayWalletUnavailable": "This wallet cannot pay this bond now.",
   "@p2pPayWalletUnavailable": {
-    "description": "The panel of « Pay with this wallet » at status 3 (#100), the project's own text (RoboSats has no such panel: the owner's request), from the study of #100 § 4, not in the study's table: the other refusals of the wallet (no Instant payments wallet, unreadable, other network, too many coins, a quote no longer valid), and a trade found again and taken over after a reinstall (#359), which the wallet does not pay in this version."
+    "description": "The panel of « Pay with this wallet » at status 3 (#100), the project's own text (RoboSats has no such panel: the owner's request), from the study of #100 § 4, not in the study's table: the other refusals of the wallet (no Instant payments wallet, unreadable, other network, too many coins, a quote no longer valid), and a trade found again and taken over after a reinstall (#359) when another warning than its unknown history closes the wallet (its terms changed since the take-over, for example)."
   },
   "p2pPayEscrowShownBefore": "This collateral invoice was already presented to this device, for this order or another one. It is not paid from this wallet.",
   "@p2pPayEscrowShownBefore": {
@@ -3290,7 +3290,7 @@
   },
   "p2pPayEscrowWalletUnavailable": "This wallet cannot pay this collateral now.",
   "@p2pPayEscrowWalletUnavailable": {
-    "description": "The panel of « Pay with this wallet » at status 6 and 7, the seller's escrow (#97), the project's own text (RoboSats has no such panel: the owner's request): as the bond's `p2pPayWalletUnavailable`; « collateral » as the reference's title of the escrow (« Lock {{amountSats}} Sats as collateral »), « garantie » in French as the project's (#96). Also shown for a seller's trade found again and taken over after a reinstall (#359), which the wallet does not pay in this version."
+    "description": "The panel of « Pay with this wallet » at status 6 and 7, the seller's escrow (#97), the project's own text (RoboSats has no such panel: the owner's request): as the bond's `p2pPayWalletUnavailable`; « collateral » as the reference's title of the escrow (« Lock {{amountSats}} Sats as collateral »), « garantie » in French as the project's (#96). Also shown for a seller's trade found again and taken over after a reinstall (#359) when another warning than its unknown history closes the wallet (a collateral that is not the trade's sats, its terms changed since the take-over, for example)."
   },
   "p2pPayServiceCouldNotPay": "Swap failed. Swap will be refunded shortly. The swap fees are not refunded.",
   "@p2pPayServiceCouldNotPay": {

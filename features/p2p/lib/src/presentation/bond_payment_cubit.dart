@@ -304,6 +304,19 @@ class BondPaymentCubit extends Cubit<BondPaymentState> {
     }
     final offer = await _check(record, seen);
     if (isClosed || !identical(seen, _checked)) return;
+    // A payment of the invoice the wallet holds, which the device's records of the trade may lack (a trade taken over, #359): followed as a payment recorded here is, never shown as a refusal beside the other wallet open.
+    if (offer case Err(
+      failure: BondPayWalletRefused(:final refusal),
+    ) when _carriesPayment(refusal) && state.step is BondPayIdle) {
+      emit(
+        state._with(
+          step: const BondPayLooking(),
+          offer: Err(BondPayWalletRefused(refusal)),
+        ),
+      );
+      _followAgain(leavesSending: true, paymentExists: true);
+      return;
+    }
     emit(
       state._with(
         offer: switch (offer) {
