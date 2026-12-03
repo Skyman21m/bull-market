@@ -1179,7 +1179,16 @@
   },
   "p2pRobotLastOrder": "Last order #{orderId}",
   "@p2pRobotLastOrder": {
-    "description": "RoboSats text (`basic/GaragePage/GarageKeyProfile.tsx:226`): « Last order #N » under the robot navigator of the Garage, the last finished order made here or trade taken here, from the records, which a tap opens (#216); the robot panel no longer says it as plain text (functional review of #220, R4). {orderId} is the number of the order.",
+    "description": "RoboSats text (`basic/GaragePage/GarageKeyProfile.tsx:226`): « Last order #N » under the robot navigator of the Garage, the last finished order made here or trade taken here, from the records, which a tap opens (#216); in the robot panel, for any other last order its coordinator names of a bound robot, a red text link with a chevron, as the reference's button, which opens the read-only sheet of the order (#354, decided on 2026-12-02). {orderId} is the number of the order.",
+    "placeholders": {
+      "orderId": {
+        "type": "String"
+      }
+    }
+  },
+  "p2pFoundOrderTitle": "Order #{orderId}",
+  "@p2pFoundOrderTitle": {
+    "description": "Not in the RoboSats texts: the project's own (#354, decided on 2026-12-02 on mock-ups): the title of the read-only sheet of the order of a robot found again after a reinstall, opened from « Last order #N » of the Garage's robot panel or from its line in the history. {orderId} is the number of the order.",
     "placeholders": {
       "orderId": {
         "type": "String"
@@ -6224,6 +6233,15 @@
         "type": "String"
       },
       "day": {
+        "type": "String"
+      }
+    }
+  },
+  "p2pHistoryRecoveredFacts": "{side} · recovered",
+  "@p2pHistoryRecoveredFacts": {
+    "description": "Not in the RoboSats texts: the project's own (#354, decided on 2026-12-02 on mock-ups): the second line, in grey, of an order of the history that this device found again after a reinstall and recorded when its sheet was opened: p2pHistorySell or p2pHistoryBuy, then « recovered », with no day (the device knows neither whether the order was made or taken, nor when it ended). {side} is p2pHistoryBuy or p2pHistorySell.",
+    "placeholders": {
+      "side": {
         "type": "String"
       }
     }

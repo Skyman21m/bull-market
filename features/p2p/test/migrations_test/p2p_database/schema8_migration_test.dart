@@ -51,7 +51,7 @@ void main() {
         .getSingle();
     await old.customStatement('DROP TRIGGER trades_one_open_per_order');
     await old.customStatement(
-      "INSERT INTO trades VALUES ('testnet', '$_key', 7, 'temple', 'http://temple.onion', 101, 'buyer', 'takenHere', 1700, NULL, NULL)",
+      "INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ('testnet', '$_key', 7, 'temple', 'http://temple.onion', 101, 'buyer', 'takenHere', 1700, NULL, NULL)",
     );
     await old.customStatement(trigger.read<String>('sql'));
     expect(await _versionOf(old), 7);
@@ -191,7 +191,7 @@ void main() {
       // A third pending take of order 101, by a robot bound with no trade.
       await expectLater(
         database.customStatement(
-          "INSERT INTO trades VALUES ('testnet', '$_key', 8, 'temple', 'http://temple.onion', 101, 'buyer', 'takenHere', 1800, NULL, NULL)",
+          "INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ('testnet', '$_key', 8, 'temple', 'http://temple.onion', 101, 'buyer', 'takenHere', 1800, NULL, NULL)",
         ),
         throwsA(
           predicate(
@@ -390,6 +390,9 @@ void main() {
           'trades_set_once',
           'trades_made_pending',
           'trades_inserted_once',
+          // Schema 13 (#354): an update's trigger, made last, after the inserts' order above.
+          'trades_found_end_once',
+          'trades_found_end_known',
         ],
       );
       final born = <int, GeneratedDatabase Function(QueryExecutor)>{
@@ -554,7 +557,7 @@ void main() {
       final old = v7.DatabaseAtV7(NativeDatabase(file));
       // A trade of a robot with no binding: the foreign keys were off on this connection, as on any connection of a test.
       await old.customStatement(
-        "INSERT INTO trades VALUES ('testnet', '$_key', 20, 'temple', 'http://temple.onion', 120, 'buyer', 'takenHere', 1900, NULL, NULL)",
+        "INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ('testnet', '$_key', 20, 'temple', 'http://temple.onion', 120, 'buyer', 'takenHere', 1900, NULL, NULL)",
       );
       final rows = await _rowsOf(old, _schema7Columns);
       await old.close();
@@ -991,17 +994,17 @@ final _schema7Rows = [
     "INSERT INTO robot_bindings VALUES ('testnet', '$_key', $index, 'temple', 'http://temple.onion', 'node1,node2', 'nostr$index', ${10 + index}, 'generated')",
   "INSERT INTO robot_bindings VALUES ('testnet', '$_otherKey', 0, 'lake', 'http://lake.onion', '', 'nostr', 30, 'acknowledged')",
   // Robot 0: a pending take with its terms and its first trail.
-  "INSERT INTO trades VALUES ('testnet', '$_key', 0, 'temple', 'http://temple.onion', 100, 'buyer', 'takenHere', 1000, NULL, NULL)",
+  "INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ('testnet', '$_key', 0, 'temple', 'http://temple.onion', 100, 'buyer', 'takenHere', 1000, NULL, NULL)",
   "INSERT INTO trade_terms VALUES ('$_key', 0, 1, 'testnet', 'temple', 100, 'buyer', 1, 2, 100.0, 0, 2.0, NULL, 3.0, 10800, 93545.25, 0.00175)",
   "INSERT INTO trade_trails VALUES ('$_key', 0, 1, 'testnet', 'temple', 100, 'buyer', 'start', 1000000, NULL, NULL, NULL, NULL, NULL, 0, 0)",
   // Robot 1: a buyer's trade taken and confirmed, its bond paid from the wallet, waiting for its payout.
-  "INSERT INTO trades VALUES ('testnet', '$_key', 1, 'temple', 'http://temple.onion', 101, 'buyer', 'takenHere', 1100, 1150, NULL)",
+  "INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ('testnet', '$_key', 1, 'temple', 'http://temple.onion', 101, 'buyer', 'takenHere', 1100, 1150, NULL)",
   "INSERT INTO trade_terms VALUES ('$_key', 1, 1, 'testnet', 'temple', 101, 'buyer', 1, 3, 123.45, 1, -1.5, NULL, 3.5, 7200, 87654.321, 0.002)",
   "INSERT INTO trade_trails VALUES ('$_key', 1, 1, 'testnet', 'temple', 101, 'buyer', 'bondStep', 1100000, '$_bondOfOne', NULL, 1400000000, 1100000, 1400000000, 0, 0)",
   "INSERT INTO trade_payments VALUES ('$_key', 1, 'bond', '$_bondOfOne', 1120000, 'swap-1')",
   "UPDATE trade_trails SET position = 'waitingForPayout', read_at = 1200000, deadline = 1900000000 WHERE robot_index = 1",
   // Robot 2: a seller's trade in its chat, bond and escrow paid, the peer's keys pinned.
-  "INSERT INTO trades VALUES ('testnet', '$_key', 2, 'temple', 'http://temple.onion', 102, 'seller', 'takenHere', 1200, 1250, NULL)",
+  "INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ('testnet', '$_key', 2, 'temple', 'http://temple.onion', 102, 'seller', 'takenHere', 1200, 1250, NULL)",
   "INSERT INTO trade_terms VALUES ('$_key', 2, 1, 'testnet', 'temple', 102, 'seller', 0, 1, 50.0, 0, 0.0, 21000, 2.0, 36000, 60000.5, 0.0)",
   "INSERT INTO trade_trails VALUES ('$_key', 2, 1, 'testnet', 'temple', 102, 'seller', 'bondStep', 1250000, '$_bondOfTwo', NULL, NULL, 1250000, NULL, 0, 0)",
   "INSERT INTO trade_payments VALUES ('$_key', 2, 'bond', '$_bondOfTwo', 1260000, NULL)",
@@ -1011,7 +1014,7 @@ final _schema7Rows = [
   "INSERT INTO trade_chat_pins VALUES ('$_key', 2, '${'A' * 40}', '${'B' * 40}', '$_armored')",
   "INSERT INTO trade_chat_nostr_pins VALUES ('$_key', 2, '${'a' * 64}', '${'b' * 64}')",
   // Robot 3: a seller's trade that succeeded and was closed, every record of it kept.
-  "INSERT INTO trades VALUES ('testnet', '$_key', 3, 'temple', 'http://temple.onion', 103, 'seller', 'takenHere', 1300, 1350, NULL)",
+  "INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ('testnet', '$_key', 3, 'temple', 'http://temple.onion', 103, 'seller', 'takenHere', 1300, 1350, NULL)",
   "INSERT INTO trade_terms VALUES ('$_key', 3, 1, 'testnet', 'temple', 103, 'seller', 0, 2, 75.5, 1, 999.0, NULL, 15.0, 1800, 0.000001, 0.01)",
   "INSERT INTO trade_trails VALUES ('$_key', 3, 1, 'testnet', 'temple', 103, 'seller', 'bondStep', 1350000, '$_bondOfThree', NULL, NULL, 1350000, 1360000, 0, 0)",
   "INSERT INTO trade_payments VALUES ('$_key', 3, 'bond', '$_bondOfThree', 1355000, 'swap-3')",
@@ -1022,15 +1025,15 @@ final _schema7Rows = [
   "UPDATE trade_trails SET position = 'succeeded', read_at = 1500000 WHERE robot_index = 3",
   'UPDATE trades SET closed_at = 1500 WHERE robot_index = 3',
   // Robot 4: a pending take that never left, closed with no terms and no trail.
-  "INSERT INTO trades VALUES ('testnet', '$_key', 4, 'temple', 'http://temple.onion', 104, 'buyer', 'takenHere', 1400, NULL, NULL)",
+  "INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ('testnet', '$_key', 4, 'temple', 'http://temple.onion', 104, 'buyer', 'takenHere', 1400, NULL, NULL)",
   'UPDATE trades SET closed_at = 1401 WHERE robot_index = 4',
   // Robot 0 of the acknowledged key: a trade recovered, its trail with no history, a breach recorded.
-  "INSERT INTO trades VALUES ('testnet', '$_otherKey', 0, 'lake', 'http://lake.onion', 105, 'seller', 'recovered', 1500, 1500, NULL)",
+  "INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ('testnet', '$_otherKey', 0, 'lake', 'http://lake.onion', 105, 'seller', 'recovered', 1500, 1500, NULL)",
   "INSERT INTO trade_terms VALUES ('$_otherKey', 0, 1, 'testnet', 'lake', 105, 'seller', 0, 5, 1.0, 0, 5.25, NULL, 2.5, 3600, 1.5, 0.001)",
   "INSERT INTO trade_trails VALUES ('$_otherKey', 0, 1, 'testnet', 'lake', 105, 'seller', 'start', 1500000, NULL, NULL, NULL, NULL, NULL, 0, 1)",
   "UPDATE trade_trails SET position = 'waitingForBoth', read_at = 1600000, breached = 1 WHERE key_fingerprint = '$_otherKey'",
   // Robot 6: a buyer's trade expired and closed, whose bond the wallet was asked to pay with the very hash of robot 1's (a coordinator serving one invoice twice: schema 7 kept both).
-  "INSERT INTO trades VALUES ('testnet', '$_key', 6, 'temple', 'http://temple.onion', 106, 'buyer', 'takenHere', 1600, 1650, NULL)",
+  "INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ('testnet', '$_key', 6, 'temple', 'http://temple.onion', 106, 'buyer', 'takenHere', 1600, 1650, NULL)",
   "INSERT INTO trade_terms VALUES ('$_key', 6, 1, 'testnet', 'temple', 106, 'buyer', 1, 2, 9999999.99, 0, -99.99, NULL, 2.0, 1800, 999999999.0, 0.0001)",
   "INSERT INTO trade_trails VALUES ('$_key', 6, 1, 'testnet', 'temple', 106, 'buyer', 'bondStep', 1650000, '$_bondOfOne', NULL, 253402300799999999, 1650000, 0, 1, 0)",
   "INSERT INTO trade_payments VALUES ('$_key', 6, 'bond', '$_bondOfOne', 1660000, '${'w' * 256}')",

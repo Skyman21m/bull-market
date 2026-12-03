@@ -37,10 +37,13 @@ final class GarageRecords {
        closed = List.unmodifiable(closed);
 
   /// The orders (coordinator's short alias, order id) of [robot] that this device holds finished with an end that has not served ([OrderEnd.served]): an expiry, or a take that never started. The Garage's sentence on a robot involved in a trade is not said for such a last order (§ 4.1, « What the Garage says »).
+  ///
+  /// A found order recorded recovered (#354) always counts as served, whatever its end, an expiry included: its robot came back from a note or a pasted key, is bound and named already, so no new trade ever takes it, and the panel says of it what it said before the order was opened.
   Set<(String, int)> ordersNotServedOf(RobotSlot robot) => {
     for (final ClosedTrade(:record, :lastPosition) in closed)
       if (record.robot == robot &&
           record.confirmedAt != null &&
+          record.origin != TradeOrigin.recovered &&
           !OrderEnd.served(lastPosition))
         (record.coordinatorAlias, record.orderId),
   };

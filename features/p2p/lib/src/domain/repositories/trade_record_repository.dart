@@ -2,6 +2,7 @@ import 'package:meta/meta.dart';
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart' show RobosatsNetwork;
 
+import '../found_order.dart' show FoundEnd;
 import '../garage_key_fingerprint.dart';
 import '../order_history.dart' show ClosedTrade;
 import '../p2p_failure.dart';
@@ -111,6 +112,20 @@ abstract interface class TradeRecordRepository {
     CoordinatorIdentity coordinator, {
     required int orderId,
     required TradeRole role,
+  });
+
+  /// Records the order [orderId] on [coordinator] that [robot] took part in, as [role], of origin `recovered`, confirmed and closed at once, with the end the coordinator showed, [end] (schema 13, #354): only when the user opened the order of a robot found again and its read showed an end that leaves nothing due.
+  ///
+  /// One statement, so that no half-written record is ever left: nothing in `trade_terms`, `trade_trails`, `maker_terms`, `trade_payments` or `trade_payouts`, and no record that the active trades, the card of a bond or the note of the words could take for a trade in progress.
+  /// It writes under the very conditions of [recordRecoveredTrade] and refuses as it does: a robot that already has a record is a [TradeAlreadyRecordedFailure], one without a binding a [RobotNotBoundFailure], one bound to another coordinator or on another network a [RobotBoundToAnotherCoordinatorFailure], one bound to a coordinator that changed a [RobotCoordinatorChangedFailure].
+  /// Only `RecoverTradeUsecase` is to call it (`robot_bindings_architecture_test.dart`).
+  @useResult
+  Future<Result<TradeRecord, P2pFailure>> recordFoundOrder(
+    RobotSlot robot,
+    CoordinatorIdentity coordinator, {
+    required int orderId,
+    required TradeRole role,
+    required FoundEnd end,
   });
 
   /// Confirms the pending take of [record]: the coordinator's answer showed that its robot took the order.

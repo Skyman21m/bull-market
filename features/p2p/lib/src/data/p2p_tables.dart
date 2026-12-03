@@ -124,6 +124,13 @@ class Trades extends Table {
   /// When the trade ended, or its pending take turned out not to have happened, in milliseconds since the epoch; absent while it is active.
   IntColumn get closedAt => integer().nullable()();
 
+  /// The end the coordinator showed when a found order was recorded, recovered and closed in one write (schema 13, #354; design note `docs/design/garage-key-from-the-words.md` § 5, « As step 6 built it »): `succeeded` (14), `expired` (5), `makerLostDispute` (17) or `takerLostDispute` (18), the names of the trail's ends, so that the history says the true end of an order this device holds no trail of.
+  ///
+  /// Only on a row of origin `recovered` written closed, as text; absent on every other row, and on every row of an older schema. Its CHECK below keeps that structure only; the four names allowed are the trigger `trades_found_end_known`'s, which a later version may replace without rebuilding the table (security review of PR 356, R5); written by the insert only, never changed nor cleared (the trigger `trades_found_end_once`). A cancelled order (error 1043) is not recorded at all: the coordinator's answer says nothing of the robot's side, which `role` needs.
+  TextColumn get foundEnd => text().nullable().customConstraint(
+    "NULL CHECK (found_end IS NULL OR (typeof(found_end) = 'text' AND origin = 'recovered' AND closed_at IS NOT NULL))",
+  )();
+
   /// One trade per robot, ever: a robot is never used for a second trade.
   @override
   Set<Column<Object>> get primaryKey => {keyFingerprint, robotIndex};

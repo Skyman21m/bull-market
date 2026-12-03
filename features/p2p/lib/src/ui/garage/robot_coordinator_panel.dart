@@ -32,7 +32,7 @@ import 'send_robot_dialog.dart';
 /// The official client shows « Coordinators that know your robot: » in its profile dialog, one line per coordinator, since it sends every robot to all of them (`components/Dialogs/Profile.tsx` and `components/RobotInfo/index.tsx` at commit ff1998c), and the orders and rewards of the robot on its Garage profile (`basic/GaragePage/GarageKeyProfile.tsx`).
 /// In Troc a robot lives on one coordinator only, so the panel shows one: none yet, with « Select Host », the user's choice and never a requirement; or the coordinator of its binding, read back as soon as Tor is ready.
 /// A robot reaches a coordinator from here only through « Select Host », the choice and « Continue » on the confirmation; for a key of unknown history, « Select Host » first asks « Robots from elsewhere » ([RobotHistoryDialog]), once per key and network, which the reference has no need of since it sends every robot everywhere.
-/// The orders are plain text: Troc has no page for them yet.
+/// « Active order #N » is plain text; « Last order #N » of a robot bound to its coordinator is a red text link with a chevron, as the reference's button (`basic/GaragePage/GarageKeyProfile.tsx:199-229`), which opens the order's read-only sheet ([onOpenLastOrder], #354, decided on 2026-12-02); it stays text for a robot the note places at several coordinators, which has no binding to read the order with.
 ///
 /// After a reinstall, where the note of the words (« your robots' backup ») is read (#345, decided on 2026-12-02): « Reading your robots' backup… » and a bar, with no « Select Host », while it is read for a robot the device knows nothing of; the coordinators it names for a robot in conflict, under the reference's plural title, from the note alone, with nothing read; a coordinator changed, and one that does not know a robot the note placed there, in an alert of two lines whose explanation is behind « Show details », as on the order page (#270).
 class RobotCoordinatorPanel extends StatefulWidget {
@@ -55,6 +55,10 @@ class RobotCoordinatorPanel extends StatefulWidget {
   /// The orders the Garage's « Last order #N » lines open (`LastOrderLines`, #216), as (coordinator's short alias, order number): the coordinator's last order of the robot shown is said here only when none of them is it, so that it is said once (functional review of #220, R4, and its verification).
   final Set<(String, int)> lastOrdersShown;
 
+  /// Opens the order [orderId] that the coordinator of the robot's binding, [coordinator], names as the robot's last order (#354): the trade screen of a record this device holds of it, its read-only sheet otherwise; `null` where the Garage opens no order, and the line stays text.
+  final Future<void> Function(Coordinator coordinator, int orderId)?
+  onOpenLastOrder;
+
   /// The orders of the robot shown, as (coordinator's short alias, order number), that this device holds finished with an end that has not served, an expiry or a take that never started (#251, `GarageWithKey.ordersNotServed`): the reference's sentence on a robot involved in a trade is not said for such a last order, as the reference says it only for a robot that is not reusable (`basic/GaragePage/GarageKeyProfile.tsx:171-179`, commit babf62e).
   final Set<(String, int)> ordersNotServed;
 
@@ -65,7 +69,11 @@ class RobotCoordinatorPanel extends StatefulWidget {
     required this.coordinatorDetails,
     this.lastOrdersShown = const {},
     this.ordersNotServed = const {},
+    this.onOpenLastOrder,
   });
+
+  /// The link « Last order #N » of the robot panel, for the tests.
+  static const lastOrderLink = ValueKey('robot-last-order-link');
 
   @override
   State<RobotCoordinatorPanel> createState() => _RobotCoordinatorPanelState();
@@ -74,6 +82,24 @@ class RobotCoordinatorPanel extends StatefulWidget {
 class _RobotCoordinatorPanelState extends State<RobotCoordinatorPanel> {
   /// Completes when this panel is gone (another robot, another key or network, the Garage left): the dialogs and the sheet it opened close with it ([ClosesWithPanel]).
   final _gone = Completer<void>();
+
+  /// Whether « Last order #N » opened a page that has not ended yet: another tap does nothing meanwhile (one tap opens one page, as `LastOrderLines`).
+  bool _opening = false;
+
+  /// [RobotCoordinatorPanel.onOpenLastOrder] for [coordinator], or `null` where the panel opens no order.
+  void Function(int orderId)? _opensLastOrderAt(Coordinator coordinator) {
+    final open = widget.onOpenLastOrder;
+    if (open == null) return null;
+    return (orderId) {
+      if (_opening) return;
+      _opening = true;
+      unawaited(
+        open(coordinator, orderId).whenComplete(() {
+          if (mounted) _opening = false;
+        }),
+      );
+    };
+  }
 
   @override
   void dispose() {
@@ -172,6 +198,8 @@ class _RobotCoordinatorPanelState extends State<RobotCoordinatorPanel> {
                   activity: activity,
                   lastOrdersShown: widget.lastOrdersShown,
                   ordersNotServed: widget.ordersNotServed,
+                  // The coordinator of the robot's binding: its last order opens (#354).
+                  onOpenLastOrder: _opensLastOrderAt(coordinator),
                 ),
               RobotOnOtherNetwork(:final network) => _Line(
                 l10n.p2pRobotOnOtherNetwork(network.name),
@@ -326,12 +354,16 @@ class _OnCoordinator extends StatelessWidget {
   /// Whether the sentence on a robot involved in a trade is said here: under one coordinator; for a robot the note places at several, once under all of them (#349, functional review of PR 353, R4).
   final bool usedInTradeHere;
 
+  /// Opens the robot's last order (#354): only under the coordinator of its binding, `null` under each coordinator of a robot the note places at several.
+  final void Function(int orderId)? onOpenLastOrder;
+
   const _OnCoordinator({
     required this.coordinator,
     required this.activity,
     required this.lastOrdersShown,
     required this.ordersNotServed,
     this.usedInTradeHere = true,
+    this.onOpenLastOrder,
   });
 
   @override
@@ -397,6 +429,7 @@ class _OnCoordinator extends StatelessWidget {
                 null => false,
               },
               usedInTrade: usedInTradeHere,
+              onOpenLastOrder: onOpenLastOrder,
             ),
           ],
           // A coordinator the note names for a robot in conflict does not know it (#349): an answer, with no button but « Retry » where the note says its trade is in progress there, which reads it there again (security review of PR 353, C1).
@@ -469,12 +502,16 @@ class _Known extends StatelessWidget {
   /// Whether the sentence on a robot involved in a trade may be said here: not under each coordinator of a robot the note places at several, where it is said once under all of them (#349).
   final bool usedInTrade;
 
+  /// Opens the robot's last order (#354): « Last order #N » is then a link; text when `null`.
+  final void Function(int orderId)? onOpenLastOrder;
+
   const _Known({
     required this.face,
     required this.name,
     required this.lastShownAbove,
     required this.lastNotServed,
     this.usedInTrade = true,
+    this.onOpenLastOrder,
   });
 
   /// Whether the reference's sentence on a robot involved in a trade is said for [face]: no active order and a last order, but one this device holds finished with an end that has not served ([lastNotServed], #251).
@@ -500,7 +537,13 @@ class _Known extends StatelessWidget {
         else if (last == null)
           _Line(l10n.p2pRobotNoOrders, live: true)
         else if (!lastShownAbove)
-          _Line(l10n.p2pRobotLastOrder('$last'), live: true),
+          switch (onOpenLastOrder) {
+            final open? => _OrderLink(
+              l10n.p2pRobotLastOrder('$last'),
+              onPressed: () => open(last),
+            ),
+            null => _Line(l10n.p2pRobotLastOrder('$last'), live: true),
+          },
         // As the official client, which says it for a robot that is not reusable (`GarageKeyProfile.tsx:171-179`, commit babf62e): any last order but one this device holds with an end that has not served (#251), a last order of unknown status counting as used.
         if (usedInTrade && _Known.saysUsedInTrade(face, lastNotServed)) ...[
           if (!lastShownAbove) const Gap(BullSpacing.sm),
@@ -885,6 +928,51 @@ class _Failure extends StatelessWidget {
           _RetryButton(onRetry: onRetry),
         ],
       ],
+    );
+  }
+}
+
+/// « Last order #N » as a link (#354, decided on 2026-12-02): a text button in the primary colour with a chevron, as the reference's `Button` of its Garage (`GarageKeyProfile.tsx:199-229`); the word never broken inside at any text size.
+class _OrderLink extends StatelessWidget {
+  final String label;
+  final VoidCallback onPressed;
+
+  const _OrderLink(this.label, {required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.bull;
+    final style = Theme.of(
+      context,
+    ).textTheme.bodyLarge?.copyWith(color: colors.primary);
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Semantics(
+        liveRegion: true,
+        child: TextButton(
+          key: RobotCoordinatorPanel.lastOrderLink,
+          style: TextButton.styleFrom(
+            padding: EdgeInsets.zero,
+            minimumSize: const Size(48, 44),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          onPressed: onPressed,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(child: WordFitText(label, style: style)),
+              const Gap(BullSpacing.xxs),
+              ExcludeSemantics(
+                child: Icon(
+                  Icons.chevron_right,
+                  size: 22,
+                  color: colors.primary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

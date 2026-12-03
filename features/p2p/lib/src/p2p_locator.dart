@@ -48,6 +48,7 @@ import 'domain/repositories/trade_payout_repository.dart';
 import 'domain/repositories/trade_record_repository.dart';
 import 'domain/repositories/trade_trail_repository.dart';
 import 'domain/repositories/words_note_repository.dart';
+import 'domain/robot_binding.dart' show RobotSlot;
 import 'domain/network_garage_key.dart';
 import 'domain/robot_key_compute_port.dart';
 import 'domain/robot_request_limiter.dart';
@@ -115,6 +116,7 @@ import 'domain/usecases/trade/trade_take_locks.dart';
 import 'domain/usecases/trade/wallet_payout_destinations.dart';
 import 'domain/usecases/trade/trade_watch_session.dart';
 import 'domain/usecases/trade/watch_chat_usecase.dart';
+import 'domain/usecases/trade/recover_trade_usecase.dart';
 import 'domain/usecases/trade/watch_trade_usecase.dart';
 import 'domain/usecases/watch_p2p_tor_state_usecase.dart';
 import 'presentation/active_trades_cubit.dart';
@@ -125,6 +127,7 @@ import 'presentation/book_cubit.dart';
 import 'presentation/chat_cubit.dart';
 import 'presentation/host_rating_cubit.dart';
 import 'presentation/coordinator_details_cubit.dart';
+import 'presentation/found_order_cubit.dart';
 import 'presentation/garage_cubit.dart';
 import 'presentation/make_order_cubit.dart';
 import 'presentation/order_details_cubit.dart';
@@ -719,6 +722,28 @@ final class P2pLocator {
     locator.registerLazySingleton<TradeWatchRegistry>(TradeWatchRegistry.new);
     locator.registerFactory<WatchTradeUsecase>(
       () => WatchTradeUsecase(locator(), locator(), locator(), locator()),
+    );
+    // The order of a robot found again, read once for its read-only sheet and recorded recovered and closed at an end that leaves nothing due (#354): the only writer of a found order, and its sheet, one cubit per sheet, the sheet's only caller.
+    locator.registerFactory<RecoverTradeUsecase>(
+      () => RecoverTradeUsecase(
+        locator(),
+        locator(),
+        locator(),
+        locator(),
+        locator(),
+        locator(),
+        Federation.robosats,
+        // The links of the note of the words: a binding bound again from a note and set aside is read no more (#81), where the relays were lent.
+        notes: locator.isRegistered<WordsNoteRepository>() ? locator() : null,
+      ),
+    );
+    locator.registerFactoryParam<FoundOrderCubit, RobotSlot, int>(
+      (robot, orderId) => FoundOrderCubit(
+        robot,
+        orderId,
+        locator<RecoverTradeUsecase>().read,
+        locator<RecoverTradeUsecase>().release,
+      ),
     );
     locator.registerFactory<CancelTradeUsecase>(
       () => CancelTradeUsecase(

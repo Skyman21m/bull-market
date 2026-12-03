@@ -104,6 +104,9 @@ void main() {
             'DROP TRIGGER derived_garage_keys_fingerprint_once',
             'DROP TRIGGER trade_trails_bond_never_locked',
             'ALTER TABLE trade_trails DROP COLUMN bond_never_locked',
+            'DROP TRIGGER trades_found_end_once',
+            'DROP TRIGGER trades_found_end_known',
+            'ALTER TABLE trades DROP COLUMN found_end',
             'DROP TABLE words_note_links',
             'DROP TABLE words_note_readings',
             'DROP TRIGGER garage_recovery_notes_never_deleted',
@@ -144,8 +147,8 @@ void main() {
       for (final MapEntry(key: table, value: rows) in kept.entries) {
         expect(
           await rowsOf(migrated, table),
-          // The trails gain the column of schema 12 that says whether a take's bond never locked (#273), empty.
-          table == 'trade_trails'
+          // The trails gain the column of schema 12 that says whether a take's bond never locked (#273), empty; the trades the column of schema 13, a found order's end (#354), empty.
+          table == 'trade_trails' || table == 'trades'
               ? [for (final row in rows) '$row | null:NULL']
               : rows,
           reason: table,

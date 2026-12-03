@@ -8,12 +8,12 @@ import 'p2p_tables.dart';
 
 part 'p2p_database.g.dart';
 
-/// The P2P feature's own database, `p2p.sqlite`, apart from the wallet's: the bindings of the robots, the history of the Garage Keys, the trades of the robots, the terms and trail of each trade (a make's terms apart, since schema 8), the payments of its invoices asked of the wallet, the payouts a buyer gave per contract (since schema 9), and the keys of the peer its chat pinned (the PGP public key with its fingerprints, and the Nostr keys); since schema 10 (#81), the Garage Keys of the wallet's words this device activated, by index and fingerprint, the key selected on each network (an internal Garage Key, or the external Garage Key the vault keeps) with the last internal one selected, and the Garage's notices shown once; since schema 11 (#81), what this device read of the RoboSats recovery note of each Garage Key on each network's relays (the floor of the key's new trades, and whether a reading had an answer); since schema 12 (#81), the links of the note of the words this device read, and per network the times of its last readings, the highest key number read and its last write accepted, and (#273) at a taker's end out of the order whether its bond never locked.
+/// The P2P feature's own database, `p2p.sqlite`, apart from the wallet's: the bindings of the robots, the history of the Garage Keys, the trades of the robots, the terms and trail of each trade (a make's terms apart, since schema 8), the payments of its invoices asked of the wallet, the payouts a buyer gave per contract (since schema 9), and the keys of the peer its chat pinned (the PGP public key with its fingerprints, and the Nostr keys); since schema 10 (#81), the Garage Keys of the wallet's words this device activated, by index and fingerprint, the key selected on each network (an internal Garage Key, or the external Garage Key the vault keeps) with the last internal one selected, and the Garage's notices shown once; since schema 11 (#81), what this device read of the RoboSats recovery note of each Garage Key on each network's relays (the floor of the key's new trades, and whether a reading had an answer); since schema 12 (#81), the links of the note of the words this device read, and per network the times of its last readings, the highest key number read and its last write accepted, and (#273) at a taker's end out of the order whether its bond never locked; since schema 13 (#354), the end the coordinator showed of a found order recorded recovered and closed.
 ///
 /// It holds no secret, and lives where the shell says, which keeps it out of cloud backups.
 /// Only the foreground composition of the app opens it: the WorkManager isolate is given no directory, so no background task opens or migrates it.
 /// Every schema version a release ships stays a supported upgrade source; a change adds a version, an idempotent migration step and a schema snapshot (`make drift-migrations`).
-/// From schema 8 on, a file is not opened by a version of the app older than its schema: drift refuses a file newer than the code it runs. Schema 8 is in APKs given out, with real trades: its snapshot and its steps never change.
+/// From schema 8 on, a file is not opened by a version of the app older than its schema: drift refuses a file newer than the code it runs. Schema 8 is in APKs given out, with real trades: its snapshot and its steps never change; so is schema 12 since the build given out on 2026-12-02 (its step from 11 never changes; schema 13 is a step of its own).
 @DriftDatabase(
   tables: [
     GarageKeyHistories,
@@ -46,7 +46,7 @@ part 'p2p_database.g.dart';
   },
 )
 final class P2pDatabase extends _$P2pDatabase {
-  static const int schema = 12;
+  static const int schema = 13;
 
   /// Turns on SQLite's foreign keys for the connection, which are off by default: a trade's robot must be bound.
   ///
@@ -464,6 +464,14 @@ final class P2pDatabase extends _$P2pDatabase {
           );
         }
         await m.createTrigger(schema.tradeTrailsBondNeverLocked);
+      },
+      from12To13: (m, schema) async {
+        // The end of a found order (#354, design note `docs/design/garage-key-from-the-words.md` § 5, « As step 6 built it »): one column of the trades added in place with its own constraint, while missing, and its two triggers (set once; the ends allowed), made while missing; no row is copied, changed or deleted, every record keeps its values and the new column absent, as no version before this one recorded a found order.
+        if (!await _hasColumn('trades', 'found_end')) {
+          await m.addColumn(schema.trades, schema.trades.foundEnd);
+        }
+        await m.createTrigger(schema.tradesFoundEndOnce);
+        await m.createTrigger(schema.tradesFoundEndKnown);
       },
     ),
     // Every connection, the app's and the tests', enforces the foreign key of the trades.

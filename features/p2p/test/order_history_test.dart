@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
+import 'package:p2p/src/domain/found_order.dart';
 import 'package:p2p/src/data/p2p_database.dart';
 import 'package:p2p/src/data/robot_binding_repository_impl.dart';
 import 'package:p2p/src/data/trade_record_repository_impl.dart';
@@ -176,7 +177,7 @@ void main() {
     );
 
     test(
-      'only records closed after their order was confirmed, of the key, made or taken here',
+      'only records closed after their order was confirmed, of the key, made or taken here, or found again (#354)',
       () {
         final finished = record(index: 1, orderId: 11);
         final made = record(
@@ -202,16 +203,55 @@ void main() {
             record(index: 5, orderId: 15, of: otherKey),
             TradePosition.succeeded,
           ),
-          // Recovered from a pasted key: neither made nor taken here.
+          // A found order (#354), recorded with the end its coordinator showed: listed, that end its own, never its trail's.
           ClosedTrade(
-            record(index: 6, orderId: 16, origin: TradeOrigin.recovered),
+            record(
+              index: 6,
+              orderId: 16,
+              origin: TradeOrigin.recovered,
+              closedAt: base.add(const Duration(hours: 1)),
+            ),
             TradePosition.succeeded,
+            foundEnd: FoundEnd.expired,
           ),
         ], key);
-        expect([for (final order in history) order.record.orderId], [12, 11]);
+        expect(
+          [for (final order in history) order.record.orderId],
+          [16, 12, 11],
+        );
         expect(history.first.end, OrderEnd.expired);
+        expect(history[1].end, OrderEnd.expired);
         expect(history.last.end, OrderEnd.traded);
-        expect(history.first.endedAt, base);
+        expect(history[1].endedAt, base);
+      },
+    );
+
+    test(
+      'a found order says the end it was recorded with (#354): each of the four, and « End unknown » for one without',
+      () {
+        OrderEnd endOf(FoundEnd? found) => OrderHistory.of([
+          ClosedTrade(
+            record(index: 7, orderId: 17, origin: TradeOrigin.recovered),
+            null,
+            foundEnd: found,
+          ),
+        ]).single.end;
+        expect(endOf(FoundEnd.succeeded), OrderEnd.traded);
+        expect(endOf(FoundEnd.expired), OrderEnd.expired);
+        expect(endOf(FoundEnd.makerLostDispute), OrderEnd.dispute);
+        expect(endOf(FoundEnd.takerLostDispute), OrderEnd.dispute);
+        expect(endOf(null), OrderEnd.unknown);
+        // A record made or taken here never reads that column.
+        expect(
+          OrderHistory.of([
+            ClosedTrade(
+              record(index: 8, orderId: 18),
+              null,
+              foundEnd: FoundEnd.succeeded,
+            ),
+          ]).single.end,
+          OrderEnd.unknown,
+        );
       },
     );
 

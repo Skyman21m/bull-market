@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart' show RobosatsNetwork;
 
+import '../domain/found_order.dart' show FoundEnd;
 import '../domain/garage_key_fingerprint.dart';
 import '../domain/order_history.dart' show ClosedTrade;
 import '../domain/p2p_failure.dart';
@@ -100,6 +101,20 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
       'taken_at, confirmed_at, closed_at) '
       "SELECT network, key_fingerprint, robot_index, coordinator_alias, "
       "coordinator_onion, ?, ?, 'recovered', ?, ?, NULL "
+      'FROM robot_bindings WHERE key_fingerprint = ? AND robot_index = ? '
+      'AND network = ? AND coordinator_alias = ? '
+      'AND coordinator_onion = ? AND coordinator_node_keys = ? '
+      'AND coordinator_nostr_key = ? '
+      'ON CONFLICT (key_fingerprint, robot_index) DO NOTHING '
+      'RETURNING *';
+
+  /// Records a found order (schema 13, #354), recovered, confirmed and closed at once with the end the coordinator showed, in one statement, of a robot bound to that very coordinator on the robot's network, whatever the provenance of its binding, copying the network and the coordinator from the binding; it returns the row only when it wrote it.
+  static const String _recordFoundOrderSql =
+      'INSERT INTO trades (network, key_fingerprint, robot_index, '
+      'coordinator_alias, coordinator_onion, order_id, role, origin, '
+      'taken_at, confirmed_at, closed_at, found_end) '
+      "SELECT network, key_fingerprint, robot_index, coordinator_alias, "
+      "coordinator_onion, ?, ?, 'recovered', ?, ?, ?, ? "
       'FROM robot_bindings WHERE key_fingerprint = ? AND robot_index = ? '
       'AND network = ? AND coordinator_alias = ? '
       'AND coordinator_onion = ? AND coordinator_node_keys = ? '
@@ -438,6 +453,44 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
   }
 
   @override
+  Future<Result<TradeRecord, P2pFailure>> recordFoundOrder(
+    RobotSlot robot,
+    CoordinatorIdentity coordinator, {
+    required int orderId,
+    required TradeRole role,
+    required FoundEnd end,
+  }) async {
+    if (coordinator.network != robot.network) {
+      return const Err(RobotBoundToAnotherCoordinatorFailure());
+    }
+    final fingerprint = robot.keyFingerprint.hex;
+    final now = _clock().millisecondsSinceEpoch;
+    final List<QueryRow> written;
+    try {
+      written = await _database.customWriteReturning(
+        _recordFoundOrderSql,
+        variables: [
+          Variable.withInt(orderId),
+          Variable.withString(_roleValue(role)),
+          Variable.withInt(now),
+          Variable.withInt(now),
+          Variable.withInt(now),
+          Variable.withString(end.name),
+          Variable.withString(fingerprint),
+          Variable.withInt(robot.accountIndex),
+          Variable.withString(_networkValue(robot.network)),
+          ..._coordinatorVariables(coordinator),
+        ],
+        updates: {_database.trades},
+        updateKind: UpdateKind.insert,
+      );
+    } on Exception {
+      return const Err(P2pStorageFailure());
+    }
+    return _writtenOrWhyNot(written, robot, coordinator, newTrade: false);
+  }
+
+  @override
   Future<Result<PendingMake, P2pFailure>> recordPendingMake(
     TradeReservation reservation, {
     required TradeRole role,
@@ -661,6 +714,9 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
                         record,
                         position,
                       ),
+                      foundEnd: record.origin == TradeOrigin.recovered
+                          ? FoundEnd.fromName(row.data['found_end'])
+                          : null,
                     ),
                   );
                 case null:

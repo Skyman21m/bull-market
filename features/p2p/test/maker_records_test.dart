@@ -423,7 +423,7 @@ void main() {
     }) async {
       await reserve(index);
       await database.customStatement(
-        "INSERT INTO trades VALUES ('testnet', ?, ?, ?, ?, ?, 'buyer', ?, 1, ?, ?)",
+        "INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ('testnet', ?, ?, ?, ?, ?, 'buyer', ?, 1, ?, ?)",
         [
           fingerprint.hex,
           index,
@@ -591,7 +591,7 @@ void main() {
         [fingerprint.hex],
       );
       await database.customStatement(
-        "INSERT INTO trades VALUES ('mainnet', ?, 50, 'temple', 'http://temple.onion', 8, 'buyer', 'takenHere', 1, NULL, NULL)",
+        "INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ('mainnet', ?, 50, 'temple', 'http://temple.onion', 8, 'buyer', 'takenHere', 1, NULL, NULL)",
         [fingerprint.hex],
       );
       await database.customStatement(
@@ -1799,7 +1799,7 @@ void main() {
           [otherKey],
         );
         await database.customStatement(
-          "INSERT INTO trades VALUES ('testnet', ?, 0, 'temple', 'http://temple.onion', 77, 'buyer', 'takenHere', 1, NULL, NULL)",
+          "INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ('testnet', ?, 0, 'temple', 'http://temple.onion', 77, 'buyer', 'takenHere', 1, NULL, NULL)",
           [otherKey],
         );
         for (final (label, key, index, take) in [

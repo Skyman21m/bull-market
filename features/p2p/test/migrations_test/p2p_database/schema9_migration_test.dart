@@ -113,8 +113,8 @@ void main() {
 
       final migrated = P2pDatabase.forTesting(NativeDatabase(file));
       expect(await _versionOf(migrated), P2pDatabase.schema);
-      // Schema 10 (#81) adds three tables after this step, schema 11 (#81) one more and schema 12 (#81) two, which change no row of it: `schema10_migration_test.dart`, `schema11_migration_test.dart` and `schema12_migration_test.dart` play them.
-      expect(P2pDatabase.schema, 12);
+      // Schema 10 (#81) adds three tables after this step, schema 11 (#81) one more, schema 12 (#81) two and schema 13 (#354) a column of the trades, which change no row of it: `schema10_migration_test.dart` to `schema13_migration_test.dart` play them.
+      expect(P2pDatabase.schema, 13);
       await migrated.validateDatabaseSchema();
       expect(await _rowsOf(migrated, _schema8Columns), before);
       // The new columns of every older row: empty, « unknown » and « no trace recorded », never 0.
@@ -650,6 +650,10 @@ const _stepKinds = [
   'trigger derived_garage_keys_fingerprint_once',
   'add trade_trails.bond_never_locked',
   'trigger trade_trails_bond_never_locked',
+  // Then the step to schema 13 (#354): the end of a found order, a column of the trades, and its trigger, no row written.
+  'add trades.found_end',
+  'trigger trades_found_end_once',
+  'trigger trades_found_end_known',
 ];
 
 Future<int> _versionOf(GeneratedDatabase database) async =>

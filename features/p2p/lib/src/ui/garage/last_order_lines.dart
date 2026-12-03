@@ -23,7 +23,7 @@ import '../widgets/word_fit_text.dart';
 ///
 /// The reference's line is the robot shown's; here each trade has a robot of its own, so the lines come from the device's records ([LastOrdersCubit]): the last finished order made here and the last finished trade taken here, the newest end first, each with its coordinator, a tap opening its trade screen ([onOpen]). Nothing while the records are read or when there is none (the reference's « No existing orders found » stays the robot panel's, which reads the robot shown); when they cannot be read, the app's line that says so.
 /// One tap opens one screen (security review of #220, R4): another tap does nothing until the Garage is shown again, or the screen opened is left; so one tap also shows its order's robot once (#227, `GarageProfile`).
-/// With [historyKey] and an [OrderHistoryCubit] above, under the lines, « See history » (#253, design note `docs/design/phase-3-order-history.md`), an addition of Bull Market: only when the history holds an order the lines do not show; open, every finished order of every key of the network (#81), the newest end first, ten then « See more », each line its order number and coordinator, its side, made or taken here, the day of its end, its robot, and how it ended; a tap opens its order as a line above does, under the same guard. Folded at each arrival: when the Garage is covered by a page (a line tapped included) and when the app is hidden or paused, as the Garage Key shown is hidden then.
+/// With [historyKey] and an [OrderHistoryCubit] above, under the lines, « See history » (#253, design note `docs/design/phase-3-order-history.md`), an addition of Bull Market: only when the history holds an order the lines do not show; open, every finished order of every key of the network (#81), the newest end first, ten then « See more », each line its order number and coordinator, its side, made or taken here, the day of its end, its robot, and how it ended; a tap opens its order as a line above does, under the same guard. An order found again (#354) says « recovered » in place of made or taken here and no day, and its tap opens its read-only sheet ([onOpen] decides by the record's origin). Folded at each arrival: when the Garage is covered by a page (a line tapped included) and when the app is hidden or paused, as the Garage Key shown is hidden then.
 class LastOrderLines extends StatefulWidget {
   final Future<void> Function(TradeRecord record) onOpen;
 
@@ -275,7 +275,15 @@ class _LastOrderLinesState extends State<LastOrderLines> {
                         external:
                             widget.externalKey ==
                             order.record.robot.keyFingerprint,
-                        onTap: () => _open(order.record, current: current),
+                        // A found order whose coordinator the list no longer has has no sheet to open: its line is not a button (functional review of PR 356, R5); its name stays said.
+                        onTap:
+                            order.record.origin == TradeOrigin.recovered &&
+                                Federation.robosats.byAlias(
+                                      order.record.coordinatorAlias,
+                                    ) ==
+                                    null
+                            ? null
+                            : () => _open(order.record, current: current),
                       ),
                     ],
                     if (history.hasMore)
@@ -313,7 +321,9 @@ class _HistoryRow extends StatelessWidget {
 
   /// Whether the robot's key is the external key of the network (#81).
   final bool external;
-  final VoidCallback onTap;
+
+  /// `null` for a line that opens nothing.
+  final VoidCallback? onTap;
 
   const _HistoryRow({
     super.key,
@@ -339,10 +349,19 @@ class _HistoryRow extends StatelessWidget {
       TradeRole.seller => l10n.p2pHistorySell,
       TradeRole.buyer => l10n.p2pHistoryBuy,
     };
-    final origin = switch (record.origin) {
-      TradeOrigin.madeHere => l10n.p2pHistoryMadeHere,
-      TradeOrigin.takenHere ||
-      TradeOrigin.recovered => l10n.p2pHistoryTakenHere,
+    // « Buy · recovered », with no day, for an order found again (#354, decided on 2026-12-02): the device knows neither whether it was made or taken, nor when it ended.
+    final facts = switch (record.origin) {
+      TradeOrigin.madeHere => l10n.p2pHistoryFacts(
+        side,
+        l10n.p2pHistoryMadeHere,
+        P2pFormats(l10n).day(order.endedAt),
+      ),
+      TradeOrigin.takenHere => l10n.p2pHistoryFacts(
+        side,
+        l10n.p2pHistoryTakenHere,
+        P2pFormats(l10n).day(order.endedAt),
+      ),
+      TradeOrigin.recovered => l10n.p2pHistoryRecoveredFacts(side),
     };
     // « Robot #N » as the account navigator writes it.
     final number = '${l10n.p2pGarageRobotLabel} #${record.robot.accountIndex}';
@@ -388,14 +407,7 @@ class _HistoryRow extends StatelessWidget {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        WordFitText(
-                          l10n.p2pHistoryFacts(
-                            side,
-                            origin,
-                            P2pFormats(l10n).day(order.endedAt),
-                          ),
-                          style: muted,
-                        ),
+                        WordFitText(facts, style: muted),
                       ],
                     ),
                   ),

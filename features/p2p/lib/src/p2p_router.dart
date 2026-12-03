@@ -4,12 +4,15 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
+import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart';
 
 import 'domain/p2p_clock.dart';
 import 'domain/book_filter.dart';
 import 'domain/p2p_shuffle.dart';
 import 'domain/recovery_note_sync.dart';
+import 'domain/robot_binding.dart' show RobotSlot;
+import 'domain/usecases/trade/recover_trade_usecase.dart';
 import 'domain/words_note_sync.dart';
 import 'domain/trade/trade_take.dart';
 import 'domain/trade/trade_watch.dart';
@@ -24,6 +27,7 @@ import 'presentation/book_cubit.dart';
 import 'presentation/book_state.dart';
 import 'presentation/chat_cubit.dart';
 import 'presentation/coordinator_details_cubit.dart';
+import 'presentation/found_order_cubit.dart';
 import 'presentation/garage_cubit.dart';
 import 'presentation/host_rating_cubit.dart';
 import 'presentation/last_orders_cubit.dart';
@@ -42,6 +46,7 @@ import 'presentation/take_order_cubit.dart';
 import 'presentation/trade_cubit.dart';
 import 'presentation/trade_order_page_cubit.dart';
 import 'ui/create_order_screen.dart';
+import 'ui/found_order_screen.dart';
 import 'ui/garage/garage_reauthentication.dart';
 import 'ui/garage/garage_view.dart';
 import 'ui/order_details_screen.dart';
@@ -94,6 +99,17 @@ final class P2pTradeRouteArgs {
   final String? freshRobot;
 
   const P2pTradeRouteArgs(this.record, {this.book, this.freshRobot});
+}
+
+/// What the read-only sheet of a found order needs (#354): the robot, the order its coordinator named, and the coordinator of its binding as the Garage showed it, named while the order is read; the read itself takes the coordinator from the binding again.
+///
+/// Reached only from « Last order #N » of the Garage's robot panel and from a found order's line in the history: without it, as after a deep link, it sends back to the tab.
+final class P2pFoundOrderRouteArgs {
+  final RobotSlot robot;
+  final Coordinator coordinator;
+  final int orderId;
+
+  const P2pFoundOrderRouteArgs(this.robot, this.coordinator, this.orderId);
 }
 
 /// What the create page needs (#181): the network of the tab, and the book's choices it starts from, as the reference's form starts from the book's (`fav`): « Buy » chosen when the book shows the orders a buyer takes, the currency the book shows first, USD when it shows any (`MakerForm.tsx:98-100`); and the coordinators the book could not reach.
@@ -168,6 +184,7 @@ final class P2pRouter {
   static const unlistedOrderName = 'p2pProtectedOrder';
   static const tradeName = 'p2pTrade';
   static const createName = 'p2pCreate';
+  static const foundOrderName = 'p2pFoundOrder';
 
   /// Whether [location] is a page of the P2P tab.
   static bool isP2pPath(String location) =>
@@ -228,6 +245,17 @@ final class P2pRouter {
           _ => const SizedBox.shrink(),
         },
       ),
+      // The read-only sheet of a found order (#354): only from the Garage, which hands it what it needs.
+      GoRoute(
+        name: foundOrderName,
+        path: 'found',
+        redirect: (context, state) =>
+            state.extra is P2pFoundOrderRouteArgs ? null : path,
+        builder: (context, state) => switch (state.extra) {
+          final P2pFoundOrderRouteArgs args => foundOrderPage(locator, args),
+          _ => const SizedBox.shrink(),
+        },
+      ),
       // The create form (#181), reachable since the maker's panels exist (#182): from « Create » of the tab and « Create order » of « Active trades » only, which hand it what it needs.
       GoRoute(
         name: createName,
@@ -263,6 +291,21 @@ final class P2pRouter {
       ofTake: keys.externalKeyOfTake,
     );
   }
+
+  /// The read-only sheet of a found order (#354): its cubit, one per sheet, closed with it, which lets the robot's calls of the sheet go; nothing else is provided, so that no action of a trade can be reached from it.
+  @visibleForTesting
+  static Widget foundOrderPage(GetIt locator, P2pFoundOrderRouteArgs args) =>
+      BlocProvider(
+        create: (_) =>
+            locator<FoundOrderCubit>(param1: args.robot, param2: args.orderId)
+              ..start(),
+        child: FoundOrderScreen(
+          coordinator: args.coordinator,
+          orderId: args.orderId,
+          network: args.robot.network,
+          now: locator<P2pClock>().now,
+        ),
+      );
 
   /// The page of a trade: its watch, its order's page, and, when the feature holds robots, its payout panel's cubit, each one per shown trade and closed with the page (which lets the robot's key go).
   @visibleForTesting
@@ -726,7 +769,17 @@ class _P2pPageState extends State<_P2pPage> {
   }
 
   /// The page of the trade of [record], with the book the tab received for a maker's public order (#182), and the Garage when that page is left for it.
+  ///
+  /// A found order recorded recovered (#354), from its line in the history, opens its read-only sheet instead: it holds no terms, so the trade screen could not show it, and must offer none of its actions.
   Future<void> _openTrade(BuildContext context, TradeRecord record) async {
+    if (record.origin == TradeOrigin.recovered) {
+      final coordinator = Federation.robosats.byAlias(record.coordinatorAlias);
+      if (coordinator == null) return;
+      return _openFoundOrderSheet(
+        context,
+        P2pFoundOrderRouteArgs(record.robot, coordinator, record.orderId),
+      );
+    }
     final book = context.read<BookCubit>().state;
     final exit = await context.pushNamed<P2pOrderExit>(
       P2pRouter.tradeName,
@@ -737,6 +790,36 @@ class _P2pPageState extends State<_P2pPage> {
     );
     if (exit == P2pOrderExit.garage && mounted) _show(P2pDestination.garage);
   }
+
+  /// « Last order #N » of the Garage's robot panel (#354): the trade screen of a record this device made or took of that robot's order, as the « Last order #N » lines open it; the read-only sheet of the order otherwise, a found order already recorded included, and when the records cannot be read, which the sheet then says.
+  Future<void> _openFoundOrder(
+    BuildContext context,
+    RobotSlot robot,
+    Coordinator coordinator,
+    int orderId,
+  ) async {
+    final held = await widget.locator<RecoverTradeUsecase>().heldRecordOf(
+      robot,
+      orderId,
+    );
+    if (!mounted || !context.mounted) return;
+    switch (held) {
+      case Ok(value: final record?) when record.origin != TradeOrigin.recovered:
+        return _openTrade(context, record);
+      // Records that cannot be read: the sheet, whose read checks them first and says so, with « Retry » (functional review of PR 356, R5).
+      case Ok() || Err():
+        return _openFoundOrderSheet(
+          context,
+          P2pFoundOrderRouteArgs(robot, coordinator, orderId),
+        );
+    }
+  }
+
+  /// The read-only sheet of [args]' order (#354), above the tab.
+  Future<void> _openFoundOrderSheet(
+    BuildContext context,
+    P2pFoundOrderRouteArgs args,
+  ) => context.pushNamed<void>(P2pRouter.foundOrderName, extra: args);
 
   /// The create form (#182), started from the book of the tab, and the Garage when it is left for it.
   Future<void> _openCreate(BuildContext context) async {
@@ -854,6 +937,12 @@ class _P2pPageState extends State<_P2pPage> {
                 orderHistory:
                     lastOrders && locator.isRegistered<OrderHistoryCubit>()
                     ? (key) => locator<OrderHistoryCubit>(param1: key)
+                    : null,
+                // « Last order #N » of the robot panel (#354), where the feature reads the orders of the robots found again.
+                onOpenFoundOrder:
+                    lastOrders && locator.isRegistered<RecoverTradeUsecase>()
+                    ? (robot, coordinator, orderId) =>
+                          _openFoundOrder(context, robot, coordinator, orderId)
                     : null,
               );
               return BlocProvider(
