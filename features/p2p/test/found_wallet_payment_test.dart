@@ -1,10 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:p2p/public/p2p_wallet_port.dart';
 import 'package:p2p/src/domain/trade/bolt11.dart';
 import 'package:p2p/src/domain/trade/trade_answer.dart';
 import 'package:p2p/src/domain/trade/trade_status.dart';
 import 'package:p2p/src/domain/trade/trade_terms.dart';
 import 'package:p2p/src/domain/trade/trade_warning.dart';
 import 'package:p2p/src/domain/trade/wallet_payment.dart';
+import 'package:p2p/src/domain/trade/wallet_rate_check.dart';
 import 'package:p2p/src/testing/bolt11_test_invoice.dart';
 import 'package:primitives/primitives.dart';
 
@@ -118,6 +120,72 @@ void main() {
         isA<WalletPaymentRefused>(),
       );
       expect(decide(six, InvoiceStep.escrow), isA<WalletPaymentRefused>());
+    },
+  );
+
+  test(
+    'the comparison with the Bull price of a trade taken over: the first read\'s amount and premium, within the threshold quiet, beyond it red, never a refusal; nothing for an order priced in sats',
+    () async {
+      final seller = await foundOf(orderJson(6, role: TradeRole.seller));
+      // 100 EUR at +2 % at the wallet's 91,711 EUR/BTC: 106,900 sats expected, rounded down.
+      final wallet = P2pWalletRateRead(91711);
+      final fair = WalletRateCheck.ofFoundEscrow(
+        seller,
+        asked: Sats.fromInt(106900),
+        wallet: wallet,
+      );
+      expect(fair, isA<WalletRateCompared>());
+      expect((fair as WalletRateCompared).expected, Sats.fromInt(106900));
+      expect(fair.warns, isFalse);
+      final high = WalletRateCheck.ofFoundEscrow(
+        seller,
+        asked: Sats.fromInt(120000),
+        wallet: wallet,
+      );
+      expect((high as WalletRateCompared).warns, isTrue);
+      // The bond: the bond size of the read, 3 % of the same sats.
+      final buyer = await foundOf(orderJson(3, bond: bondInvoice()));
+      final bond = WalletRateCheck.ofFoundBond(
+        buyer,
+        asked: Sats.fromInt(3207),
+        wallet: wallet,
+      );
+      expect((bond as WalletRateCompared).expected, Sats.fromInt(3207));
+      expect(bond.warns, isFalse);
+      expect(
+        WalletRateCheck.ofFoundBond(
+          buyer,
+          asked: Sats.fromInt(3600),
+          wallet: wallet,
+        )?.warns,
+        isTrue,
+      );
+      // The price not read: unverified, said as such; never a refusal here.
+      expect(
+        WalletRateCheck.ofFoundEscrow(
+          seller,
+          asked: Sats.fromInt(106900),
+          wallet: const P2pWalletRateUnavailable(),
+        ),
+        isA<WalletRateUnverified>(),
+      );
+      // An order priced in sats: a participant's read of it carries no premium, nothing compared.
+      final explicit = await foundOf(
+        orderJson(
+          6,
+          role: TradeRole.seller,
+          changes: {'is_explicit': true, 'satoshis': 106900, 'premium': null},
+        ),
+      );
+      expect(explicit.readPremium, isNull);
+      expect(
+        WalletRateCheck.ofFoundEscrow(
+          explicit,
+          asked: Sats.fromInt(106900),
+          wallet: wallet,
+        ),
+        isNull,
+      );
     },
   );
 
