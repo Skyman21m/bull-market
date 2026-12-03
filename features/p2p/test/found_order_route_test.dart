@@ -1263,7 +1263,8 @@ void main() {
           find.ancestor(
             of: error,
             matching: find.byWidgetPredicate(
-              (widget) => widget is Semantics && widget.properties.liveRegion == true,
+              (widget) =>
+                  widget is Semantics && widget.properties.liveRegion == true,
             ),
           ),
           findsWidgets,
