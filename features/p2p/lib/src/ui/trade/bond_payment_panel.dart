@@ -10,6 +10,7 @@ import '../../../generated/l10n/p2p_localizations.dart';
 import '../../../public/p2p_wallet_port.dart';
 import '../../domain/trade/bond_payment.dart';
 import '../../domain/trade/trade_status.dart';
+import '../../domain/trade/trade_warning.dart';
 import '../../domain/trade/wallet_payment.dart';
 import '../../domain/trade_record.dart';
 import '../../presentation/bond_payment_cubit.dart';
@@ -182,6 +183,9 @@ class _BondPaymentPanelState extends State<BondPaymentPanel> {
   final _lineKey = GlobalKey();
   final _payKey = GlobalKey();
 
+  /// The sentence against paying twice on the confirmation of a trade taken over (#359).
+  final _foundSentenceKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
@@ -199,6 +203,25 @@ class _BondPaymentPanelState extends State<BondPaymentPanel> {
     final seen = widget.request.seen;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(context.read<BondPaymentCubit>().offerFor(seen));
+    });
+  }
+
+  /// The confirmation brought into view after the frame: « Pay » at the end of the view, as [_reveal] does; for a trade taken over (#359), then its sentence against paying twice when « Pay » brought in left it above the view: the sentence at the top, « Pay » under it when both fit, one scroll away otherwise (functional review of PR 363, R1). The confirmation of a trade taken or made here moves as before.
+  void _revealConfirmation({required bool found}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final pay = _payKey.currentContext;
+      if (!mounted || pay == null || !pay.mounted) return;
+      await Scrollable.ensureVisible(
+        pay,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+      if (!found) return;
+      final sentence = _foundSentenceKey.currentContext;
+      if (!mounted || sentence == null || !sentence.mounted) return;
+      await Scrollable.ensureVisible(
+        sentence,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      );
     });
   }
 
@@ -310,6 +333,7 @@ class _BondPaymentPanelState extends State<BondPaymentPanel> {
             bondPaidHere: widget.bondPaidHere,
             coordinator: coordinator,
             payKey: _payKey,
+            foundSentenceKey: _foundSentenceKey,
             onCancel: cubit.dismiss,
             onRetry: () => unawaited(cubit.retryRate()),
             onPay: confirming.contract == null
@@ -350,7 +374,9 @@ class _BondPaymentPanelState extends State<BondPaymentPanel> {
       listenWhen: (previous, current) =>
           previous.step.runtimeType != current.step.runtimeType,
       listener: (context, state) => switch (state.step) {
-        BondPayConfirming() => _reveal(_payKey),
+        BondPayConfirming() => _revealConfirmation(
+          found: widget.request.seen.status.has<TradeHistoryUnknown>(),
+        ),
         BondPaySending() ||
         BondPayFollowing() ||
         BondPayPaidElsewhere() => _reveal(_lineKey),

@@ -1,3 +1,7 @@
+// Its tests step full files to the current schema; beside the other migration files on a shared machine one went past the default 30 s (security review of PR 361, R5). Three minutes for each test of this file, as `migration_test.dart`.
+@Timeout(Duration(minutes: 3))
+library;
+
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
