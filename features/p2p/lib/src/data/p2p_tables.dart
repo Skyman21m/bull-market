@@ -674,7 +674,7 @@ class SelectedGarageKeys extends Table {
   /// A default only turns into a choice: every other write of the selection writes `0`, and the first reading of the note of the words that reached a majority writes `0`, having moved the selection to the key its note gives when no trade was started on this device on that network (`GarageKeyBookRepositoryImpl.selectFromNote`). Its constraints are the column's own, so that the step to schema 14 adds it to the table without rebuilding it; its default is for the rows of an older schema, each a choice.
   IntColumn get byDefault => integer().customConstraint(
     'NOT NULL DEFAULT 0 '
-    "CHECK (typeof(by_default) = 'integer' AND by_default IN (0, 1) AND (by_default = 0 OR key_index = 0))",
+    "CHECK (typeof(by_default) = 'integer' AND by_default IN (0, 1) AND (by_default = 0 OR key_index IS 0))",
   )();
 
   @override
