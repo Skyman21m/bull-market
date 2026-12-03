@@ -15,7 +15,7 @@ import 'fetch_robot_usecase.dart';
 
 /// What one coordinator the note of the words names for a robot in conflict answered to the read without a binding (#349), as [ReadRobotAtNamedCoordinatorsUsecase] gives it.
 ///
-/// Only that use case makes one: what the Garage's panel keeps between « Retry » and hands back to it, never a token, a key or a fingerprint.
+/// Only that use case and the lookup of a robot on every coordinator (`LookUpRobotUsecase`, #360) make one, through [classify]: what the Garage's panel keeps between « Retry » and hands back to it, and what the lookup keeps for the run, never a token, a key or a fingerprint.
 final class RobotNamedAnswer {
   /// The alias of the coordinator, as the note's tag and the embedded list give it.
   final String alias;
@@ -35,6 +35,51 @@ final class RobotNamedAnswer {
     this.shown,
     this._reply,
   );
+
+  /// What [read], a read of a robot at [coordinator] with the short header and without a binding, says, as this use case and the lookup of a robot on every coordinator (#360) take it alike: a refusal or a failure of the feature, the robot known only with a key pair its token proves ([RobotPgpKeyNotProven] otherwise, which never counts as knowing it), [RobotUnknown], another robot ([RobotMismatchFailure]), or any other failure of the coordinator; [inProgress] when the note says the robot's trade is in progress there.
+  ///
+  /// Its callers are those two use cases only, each with a read it made itself (`robot_bindings_architecture_test.dart`).
+  static RobotNamedAnswer classify(
+    String alias,
+    Coordinator coordinator,
+    Result<Result<CoordinatorRobot, CoordinatorFailure>, P2pFailure> read, {
+    bool inProgress = false,
+  }) => switch (read) {
+    Err(:final failure) => RobotNamedAnswer._(
+      alias,
+      coordinator,
+      Err(failure),
+      _Reply.unsettled,
+    ),
+    // Known only with a pair its token proves: a read back always proves it, and a pair taken without a proof never counts.
+    Ok(value: Ok(value: final robot)) when robot.pgpKeyProven =>
+      RobotNamedAnswer._(
+        alias,
+        coordinator,
+        Ok(Ok(RobotOnCoordinatorFace.of(robot, alreadyExisted: false))),
+        _Reply.known,
+      ),
+    Ok(value: Ok()) => RobotNamedAnswer._(
+      alias,
+      coordinator,
+      const Ok(Err(RobotPgpKeyNotProven())),
+      _Reply.mismatch,
+    ),
+    Ok(value: Err(failure: final RobotUnknown failure)) => RobotNamedAnswer._(
+      alias,
+      coordinator,
+      Ok(Err(failure)),
+      inProgress ? _Reply.unknownInProgress : _Reply.unknown,
+    ),
+    Ok(value: Err(failure: final RobotMismatchFailure failure)) =>
+      RobotNamedAnswer._(alias, coordinator, Ok(Err(failure)), _Reply.mismatch),
+    Ok(value: Err(:final failure)) => RobotNamedAnswer._(
+      alias,
+      coordinator,
+      Ok(Err(failure)),
+      _Reply.unsettled,
+    ),
+  };
 
   /// The coordinator described the robot with the hash id and nickname its token gives and a key pair its token proves.
   bool get knows => _reply == _Reply.known;
@@ -279,52 +324,11 @@ final class ReadRobotAtNamedCoordinatorsUsecase {
       () => _fetch.readWithoutBinding(coordinator, robot),
       isBusy: FetchRobotUsecase.answeredBusy,
     );
-    final read = switch (sent) {
+    return RobotNamedAnswer.classify(alias, coordinator, switch (sent) {
       Err(:final failure) || Ok(value: Err(:final failure)) =>
         Err<Result<CoordinatorRobot, CoordinatorFailure>, P2pFailure>(failure),
       Ok(value: Ok(value: final answer)) =>
         Ok<Result<CoordinatorRobot, CoordinatorFailure>, P2pFailure>(answer),
-    };
-    return switch (read) {
-      Err(:final failure) => RobotNamedAnswer._(
-        alias,
-        coordinator,
-        Err(failure),
-        _Reply.unsettled,
-      ),
-      // Known only with a pair its token proves: a read back always proves it, and a pair taken without a proof never counts.
-      Ok(value: Ok(value: final robot)) when robot.pgpKeyProven =>
-        RobotNamedAnswer._(
-          alias,
-          coordinator,
-          Ok(Ok(RobotOnCoordinatorFace.of(robot, alreadyExisted: false))),
-          _Reply.known,
-        ),
-      Ok(value: Ok()) => RobotNamedAnswer._(
-        alias,
-        coordinator,
-        const Ok(Err(RobotPgpKeyNotProven())),
-        _Reply.mismatch,
-      ),
-      Ok(value: Err(failure: final RobotUnknown failure)) => RobotNamedAnswer._(
-        alias,
-        coordinator,
-        Ok(Err(failure)),
-        inProgress ? _Reply.unknownInProgress : _Reply.unknown,
-      ),
-      Ok(value: Err(failure: final RobotMismatchFailure failure)) =>
-        RobotNamedAnswer._(
-          alias,
-          coordinator,
-          Ok(Err(failure)),
-          _Reply.mismatch,
-        ),
-      Ok(value: Err(:final failure)) => RobotNamedAnswer._(
-        alias,
-        coordinator,
-        Ok(Err(failure)),
-        _Reply.unsettled,
-      ),
-    };
+    }, inProgress: inProgress);
   }
 }

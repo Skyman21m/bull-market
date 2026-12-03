@@ -151,6 +151,13 @@ Object fetchByUseCaseTearOff(FetchRobotUsecase usecase) => usecase.execute;
 Object readUnboundByTearOff(FetchRobotUsecase usecase) =>
     usecase.readWithoutBinding;
 
+/// The lookup of a robot on every coordinator (#360), torn off elsewhere than in its one caller.
+Object lookUpByTearOff(FetchRobotUsecase usecase) => usecase.lookUp;
+
+/// A binding written for a robot a lookup found, torn off elsewhere than in the lookup (#360).
+Object bindFoundByTearOff(RobotBindingRepository bindings) =>
+    bindings.bindFound;
+
 /// The sessions of a robot closed through the port itself, not after its requests have ended (review of step 3).
 Future<void> closeByPort(
   CoordinatorSessionsPort sessions,

@@ -16,6 +16,7 @@ import '../domain/robot_request_limiter.dart';
 import '../domain/tor_wait.dart';
 import '../domain/usecases/acknowledge_garage_key_history_usecase.dart';
 import '../domain/usecases/list_robot_hosts_usecase.dart';
+import '../domain/usecases/look_up_robot_usecase.dart';
 import '../domain/usecases/put_robot_on_coordinator_usecase.dart';
 import '../domain/usecases/read_robot_at_named_coordinators_usecase.dart';
 import '../domain/usecases/read_robot_on_coordinator_usecase.dart';
@@ -33,6 +34,7 @@ import 'robot_coordinator_state.dart';
 /// For a key of unknown history (pasted, or whose draw this device could not record), « Select Host » first asks the user's acknowledgement, which only [acknowledge] records, on « I understand ».
 /// A robot bound to a coordinator of its network is read back from it at once when Tor is ready, as the official client reads its robots each time it shows them; the coordinator is always the one the binding names, never one a screen gives.
 /// Closing it releases the robot ([ReleaseRobotUsecase]) for this panel's calls only: their requests still waiting are dropped, one already sent ends and its answer is ignored; a call of the robot's trade (its watch, its chat, its actions) goes on (#251, security review of PR 274, C1); a closed cubit records and sends nothing more, whatever is asked of it.
+/// A robot that nothing on the device places (no binding, no link of the note of the words), shown for two seconds once the note was read as far as a new trade waits for, is looked up at every coordinator of its network, read-only, by [LookUpRobotUsecase] (#360), with no button: the cubit only times it, once per display and on « Retry », and shows what each coordinator answered.
 /// The rules (binding, places, retries, refusal caps, proof of the key pair, which history needs the acknowledgement) are the use cases' and the domain's: this cubit only calls them and shows what they return.
 class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   final NetworkGarageKey _key;
@@ -81,8 +83,32 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   /// What the panel showed once such a robot was read in this display: shown again, with no request, after a pass of the links; read again only on « Retry » (#349, once per display).
   RobotCoordinatorState? _conflictShown;
 
+  /// The lookup of a robot that nothing on the device places, at every coordinator of its network (#360); `null` where nothing reads the note, and such a robot gets « Select Host » at once, as before.
+  final LookUpRobotUsecase? _lookUp;
+
+  /// How long the robot is shown before it is looked up: a robot passed over with the arrows is asked of nobody.
+  final Duration _lookupAfter;
+  Timer? _shownTimer;
+  bool _shownLongEnough = false;
+
+  /// What the lookup of this display showed once every request settled, nothing bound: shown again, with no request, after a pass of the links or an acknowledgement; looked up again only on « Retry » (once per display, as #349).
+  _LookedUp? _lookupShown;
+
+  /// The attempt said with the records that cannot be read after a lookup whose binding could not be written: « Retry » decides again from the answers kept, with no request.
+  RobotAttempt? _lookupAttempt;
+
+  /// Whether a lookup that ended with the robot no longer one to look up has read where the robot stands again in this display: once only, so that nothing loops.
+  bool _lookupReread = false;
+
+  /// The lines of the lookup running now, and the way to ask its failed lines again while it runs (functional review of PR 362, C3); `null` when none runs.
+  Map<String, RobotNamedCoordinator>? _lookupLines;
+  RobotLookupRetries? _lookupRetries;
+
   /// The panel says that a request is still waiting once it has run this long.
   static const stillWaitingAfter = Duration(seconds: 30);
+
+  /// A robot shown this long, nothing on the device placing it, is looked up at every coordinator (#360, design note § 5).
+  static const lookupAfter = Duration(seconds: 2);
 
   StreamSubscription<P2pTorReport>? _torReports;
   TorWait _tor = TorWait.initializing;
@@ -109,16 +135,33 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
     this._noteReading,
     this._noteReadingWait = newTradeNoteWait,
     this._readAtNamed,
+    this._lookUp,
+    this._lookupAfter = RobotCoordinatorCubit.lookupAfter,
   }) : super(const RobotStandingReading());
 
   /// Follows Tor and reads where the robot stands: when the panel is shown.
   ///
   /// It starts nothing: the book of the tab starts Tor. A closed cubit does nothing.
+  /// Two seconds later, a robot that nothing on the device places is looked up at every coordinator ([LookUpRobotUsecase]), where the lookup is given.
   Future<void> load() async {
     if (isClosed) return;
     _torReports ??= _watchTor.execute().listen(_onTor);
     _passes ??= _notePasses?.listen(_onNotePass);
+    if (_lookUp != null) {
+      _shownTimer ??= Timer(_lookupAfter, _onShownLongEnough);
+    }
     await _settle();
+  }
+
+  /// The robot has been shown long enough to be looked up: a panel waiting for it reads where the robot stands again, which starts the lookup; a busy one does it once done.
+  void _onShownLongEnough() {
+    _shownLongEnough = true;
+    if (isClosed || state is! RobotLookingUp) return;
+    if (_working) {
+      _passMissed = true;
+    } else {
+      unawaited(_settle());
+    }
   }
 
   /// A pass over the links of the note of the words of [network] ended: a robot of that network still shown without a coordinator reads where it stands again (its binding may be back, or a link may now name it), sending nothing unless it is now bound; a panel busy reads it again once done.
@@ -133,7 +176,8 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
             RobotStandingReading() ||
             RobotReadingNote() ||
             RobotNamedAtSeveral() ||
-            RobotKnownNowhere()) {
+            RobotKnownNowhere() ||
+            RobotLookingUp()) {
       unawaited(_settle());
     }
   }
@@ -186,9 +230,12 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   ///
   /// For a binding bound again from the note of the words whose coordinator does not know the robot (#345), only when the note says its trade is in progress: the put, which reads it back there and never makes a first contact for such a binding, shown as a read; ignored otherwise.
   /// For a robot the note places at several coordinators (#349): the coordinators whose read failed with « Retry » shown are read again, without a binding, the others' answers kept; pressed while the other coordinator is still being read, it is kept and done once that read is over (functional review of PR 353, C1).
+  /// For a robot looked up at every coordinator (#360): likewise, the coordinators whose request failed with « Retry » shown are asked again.
   Future<void> retry() async {
     if (isClosed) return;
     if (_working) {
+      // A lookup that runs asks its failed lines again at once (functional review of PR 362, C3); otherwise, as for a conflict, once it is over.
+      if (_retryRunningLookup()) return;
       if (_retriesConflict(state)) _retryMissed = true;
       return;
     }
@@ -197,6 +244,11 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
       case RobotStandingUnreadable(:final lastAttempt):
         await _settle(attempt: lastAttempt, again: true);
       case final RobotNamedAtSeveral shown when _retriesConflict(shown):
+        await _settle(again: true);
+      // A lookup (#360): the coordinators whose request failed with « Retry » shown are asked again, the others' answers kept.
+      case final RobotLookingUp shown when _retriesConflict(shown):
+        await _settle(again: true);
+      case final RobotWithoutCoordinator shown when _retriesConflict(shown):
         await _settle(again: true);
       case RobotOnCoordinator(
         :final coordinator,
@@ -259,6 +311,16 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
             ]),
           );
         }
+      // A lookup waiting for Tor, or running (#360): it starts once Tor is ready; a busy panel does it once done.
+      case RobotLookingUp(:final coordinators, :final running):
+        emit(RobotLookingUp(coordinators, running: running, tor: _tor));
+        if (_tor == TorWait.ready && running) {
+          if (_working) {
+            _passMissed = true;
+          } else {
+            unawaited(_settle());
+          }
+        }
       case _:
         return;
     }
@@ -313,6 +375,11 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
           // A binding the pass of the links is about to write again: still the backup being read, not a robot bound elsewhere (#345, review of PR 350, R1).
           case RobotLinkToBind() when attempt == null && _awaitsBinding():
             emit(const RobotReadingNote());
+          // Nothing on the device places the robot, the note read as far as a new trade waits for: it is looked up at every coordinator (#360), never over a first contact that just failed.
+          case RobotWithoutLink()
+              when _lookUp != null &&
+                  (attempt == null || identical(attempt, _lookupAttempt)):
+            await _lookUpShown(standing, again: again);
           case final links:
             emit(
               RobotWithoutCoordinator(
@@ -362,8 +429,12 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   }
 
   /// Whether « Retry » of [shown] reads again coordinators of a robot in conflict: one of its lines failed with « Retry » shown, or does not know the robot where the note says its trade is in progress.
+  ///
+  /// So for the lines of a lookup (#360), shown while it runs, for several coordinators that know the robot, or above « Select Host ».
   static bool _retriesConflict(RobotCoordinatorState shown) => switch (shown) {
-    RobotNamedAtSeveral(:final coordinators) => coordinators.any(
+    RobotNamedAtSeveral(:final coordinators) ||
+    RobotLookingUp(:final coordinators) ||
+    RobotWithoutCoordinator(lookedUp: final coordinators) => coordinators.any(
       (line) => switch (line.activity) {
         RobotFailed(:final problem) => problem.wayOut != RobotWayOut.none,
         RobotUnknownAtNamed(:final retry) => retry,
@@ -372,6 +443,34 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
     ),
     _ => false,
   };
+
+  /// « Retry » pressed while a lookup runs (functional review of PR 362, C3): each line whose request failed with « Retry » shown is asked again at once, and says « Looking for orders! » meanwhile. Whether one was.
+  bool _retryRunningLookup() {
+    final lines = _lookupLines;
+    final retries = _lookupRetries;
+    if (lines == null || retries == null || state is! RobotLookingUp) {
+      return false;
+    }
+    var asked = false;
+    for (final alias in [...lines.keys]) {
+      final line = lines[alias];
+      if (line == null) continue;
+      if (line.activity case RobotFailed(
+        :final problem,
+      ) when problem.wayOut != RobotWayOut.none && retries.ask(alias)) {
+        lines[alias] = RobotNamedCoordinator(
+          line.alias,
+          line.listed,
+          activity: const RobotContacting(RobotContactKind.read),
+        );
+        asked = true;
+      }
+    }
+    if (asked) {
+      emit(RobotLookingUp(lines.values, running: true, tor: _tor));
+    }
+    return asked;
+  }
 
   /// « Retry » pressed under a robot in conflict while the panel was busy: its failed coordinators read again now, once, where the robot stands read first, which also covers a pass of the links missed meanwhile. Whether it did.
   bool _afterMissedRetry() {
@@ -391,7 +490,8 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
         case RobotWithoutCoordinator() ||
             RobotReadingNote() ||
             RobotNamedAtSeveral() ||
-            RobotKnownNowhere()) {
+            RobotKnownNowhere() ||
+            RobotLookingUp()) {
       unawaited(_settle());
     }
   }
@@ -520,6 +620,189 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
         );
     }
   }
+
+  /// The robot, which nothing on the device places ([standing], no binding and no link), looked up at every coordinator of its network (#360, decided on 2026-12-01 and 2026-12-03): once it has been shown for [_lookupAfter], Tor ready, each coordinator this run holds no settled answer of asked at once ([LookUpRobotUsecase]), each line showing its answer as it comes; once per display, and again on « Retry » ([again]).
+  ///
+  /// One coordinator alone knows it: bound there by the use case, and shown as any robot on its coordinator, from that very read. None: the panel of today, « Select Host » included, with the lines above it when one of them failed. Several: their lines, nothing bound.
+  /// A robot the use case does not look up (the robot the next trade of a key the device knows would take) gets the panel of today at once. Called from [_settle], whose work this is.
+  Future<void> _lookUpShown(
+    RobotStanding standing, {
+    required bool again,
+  }) async {
+    final lookUp = _lookUp;
+    if (lookUp == null) return;
+    if (_lookupShown case final shown? when !again) {
+      emit(_afterLookup(shown, standing));
+      return;
+    }
+    final NetworkRobot robot;
+    switch (_robot()) {
+      case Ok(:final value):
+        robot = value;
+      case Err(:final failure):
+        emit(RobotStandingUnreadable(failure));
+        return;
+    }
+    final RobotLookupPlan plan;
+    switch (await lookUp.plan(_key, robot)) {
+      case Err(:final failure):
+        if (!isClosed) emit(RobotStandingUnreadable(failure));
+        return;
+      case Ok(value: null):
+        if (!isClosed) emit(_withoutCoordinator(standing));
+        return;
+      case Ok(value: final found?):
+        plan = found;
+    }
+    if (isClosed) return;
+    final lines = {
+      for (final coordinator in plan.coordinators)
+        coordinator.shortAlias: RobotNamedCoordinator(
+          coordinator.shortAlias,
+          coordinator,
+          activity: switch (plan.kept[coordinator.shortAlias]) {
+            final answer? => _activityOf(answer),
+            null => null,
+          },
+        ),
+    };
+    RobotLookingUp shownNow({bool running = true}) =>
+        RobotLookingUp(lines.values, running: running, tor: _tor);
+    final asking = [
+      for (final coordinator in plan.coordinators)
+        if (!plan.kept.containsKey(coordinator.shortAlias)) coordinator,
+    ];
+    if (asking.isNotEmpty) {
+      // Before it starts: the title, the bar and the coordinators, nothing under them; the robot shown for two seconds and Tor ready start it.
+      if ((!_shownLongEnough && !again) || _tor != TorWait.ready) {
+        emit(shownNow());
+        return;
+      }
+      for (final coordinator in asking) {
+        lines[coordinator.shortAlias] = RobotNamedCoordinator(
+          coordinator.shortAlias,
+          coordinator,
+          activity: const RobotContacting(RobotContactKind.read),
+        );
+      }
+      emit(shownNow());
+      // « Still waiting for {coordinator}. » under each line still asked after the same wait as for one coordinator.
+      _stillWaiting?.cancel();
+      _stillWaiting = Timer(_stillWaitingAfter, () {
+        if (isClosed || state is! RobotLookingUp) return;
+        var changed = false;
+        for (final alias in [...lines.keys]) {
+          final line = lines[alias];
+          if (line == null) continue;
+          if (line.activity case RobotContacting(:final kind, slow: false)) {
+            lines[alias] = RobotNamedCoordinator(
+              line.alias,
+              line.listed,
+              activity: RobotContacting(kind, slow: true),
+            );
+            changed = true;
+          }
+        }
+        if (changed) emit(shownNow());
+      });
+    }
+    final retries = _lookupRetries = RobotLookupRetries();
+    _lookupLines = lines;
+    final RobotLookupRead read;
+    try {
+      read = await lookUp.execute(
+        _key,
+        robot,
+        owner: _calls,
+        retries: retries,
+        onAnswer: (answer) {
+          final line = lines[answer.alias];
+          if (line == null) return;
+          lines[answer.alias] = RobotNamedCoordinator(
+            line.alias,
+            line.listed,
+            activity: _activityOf(answer),
+          );
+          if (isClosed || state is! RobotLookingUp) return;
+          emit(shownNow());
+        },
+      );
+    } finally {
+      _lookupRetries = null;
+      _lookupLines = null;
+    }
+    _stillWaiting?.cancel();
+    if (isClosed) return;
+    _lookupAttempt = null;
+    switch (read) {
+      case RobotLookupBound(:final coordinator, :final face):
+        _lookupShown = null;
+        emit(RobotOnCoordinator(coordinator, RobotKnown(face)));
+      case RobotLookupAnswered(:final answers, :final knowing):
+        for (final answer in answers) {
+          if (lines[answer.alias] case final line?) {
+            lines[answer.alias] = RobotNamedCoordinator(
+              line.alias,
+              line.listed,
+              activity: _activityOf(answer),
+            );
+          }
+        }
+        final shown = _lookupShown = (
+          lines: [...lines.values],
+          knowing: knowing,
+          allUnknown: answers.every((answer) => answer.doesNotKnow),
+          // A coordinator that answered with this robot's token but with another robot or a pair the token does not prove (decided on 2026-12-03, functional review of PR 362, C4).
+          otherRobot: answers.any(
+            (answer) => answer.settled && !answer.knows && !answer.doesNotKnow,
+          ),
+        );
+        emit(_afterLookup(shown, standing));
+      // One coordinator alone knew the robot and its binding could not be written: the requests left, so the panel says that the records cannot be read, and « Retry » decides again from the answers kept, with no request.
+      case RobotLookupUnrecorded(:final coordinator):
+        final attempt = _lookupAttempt = RobotAttempt(
+          coordinator,
+          const RobotRequestRefused(P2pStorageFailure()),
+        );
+        emit(
+          RobotStandingUnreadable(
+            const P2pStorageFailure(),
+            lastAttempt: attempt,
+          ),
+        );
+      case RobotLookupNotRead(:final failure?):
+        emit(RobotStandingUnreadable(failure));
+      // No longer a robot to look up (bound, reserved or named meanwhile): where it stands is read again once, at the end of this work.
+      case RobotLookupNotRead():
+        emit(shownNow(running: false));
+        if (!_lookupReread) {
+          _lookupReread = true;
+          _passMissed = true;
+        }
+    }
+  }
+
+  /// What the panel shows once a lookup of this display ended with nothing bound ([shown]), where the robot stands being [standing]: the panel of today when no coordinator knows the robot, with the lines above « Select Host » when one of them failed; the lines alone when several know it, or when one answered with another robot or a pair the token does not prove (decided on 2026-12-03: as for several, no « Select Host » that would offer that very coordinator).
+  RobotCoordinatorState _afterLookup(_LookedUp shown, RobotStanding standing) =>
+      switch (shown) {
+        (knowing: 0, otherRobot: false, allUnknown: true, lines: _) =>
+          _withoutCoordinator(standing),
+        (knowing: 0, otherRobot: false, allUnknown: false, :final lines) =>
+          _withoutCoordinator(standing, lookedUp: lines),
+        (:final lines, knowing: _, otherRobot: _, allUnknown: _) =>
+          RobotLookingUp(lines, running: false, tor: _tor),
+      };
+
+  /// The panel of a robot no coordinator received from this device, where it stands being [standing]: « Select Host », with the lines of a lookup above it ([lookedUp]) when given.
+  RobotWithoutCoordinator _withoutCoordinator(
+    RobotStanding standing, {
+    List<RobotNamedCoordinator> lookedUp = const [],
+  }) => RobotWithoutCoordinator(
+    needsAcknowledgement: standing.needsAcknowledgement,
+    tor: _tor,
+    namedByNote: standing.noteLinks.named,
+    lookedUp: lookedUp,
+  );
 
   /// What the panel shows of a coordinator's [answer] to the read without a binding: the robot it describes, that it does not know it, or why the read failed, as for a read back.
   static RobotActivity _activityOf(RobotNamedAnswer answer) =>
@@ -712,6 +995,7 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   Future<void> close() async {
     _stillWaiting?.cancel();
     _readingTimer?.cancel();
+    _shownTimer?.cancel();
     unawaited(_torReports?.cancel());
     _torReports = null;
     unawaited(_passes?.cancel());
@@ -727,3 +1011,11 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
 /// What the robot use cases return: a refusal of the feature, or what the coordinator answered, its robot shown.
 typedef _Shown =
     Result<Result<RobotOnCoordinatorFace, CoordinatorFailure>, P2pFailure>;
+
+/// What a lookup of a display showed once it ended with nothing bound (#360): the lines, how many coordinators know the robot, whether every one answered that it does not, and whether one answered with another robot or a pair the token does not prove.
+typedef _LookedUp = ({
+  List<RobotNamedCoordinator> lines,
+  int knowing,
+  bool allUnknown,
+  bool otherRobot,
+});

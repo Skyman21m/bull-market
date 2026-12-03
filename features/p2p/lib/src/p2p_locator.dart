@@ -51,6 +51,7 @@ import 'domain/repositories/words_note_repository.dart';
 import 'domain/robot_binding.dart' show RobotSlot;
 import 'domain/network_garage_key.dart';
 import 'domain/robot_key_compute_port.dart';
+import 'domain/robot_lookup_memory.dart';
 import 'domain/robot_request_limiter.dart';
 import 'domain/trade/bolt11.dart';
 import 'domain/trade/trade_status.dart';
@@ -71,6 +72,7 @@ import 'domain/usecases/find_public_order_usecase.dart';
 import 'domain/usecases/has_garage_key_usecase.dart';
 import 'domain/usecases/import_garage_key_usecase.dart';
 import 'domain/usecases/list_robot_hosts_usecase.dart';
+import 'domain/usecases/look_up_robot_usecase.dart';
 import 'domain/usecases/load_federation_books_usecase.dart';
 import 'domain/usecases/needs_pin_to_delete_garage_key_usecase.dart';
 import 'domain/usecases/new_garage_key_usecase.dart';
@@ -375,6 +377,19 @@ final class P2pLocator {
           clock: clock,
         ),
       );
+      // A robot nothing on the device places, looked up at every coordinator of its network (#360): only where the relays were lent, since only the note of the words says which robots something places; only the Garage's panel calls it. What it found is kept for the run, in memory, one for the feature.
+      locator.registerLazySingleton<RobotLookupMemory>(RobotLookupMemory.new);
+      locator.registerFactory<LookUpRobotUsecase>(
+        () => LookUpRobotUsecase(
+          locator(),
+          locator(),
+          locator(),
+          Federation.robosats,
+          locator(),
+          standing: locator<TradeRecordRepository>().newTradeStandingOf,
+          clock: clock,
+        ),
+      );
     }
     locator.registerFactory<ReleaseRobotUsecase>(
       () => ReleaseRobotUsecase(locator(), locator()),
@@ -478,6 +493,8 @@ final class P2pLocator {
         readAtNamed: locator.isRegistered<ReadRobotAtNamedCoordinatorsUsecase>()
             ? locator()
             : null,
+        // A robot nothing places, shown two seconds, looked up at every coordinator, where the relays were lent (#360).
+        lookUp: locator.isRegistered<LookUpRobotUsecase>() ? locator() : null,
       ),
     );
     // One for the feature, so that a copied key is cleared even after the screen that copied it is gone.

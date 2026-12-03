@@ -889,4 +889,15 @@ final class _OrderedBindings implements RobotBindingRepository {
   Future<Result<List<WordsNoteCoordinator>, P2pFailure>> tagsNamingUnbound(
     RobotSlot robot,
   ) => _bindings.tagsNamingUnbound(robot);
+
+  @override
+  Future<Result<bool, P2pFailure>> unboundAndUnnamed(RobotSlot robot) =>
+      _bindings.unboundAndUnnamed(robot);
+
+  @override
+  Future<Result<bool, P2pFailure>> bindFound(
+    RobotSlot robot,
+    CoordinatorIdentity coordinator, {
+    required DateTime at,
+  }) => _bindings.bindFound(robot, coordinator, at: at);
 }

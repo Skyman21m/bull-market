@@ -61,7 +61,7 @@ final class RobotReadBack extends RobotContact {
 /// Makes a robot of this device known to a coordinator, or reads it back, and checks that the coordinator describes that very robot, only if the robot is bound to that coordinator.
 ///
 /// The rule « one robot, one coordinator » of AGENTS.md is checked here, at every request, never in a screen: the token hash is the whole credential of a robot and the same on every coordinator.
-/// Only `PutRobotOnCoordinatorUsecase` and `ReadRobotOnCoordinatorUsecase` call [execute], through the places of `RobotRequestLimiter`; the read without a binding of a robot the note of the words places at several coordinators ([readWithoutBinding], #349) has its own one caller.
+/// Only `PutRobotOnCoordinatorUsecase` and `ReadRobotOnCoordinatorUsecase` call [execute], through the places of `RobotRequestLimiter`; the read without a binding of a robot the note of the words places at several coordinators ([readWithoutBinding], #349) and the lookup of a robot nothing places ([lookUp], #360) each have their own one caller.
 final class FetchRobotUsecase {
   final CoordinatorClient _client;
   final RobotBindingRepository _bindings;
@@ -168,6 +168,39 @@ final class FetchRobotUsecase {
       case Ok(:final value) when !value.any((named) => named.hash == tag.hash):
         return const Err(RobotBoundToAnotherCoordinatorFailure());
       case Ok():
+        return _readBack(coordinator, robot);
+    }
+  }
+
+  /// `/api/robot/` of [coordinator] for [robot], with the short header, **without a binding**, for the lookup of a robot on every coordinator (#360, step 8 of the design note, decided on 2026-12-01): the second exception to « Both kinds of request send the token hash, so both bind » above, for a robot that nothing on the device places.
+  ///
+  /// It is allowed only when, in one read of the database ([RobotBindingRepository.unboundAndUnnamed]), the robot has no binding, on either network, and no link of the note of the words read names it; otherwise nothing is sent and nothing is written:
+  /// - a coordinator without an onion address on the robot's network: [CoordinatorNotOnNetwork];
+  /// - a [coordinator] that is not the one the embedded list gives its alias, on that network, with the very same identity: [RobotCoordinatorChangedFailure];
+  /// - a robot with a binding (reserved for a new trade, put on a coordinator, bound again from a note, or found by a lookup) or named by a link: [RobotBoundToAnotherCoordinatorFailure];
+  /// - a database that cannot be read: [P2pStorageFailure].
+  ///
+  /// The read and the request are not one atomic step: a reservation written between them lets this one short request leave for the robot that is about to trade, as the official client presents the robot it is about to use at each start.
+  /// It writes no binding, sends no key and never creates the robot: a coordinator that does not know it answers [RobotUnknown]; what every coordinator learns is the robot's token hash.
+  /// The robot comes back only with a key pair its token proves, away from the UI isolate, as every read back ([RobotPgpKeyNotProven] otherwise).
+  /// Only `LookUpRobotUsecase` calls it, through the places of `RobotRequestLimiter`: `robot_bindings_architecture_test.dart` pins its one caller.
+  Future<Result<Result<CoordinatorRobot, CoordinatorFailure>, P2pFailure>>
+  lookUp(Coordinator coordinator, NetworkRobot robot) async {
+    final identity = CoordinatorIdentity.of(coordinator, robot.network);
+    if (identity == null) return const Ok(Err(CoordinatorNotOnNetwork()));
+    final listed = switch (Federation.robosats.byAlias(
+      coordinator.shortAlias,
+    )) {
+      final known? => CoordinatorIdentity.of(known, robot.network),
+      null => null,
+    };
+    if (listed != identity) return const Err(RobotCoordinatorChangedFailure());
+    switch (await _bindings.unboundAndUnnamed(robot.slot)) {
+      case Err(:final failure):
+        return Err(failure);
+      case Ok(value: false):
+        return const Err(RobotBoundToAnotherCoordinatorFailure());
+      case Ok(value: true):
         return _readBack(coordinator, robot);
     }
   }
