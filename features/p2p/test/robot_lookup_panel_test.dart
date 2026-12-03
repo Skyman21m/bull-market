@@ -702,6 +702,46 @@ void main() {
   );
 
   testWidgets(
+    'a lookup of the robot partly in flight: the lines it waits for say « Looking for orders! » at once, before the panel\'s two seconds; the line that failed waits for them, then is asked again',
+    (tester) async {
+      final held = Completer<void>();
+      for (final each in six) {
+        if (each.shortAlias != 'freeport') {
+          coordinators.holdByHost[hostOf(each.shortAlias)] = held;
+        }
+      }
+      coordinators.scriptByHost[hostOf('freeport')] = [RobotReply.notJson];
+      await book(tester);
+      unawaited(
+        LookUpRobotUsecase(
+          phone.fetch,
+          phone.bindingsRepository,
+          phone.limiter,
+          Federation.robosats,
+          memory,
+          standing: phone.records.newTradeStandingOf,
+          clock: () => now,
+        ).execute(internalKey, robotAt(0)),
+      );
+      await tester.pump();
+      await pumpFor(tester, const Duration(milliseconds: 200));
+      expect(received(), everyone());
+      final cubit = await showPanel(tester, 0);
+      await pumpFor(tester, const Duration(milliseconds: 500));
+      final texts = l10n(tester);
+      expect(cubit.state, isA<RobotLookingUp>());
+      expect(inPanel(texts.p2pRobotLookingForOrders), findsNWidgets(5));
+      expect(received(), everyone(), reason: 'before the two seconds');
+      await pumpFor(tester, const Duration(seconds: 2));
+      expect(received(), {...everyone(), 'freeport': 2});
+      held.complete();
+      await pumpFor(tester, const Duration(seconds: 1));
+      expect(cubit.state, isA<RobotWithoutCoordinator>());
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
     'a screen reader reads each line as one node, its name then what it said; only an answer is announced, « Looking for orders! » never; « Retry » a button of its own (functional review of PR 362, C5)',
     (tester) async {
       final semantics = tester.ensureSemantics();
