@@ -159,6 +159,9 @@ void main() {
           // The trades gain one column, empty: no version before this one recorded a found order.
           table == 'trades'
               ? [for (final row in rows) '$row | null:NULL']
+              // The selection gains the column of schema 14 that says it is the default of a first opening (#364): a choice.
+              : table == 'selected_garage_keys'
+              ? [for (final row in rows) '$row | integer:0']
               : rows,
           reason: table,
         );

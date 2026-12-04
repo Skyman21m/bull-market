@@ -343,4 +343,51 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'a key selected by default while the note of the words is read: « Reading your robots\' backup… » and its bar under the title, one node read out once; nothing once the reading ended or on a key chosen (#364)',
+    (tester) async {
+      usePhoneScreen(tester);
+      final semantics = tester.ensureSemantics();
+      final reading = stateOf(keyA, index: 0).copyWith(noteReading: true);
+      final shown = ValueNotifier(reading);
+      addTearDown(shown.dispose);
+      await tester.pumpWidget(
+        harness(
+          BlocProvider.value(
+            value: cubit(),
+            child: SingleChildScrollView(
+              child: ValueListenableBuilder(
+                valueListenable: shown,
+                builder: (context, state, _) => GarageKeyCard(
+                  state: state,
+                  clipboard: GarageKeyClipboard(),
+                  reauthenticate: reauthenticate,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await settle(tester);
+      const line = "Reading your robots' backup…";
+      expect(find.text(line), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      // Under the title, above the field of the key.
+      expect(
+        tester.getTopLeft(find.text(line)).dy,
+        greaterThan(tester.getTopLeft(find.text('Internal Garage Key #0')).dy),
+      );
+      expect(find.bySemanticsLabel(line), findsOneWidget);
+      expect(
+        tester.getSemantics(find.bySemanticsLabel(line)),
+        matchesSemantics(label: line, isLiveRegion: true),
+      );
+      shown.value = stateOf(keyA, index: 0);
+      await settle(tester);
+      expect(find.text(line), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      semantics.dispose();
+    },
+  );
 }

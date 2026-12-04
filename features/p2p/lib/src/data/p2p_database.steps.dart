@@ -7377,7 +7377,7 @@ final class Schema14 extends i0.VersionedSchema {
     ),
     alias: null,
   );
-  late final Shape16 selectedGarageKeys = Shape16(
+  late final Shape23 selectedGarageKeys = Shape23(
     source: i0.VersionedTable(
       entityName: 'selected_garage_keys',
       withoutRowId: false,
@@ -7390,7 +7390,7 @@ final class Schema14 extends i0.VersionedSchema {
         'CHECK(last_internal_index IS NULL OR last_internal_index BETWEEN 0 AND 2147483647)',
         'CHECK(key_index IS NULL OR last_internal_index = key_index)',
       ],
-      columns: [_column_0, _column_75, _column_76],
+      columns: [_column_0, _column_75, _column_76, _column_93],
       attachedDatabase: database,
     ),
     alias: null,
@@ -7783,6 +7783,30 @@ i1.GeneratedColumn<double> _column_92(String aliasedName) =>
       type: i1.DriftSqlType.double,
       $customConstraints: 'NULL',
     );
+
+class Shape23 extends i0.VersionedTable {
+  Shape23({required super.source, required super.alias}) : super.aliased();
+  i1.GeneratedColumn<String> get network =>
+      columnsByName['network']! as i1.GeneratedColumn<String>;
+  i1.GeneratedColumn<int> get keyIndex =>
+      columnsByName['key_index']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<int> get lastInternalIndex =>
+      columnsByName['last_internal_index']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<int> get byDefault =>
+      columnsByName['by_default']! as i1.GeneratedColumn<int>;
+}
+
+i1.GeneratedColumn<int> _column_93(
+  String aliasedName,
+) => i1.GeneratedColumn<int>(
+  'by_default',
+  aliasedName,
+  false,
+  type: i1.DriftSqlType.int,
+  $customConstraints:
+      'NOT NULL DEFAULT 0 CHECK (typeof(by_default) = \'integer\' AND by_default IN (0, 1) AND(by_default = 0 OR key_index IS 0))',
+  defaultValue: const i1.CustomExpression('0'),
+);
 i0.MigrationStepWithVersion migrationSteps({
   required Future<void> Function(i1.Migrator m, Schema2 schema) from1To2,
   required Future<void> Function(i1.Migrator m, Schema3 schema) from2To3,

@@ -969,6 +969,53 @@ void main() {
       },
     );
 
+    test(
+      'the key selected is written on a gesture of the user, by default at a first opening, and without a gesture only after a reading of the note of the words (#364)',
+      () {
+        // The gestures reach the repository through the Garage's use case: the arrows, « Switch to the external Garage Key », « Back to internal Garage Keys ».
+        expect(referring((r) => r == 'GarageKeyRepository.select'), {
+          'lib/src/domain/usecases/read_garage_key_usecase.dart',
+          // « Back to internal Garage Keys » selects the internal key it returns to.
+          'lib/src/data/garage_key_repository_impl.dart',
+        });
+        expect(referring((r) => r == 'GarageKeyRepository.selectInternal'), {
+          'lib/src/domain/usecases/read_garage_key_usecase.dart',
+        });
+        // The repository writes every choice (a gesture, « New internal Garage Key », the import, the delete, a first opening with a key in the vault) and the default of a first opening without one.
+        for (final member in ['select', 'selectDefault']) {
+          expect(referring((r) => r == 'GarageKeyBookRepository.$member'), {
+            'lib/src/data/garage_key_repository_impl.dart',
+          }, reason: member);
+        }
+        // The one write of the selection without a gesture: handed by the composition to the synchronisation of the note of the words, which calls it after a reading that reached a majority.
+        expect(
+          referring((r) => r == 'GarageKeyBookRepository.selectFromNote'),
+          {'lib/src/p2p_locator.dart'},
+        );
+        // And nothing else reaches the table (security review of PR 367, C1): only the book, the database's step that adds its column and drift's code name it, so no other file writes it through drift's typed calls; and no SQL text outside the book writes, deletes or changes it, so no `customUpdate` deletes the selection a choice wrote.
+        expect(where((facts) => facts.names.contains('selectedGarageKeys')), {
+          'lib/src/data/garage_key_book_repository_impl.dart',
+          'lib/src/data/p2p_database.dart',
+          'lib/src/data/p2p_database.steps.dart',
+          if (File('lib/src/data/p2p_database.g.dart').existsSync())
+            'lib/src/data/p2p_database.g.dart',
+        });
+        expect(
+          where(
+            (facts) => facts.strings.any(
+              (text) =>
+                  RegExp(r'\bselected_garage_keys\b').hasMatch(text) &&
+                  RegExp(
+                    r'\b(insert|update|delete|replace|alter|drop)\b',
+                    caseSensitive: false,
+                  ).hasMatch(text),
+            ),
+          ),
+          {'lib/src/data/garage_key_book_repository_impl.dart'},
+        );
+      },
+    );
+
     test('only the acknowledgement of the user records a key as acknowledged', () {
       // It lets the robots of a key of unknown history be bound: no other path may write it on the user's behalf.
       expect(
@@ -1350,7 +1397,27 @@ class RobotCoordinatorCubit {
               !isSchema8Rebuild(facts, text),
         ),
       ),
-      {'lib/src/data/trade_record_repository_impl.dart'},
+      {
+        'lib/src/data/trade_record_repository_impl.dart',
+        // The end of a selection by default (#364) reads whether a trade is recorded on its network, in its one statement, and writes the selection only, pinned below.
+        'lib/src/data/garage_key_book_repository_impl.dart',
+      },
+    );
+    // That statement, as written: it names the trades and the bindings in `NOT EXISTS` only, and updates the selection alone.
+    expect(
+      [
+        for (final text
+            in libraries['lib/src/data/garage_key_book_repository_impl.dart']
+                    ?.strings ??
+                const <String>[])
+          if (RegExp(r'\b(trades|robot_bindings)\b').hasMatch(text)) text,
+      ],
+      // The statement, then its two parts that name them, as the scan reads adjacent strings.
+      [
+        _selectFromNoteText,
+        'AND NOT EXISTS (SELECT 1 FROM trades WHERE network = ?1) ',
+        "AND NOT EXISTS (SELECT 1 FROM robot_bindings WHERE network = ?1 AND provenance = 'generated')) ",
+      ],
     );
   });
 
@@ -1496,6 +1563,8 @@ class RobotCoordinatorCubit {
       'addColumn(schema.tradeTrails, schema.tradeTrails.bondNeverLocked)',
       // Schema 13 (#354): the end of a found order, a column of the trades.
       'addColumn(schema.trades, schema.trades.foundEnd)',
+      // Schema 14, completed by #364: whether the key selected is the default of a first opening, a column of the selection.
+      'addColumn(schema.selectedGarageKeys, schema.selectedGarageKeys.byDefault)',
     ]);
     // Every call of the migrator, in order: nothing else changes a table; schema 3 adds the table of the trades, the unique index its foreign key needs on the bindings, and its two triggers.
     expect(database.qualifiedCalls.where((call) => call.startsWith('m.')), [
@@ -1622,6 +1691,8 @@ class RobotCoordinatorCubit {
       'm.createTrigger(schema.foundTermsInsertedOnce)',
       'm.createTrigger(schema.tradeTermsOfTheirTrade)',
       'm.createTrigger(schema.tradeTrailsOfTheirTrade)',
+      // Completed by #364: the column of the selection that says it is the default of a first opening.
+      'm.addColumn(schema.selectedGarageKeys, schema.selectedGarageKeys.byDefault)',
     ]);
     // The `customStatement`s the database runs itself: the rebuild of the payments in the step to schema 7 (#97), which names the payments' table and its copy only; the rebuild of the trades, their trails and their payments in the step to schema 8 (#176), which names those tables, their copies and their triggers and the trigger it replaces on `trade_terms` only, and turns the foreign keys off when a connection has them on; and the foreign keys of the trades, on, at each opening.
     expect(database.calls.where((call) => call.startsWith('customStatement(')), [
@@ -1820,6 +1891,9 @@ class RobotCoordinatorCubit {
       'createTrigger(schema.tradeTermsOfTheirTrade)',
       'customStatement(_dropTradeTrailsOfTheirTrade)',
       'createTrigger(schema.tradeTrailsOfTheirTrade)',
+      // Completed by #364 before any build of schema 14 was given out: the column of the selection that says it is the default of a first opening, added only while missing.
+      '_hasColumn(\'selected_garage_keys\', \'by_default\')',
+      'addColumn(schema.selectedGarageKeys, schema.selectedGarageKeys.byDefault)',
       'customStatement(_foreignKeysOn)',
     ]);
     // What the two checks read (an invocation is listed before the one it is made on).
@@ -3336,10 +3410,16 @@ const _watched = {
       'releaseOrder',
     },
   ),
-  'GarageKeyRepository': ('package:p2p/', {'import', 'activateNext'}),
+  'GarageKeyRepository': (
+    'package:p2p/',
+    {'import', 'activateNext', 'select', 'selectInternal'},
+  ),
   'GarageKeys': ('package:secrets/', {'create', 'import', 'delete'}),
-  // The keys of the words (#81): who activates one.
-  'GarageKeyBookRepository': ('package:p2p/', {'activate'}),
+  // The keys of the words (#81): who activates one; who writes the key selected, by a gesture, at the first opening, and, without a gesture, after a reading of the note of the words (#364).
+  'GarageKeyBookRepository': (
+    'package:p2p/',
+    {'activate', 'select', 'selectDefault', 'selectFromNote'},
+  ),
   'NewGarageKeyUsecase': ('package:p2p/', {'execute'}),
   'FetchRobotUsecase': (
     'package:p2p/',
@@ -4049,3 +4129,16 @@ final class _IdentifierNames extends RecursiveAstVisitor<void> {
     super.visitMethodInvocation(node);
   }
 }
+
+/// The one statement of `GarageKeyBookRepositoryImpl` that names the trades and the bindings (#364): the end of a selection by default, after a reading of the note of the words with a majority.
+const _selectFromNoteText =
+    'WITH moved (note_index) AS (SELECT ?2 WHERE ?2 IS NOT NULL '
+    'AND EXISTS (SELECT 1 FROM derived_garage_keys WHERE network = ?1 AND key_index = ?2) '
+    'AND NOT EXISTS (SELECT 1 FROM trades WHERE network = ?1) '
+    "AND NOT EXISTS (SELECT 1 FROM robot_bindings WHERE network = ?1 AND provenance = 'generated')) "
+    'UPDATE selected_garage_keys SET '
+    'key_index = coalesce((SELECT note_index FROM moved), key_index), '
+    'last_internal_index = coalesce((SELECT note_index FROM moved), last_internal_index), '
+    'by_default = 0 '
+    'WHERE network = ?1 AND by_default = 1 '
+    'RETURNING key_index';

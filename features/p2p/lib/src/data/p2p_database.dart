@@ -487,6 +487,13 @@ final class P2pDatabase extends _$P2pDatabase {
         await m.createTrigger(schema.tradeTermsOfTheirTrade);
         await customStatement(_dropTradeTrailsOfTheirTrade);
         await m.createTrigger(schema.tradeTrailsOfTheirTrade);
+        // Whether the key selected is the default of a first opening (#364), completed before any build of schema 14 was given out: one column of the selection added in place with its own constraints, while missing; every selection recorded before keeps its values and reads as a choice, the column's default.
+        if (!await _hasColumn('selected_garage_keys', 'by_default')) {
+          await m.addColumn(
+            schema.selectedGarageKeys,
+            schema.selectedGarageKeys.byDefault,
+          );
+        }
       },
     ),
     // Every connection, the app's and the tests', enforces the foreign key of the trades.

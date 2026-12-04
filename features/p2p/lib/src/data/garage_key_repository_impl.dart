@@ -43,9 +43,14 @@ final class GarageKeyRepositoryImpl implements GarageKeyRepository {
   GarageKeyRepositoryImpl(this._garageKeys, this._words, this._book);
 
   @override
-  Future<Result<GarageKeyring, P2pFailure>> keyring(
-    RobosatsNetwork network,
-  ) async {
+  Future<Result<GarageKeyring, P2pFailure>> keyring(RobosatsNetwork network) =>
+      _keyring(network, readAgain: false);
+
+  /// [keyring]; [readAgain] when it reads the keyring again after a default it could not write because a selection was recorded meanwhile (#364): once at most, a book that records neither the default nor a selection being a database that cannot be read (security review of PR 367, R2).
+  Future<Result<GarageKeyring, P2pFailure>> _keyring(
+    RobosatsNetwork network, {
+    required bool readAgain,
+  }) async {
     List<ActivatedGarageKey>? keys;
     P2pFailure? internalFailure;
     switch (await _activated(network)) {
@@ -102,9 +107,29 @@ final class GarageKeyRepositoryImpl implements GarageKeyRepository {
         } else {
           selected = const SelectedExternalKey();
         }
-        if (await _book.select(network, selected) case Err(:final failure)) {
+        // Key 0 of a first opening without a key in the vault is a default nobody chose, which the first reading of the note of the words that reaches a majority ends (#364): written only while nothing is selected, so that a choice written meanwhile stays, and read again then. Every other selection written here is a choice.
+        if (value == null && selected == const SelectedWordsKey(0)) {
+          switch (await _book.selectDefault(network)) {
+            case Err(:final failure):
+              return Err(failure);
+            // A selection recorded since it was read: the keyring is read again from it, once; a second default not written, with still nothing selected, is a book that records nothing.
+            case Ok(value: false):
+              if (readAgain) return const Err(P2pStorageFailure());
+              return _keyring(network, readAgain: true);
+            case Ok(value: true):
+          }
+        } else if (await _book.select(network, selected) case Err(
+          :final failure,
+        )) {
           return Err(failure);
         }
+    }
+    final bool byDefault;
+    switch (await _book.selectedByDefault(network)) {
+      case Ok(:final value):
+        byDefault = value;
+      case Err(:final failure):
+        return Err(failure);
     }
     final int? lastInternal;
     switch (await _book.lastInternal(network)) {
@@ -125,6 +150,7 @@ final class GarageKeyRepositoryImpl implements GarageKeyRepository {
         highest: highest,
         internalFailure: internalFailure,
         selected: selected,
+        selectedByDefault: byDefault,
         lastInternal: lastInternal,
         externalNoticeDue: noticeDue,
         fingerprints: [

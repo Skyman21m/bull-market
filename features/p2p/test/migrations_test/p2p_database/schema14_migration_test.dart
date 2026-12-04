@@ -16,7 +16,7 @@ import 'generated/schema_v8.dart' as v8;
 import 'schema14_objects.dart';
 import 'schema8_rows.dart';
 
-/// The step from schema 13 to schema 14 of `p2p.sqlite` (#354, PR A, design note `docs/design/garage-key-from-the-words.md` § 7): one new table, the terms of a trade found again and taken over, with its five triggers, and the trigger of the trails' first insert replaced by its widened text. No row of schema 13 copied, changed or deleted, and no row written.
+/// The step from schema 13 to schema 14 of `p2p.sqlite` (#354, PR A, design note `docs/design/garage-key-from-the-words.md` § 7): one new table, the terms of a trade found again and taken over, with its five triggers, and the trigger of the trails' first insert replaced by its widened text; and one column of the selection, whether it is the default of a first opening (#364), added in place. No row of schema 13 copied, changed or deleted, and no row written: the selection recorded keeps its values and reads as a choice.
 ///
 /// Schema 13 is frozen since the build given out on 2026-12-03: its snapshot and its generated schema are pinned by their bytes, and the step from 12 to 13 is not touched. The file of schema 13 holds a row in each of its sixteen tables, a found order recorded recovered and closed with its end (step 6) among its trades: the file of `schema8_rows.dart`, stepped by the app's own steps, with a key of the words, a recovery note, a link of the note of the words and a reading of it, then made a file of schema 13 as an APK of schema 13 leaves it. Every row is compared before and after, value and storage class.
 void main() {
@@ -177,8 +177,18 @@ void main() {
       expect(await versionOf(migrated), 14);
       await migrated.validateDatabaseSchema();
       for (final MapEntry(key: table, value: rows) in kept.entries) {
-        expect(await rowsOf(migrated, table), rows, reason: table);
+        expect(
+          await rowsOf(migrated, table),
+          table == 'selected_garage_keys'
+              // The selection of schema 13 keeps its values, and comes a choice (#364): the column's default.
+              ? [for (final row in rows) '$row | integer:0']
+              : rows,
+          reason: table,
+        );
       }
+      expect(kept['selected_garage_keys'], [
+        "text:'mainnet' | integer:0 | integer:0",
+      ]);
       expect(await rowsOf(migrated, 'found_terms'), isEmpty);
       expect(await tablesOf(migrated), [...kept.keys, 'found_terms']..sort());
       final newTrigger = await sqlOf(migrated, 'trade_trails_of_their_trade');
@@ -220,6 +230,45 @@ void main() {
     await again.validateDatabaseSchema();
     await again.close();
   });
+
+  test(
+    'on a file of schema 13 migrated as on a new file, the column of the selection takes 0 or 1 only, 1 for key 0 only (#364)',
+    () async {
+      for (final migrated in [false, true]) {
+        final file = migrated ? await schema13File() : null;
+        final database = P2pDatabase.forTesting(
+          file == null ? NativeDatabase.memory() : NativeDatabase(file),
+        );
+        final reason = migrated ? 'migrated' : 'new';
+        for (final values in [
+          "'testnet', 0, 0, 2",
+          "'testnet', 0, 0, -1",
+          "'testnet', 0, 0, 0.5",
+          "'testnet', 0, 0, NULL",
+          "'testnet', 1, 1, 1",
+          "'testnet', NULL, 0, 1",
+        ]) {
+          await expectLater(
+            database.customStatement(
+              'INSERT INTO selected_garage_keys (network, key_index, last_internal_index, by_default) VALUES ($values)',
+            ),
+            throwsA(isA<Exception>()),
+            reason: '$reason: $values',
+          );
+        }
+        await database.customStatement(
+          "INSERT INTO selected_garage_keys (network, key_index, last_internal_index, by_default) VALUES ('testnet', 0, 0, 1)",
+        );
+        expect(
+          await rowsOf(database, 'selected_garage_keys'),
+          contains("text:'testnet' | integer:0 | integer:0 | integer:1"),
+          reason: reason,
+        );
+        await database.close();
+        if (file != null) await file.delete();
+      }
+    },
+  );
 
   test(
     'a step that stopped after the table, before its triggers, or after the trails\' trigger was dropped, makes what is missing and nothing twice',

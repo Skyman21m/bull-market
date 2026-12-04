@@ -32,6 +32,8 @@ typedef GarageReauthenticator = Future<bool> Function();
 ///
 /// The robot shown follows the device's records of the key shown (#227, #251, [FollowTradesUsecase], design note `docs/design/phase-3-fresh-robot.md` § 4.1), as the reference's Garage does (`Garage.ensureReusableSlot`, `models/Garage.model.ts:233-298`, commit babf62e): it opens on [GarageNavigation.robotOf] over the records (the robot of the newest trade in progress whose bond was locked, made or taken here; else the robot of the « Last order #N » line under it, or the fresh robot when that order has served; else the first usable robot), and applies it again after each write of the records while it is shown, so that a trade that ends served moves it to the fresh robot. Nothing is sent when it moves.
 /// The arrows and a tap on « Last order #N » ([showOrderRobot]) leave it on a robot by hand, kept in [GarageNavigation] for the run of the app: the rule applies again after a restart, once a trade of the key ends in a trade or a dispute, or once a trade of the key has its bond seen locked (the owner's decisions of 2026-11-19, #227).
+///
+/// While it is shown, a reading of the note of the words that activated keys or moved the selection makes it read its keys and its selection again, with no navigation and without the wait between them (#364, decided on 2026-12-03): the arrows reach the keys activated, the card the key of the note, and the robot shown is that key's, as for any key; an action of the user running then is followed by that read once it ends. While the key selected is the default of a first opening and a reading of the note runs, the Garage Key card says « Reading your robots' backup… », until that reading ends.
 class GarageCubit extends Cubit<GarageState> {
   final ReadGarageKeyUsecase _read;
   final NewGarageKeyUsecase _newKey;
@@ -61,6 +63,18 @@ class GarageCubit extends Cubit<GarageState> {
   /// `RecoveryNoteSync.visit` (#81): the Garage shows a key, whose recovery note is read in the background, unless this run already reads it; `null` where nothing reads the notes.
   final void Function(NetworkGarageKey key)? _visit;
 
+  /// `WordsNoteSync.readingRuns` (#364): the reading of the note of the words of a network while it runs, or `null`; `null` where nothing reads the note.
+  final Future<void>? Function(RobosatsNetwork network)? _noteReading;
+
+  /// The readings of the note of the words of this network that activated keys or moved the selection (#364), followed from the creation of the cubit until it closes.
+  StreamSubscription<RobosatsNetwork>? _noteKeys;
+
+  /// The reading the Garage Key card says is running, until it ends; `null` when the card says nothing.
+  Future<void>? _readingShown;
+
+  /// Whether a reading of the note changed the keys while an action of the user was running: the keys are read again once it ends (#364).
+  bool _reloadDue = false;
+
   /// The robot the Garage opened on in this visit, the one whose open record it may read once.
   RobotSlot? _openedOn;
 
@@ -84,8 +98,14 @@ class GarageCubit extends Cubit<GarageState> {
     GarageNavigation? navigation,
     this._readOnce,
     this._visit,
+    this._noteReading,
+    Stream<RobosatsNetwork>? noteKeysChanged,
   }) : _navigation = navigation ?? GarageNavigation(),
-       super(GarageWorking(network));
+       super(GarageWorking(network)) {
+    _noteKeys = noteKeysChanged
+        ?.where((changed) => changed == network)
+        .listen((_) => _noteChangedKeys());
+  }
 
   RobosatsNetwork get _network => state.network;
 
@@ -93,6 +113,33 @@ class GarageCubit extends Cubit<GarageState> {
   Future<void> load() async {
     if (_activating) return;
     await _settle(failure: null);
+  }
+
+  /// A reading of the note of the words activated keys or moved the selection (#364): the keys and the selection are read again, the Garage shown as it is meanwhile, so that a robot and a key that do not change keep their panel and their card; after the action of the user running, when one is.
+  void _noteChangedKeys() {
+    if (isClosed) return;
+    if (_activating) {
+      _reloadDue = true;
+      return;
+    }
+    unawaited(
+      _settle(
+        failure: switch (state) {
+          GarageWithKey(:final failure) => failure,
+          _ => null,
+        },
+        quiet: true,
+      ),
+    );
+  }
+
+  /// The end of an action of the user: the read a reading of the note asked meanwhile, when one did (#364).
+  void _actionEnded() {
+    _activating = false;
+    if (_reloadDue) {
+      _reloadDue = false;
+      _noteChangedKeys();
+    }
   }
 
   /// « ‹ »: selects and shows the internal Garage Key before the one shown, down to key 0. It is the key of new trades from then on, kept across restarts. Nothing on the external Garage Key, which the arrows never reach.
@@ -151,7 +198,7 @@ class GarageCubit extends Cubit<GarageState> {
         },
       );
     } finally {
-      _activating = false;
+      _actionEnded();
     }
   }
 
@@ -168,7 +215,7 @@ class GarageCubit extends Cubit<GarageState> {
         },
       );
     } finally {
-      _activating = false;
+      _actionEnded();
     }
   }
 
@@ -206,7 +253,7 @@ class GarageCubit extends Cubit<GarageState> {
           await _settle(failure: failure);
       }
     } finally {
-      _activating = false;
+      _actionEnded();
     }
   }
 
@@ -237,7 +284,7 @@ class GarageCubit extends Cubit<GarageState> {
           return null;
       }
     } finally {
-      _activating = false;
+      _actionEnded();
     }
   }
 
@@ -265,7 +312,7 @@ class GarageCubit extends Cubit<GarageState> {
           await _settle(failure: failure);
       }
     } finally {
-      _activating = false;
+      _actionEnded();
     }
   }
 
@@ -472,10 +519,12 @@ class GarageCubit extends Cubit<GarageState> {
   Future<void> _settle({
     required P2pFailure? failure,
     P2pFailure? internalRefused,
+    bool quiet = false,
   }) async {
     if (isClosed) return;
     _stopFollowing();
-    emit(GarageWorking(_network));
+    // A read asked by a reading of the note leaves the Garage shown until the new state is built (#364).
+    if (!quiet) emit(GarageWorking(_network));
     final GarageKeyring keyring;
     switch (await _read.keyring(_network)) {
       case Ok(:final value):
@@ -527,6 +576,12 @@ class GarageCubit extends Cubit<GarageState> {
       Ok(:final value) => value.slot,
       Err() => null,
     };
+    // « Reading your robots' backup… » on the card while the key selected is the default of a first opening and a reading of the note runs, until it ends (#364).
+    final reading = keyring.selectedByDefault
+        ? _noteReading?.call(_network)
+        : null;
+    _readingShown = reading;
+    if (reading != null) unawaited(_readingEnds(reading));
     emit(switch ((read, robot)) {
       (Ok(value: final key), Ok(value: final shown)) => GarageWithKey(
         _network,
@@ -545,6 +600,7 @@ class GarageCubit extends Cubit<GarageState> {
         inProgressUnread: _records is Err,
         failure: failure,
         ordersNotServed: _ordersNotServedOf(shown.slot),
+        noteReading: reading != null,
       ),
       // A key read whose robot could not be derived, or a read that failed: the failure; for the external Garage Key, the way back to the internal ones and its way out; for an internal one, the way to the external one when there is one.
       (_, Err(failure: final readFailure)) ||
@@ -556,6 +612,16 @@ class GarageCubit extends Cubit<GarageState> {
         canSwitchToExternal: !externalSelected && keyring.hasExternal,
       ),
     });
+  }
+
+  /// The end of [reading], which the card says is running: the card says it no more, unless the keys were read again meanwhile and the card says another (#364).
+  Future<void> _readingEnds(Future<void> reading) async {
+    await reading;
+    if (isClosed || !identical(_readingShown, reading)) return;
+    _readingShown = null;
+    if (state case final GarageWithKey current when current.noteReading) {
+      emit(current.copyWith(noteReading: false, failure: current.failure));
+    }
   }
 
   /// The trades of the network in progress that [records] hold, every Garage Key's; none before they were read, or when they cannot be.
@@ -573,6 +639,9 @@ class GarageCubit extends Cubit<GarageState> {
   @override
   Future<void> close() async {
     _stopFollowing();
+    final noteKeys = _noteKeys;
+    _noteKeys = null;
+    if (noteKeys != null) unawaited(noteKeys.cancel());
     return super.close();
   }
 }

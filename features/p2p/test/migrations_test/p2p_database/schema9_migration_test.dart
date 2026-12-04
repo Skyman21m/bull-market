@@ -665,6 +665,8 @@ const _stepKinds = [
   'trigger trade_terms_of_their_trade',
   'drop trigger trade_trails_of_their_trade',
   'trigger trade_trails_of_their_trade',
+  // Completed by #364: the column of the selection that says it is the default of a first opening, no row written.
+  'add selected_garage_keys.by_default',
 ];
 
 Future<int> _versionOf(GeneratedDatabase database) async =>
