@@ -452,6 +452,8 @@ void main() {
           expect(find.text(l10n.p2pRobotSelectHost), findsNothing);
           await scene.pumpFor(const Duration(seconds: 12));
           expect(_inPanel(l10n.p2pRobotReadingBackup), findsNothing);
+          // The reading ended: nowhere on the screen, the Garage Key card included (#364).
+          expect(find.text(l10n.p2pRobotReadingBackup), findsNothing);
           expect(find.text(l10n.p2pRobotNoCoordinator), findsOneWidget);
           expect(find.text(l10n.p2pRobotSelectHost), findsOneWidget);
           expect(await scene.bindings(), [(3, 'temple')]);
@@ -495,6 +497,8 @@ void main() {
           await scene.pumpFor(const Duration(seconds: 30));
           expect(await scene.bindings(), [(3, 'temple')]);
           expect(find.text(l10n.p2pRobotSelectHost), findsOneWidget);
+          // Nowhere on the screen, the Garage Key card included (#364).
+          expect(find.text(l10n.p2pRobotReadingBackup), findsNothing);
           // The lookup's six requests only: none for robot 3, none more for robot 0.
           expect(scene.received(), {
             for (final listed in Federation.robosats.on(_net))

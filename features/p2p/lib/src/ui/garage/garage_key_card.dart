@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -48,6 +50,9 @@ class _GarageKeyCardState extends State<GarageKeyCard> {
 
   late final AppLifecycleListener _lifecycle;
 
+  /// Completes when this card is gone or its highest key moved: « New Garage Key », opened from it, closes then (#364, functional review of PR 367, C1).
+  Completer<void> _keysMoved = Completer<void>();
+
   @override
   void initState() {
     super.initState();
@@ -59,11 +64,17 @@ class _GarageKeyCardState extends State<GarageKeyCard> {
     super.didUpdateWidget(oldWidget);
     // Another key under the same card: its text is asked for again.
     if (oldWidget.state.key != widget.state.key) _revealed = false;
+    // Keys activated meanwhile: « New Garage Key » names a key « Create » would no longer activate.
+    if (oldWidget.state.highest != widget.state.highest) {
+      _keysMoved.complete();
+      _keysMoved = Completer<void>();
+    }
   }
 
   @override
   void dispose() {
     _lifecycle.dispose();
+    _keysMoved.complete();
     super.dispose();
   }
 
@@ -82,7 +93,12 @@ class _GarageKeyCardState extends State<GarageKeyCard> {
 
   Future<void> _newKey(int next) async {
     final cubit = context.read<GarageCubit>();
-    if (!await NewGarageKeyDialog.show(context, index: next) || !mounted) {
+    if (!await NewGarageKeyDialog.show(
+          context,
+          index: next,
+          closeWhen: _keysMoved.future,
+        ) ||
+        !mounted) {
       return;
     }
     await cubit.newKey();

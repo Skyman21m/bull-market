@@ -196,6 +196,26 @@ void main() {
   }
 
   testWidgets(
+    '« New Garage Key » opened while the note is read closes when the card moves to the key of the note, and no key is made (functional review of PR 367, C1)',
+    (tester) async {
+      final app = await start(tester);
+      await app.openGarage();
+      expect(app.keyShown(), 0);
+      await tester.ensureVisible(find.text('New internal Garage Key'));
+      await app.pumpFor(const Duration(milliseconds: 300));
+      await tester.tap(find.text('New internal Garage Key'));
+      await app.pumpFor(const Duration(seconds: 1));
+      expect(find.text('Create internal Garage Key #1'), findsOneWidget);
+      await app.untilKey(1);
+      expect(find.text('Create internal Garage Key #1'), findsNothing);
+      expect(find.text('New Garage Key'), findsNothing);
+      expect(app.highest(), 1);
+      expect(await app.selection(), (1, 0));
+      await app.close();
+    },
+  );
+
+  testWidgets(
     'the Garage opened after the reading ended: key 1 at once, chosen, nothing on its card',
     (tester) async {
       // The relays answer after the opening of the tab wrote the selection of the key of new trades (its read of the vault's empty slot spends its whole budget, 4.5 s), as over Tor.

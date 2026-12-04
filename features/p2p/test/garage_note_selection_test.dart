@@ -580,6 +580,47 @@ void main() {
 
   group('the Garage shown (GarageCubit)', () {
     test(
+      'a reading that activated keys while an action of the user runs: the keys are read again once the action ends (functional review of PR 367, R3)',
+      () async {
+        final changes = StreamController<RobosatsNetwork>.broadcast();
+        addTearDown(changes.close);
+        await device.firstOpening(mainnet);
+        expect(
+          await device.repository.import(mainnet, externalKey),
+          isA<Ok<void, Failure>>(),
+        );
+        final cubit = device.cubit(
+          noteReading: (network) => null,
+          noteKeysChanged: changes.stream,
+        );
+        addTearDown(cubit.close);
+        await cubit.load();
+        expect((cubit.state as GarageWithKey).isExternal, isTrue);
+        expect((cubit.state as GarageWithKey).highest, 0);
+        // « Delete the external Garage Key », its PIN asked and not answered yet: an action running.
+        final pin = Completer<bool>();
+        var asked = false;
+        final deleting = cubit.delete(
+          reauthenticate: () {
+            asked = true;
+            return pin.future;
+          },
+        );
+        await _until(() => asked);
+        expect(await device.activate(mainnet, 2), 2);
+        changes.add(mainnet);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        expect((cubit.state as GarageWithKey).highest, 0);
+        // The PIN left: nothing deleted, and the action reads nothing itself; the keys are read again after it.
+        pin.complete(false);
+        await deleting;
+        await _until(() => (cubit.state as GarageWithKey).highest == 2);
+        expect((cubit.state as GarageWithKey).isExternal, isTrue);
+      },
+      timeout: slow,
+    );
+
+    test(
       'on the default, the card says the note is read; a reading that moved the selection is read again with no navigation and no wait in between',
       () async {
         final reading = Completer<void>();
@@ -839,8 +880,9 @@ final class _RecordsNoDefault implements GarageKeyBookRepository {
   _RecordsNoDefault(this._book);
 
   @override
-  Future<Result<bool, P2pFailure>> selectDefault(RobosatsNetwork network) async =>
-      const Ok(false);
+  Future<Result<bool, P2pFailure>> selectDefault(
+    RobosatsNetwork network,
+  ) async => const Ok(false);
 
   @override
   Future<Result<List<ActivatedGarageKey>, P2pFailure>> activatedKeys(

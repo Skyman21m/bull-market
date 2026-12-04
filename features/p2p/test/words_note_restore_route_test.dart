@@ -547,6 +547,8 @@ void main() {
       expect(find.text('Active order #4242'), findsOneWidget);
       expect(find.text('Temple of Sats'), findsWidgets);
       expect(_inPanel("Reading your robots' backup…"), findsNothing);
+      // The reading ended: nowhere on the screen, the Garage Key card included (#364).
+      expect(find.text("Reading your robots' backup…"), findsNothing);
 
       // The external key imported after the reading, as after a reinstall: its robot 3 is bound at once to bazaar, no relay read again.
       final reads = relays.reads.length;

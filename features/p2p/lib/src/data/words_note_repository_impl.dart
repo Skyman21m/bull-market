@@ -628,3 +628,5 @@ final class _RowOf {
 final class _BoundAlready implements Exception {
   const _BoundAlready();
 }
+
+Future<int> lot25Mutant(P2pDatabase d) => d.customUpdate('DELETE FROM selected_garage_keys', updates: {d.selectedGarageKeys});
