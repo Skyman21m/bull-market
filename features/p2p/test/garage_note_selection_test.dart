@@ -16,6 +16,8 @@ import 'package:p2p/src/domain/garage_key_fingerprint.dart';
 import 'package:p2p/src/domain/garage_keyring.dart';
 import 'package:p2p/src/domain/interim_trade_robots.dart';
 import 'package:p2p/src/domain/network_garage_key.dart';
+import 'package:p2p/src/domain/p2p_failure.dart';
+import 'package:p2p/src/domain/repositories/garage_key_book_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/trade_record.dart';
 import 'package:p2p/src/domain/trade_robots.dart';
@@ -404,6 +406,48 @@ void main() {
       timeout: slow,
     );
 
+    test(
+      'an index activated on the other network only: the selection does not move, and the default ends (security review of PR 367, R4)',
+      () async {
+        await device.firstOpening(mainnet);
+        await device.firstOpening(testnet);
+        expect(await device.activate(testnet, 2), 2);
+        expect(await device.highest(mainnet), 0);
+        expect(
+          await device.book.selectFromNote(mainnet, index: 2),
+          isA<Ok<bool, Failure>>().having((ok) => ok.value, 'moved', false),
+        );
+        expect(await device.selection(mainnet), (0, 0));
+        expect(await device.selection(testnet), (0, 1));
+      },
+    );
+
+    test(
+      'a book that records neither the default nor a selection: the keyring is read again once, then says the database cannot be read (security review of PR 367, R2)',
+      () async {
+        final repository = GarageKeyRepositoryImpl(
+          device.vault,
+          words,
+          _RecordsNoDefault(device.book),
+        );
+        expect(
+          await repository.keyring(mainnet),
+          isA<Err<GarageKeyring, P2pFailure>>().having(
+            (err) => err.failure,
+            'failure',
+            isA<P2pStorageFailure>(),
+          ),
+        );
+        expect(
+          await device.database
+              .customSelect('SELECT 1 FROM selected_garage_keys')
+              .get(),
+          isEmpty,
+        );
+      },
+      timeout: slow,
+    );
+
     test('the statement never selects a key that is not activated', () async {
       await device.firstOpening(mainnet);
       expect(
@@ -786,4 +830,60 @@ final class _Device {
       noteKeysChanged: noteKeysChanged,
     );
   }
+}
+
+/// The book of the device, but for its default, which it never records and says it did not write: a selection that is never there.
+final class _RecordsNoDefault implements GarageKeyBookRepository {
+  final GarageKeyBookRepository _book;
+
+  _RecordsNoDefault(this._book);
+
+  @override
+  Future<Result<bool, P2pFailure>> selectDefault(RobosatsNetwork network) async =>
+      const Ok(false);
+
+  @override
+  Future<Result<List<ActivatedGarageKey>, P2pFailure>> activatedKeys(
+    RobosatsNetwork network,
+  ) => _book.activatedKeys(network);
+
+  @override
+  Future<Result<bool, P2pFailure>> activate(
+    RobosatsNetwork network,
+    int index,
+    GarageKeyFingerprint fingerprint,
+  ) => _book.activate(network, index, fingerprint);
+
+  @override
+  Future<Result<GarageKeySelection?, P2pFailure>> selected(
+    RobosatsNetwork network,
+  ) => _book.selected(network);
+
+  @override
+  Future<Result<bool, P2pFailure>> selectedByDefault(RobosatsNetwork network) =>
+      _book.selectedByDefault(network);
+
+  @override
+  Future<Result<int?, P2pFailure>> lastInternal(RobosatsNetwork network) =>
+      _book.lastInternal(network);
+
+  @override
+  Future<Result<bool, P2pFailure>> externalNoticeDue() =>
+      _book.externalNoticeDue();
+
+  @override
+  Future<Result<void, P2pFailure>> externalNoticeShown() =>
+      _book.externalNoticeShown();
+
+  @override
+  Future<Result<bool, P2pFailure>> selectFromNote(
+    RobosatsNetwork network, {
+    required int? index,
+  }) => _book.selectFromNote(network, index: index);
+
+  @override
+  Future<Result<bool, P2pFailure>> select(
+    RobosatsNetwork network,
+    GarageKeySelection selection,
+  ) => _book.select(network, selection);
 }

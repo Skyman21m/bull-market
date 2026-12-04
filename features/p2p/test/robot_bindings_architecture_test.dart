@@ -992,6 +992,27 @@ void main() {
           referring((r) => r == 'GarageKeyBookRepository.selectFromNote'),
           {'lib/src/p2p_locator.dart'},
         );
+        // And nothing else reaches the table (security review of PR 367, C1): only the book, the database's step that adds its column and drift's code name it, so no other file writes it through drift's typed calls; and no SQL text outside the book writes, deletes or changes it, so no `customUpdate` deletes the selection a choice wrote.
+        expect(where((facts) => facts.names.contains('selectedGarageKeys')), {
+          'lib/src/data/garage_key_book_repository_impl.dart',
+          'lib/src/data/p2p_database.dart',
+          'lib/src/data/p2p_database.steps.dart',
+          if (File('lib/src/data/p2p_database.g.dart').existsSync())
+            'lib/src/data/p2p_database.g.dart',
+        });
+        expect(
+          where(
+            (facts) => facts.strings.any(
+              (text) =>
+                  RegExp(r'\bselected_garage_keys\b').hasMatch(text) &&
+                  RegExp(
+                    r'\b(insert|update|delete|replace|alter|drop)\b',
+                    caseSensitive: false,
+                  ).hasMatch(text),
+            ),
+          ),
+          {'lib/src/data/garage_key_book_repository_impl.dart'},
+        );
       },
     );
 

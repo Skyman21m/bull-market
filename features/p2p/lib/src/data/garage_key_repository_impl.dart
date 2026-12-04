@@ -43,9 +43,14 @@ final class GarageKeyRepositoryImpl implements GarageKeyRepository {
   GarageKeyRepositoryImpl(this._garageKeys, this._words, this._book);
 
   @override
-  Future<Result<GarageKeyring, P2pFailure>> keyring(
-    RobosatsNetwork network,
-  ) async {
+  Future<Result<GarageKeyring, P2pFailure>> keyring(RobosatsNetwork network) =>
+      _keyring(network, readAgain: false);
+
+  /// [keyring]; [readAgain] when it reads the keyring again after a default it could not write because a selection was recorded meanwhile (#364): once at most, a book that records neither the default nor a selection being a database that cannot be read (security review of PR 367, R2).
+  Future<Result<GarageKeyring, P2pFailure>> _keyring(
+    RobosatsNetwork network, {
+    required bool readAgain,
+  }) async {
     List<ActivatedGarageKey>? keys;
     P2pFailure? internalFailure;
     switch (await _activated(network)) {
@@ -107,9 +112,10 @@ final class GarageKeyRepositoryImpl implements GarageKeyRepository {
           switch (await _book.selectDefault(network)) {
             case Err(:final failure):
               return Err(failure);
-            // A selection recorded since it was read: the keyring is read again from it, once, since a selection recorded is never written here by default.
+            // A selection recorded since it was read: the keyring is read again from it, once; a second default not written, with still nothing selected, is a book that records nothing.
             case Ok(value: false):
-              return keyring(network);
+              if (readAgain) return const Err(P2pStorageFailure());
+              return _keyring(network, readAgain: true);
             case Ok(value: true):
           }
         } else if (await _book.select(network, selected) case Err(
