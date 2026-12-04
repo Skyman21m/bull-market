@@ -566,20 +566,20 @@ void main() {
           expect(await scene.bindings(), [(0, 'temple')]);
           expect(find.text(l10n.p2pRobotCoordinatorTitle), findsOneWidget);
           expect(find.text(l10n.p2pRobotSelectHost), findsNothing);
+          // One short request at each coordinator, the lookup's (the tab's, #360's second pull request, or the panel's, whichever came first: they share it); temple, which the robot is bound to, then read as any binding.
           expect(scene.received(), {
             for (final listed in Federation.robosats.on(_net))
-              listed.shortAlias: 1,
+              listed.shortAlias: listed.shortAlias == 'temple' ? 2 : 1,
           });
           // The note arrives and places the robot at temple: the binding stays the one, no conflict, nothing more sent elsewhere.
           await scene.pumpFor(const Duration(seconds: 40));
           expect(await scene.bindings(), [(0, 'temple')]);
           expect(find.text(l10n.p2pRobotSelectHost), findsNothing);
           expect(find.text(l10n.p2pRobotCoordinatorsTitle), findsNothing);
-          final after = scene.received();
-          for (final listed in Federation.robosats.on(_net)) {
-            if (listed.shortAlias == 'temple') continue;
-            expect(after[listed.shortAlias], 1, reason: listed.shortAlias);
-          }
+          expect(scene.received(), {
+            for (final listed in Federation.robosats.on(_net))
+              listed.shortAlias: listed.shortAlias == 'temple' ? 2 : 1,
+          });
           expect(scene.robots.firstContacts, isEmpty);
           await scene.close();
         },

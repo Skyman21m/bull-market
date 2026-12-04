@@ -284,6 +284,7 @@ void main() {
             'readUnboundByTearOff': {'FetchRobotUsecase.readWithoutBinding'},
             'lookUpByTearOff': {'FetchRobotUsecase.lookUp'},
             'bindFoundByTearOff': {'RobotBindingRepository.bindFound'},
+            'lookUpUseCaseByTearOff': {'LookUpRobotUsecase.execute'},
             'closeByPort': {'CoordinatorSessionsPort.closeRobotSessions'},
             'firstContactOutsidePut': {'RobotContact.firstContact'},
             'reserveByTearOff': {'TradeRecordRepository.reserveForNewTrade'},
@@ -1015,7 +1016,20 @@ void main() {
           {cubit},
         );
         // The lookup of a robot nothing places, at every coordinator (#360): the panel's cubit alone, for the robot it shows, two seconds after it showed it; its plan, read on the device only, by the cubit and by the lookup itself before it sends anything.
-        expect(referring((r) => r == 'LookUpRobotUsecase.execute'), {cubit});
+        // And the robot the Garage would open on, at the first showing of the tab of a network in the run (#360, its second pull request): the one lookup without a panel, from that entry only, which the router alone calls.
+        const opening = 'lib/src/domain/opening_robot_lookup.dart';
+        expect(referring((r) => r == 'LookUpRobotUsecase.execute'), {
+          cubit,
+          opening,
+        });
+        expect(
+          referring(
+            (r) =>
+                r == 'OpeningRobotLookup.opened' ||
+                r == 'OpeningRobotLookup.left',
+          ),
+          {'lib/src/p2p_router.dart'},
+        );
         expect(referring((r) => r == 'LookUpRobotUsecase.plan'), {
           cubit,
           _lookUp,
@@ -3337,6 +3351,8 @@ const _watched = {
   'RobotNamedAnswer': ('package:p2p/', {'classify'}),
   // The lookup of a robot nothing places, at every coordinator, and what it keeps for the run (#360).
   'LookUpRobotUsecase': ('package:p2p/', {'execute', 'plan'}),
+  // The lookup of the robot the Garage would open on, at the first showing of the tab (#360).
+  'OpeningRobotLookup': ('package:p2p/', {'opened', 'left'}),
   'RobotLookupMemory': ('package:p2p/', {'keep', 'asking'}),
   'RobotLookupRetries': ('package:p2p/', {'ask'}),
   'CloseRobotSessionsUsecase': ('package:p2p/', {'execute'}),

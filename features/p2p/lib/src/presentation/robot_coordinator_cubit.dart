@@ -660,8 +660,11 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
         coordinator.shortAlias: RobotNamedCoordinator(
           coordinator.shortAlias,
           coordinator,
+          // A request of another lookup in flight to it (the robot the tab looked up): « Looking for orders! » at once (functional re-verification of PR 362, point 7).
           activity: switch (plan.kept[coordinator.shortAlias]) {
             final answer? => _activityOf(answer),
+            null when plan.asking.contains(coordinator.shortAlias) =>
+              const RobotContacting(RobotContactKind.read),
             null => null,
           },
         ),
@@ -672,9 +675,13 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
       for (final coordinator in plan.coordinators)
         if (!plan.kept.containsKey(coordinator.shortAlias)) coordinator,
     ];
+    // Requests of this panel's own: not those another lookup has in flight, which are waited for at once.
+    final sending = asking.any(
+      (coordinator) => !plan.asking.contains(coordinator.shortAlias),
+    );
     if (asking.isNotEmpty) {
-      // Before it starts: the title, the bar and the coordinators, nothing under them; the robot shown for two seconds and Tor ready start it.
-      if ((!_shownLongEnough && !again) || _tor != TorWait.ready) {
+      // Before it starts: the title, the bar and the coordinators, nothing under them but a request in flight; the robot shown for two seconds and Tor ready start it.
+      if (sending && ((!_shownLongEnough && !again) || _tor != TorWait.ready)) {
         emit(shownNow());
         return;
       }
