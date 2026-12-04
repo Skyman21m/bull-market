@@ -17,6 +17,7 @@ import 'package:p2p/src/domain/trade/trade_cancel.dart';
 import 'package:p2p/src/domain/trade_record.dart';
 import 'package:p2p/src/domain/usecases/acknowledge_garage_key_history_usecase.dart';
 import 'package:p2p/src/domain/usecases/fetch_robot_usecase.dart';
+import 'package:p2p/src/domain/usecases/look_up_robot_usecase.dart';
 import 'package:p2p/src/domain/usecases/trade/trade_keyring.dart';
 import 'package:p2p/src/domain/usecases/trade/trade_reader.dart';
 import 'package:p2p/src/presentation/robot_coordinator_cubit.dart';
@@ -157,6 +158,9 @@ Object lookUpByTearOff(FetchRobotUsecase usecase) => usecase.lookUp;
 /// A binding written for a robot a lookup found, torn off elsewhere than in the lookup (#360).
 Object bindFoundByTearOff(RobotBindingRepository bindings) =>
     bindings.bindFound;
+
+/// The lookup of a robot, torn off elsewhere than in the robot panel's cubit and the tab's opening lookup (#360).
+Object lookUpUseCaseByTearOff(LookUpRobotUsecase usecase) => usecase.execute;
 
 /// The sessions of a robot closed through the port itself, not after its requests have ended (review of step 3).
 Future<void> closeByPort(

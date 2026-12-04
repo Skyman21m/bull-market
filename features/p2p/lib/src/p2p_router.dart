@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart';
 
+import 'domain/opening_robot_lookup.dart';
 import 'domain/p2p_clock.dart';
 import 'domain/book_filter.dart';
 import 'domain/found_order.dart' show FoundOrderTakenOver;
@@ -718,6 +719,19 @@ class _P2pPage extends StatefulWidget {
 class _P2pPageState extends State<_P2pPage> {
   P2pDestination _destination = P2pDestination.offers;
 
+  /// The network this page last showed, for the tab's lookup of its opening robot (#360): left when the page goes or shows another network.
+  RobosatsNetwork? _shownNetwork;
+
+  @override
+  void dispose() {
+    // This page no longer shows the tab: its lookup of the opening robot still waiting for its two seconds does not go (review of PR 366, C1); a page shown since keeps its own (C2).
+    if (_shownNetwork case final shown?
+        when widget.locator.isRegistered<OpeningRobotLookup>()) {
+      widget.locator<OpeningRobotLookup>().left(shown, this);
+    }
+    super.dispose();
+  }
+
   /// How long a tap on an order of the book waits for the active trades' read.
   static const Duration _activeTradesWait = Duration(seconds: 10);
 
@@ -903,6 +917,15 @@ class _P2pPageState extends State<_P2pPage> {
     // And the note of the words of this network (#81): read once per run, then written when it has something a restore would lose and changed since its last write, or that write is seven days old; nothing waits for it, nothing is shown.
     if (locator.isRegistered<WordsNoteSync>()) {
       locator<WordsNoteSync>().opened(current);
+    }
+    // And the robot the Garage would open on, looked up at every coordinator two seconds later, once per network and run, where the relays were lent (#360): as the official client presents its robot at start-up; the Garage's panel then shows what it found.
+    if (locator.isRegistered<OpeningRobotLookup>()) {
+      // Another network shown in the same page: the one shown before is left.
+      if (_shownNetwork case final before? when before != current) {
+        locator<OpeningRobotLookup>().left(before, this);
+      }
+      locator<OpeningRobotLookup>().opened(current, this);
+      _shownNetwork = current;
     }
     // Registered only when the shell gave the feature the vault's handle: otherwise the Garage is disabled and nothing reads the vault.
     final hasGarage = locator.isRegistered<GarageCubit>();
