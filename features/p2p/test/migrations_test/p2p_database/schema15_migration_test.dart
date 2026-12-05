@@ -215,7 +215,9 @@ void main() {
         table: await rowsOf(first, table),
     };
     final names = await namesOf(first);
-    final texts = {for (final name in names) name: await sqlOf(first, name.split(' ').last)};
+    final texts = {
+      for (final name in names) name: await sqlOf(first, name.split(' ').last),
+    };
     await first.close();
     final again = P2pDatabase.forTesting(
       NativeDatabase(
@@ -240,7 +242,9 @@ void main() {
     () async {
       final fresh = P2pDatabase.forTesting(NativeDatabase.memory());
       final names = await namesOf(fresh);
-      final texts = {for (final name in _replaced) name: await sqlOf(fresh, name)};
+      final texts = {
+        for (final name in _replaced) name: await sqlOf(fresh, name),
+      };
       await fresh.close();
       final replaced = await triggersOf14();
       for (final stop in [
@@ -302,11 +306,9 @@ void main() {
         for (final MapEntry(key: name, value: text) in texts.entries) {
           expect(await sqlOf(migrated, name), text, reason: '$stop: $name');
         }
-        expect(
-          await rowsOf(migrated, 'found_terms'),
-          [endsWith('| null:NULL')],
-          reason: stop,
-        );
+        expect(await rowsOf(migrated, 'found_terms'), [
+          endsWith('| null:NULL'),
+        ], reason: stop);
         await migrated.close();
         await file.delete();
       }
@@ -671,7 +673,8 @@ void main() {
         }
       }
     },
-  );}
+  );
+}
 
 /// The SHA-256 of `drift_schema_v14.json` as the build of 2026-12-04 carries it.
 const _schema14Snapshot =

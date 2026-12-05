@@ -1565,6 +1565,8 @@ class RobotCoordinatorCubit {
       'addColumn(schema.trades, schema.trades.foundEnd)',
       // Schema 14, completed by #364: whether the key selected is the default of a first opening, a column of the selection.
       'addColumn(schema.selectedGarageKeys, schema.selectedGarageKeys.byDefault)',
+      // Schema 15 (#359, third pull request): a maker's range's smallest amount, a column of the terms of a take-over.
+      'addColumn(schema.foundTerms, schema.foundTerms.minAmount)',
     ]);
     // Every call of the migrator, in order: nothing else changes a table; schema 3 adds the table of the trades, the unique index its foreign key needs on the bindings, and its two triggers.
     expect(database.qualifiedCalls.where((call) => call.startsWith('m.')), [
