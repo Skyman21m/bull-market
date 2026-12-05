@@ -53,12 +53,12 @@ final class ReadRobotOnCoordinatorUsecase {
     owner: owner,
     seenClosed: !seenClosedByCaller,
   )) {
-        Err(:final failure) => Err(failure),
-        Ok(value: Err(:final failure)) => Ok(Err(failure)),
-        Ok(value: Ok(value: final known)) => Ok(
-          Ok(RobotOnCoordinatorFace.of(known, alreadyExisted: false)),
-        ),
-      };
+    Err(:final failure) => Err(failure),
+    Ok(value: Err(:final failure)) => Ok(Err(failure)),
+    Ok(value: Ok(value: final known)) => Ok(
+      Ok(RobotOnCoordinatorFace.of(known, alreadyExisted: false)),
+    ),
+  };
 
   /// The key pair of [robot] as its coordinator holds it, read back exactly as [execute] reads it and proven by the robot's token, still locked: for the keyring of a trade only (`TradeKeyring`, #90, design note § 3.4), which unlocks it away from the UI isolate to sign the trade's payout.
   ///

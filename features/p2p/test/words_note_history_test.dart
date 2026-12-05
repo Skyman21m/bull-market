@@ -37,12 +37,11 @@ void main() {
   final internalKey = NetworkGarageKey(network, keyOf(1));
   final externalKey = NetworkGarageKey(network, keyOf(0x41));
 
-  NetworkRobot robotAt(int index) => switch (internalKey.firstUsableRobot(
-    index,
-  )) {
-    Ok(:final value) when value.accountIndex == index => value,
-    _ => throw StateError('no robot $index'),
-  };
+  NetworkRobot robotAt(int index) =>
+      switch (internalKey.firstUsableRobot(index)) {
+        Ok(:final value) when value.accountIndex == index => value,
+        _ => throw StateError('no robot $index'),
+      };
 
   CoordinatorIdentity identityOf(String alias) =>
       CoordinatorIdentity.of(
@@ -111,7 +110,11 @@ void main() {
   );
 
   /// [index] kept by [alias], as after its first contact there from another installation, with [fields] in every answer.
-  void keptBy(int index, String alias, [Map<String, Object?> fields = const {}]) {
+  void keptBy(
+    int index,
+    String alias, [
+    Map<String, Object?> fields = const {},
+  ]) {
     final robot = robotAt(index);
     coordinators.keepFor(
       robot.identity,
@@ -208,9 +211,11 @@ void main() {
       'trade_payouts',
       'found_terms',
     ]) {
-      count += (await database
-          .customSelect('SELECT COUNT(*) AS n FROM $table')
-          .getSingle()).read<int>('n');
+      count +=
+          (await database
+                  .customSelect('SELECT COUNT(*) AS n FROM $table')
+                  .getSingle())
+              .read<int>('n');
     }
     return count;
   }
@@ -249,14 +254,18 @@ void main() {
       final phone = run(database, waits: waits);
       await phone.withInternalKey();
       // 1: taker who bought, 14; 2: maker who sold, 5, at lake; 3: no last order; 4: forgotten by temple; 5: cancelled; 6: an active order; 7: taker, 13 (still paying the buyer); 8: maker, 18 (the taker lost the dispute).
-      keptBy(1, 'temple', {'last_order_id': 101});
+      keptBy(1, 'temple', {'last_order_id': 191});
       keptBy(2, 'lake', {'last_order_id': 102});
       keptBy(3, 'temple');
       keptBy(5, 'temple', {'last_order_id': 105});
       keptBy(6, 'temple', {'active_order_id': 106});
       keptBy(7, 'temple', {'last_order_id': 107});
       keptBy(8, 'temple', {'last_order_id': 108});
-      answer('temple', 101, foundOrderOf(robotAt(1), robotAt(9), id: 101, status: 14));
+      answer(
+        'temple',
+        191,
+        foundOrderOf(robotAt(1), robotAt(9), id: 191, status: 14),
+      );
       answer(
         'lake',
         102,
@@ -266,22 +275,30 @@ void main() {
         'error_code': 1043,
         'bad_request': 'This order has been cancelled',
       }, status: 400);
-      answer('temple', 107, foundOrderOf(robotAt(7), robotAt(9), id: 107, status: 13));
+      answer(
+        'temple',
+        107,
+        foundOrderOf(robotAt(7), robotAt(9), id: 107, status: 13),
+      );
       answer(
         'temple',
         108,
         foundOrderOf(robotAt(8), robotAt(9), id: 108, status: 18, maker: true),
       );
-      await links(phone, {
-        1: 'temple',
-        2: 'lake',
-        3: 'temple',
-        4: 'temple',
-        5: 'temple',
-        6: 'temple',
-        7: 'temple',
-        8: 'temple',
-      }, open: {6});
+      await links(
+        phone,
+        {
+          1: 'temple',
+          2: 'lake',
+          3: 'temple',
+          4: 'temple',
+          5: 'temple',
+          6: 'temple',
+          7: 'temple',
+          8: 'temple',
+        },
+        open: {6},
+      );
 
       await pass(phone);
 
@@ -314,18 +331,21 @@ void main() {
       }
       // A wait drawn before each robot (8), none between a robot and its order.
       expect(waits, hasLength(8));
-      expect(waits, everyElement(greaterThanOrEqualTo(const Duration(seconds: 20))));
+      expect(
+        waits,
+        everyElement(greaterThanOrEqualTo(const Duration(seconds: 20))),
+      );
       expect(await trades(database), [
-        (1, 101, 'buyer', 'recovered', true, 'succeeded'),
+        (1, 191, 'buyer', 'recovered', true, 'succeeded'),
         (2, 102, 'seller', 'recovered', true, 'expired'),
         (8, 108, 'seller', 'recovered', true, 'takerLostDispute'),
       ]);
       expect(await elsewhere(database), 0);
-      // One moment for the pass: the lines in the order of their robots, the newest robot first.
+      // One moment for the pass: the lines in the order of their robots, the newest robot first, whatever their order numbers.
       expect(await history(phone), [
         (8, 108, OrderEnd.dispute),
         (2, 102, OrderEnd.expired),
-        (1, 101, OrderEnd.traded),
+        (1, 191, OrderEnd.traded),
       ]);
       // Seen closed once nothing is left to read: never the active order, nor the order still in progress, nor the robot forgotten (set aside).
       expect(await seenClosed(phone), {1, 2, 3, 5, 8});
@@ -349,7 +369,11 @@ void main() {
       final phone = run(database);
       await phone.withInternalKey();
       keptBy(1, 'temple', {'last_order_id': 201});
-      answer('temple', 201, foundOrderOf(robotAt(1), robotAt(9), id: 201, status: 9));
+      answer(
+        'temple',
+        201,
+        foundOrderOf(robotAt(1), robotAt(9), id: 201, status: 9),
+      );
       await links(phone, {1: 'temple'}, open: {1});
 
       await pass(phone);
@@ -370,7 +394,11 @@ void main() {
       final phone = run(database);
       await phone.withInternalKey();
       keptBy(1, 'temple', {'last_order_id': 301});
-      answer('temple', 301, foundOrderOf(robotAt(1), robotAt(9), id: 301, status: 14));
+      answer(
+        'temple',
+        301,
+        foundOrderOf(robotAt(1), robotAt(9), id: 301, status: 14),
+      );
       await links(phone, {1: 'temple'});
       coordinators.script.add(RobotReply.unreachable);
 
@@ -405,7 +433,11 @@ void main() {
       final phone = run(database);
       await phone.withInternalKey();
       keptBy(1, 'temple', {'last_order_id': 401});
-      answer('temple', 401, foundOrderOf(robotAt(1), robotAt(9), id: 401, status: 14));
+      answer(
+        'temple',
+        401,
+        foundOrderOf(robotAt(1), robotAt(9), id: 401, status: 14),
+      );
       await links(phone, {1: 'temple'});
       coordinators.orderScript.add(RobotReply.unreachable);
 
@@ -434,7 +466,11 @@ void main() {
       final first = run(database);
       await first.withInternalKey();
       keptBy(1, 'temple', {'last_order_id': 501});
-      answer('temple', 501, foundOrderOf(robotAt(1), robotAt(9), id: 501, status: 14));
+      answer(
+        'temple',
+        501,
+        foundOrderOf(robotAt(1), robotAt(9), id: 501, status: 14),
+      );
       await links(first, {1: 'temple'});
       final never = Completer<void>();
       coordinators.holdOrders = never;
@@ -478,8 +514,16 @@ void main() {
       await phone.withInternalKey();
       keptBy(1, 'temple', {'last_order_id': 601});
       keptBy(2, 'temple', {'last_order_id': 602});
-      answer('temple', 601, foundOrderOf(robotAt(1), robotAt(9), id: 601, status: 14));
-      answer('temple', 602, foundOrderOf(robotAt(2), robotAt(9), id: 602, status: 14));
+      answer(
+        'temple',
+        601,
+        foundOrderOf(robotAt(1), robotAt(9), id: 601, status: 14),
+      );
+      answer(
+        'temple',
+        602,
+        foundOrderOf(robotAt(2), robotAt(9), id: 602, status: 14),
+      );
       await links(phone, {1: 'temple', 2: 'temple'});
 
       // The pass chooses both robots, then waits.
@@ -492,7 +536,11 @@ void main() {
           owner: RobotCallOwner(),
           stillShown: () => true,
         ),
-        isA<FoundOrderShown>().having((read) => read.recorded, 'recorded', isNotNull),
+        isA<FoundOrderShown>().having(
+          (read) => read.recorded,
+          'recorded',
+          isNotNull,
+        ),
       );
       coordinators.requests.clear();
       gate.complete();
@@ -512,29 +560,30 @@ void main() {
     },
   );
 
-  test(
-    'two passes in the same run read each robot once',
-    () async {
-      final database = newDatabase();
-      final gate = Completer<void>();
-      final phone = run(database, delay: (_) => gate.future);
-      await phone.withInternalKey();
-      keptBy(1, 'temple', {'last_order_id': 701});
-      answer('temple', 701, foundOrderOf(robotAt(1), robotAt(9), id: 701, status: 13));
-      await links(phone, {1: 'temple'});
+  test('two passes in the same run read each robot once', () async {
+    final database = newDatabase();
+    final gate = Completer<void>();
+    final phone = run(database, delay: (_) => gate.future);
+    await phone.withInternalKey();
+    keptBy(1, 'temple', {'last_order_id': 701});
+    answer(
+      'temple',
+      701,
+      foundOrderOf(robotAt(1), robotAt(9), id: 701, status: 13),
+    );
+    await links(phone, {1: 'temple'});
 
-      await phone.bindings.linksRead(network);
-      await phone.bindings.linksRead(network);
-      gate.complete();
-      await phone.bindings.backgroundReads();
-      // A third pass after the first ended: the robot, still in progress, waits for the next run.
-      await pass(phone);
+    await phone.bindings.linksRead(network);
+    await phone.bindings.linksRead(network);
+    gate.complete();
+    await phone.bindings.backgroundReads();
+    // A third pass after the first ended: the robot, still in progress, waits for the next run.
+    await pass(phone);
 
-      expect(received(), {
-        'temple': ['r1', 'o1'],
-      });
-    },
-  );
+    expect(received(), {
+      'temple': ['r1', 'o1'],
+    });
+  });
 
   test(
     'an answer about another order than the one the robot\'s read named, or an order the robot takes no part in: nothing recorded',
@@ -545,7 +594,11 @@ void main() {
       keptBy(1, 'temple', {'last_order_id': 801});
       keptBy(2, 'temple', {'last_order_id': 802});
       // Temple answers 801 with order 899, and 802 with an order robot 2 is no participant of.
-      answer('temple', 801, foundOrderOf(robotAt(1), robotAt(9), id: 899, status: 14));
+      answer(
+        'temple',
+        801,
+        foundOrderOf(robotAt(1), robotAt(9), id: 899, status: 14),
+      );
       answer(
         'temple',
         802,

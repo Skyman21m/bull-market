@@ -308,9 +308,10 @@ void main() {
           ),
         ];
         for (final order in [twoKeys, twoKeys.reversed.toList()]) {
-          expect([
-            for (final line in OrderHistory.of(order)) line.record.orderId,
-          ], [250, 200]);
+          expect(
+            [for (final line in OrderHistory.of(order)) line.record.orderId],
+            [250, 200],
+          );
         }
       },
     );

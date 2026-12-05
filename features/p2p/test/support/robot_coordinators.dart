@@ -205,7 +205,9 @@ final class FakeRobotCoordinators implements CoordinatorTransport {
     CoordinatorRequest request,
   ) async {
     if (holdOrders case final hold?) await hold.future;
-    final reply = orderScript.isEmpty ? RobotReply.keep : orderScript.removeAt(0);
+    final reply = orderScript.isEmpty
+        ? RobotReply.keep
+        : orderScript.removeAt(0);
     switch (reply) {
       case RobotReply.unreachable:
         return const Err(CoordinatorUnreachable());

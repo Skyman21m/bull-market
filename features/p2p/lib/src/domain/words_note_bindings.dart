@@ -386,7 +386,14 @@ final class WordsNoteBindings {
     );
     final int? lastOrder;
     switch (read) {
-      case Ok(value: Ok(value: RobotOnCoordinatorFace(activeOrderId: null, :final lastOrderId))):
+      case Ok(
+        value: Ok(
+          value: RobotOnCoordinatorFace(
+            activeOrderId: null,
+            :final lastOrderId,
+          ),
+        ),
+      ):
         lastOrder = lastOrderId;
       case Ok(value: Ok()):
         count('active order');

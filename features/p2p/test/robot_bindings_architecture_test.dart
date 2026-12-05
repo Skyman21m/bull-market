@@ -501,9 +501,9 @@ void main() {
       );
       // A robot seen without an active order is recorded by the background pass itself once its last order is dealt with (#365), through the same rule.
       expect(
-        referring((r) => r == 'WordsNoteLinks.recordSeenClosed').difference({
-          'lib/src/domain/words_note_links.dart',
-        }),
+        referring(
+          (r) => r == 'WordsNoteLinks.recordSeenClosed',
+        ).difference({'lib/src/domain/words_note_links.dart'}),
         {'lib/src/domain/words_note_bindings.dart'},
       );
       expect(referring((r) => r == 'CoordinatorTransport.send'), isEmpty);

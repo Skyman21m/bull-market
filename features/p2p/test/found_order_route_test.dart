@@ -841,32 +841,33 @@ void main() {
             ];
             expect(
               [for (final request in requests) request.url.path],
-              [
-                '/api/robot/',
-                if (index != 5) '/api/order/',
-              ],
+              ['/api/robot/', if (index != 5) '/api/order/'],
               reason: 'robot $index',
             );
             for (final request in requests) {
               expect(request.url.host, temple);
-              expect(request.headers['Authorization']?.split(' | '), hasLength(1));
+              expect(
+                request.headers['Authorization']?.split(' | '),
+                hasLength(1),
+              );
             }
           }
           // Robot 0, read by its panel before the pass, is not read again: its order waits for its link.
-          expect(
-            [
-              for (final read in scene.transport.orderReads)
-                if (read.robot == scene.robot0.sessionKey) read,
-            ],
-            isEmpty,
-          );
+          expect([
+            for (final read in scene.transport.orderReads)
+              if (read.robot == scene.robot0.sessionKey) read,
+          ], isEmpty);
           expect(scene.robots.firstContacts, isEmpty);
           // The history, with no tap but its own: robot 2, then robot 1.
           await tester.ensureVisible(find.text(l10n.p2pHistoryShow));
           await tester.tap(find.text(l10n.p2pHistoryShow));
           await scene.pumpFor(const Duration(seconds: 1));
-          final sold = find.text(l10n.p2pHistoryRecoveredFacts(l10n.p2pHistorySell));
-          final bought = find.text(l10n.p2pHistoryRecoveredFacts(l10n.p2pHistoryBuy));
+          final sold = find.text(
+            l10n.p2pHistoryRecoveredFacts(l10n.p2pHistorySell),
+          );
+          final bought = find.text(
+            l10n.p2pHistoryRecoveredFacts(l10n.p2pHistoryBuy),
+          );
           expect(sold, findsOneWidget);
           expect(bought, findsOneWidget);
           expect(find.text(l10n.p2pHistoryExpired), findsOneWidget);
