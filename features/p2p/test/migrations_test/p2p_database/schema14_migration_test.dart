@@ -12,11 +12,12 @@ import 'package:p2p/src/data/p2p_database.dart';
 import 'package:test/test.dart';
 
 import 'generated/schema_v13.dart' as v13;
+import 'generated/schema_v14.dart' as v14;
 import 'generated/schema_v8.dart' as v8;
 import 'schema14_objects.dart';
 import 'schema8_rows.dart';
 
-/// The step from schema 13 to schema 14 of `p2p.sqlite` (#354, PR A, design note `docs/design/garage-key-from-the-words.md` § 7): one new table, the terms of a trade found again and taken over, with its five triggers, and the trigger of the trails' first insert replaced by its widened text; and one column of the selection, whether it is the default of a first opening (#364), added in place. No row of schema 13 copied, changed or deleted, and no row written: the selection recorded keeps its values and reads as a choice.
+/// The step from schema 13 to schema 14 of `p2p.sqlite` (#354, PR A, design note `docs/design/garage-key-from-the-words.md` § 7): one new table, the terms of a trade found again and taken over, with its five triggers, and the trigger of the trails' first insert replaced by its widened text; and one column of the selection, whether it is the default of a first opening (#364), added in place. No row of schema 13 copied, changed or deleted, and no row written: the selection recorded keeps its values and reads as a choice. Schema 14 is frozen since the build given out on 2026-12-04: the file is stepped on to the current schema, and what the step to schema 15 changes is checked in `schema15_migration_test.dart`.
 ///
 /// Schema 13 is frozen since the build given out on 2026-12-03: its snapshot and its generated schema are pinned by their bytes, and the step from 12 to 13 is not touched. The file of schema 13 holds a row in each of its sixteen tables, a found order recorded recovered and closed with its end (step 6) among its trades: the file of `schema8_rows.dart`, stepped by the app's own steps, with a key of the words, a recovery note, a link of the note of the words and a reading of it, then made a file of schema 13 as an APK of schema 13 leaves it. Every row is compared before and after, value and storage class.
 void main() {
@@ -174,7 +175,8 @@ void main() {
       );
 
       final migrated = P2pDatabase.forTesting(NativeDatabase(file));
-      expect(await versionOf(migrated), 14);
+      // Stepped on to the current schema: the step from 14 to 15 (#359, third pull request) is checked in `schema15_migration_test.dart`.
+      expect(await versionOf(migrated), P2pDatabase.schema);
       await migrated.validateDatabaseSchema();
       for (final MapEntry(key: table, value: rows) in kept.entries) {
         expect(
@@ -222,7 +224,7 @@ void main() {
         setup: (raw) => raw.execute('PRAGMA user_version = 13'),
       ),
     );
-    expect(await versionOf(again), 14);
+    expect(await versionOf(again), P2pDatabase.schema);
     for (final MapEntry(key: table, value: rows) in once.entries) {
       expect(await rowsOf(again, table), rows, reason: table);
     }
@@ -273,10 +275,13 @@ void main() {
   test(
     'a step that stopped after the table, before its triggers, or after the trails\' trigger was dropped, makes what is missing and nothing twice',
     () async {
-      final fresh = P2pDatabase.forTesting(NativeDatabase.memory());
+      // The table as the step to schema 14 makes it, before the column of schema 15 (#359, third pull request).
+      final fourteen = v14.DatabaseAtV14(NativeDatabase.memory());
       final table =
-          await sqlOf(fresh, 'found_terms') ??
+          await sqlOf(fourteen, 'found_terms') ??
           (throw StateError('no table in schema 14'));
+      await fourteen.close();
+      final fresh = P2pDatabase.forTesting(NativeDatabase.memory());
       final names = await namesOf(fresh);
       await fresh.close();
       for (final stop in [
@@ -302,7 +307,7 @@ void main() {
         expect(await versionOf(halfway), 13, reason: stop);
         await halfway.close();
         final migrated = P2pDatabase.forTesting(NativeDatabase(file));
-        expect(await versionOf(migrated), 14, reason: stop);
+        expect(await versionOf(migrated), P2pDatabase.schema, reason: stop);
         await migrated.validateDatabaseSchema();
         expect(await namesOf(migrated), names, reason: stop);
         expect(await rowsOf(migrated, 'found_terms'), isEmpty, reason: stop);
@@ -320,7 +325,8 @@ void main() {
       const takeTerms =
           'INSERT INTO trade_terms VALUES (?1, ?2, 1, \'mainnet\', \'temple\', ?3, \'buyer\', 1, 2, 100.0, 0, 2.0, NULL, 3.0, 10800, 91234.0, 0.00175)';
       const foundTerms =
-          'INSERT INTO found_terms VALUES (?1, ?2, 1, \'mainnet\', \'temple\', ?3, \'buyer\', \'taker\', 1, 2, 100.0, 0, 2.0, NULL, 3.0, 10800, 5)';
+          // The last value, a maker's range's smallest amount (schema 15, #359, third pull request), absent for a taker.
+          'INSERT INTO found_terms VALUES (?1, ?2, 1, \'mainnet\', \'temple\', ?3, \'buyer\', \'taker\', 1, 2, 100.0, 0, 2.0, NULL, 3.0, 10800, 5, NULL)';
       const trail =
           'INSERT INTO trade_trails (key_fingerprint, robot_index, version, network, coordinator_alias, order_id, role, position, read_at, breached, history_unknown) VALUES (?1, ?2, 1, \'mainnet\', \'temple\', ?3, \'buyer\', \'chatting\', 5, 0, ?4)';
       Future<int> count(
@@ -357,7 +363,7 @@ void main() {
           final database = P2pDatabase.forTesting(
             file == null ? NativeDatabase.memory() : NativeDatabase(file),
           );
-          expect(await versionOf(database), 14);
+          expect(await versionOf(database), P2pDatabase.schema);
           await database.customStatement(
             'PRAGMA recursive_triggers = ${recursive ? 'ON' : 'OFF'}',
           );

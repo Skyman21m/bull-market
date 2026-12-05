@@ -353,7 +353,7 @@ void main() {
           terms(3),
           terms(4, order: 9),
           terms(4, role: 'seller', type: 0),
-          // A maker's side is listed since #359's third pull request (`found_maker_records_test.dart`, `schema14_migration_test.dart`), with the role it implies only: a maker of this sell order who buys, never.
+          // A maker's side is listed since schema 15, #359's third pull request (`found_maker_records_test.dart`, `schema15_migration_test.dart`), with the role it implies only: a maker of this sell order who buys, never.
           terms(4, side: 'maker', role: 'buyer', type: 1),
           terms(4, side: 'other'),
           terms(4, type: 0),
