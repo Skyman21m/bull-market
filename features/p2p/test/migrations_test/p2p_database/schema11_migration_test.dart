@@ -153,6 +153,9 @@ void main() {
           // The trails gain the column of schema 12 that says whether a take's bond never locked (#273), empty; the trades the column of schema 13, a found order's end (#354), empty.
           table == 'trade_trails' || table == 'trades'
               ? [for (final row in rows) '$row | null:NULL']
+              // The selection gains the column of schema 14 that says it is the default of a first opening (#364): a choice.
+              : table == 'selected_garage_keys'
+              ? [for (final row in rows) '$row | integer:0']
               : rows,
           reason: table,
         );

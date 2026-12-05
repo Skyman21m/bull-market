@@ -1212,14 +1212,6 @@ class FoundTerms extends Table with TableInfo<FoundTerms, FoundTermsData> {
     requiredDuringInsert: true,
     $customConstraints: 'NOT NULL CHECK (is_range IN (0, 1))',
   );
-  late final GeneratedColumn<double> minAmount = GeneratedColumn<double>(
-    'min_amount',
-    aliasedName,
-    true,
-    type: DriftSqlType.double,
-    requiredDuringInsert: false,
-    $customConstraints: 'NULL',
-  );
   late final GeneratedColumn<double> premiumPercent = GeneratedColumn<double>(
     'premium_percent',
     aliasedName,
@@ -1274,7 +1266,6 @@ class FoundTerms extends Table with TableInfo<FoundTerms, FoundTermsData> {
     currencyId,
     amount,
     isRange,
-    minAmount,
     premiumPercent,
     explicitSatoshis,
     bondSizePercent,
@@ -1340,10 +1331,6 @@ class FoundTerms extends Table with TableInfo<FoundTerms, FoundTermsData> {
         DriftSqlType.int,
         data['${effectivePrefix}is_range'],
       )!,
-      minAmount: attachedDatabase.typeMapping.read(
-        DriftSqlType.double,
-        data['${effectivePrefix}min_amount'],
-      ),
       premiumPercent: attachedDatabase.typeMapping.read(
         DriftSqlType.double,
         data['${effectivePrefix}premium_percent'],
@@ -1386,7 +1373,6 @@ class FoundTerms extends Table with TableInfo<FoundTerms, FoundTermsData> {
     'CHECK((side = \'taker\' AND((order_type = 1 AND role = \'buyer\')OR(order_type = 0 AND role = \'seller\')))OR(side = \'maker\' AND((order_type = 0 AND role = \'buyer\')OR(order_type = 1 AND role = \'seller\'))))',
     'CHECK(currency_id > 0)',
     'CHECK(typeof(amount) = \'real\' AND amount > 0 AND amount < 1000000000000000)',
-    'CHECK((min_amount IS NULL AND(side = \'taker\' OR is_range = 0))OR(min_amount IS NOT NULL AND side = \'maker\' AND is_range = 1 AND typeof(min_amount) = \'real\' AND min_amount > 0 AND min_amount <= amount))',
     'CHECK(premium_percent IS NULL OR(typeof(premium_percent) = \'real\' AND premium_percent >= -100 AND premium_percent < 1000000000000000))',
     'CHECK(explicit_satoshis IS NULL OR explicit_satoshis BETWEEN 1 AND 2100000000000000)',
     'CHECK(premium_percent IS NOT NULL OR explicit_satoshis IS NOT NULL)',
@@ -1412,7 +1398,6 @@ class FoundTermsData extends DataClass implements Insertable<FoundTermsData> {
   final int currencyId;
   final double amount;
   final int isRange;
-  final double? minAmount;
   final double? premiumPercent;
   final int? explicitSatoshis;
   final double bondSizePercent;
@@ -1431,7 +1416,6 @@ class FoundTermsData extends DataClass implements Insertable<FoundTermsData> {
     required this.currencyId,
     required this.amount,
     required this.isRange,
-    this.minAmount,
     this.premiumPercent,
     this.explicitSatoshis,
     required this.bondSizePercent,
@@ -1453,9 +1437,6 @@ class FoundTermsData extends DataClass implements Insertable<FoundTermsData> {
     map['currency_id'] = Variable<int>(currencyId);
     map['amount'] = Variable<double>(amount);
     map['is_range'] = Variable<int>(isRange);
-    if (!nullToAbsent || minAmount != null) {
-      map['min_amount'] = Variable<double>(minAmount);
-    }
     if (!nullToAbsent || premiumPercent != null) {
       map['premium_percent'] = Variable<double>(premiumPercent);
     }
@@ -1482,9 +1463,6 @@ class FoundTermsData extends DataClass implements Insertable<FoundTermsData> {
       currencyId: Value(currencyId),
       amount: Value(amount),
       isRange: Value(isRange),
-      minAmount: minAmount == null && nullToAbsent
-          ? const Value.absent()
-          : Value(minAmount),
       premiumPercent: premiumPercent == null && nullToAbsent
           ? const Value.absent()
           : Value(premiumPercent),
@@ -1515,7 +1493,6 @@ class FoundTermsData extends DataClass implements Insertable<FoundTermsData> {
       currencyId: serializer.fromJson<int>(json['currencyId']),
       amount: serializer.fromJson<double>(json['amount']),
       isRange: serializer.fromJson<int>(json['isRange']),
-      minAmount: serializer.fromJson<double?>(json['minAmount']),
       premiumPercent: serializer.fromJson<double?>(json['premiumPercent']),
       explicitSatoshis: serializer.fromJson<int?>(json['explicitSatoshis']),
       bondSizePercent: serializer.fromJson<double>(json['bondSizePercent']),
@@ -1539,7 +1516,6 @@ class FoundTermsData extends DataClass implements Insertable<FoundTermsData> {
       'currencyId': serializer.toJson<int>(currencyId),
       'amount': serializer.toJson<double>(amount),
       'isRange': serializer.toJson<int>(isRange),
-      'minAmount': serializer.toJson<double?>(minAmount),
       'premiumPercent': serializer.toJson<double?>(premiumPercent),
       'explicitSatoshis': serializer.toJson<int?>(explicitSatoshis),
       'bondSizePercent': serializer.toJson<double>(bondSizePercent),
@@ -1561,7 +1537,6 @@ class FoundTermsData extends DataClass implements Insertable<FoundTermsData> {
     int? currencyId,
     double? amount,
     int? isRange,
-    Value<double?> minAmount = const Value.absent(),
     Value<double?> premiumPercent = const Value.absent(),
     Value<int?> explicitSatoshis = const Value.absent(),
     double? bondSizePercent,
@@ -1580,7 +1555,6 @@ class FoundTermsData extends DataClass implements Insertable<FoundTermsData> {
     currencyId: currencyId ?? this.currencyId,
     amount: amount ?? this.amount,
     isRange: isRange ?? this.isRange,
-    minAmount: minAmount.present ? minAmount.value : this.minAmount,
     premiumPercent: premiumPercent.present
         ? premiumPercent.value
         : this.premiumPercent,
@@ -1613,7 +1587,6 @@ class FoundTermsData extends DataClass implements Insertable<FoundTermsData> {
           : this.currencyId,
       amount: data.amount.present ? data.amount.value : this.amount,
       isRange: data.isRange.present ? data.isRange.value : this.isRange,
-      minAmount: data.minAmount.present ? data.minAmount.value : this.minAmount,
       premiumPercent: data.premiumPercent.present
           ? data.premiumPercent.value
           : this.premiumPercent,
@@ -1645,7 +1618,6 @@ class FoundTermsData extends DataClass implements Insertable<FoundTermsData> {
           ..write('currencyId: $currencyId, ')
           ..write('amount: $amount, ')
           ..write('isRange: $isRange, ')
-          ..write('minAmount: $minAmount, ')
           ..write('premiumPercent: $premiumPercent, ')
           ..write('explicitSatoshis: $explicitSatoshis, ')
           ..write('bondSizePercent: $bondSizePercent, ')
@@ -1669,7 +1641,6 @@ class FoundTermsData extends DataClass implements Insertable<FoundTermsData> {
     currencyId,
     amount,
     isRange,
-    minAmount,
     premiumPercent,
     explicitSatoshis,
     bondSizePercent,
@@ -1692,7 +1663,6 @@ class FoundTermsData extends DataClass implements Insertable<FoundTermsData> {
           other.currencyId == this.currencyId &&
           other.amount == this.amount &&
           other.isRange == this.isRange &&
-          other.minAmount == this.minAmount &&
           other.premiumPercent == this.premiumPercent &&
           other.explicitSatoshis == this.explicitSatoshis &&
           other.bondSizePercent == this.bondSizePercent &&
@@ -1713,7 +1683,6 @@ class FoundTermsCompanion extends UpdateCompanion<FoundTermsData> {
   final Value<int> currencyId;
   final Value<double> amount;
   final Value<int> isRange;
-  final Value<double?> minAmount;
   final Value<double?> premiumPercent;
   final Value<int?> explicitSatoshis;
   final Value<double> bondSizePercent;
@@ -1733,7 +1702,6 @@ class FoundTermsCompanion extends UpdateCompanion<FoundTermsData> {
     this.currencyId = const Value.absent(),
     this.amount = const Value.absent(),
     this.isRange = const Value.absent(),
-    this.minAmount = const Value.absent(),
     this.premiumPercent = const Value.absent(),
     this.explicitSatoshis = const Value.absent(),
     this.bondSizePercent = const Value.absent(),
@@ -1754,7 +1722,6 @@ class FoundTermsCompanion extends UpdateCompanion<FoundTermsData> {
     required int currencyId,
     required double amount,
     required int isRange,
-    this.minAmount = const Value.absent(),
     this.premiumPercent = const Value.absent(),
     this.explicitSatoshis = const Value.absent(),
     required double bondSizePercent,
@@ -1789,7 +1756,6 @@ class FoundTermsCompanion extends UpdateCompanion<FoundTermsData> {
     Expression<int>? currencyId,
     Expression<double>? amount,
     Expression<int>? isRange,
-    Expression<double>? minAmount,
     Expression<double>? premiumPercent,
     Expression<int>? explicitSatoshis,
     Expression<double>? bondSizePercent,
@@ -1810,7 +1776,6 @@ class FoundTermsCompanion extends UpdateCompanion<FoundTermsData> {
       if (currencyId != null) 'currency_id': currencyId,
       if (amount != null) 'amount': amount,
       if (isRange != null) 'is_range': isRange,
-      if (minAmount != null) 'min_amount': minAmount,
       if (premiumPercent != null) 'premium_percent': premiumPercent,
       if (explicitSatoshis != null) 'explicit_satoshis': explicitSatoshis,
       if (bondSizePercent != null) 'bond_size_percent': bondSizePercent,
@@ -1833,7 +1798,6 @@ class FoundTermsCompanion extends UpdateCompanion<FoundTermsData> {
     Value<int>? currencyId,
     Value<double>? amount,
     Value<int>? isRange,
-    Value<double?>? minAmount,
     Value<double?>? premiumPercent,
     Value<int?>? explicitSatoshis,
     Value<double>? bondSizePercent,
@@ -1854,7 +1818,6 @@ class FoundTermsCompanion extends UpdateCompanion<FoundTermsData> {
       currencyId: currencyId ?? this.currencyId,
       amount: amount ?? this.amount,
       isRange: isRange ?? this.isRange,
-      minAmount: minAmount ?? this.minAmount,
       premiumPercent: premiumPercent ?? this.premiumPercent,
       explicitSatoshis: explicitSatoshis ?? this.explicitSatoshis,
       bondSizePercent: bondSizePercent ?? this.bondSizePercent,
@@ -1903,9 +1866,6 @@ class FoundTermsCompanion extends UpdateCompanion<FoundTermsData> {
     if (isRange.present) {
       map['is_range'] = Variable<int>(isRange.value);
     }
-    if (minAmount.present) {
-      map['min_amount'] = Variable<double>(minAmount.value);
-    }
     if (premiumPercent.present) {
       map['premium_percent'] = Variable<double>(premiumPercent.value);
     }
@@ -1942,7 +1902,6 @@ class FoundTermsCompanion extends UpdateCompanion<FoundTermsData> {
           ..write('currencyId: $currencyId, ')
           ..write('amount: $amount, ')
           ..write('isRange: $isRange, ')
-          ..write('minAmount: $minAmount, ')
           ..write('premiumPercent: $premiumPercent, ')
           ..write('explicitSatoshis: $explicitSatoshis, ')
           ..write('bondSizePercent: $bondSizePercent, ')
@@ -7028,8 +6987,23 @@ class SelectedGarageKeys extends Table
     requiredDuringInsert: false,
     $customConstraints: 'NULL',
   );
+  late final GeneratedColumn<int> byDefault = GeneratedColumn<int>(
+    'by_default',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints:
+        'NOT NULL DEFAULT 0 CHECK (typeof(by_default) = \'integer\' AND by_default IN (0, 1) AND(by_default = 0 OR key_index IS 0))',
+    defaultValue: const CustomExpression('0'),
+  );
   @override
-  List<GeneratedColumn> get $columns => [network, keyIndex, lastInternalIndex];
+  List<GeneratedColumn> get $columns => [
+    network,
+    keyIndex,
+    lastInternalIndex,
+    byDefault,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -7053,6 +7027,10 @@ class SelectedGarageKeys extends Table
         DriftSqlType.int,
         data['${effectivePrefix}last_internal_index'],
       ),
+      byDefault: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}by_default'],
+      )!,
     );
   }
 
@@ -7079,10 +7057,12 @@ class SelectedGarageKeysData extends DataClass
   final String network;
   final int? keyIndex;
   final int? lastInternalIndex;
+  final int byDefault;
   const SelectedGarageKeysData({
     required this.network,
     this.keyIndex,
     this.lastInternalIndex,
+    required this.byDefault,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -7094,6 +7074,7 @@ class SelectedGarageKeysData extends DataClass
     if (!nullToAbsent || lastInternalIndex != null) {
       map['last_internal_index'] = Variable<int>(lastInternalIndex);
     }
+    map['by_default'] = Variable<int>(byDefault);
     return map;
   }
 
@@ -7106,6 +7087,7 @@ class SelectedGarageKeysData extends DataClass
       lastInternalIndex: lastInternalIndex == null && nullToAbsent
           ? const Value.absent()
           : Value(lastInternalIndex),
+      byDefault: Value(byDefault),
     );
   }
 
@@ -7118,6 +7100,7 @@ class SelectedGarageKeysData extends DataClass
       network: serializer.fromJson<String>(json['network']),
       keyIndex: serializer.fromJson<int?>(json['keyIndex']),
       lastInternalIndex: serializer.fromJson<int?>(json['lastInternalIndex']),
+      byDefault: serializer.fromJson<int>(json['byDefault']),
     );
   }
   @override
@@ -7127,6 +7110,7 @@ class SelectedGarageKeysData extends DataClass
       'network': serializer.toJson<String>(network),
       'keyIndex': serializer.toJson<int?>(keyIndex),
       'lastInternalIndex': serializer.toJson<int?>(lastInternalIndex),
+      'byDefault': serializer.toJson<int>(byDefault),
     };
   }
 
@@ -7134,12 +7118,14 @@ class SelectedGarageKeysData extends DataClass
     String? network,
     Value<int?> keyIndex = const Value.absent(),
     Value<int?> lastInternalIndex = const Value.absent(),
+    int? byDefault,
   }) => SelectedGarageKeysData(
     network: network ?? this.network,
     keyIndex: keyIndex.present ? keyIndex.value : this.keyIndex,
     lastInternalIndex: lastInternalIndex.present
         ? lastInternalIndex.value
         : this.lastInternalIndex,
+    byDefault: byDefault ?? this.byDefault,
   );
   SelectedGarageKeysData copyWithCompanion(SelectedGarageKeysCompanion data) {
     return SelectedGarageKeysData(
@@ -7148,6 +7134,7 @@ class SelectedGarageKeysData extends DataClass
       lastInternalIndex: data.lastInternalIndex.present
           ? data.lastInternalIndex.value
           : this.lastInternalIndex,
+      byDefault: data.byDefault.present ? data.byDefault.value : this.byDefault,
     );
   }
 
@@ -7156,20 +7143,23 @@ class SelectedGarageKeysData extends DataClass
     return (StringBuffer('SelectedGarageKeysData(')
           ..write('network: $network, ')
           ..write('keyIndex: $keyIndex, ')
-          ..write('lastInternalIndex: $lastInternalIndex')
+          ..write('lastInternalIndex: $lastInternalIndex, ')
+          ..write('byDefault: $byDefault')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(network, keyIndex, lastInternalIndex);
+  int get hashCode =>
+      Object.hash(network, keyIndex, lastInternalIndex, byDefault);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is SelectedGarageKeysData &&
           other.network == this.network &&
           other.keyIndex == this.keyIndex &&
-          other.lastInternalIndex == this.lastInternalIndex);
+          other.lastInternalIndex == this.lastInternalIndex &&
+          other.byDefault == this.byDefault);
 }
 
 class SelectedGarageKeysCompanion
@@ -7177,29 +7167,34 @@ class SelectedGarageKeysCompanion
   final Value<String> network;
   final Value<int?> keyIndex;
   final Value<int?> lastInternalIndex;
+  final Value<int> byDefault;
   final Value<int> rowid;
   const SelectedGarageKeysCompanion({
     this.network = const Value.absent(),
     this.keyIndex = const Value.absent(),
     this.lastInternalIndex = const Value.absent(),
+    this.byDefault = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   SelectedGarageKeysCompanion.insert({
     required String network,
     this.keyIndex = const Value.absent(),
     this.lastInternalIndex = const Value.absent(),
+    this.byDefault = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : network = Value(network);
   static Insertable<SelectedGarageKeysData> custom({
     Expression<String>? network,
     Expression<int>? keyIndex,
     Expression<int>? lastInternalIndex,
+    Expression<int>? byDefault,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
       if (network != null) 'network': network,
       if (keyIndex != null) 'key_index': keyIndex,
       if (lastInternalIndex != null) 'last_internal_index': lastInternalIndex,
+      if (byDefault != null) 'by_default': byDefault,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -7208,12 +7203,14 @@ class SelectedGarageKeysCompanion
     Value<String>? network,
     Value<int?>? keyIndex,
     Value<int?>? lastInternalIndex,
+    Value<int>? byDefault,
     Value<int>? rowid,
   }) {
     return SelectedGarageKeysCompanion(
       network: network ?? this.network,
       keyIndex: keyIndex ?? this.keyIndex,
       lastInternalIndex: lastInternalIndex ?? this.lastInternalIndex,
+      byDefault: byDefault ?? this.byDefault,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -7230,6 +7227,9 @@ class SelectedGarageKeysCompanion
     if (lastInternalIndex.present) {
       map['last_internal_index'] = Variable<int>(lastInternalIndex.value);
     }
+    if (byDefault.present) {
+      map['by_default'] = Variable<int>(byDefault.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -7242,6 +7242,7 @@ class SelectedGarageKeysCompanion
           ..write('network: $network, ')
           ..write('keyIndex: $keyIndex, ')
           ..write('lastInternalIndex: $lastInternalIndex, ')
+          ..write('byDefault: $byDefault, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -8672,7 +8673,7 @@ class DatabaseAtV14 extends GeneratedDatabase {
     'found_terms_set_once',
   );
   late final Trigger foundTermsSideKnown = Trigger(
-    'CREATE TRIGGER IF NOT EXISTS found_terms_side_known BEFORE INSERT ON found_terms WHEN NEW.side IS NOT \'taker\' AND NEW.side IS NOT \'maker\' BEGIN SELECT RAISE (ABORT, \'not a side a trade is taken over at\');END',
+    'CREATE TRIGGER IF NOT EXISTS found_terms_side_known BEFORE INSERT ON found_terms WHEN NEW.side IS NOT \'taker\' BEGIN SELECT RAISE (ABORT, \'not a side a trade is taken over at\');END',
     'found_terms_side_known',
   );
   late final TradeTerms tradeTerms = TradeTerms(this);
@@ -8835,6 +8836,10 @@ class DatabaseAtV14 extends GeneratedDatabase {
     'CREATE TRIGGER IF NOT EXISTS trade_payments_inserted_once BEFORE INSERT ON trade_payments WHEN EXISTS (SELECT 1 FROM trade_payments WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index AND step = NEW.step AND take = NEW.take) BEGIN SELECT RAISE (IGNORE);END',
     'trade_payments_inserted_once',
   );
+  late final Trigger tradePaymentsOfTheirTrade = Trigger(
+    'CREATE TRIGGER IF NOT EXISTS trade_payments_of_their_trade BEFORE INSERT ON trade_payments WHEN NOT EXISTS (SELECT 1 FROM trades JOIN trade_trails ON trade_trails.key_fingerprint = trades.key_fingerprint AND trade_trails.robot_index = trades.robot_index WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.closed_at IS NULL AND trade_trails.take = NEW.take AND(NEW.take = 0 OR trades.origin = \'madeHere\')) BEGIN SELECT RAISE (ABORT, \'a payment of no open trade\');END',
+    'trade_payments_of_their_trade',
+  );
   late final Trigger tradePaymentsForward = Trigger(
     'CREATE TRIGGER IF NOT EXISTS trade_payments_forward BEFORE UPDATE ON trade_payments WHEN NEW.key_fingerprint IS NOT OLD.key_fingerprint OR NEW.robot_index IS NOT OLD.robot_index OR NEW.step IS NOT OLD.step OR NEW.payment_hash IS NOT OLD.payment_hash OR NEW.started_at < OLD.started_at OR NEW.take IS NOT OLD.take BEGIN SELECT RAISE (ABORT, \'a payment only moves forward\');END',
     'trade_payments_forward',
@@ -8850,10 +8855,6 @@ class DatabaseAtV14 extends GeneratedDatabase {
   late final Trigger tradePaymentsSatsForward = Trigger(
     'CREATE TRIGGER IF NOT EXISTS trade_payments_sats_forward BEFORE UPDATE ON trade_payments WHEN(OLD.confirmed_sats IS NULL AND NEW.confirmed_sats IS NOT NULL)OR(OLD.confirmed_sats IS NOT NULL AND(NEW.confirmed_sats IS NULL OR NEW.confirmed_sats < OLD.confirmed_sats))BEGIN SELECT RAISE (ABORT, \'the amount of a payment never goes down\');END',
     'trade_payments_sats_forward',
-  );
-  late final Trigger tradePaymentsOfTheirTrade = Trigger(
-    'CREATE TRIGGER IF NOT EXISTS trade_payments_of_their_trade BEFORE INSERT ON trade_payments WHEN NOT EXISTS (SELECT 1 FROM trades JOIN trade_trails ON trade_trails.key_fingerprint = trades.key_fingerprint AND trade_trails.robot_index = trades.robot_index WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.closed_at IS NULL AND trade_trails.take = NEW.take AND(NEW.take = 0 OR trades.origin = \'madeHere\' OR(trades.origin = \'recovered\' AND EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = trades.key_fingerprint AND found_terms.robot_index = trades.robot_index AND found_terms.side = \'maker\')))) BEGIN SELECT RAISE (ABORT, \'a payment of no open trade\');END',
-    'trade_payments_of_their_trade',
   );
   late final Trigger tradesOneOpenPerOrder = Trigger(
     'CREATE TRIGGER IF NOT EXISTS trades_one_open_per_order BEFORE INSERT ON trades WHEN EXISTS (SELECT 1 FROM trades WHERE network = NEW.network AND coordinator_alias = NEW.coordinator_alias AND order_id = NEW.order_id AND closed_at IS NULL) BEGIN SELECT RAISE (ABORT, \'an order has one open trade\');END',
@@ -8891,6 +8892,10 @@ class DatabaseAtV14 extends GeneratedDatabase {
     'CREATE TRIGGER IF NOT EXISTS trade_trails_closed BEFORE UPDATE ON trade_trails WHEN EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = OLD.key_fingerprint AND robot_index = OLD.robot_index AND closed_at IS NOT NULL) BEGIN SELECT RAISE (IGNORE);END',
     'trade_trails_closed',
   );
+  late final Trigger tradeTrailsForward = Trigger(
+    'CREATE TRIGGER IF NOT EXISTS trade_trails_forward BEFORE UPDATE ON trade_trails WHEN NEW.key_fingerprint IS NOT OLD.key_fingerprint OR NEW.robot_index IS NOT OLD.robot_index OR NEW.network IS NOT OLD.network OR NEW.coordinator_alias IS NOT OLD.coordinator_alias OR NEW.order_id IS NOT OLD.order_id OR NEW.role IS NOT OLD.role OR NEW.version < OLD.version OR NEW.read_at < OLD.read_at OR NEW.breached < OLD.breached OR NEW.history_unknown IS NOT OLD.history_unknown OR(OLD.bond_hash IS NOT NULL AND NEW.bond_hash IS NOT OLD.bond_hash)OR(OLD.escrow_hash IS NOT NULL AND NEW.escrow_hash IS NOT OLD.escrow_hash AND NEW.take IS OLD.take)OR(OLD.escrow_hash IS NOT NULL AND NEW.escrow_hash IS OLD.escrow_hash AND NEW.take IS NOT OLD.take)OR(OLD.bond_step_seen_at IS NOT NULL AND(NEW.bond_step_seen_at IS NULL OR NEW.bond_step_seen_at < OLD.bond_step_seen_at))OR(OLD.bond_step_deadline IS NOT NULL AND NEW.bond_step_deadline IS NULL)OR(OLD.position IN (\'succeeded\', \'makerLostDispute\', \'takerLostDispute\', \'expired\', \'cancelled\', \'publicAgain\', \'notAvailable\') AND NEW.position IS NOT OLD.position)OR(NEW.take IS NOT OLD.take AND NOT(NEW.take IS OLD.take + 1 AND OLD.position IN (\'public\', \'paused\', \'waitingForBoth\', \'waitingForEscrow\', \'waitingForPayout\') AND NOT(OLD.position = \'waitingForPayout\' AND OLD.role = \'buyer\')AND OLD.take_deadline IS NOT NULL AND((NEW.position IN (\'waitingForBoth\', \'waitingForEscrow\', \'waitingForPayout\') AND NEW.take_deadline IS NOT NULL AND NEW.take_deadline > OLD.take_deadline AND NEW.seen_late = 0)OR(NEW.position IN (\'chatting\', \'fiatSent\', \'inDispute\', \'sendingSats\', \'succeeded\', \'routingFailed\', \'waitingDisputeResolution\', \'makerLostDispute\', \'takerLostDispute\') AND NEW.take_deadline IS OLD.take_deadline AND NEW.taker_hash_id IS NOT NULL AND NEW.escrow_hash IS NULL AND(OLD.position IN (\'public\', \'paused\') OR NEW.taker_hash_id IS NOT OLD.taker_hash_id)AND NEW.seen_late = 1))AND NEW.earlier_escrows IS(OLD.earlier_escrows || coalesce(OLD.escrow_hash || \';\', \'\'))AND EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = OLD.key_fingerprint AND robot_index = OLD.robot_index AND origin = \'madeHere\')))OR(NEW.take IS OLD.take AND(NEW.earlier_escrows IS NOT OLD.earlier_escrows OR NEW.seen_late IS NOT OLD.seen_late))OR(NEW.escrow_hash IS NOT NULL AND instr(\';\' || NEW.earlier_escrows, \';\' || NEW.escrow_hash || \';\') > 0)OR(OLD.take_deadline IS NOT NULL AND NEW.take_deadline IS NULL)OR(OLD.taker_hash_id IS NOT NULL AND NEW.taker_hash_id IS NULL)OR(OLD.taken_amount IS NOT NULL AND NEW.taken_amount IS NULL)OR(NEW.take IS OLD.take AND OLD.take_deadline IS NOT NULL AND NEW.take_deadline IS NOT OLD.take_deadline)OR(NEW.take IS OLD.take AND OLD.taker_hash_id IS NOT NULL AND NEW.taker_hash_id IS NOT OLD.taker_hash_id)OR(NEW.take IS OLD.take AND OLD.taken_amount IS NOT NULL AND NEW.taken_amount IS NOT OLD.taken_amount)OR(NEW.take IS NOT OLD.take AND OLD.taker_hash_id IS NULL AND NEW.taker_hash_id IS NOT NULL)OR(NEW.take IS NOT OLD.take AND OLD.taken_amount IS NULL AND NEW.taken_amount IS NOT NULL)OR((NEW.take_deadline IS NOT NULL OR NEW.taker_hash_id IS NOT NULL OR NEW.taken_amount IS NOT NULL)AND NOT EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = OLD.key_fingerprint AND robot_index = OLD.robot_index AND origin = \'madeHere\'))BEGIN SELECT RAISE (ABORT, \'a trail only moves forward\');END',
+    'trade_trails_forward',
+  );
   late final Trigger tradeTrailsTermsTrace = Trigger(
     'CREATE TRIGGER IF NOT EXISTS trade_trails_terms_trace BEFORE UPDATE ON trade_trails WHEN(OLD.terms_changed_at IS NOT NULL AND NEW.terms_changed_at IS NOT OLD.terms_changed_at)OR(OLD.terms_changed_at IS NULL AND NEW.terms_changed_at IS NOT NULL AND NEW.terms_changed_at IS NOT NEW.read_at)OR(OLD.terms_changed_premium_low IS NOT NULL AND(NEW.terms_changed_premium_low IS NULL OR NEW.terms_changed_premium_low > OLD.terms_changed_premium_low))OR(OLD.terms_changed_premium_high IS NOT NULL AND(NEW.terms_changed_premium_high IS NULL OR NEW.terms_changed_premium_high < OLD.terms_changed_premium_high))BEGIN SELECT RAISE (ABORT, \'the trace of terms shown otherwise is kept\');END',
     'trade_trails_terms_trace',
@@ -8900,12 +8905,8 @@ class DatabaseAtV14 extends GeneratedDatabase {
     'trade_trails_bond_never_locked',
   );
   late final Trigger tradeTrailsOfTheirTrade = Trigger(
-    'CREATE TRIGGER IF NOT EXISTS trade_trails_of_their_trade BEFORE INSERT ON trade_trails WHEN NOT EXISTS (SELECT 1 FROM trades WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.network = NEW.network AND trades.coordinator_alias = NEW.coordinator_alias AND trades.order_id = NEW.order_id AND trades.role = NEW.role AND trades.closed_at IS NULL AND NEW.take = 0 AND((trades.origin IN (\'takenHere\', \'recovered\') AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM trade_terms WHERE trade_terms.key_fingerprint = trades.key_fingerprint AND trade_terms.robot_index = trades.robot_index))OR(trades.origin = \'recovered\' AND NEW.history_unknown = 1 AND EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = trades.key_fingerprint AND found_terms.robot_index = trades.robot_index AND(found_terms.side = \'maker\' OR(NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL))))OR(trades.origin = \'madeHere\' AND EXISTS (SELECT 1 FROM maker_terms WHERE maker_terms.key_fingerprint = trades.key_fingerprint AND maker_terms.robot_index = trades.robot_index)))) BEGIN SELECT RAISE (ABORT, \'a trail of no open trade\');END',
+    'CREATE TRIGGER IF NOT EXISTS trade_trails_of_their_trade BEFORE INSERT ON trade_trails WHEN NOT EXISTS (SELECT 1 FROM trades WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.network = NEW.network AND trades.coordinator_alias = NEW.coordinator_alias AND trades.order_id = NEW.order_id AND trades.role = NEW.role AND trades.closed_at IS NULL AND NEW.take = 0 AND((trades.origin IN (\'takenHere\', \'recovered\') AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM trade_terms WHERE trade_terms.key_fingerprint = trades.key_fingerprint AND trade_terms.robot_index = trades.robot_index))OR(trades.origin = \'recovered\' AND NEW.history_unknown = 1 AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = trades.key_fingerprint AND found_terms.robot_index = trades.robot_index))OR(trades.origin = \'madeHere\' AND EXISTS (SELECT 1 FROM maker_terms WHERE maker_terms.key_fingerprint = trades.key_fingerprint AND maker_terms.robot_index = trades.robot_index)))) BEGIN SELECT RAISE (ABORT, \'a trail of no open trade\');END',
     'trade_trails_of_their_trade',
-  );
-  late final Trigger tradeTrailsForward = Trigger(
-    'CREATE TRIGGER IF NOT EXISTS trade_trails_forward BEFORE UPDATE ON trade_trails WHEN NEW.key_fingerprint IS NOT OLD.key_fingerprint OR NEW.robot_index IS NOT OLD.robot_index OR NEW.network IS NOT OLD.network OR NEW.coordinator_alias IS NOT OLD.coordinator_alias OR NEW.order_id IS NOT OLD.order_id OR NEW.role IS NOT OLD.role OR NEW.version < OLD.version OR NEW.read_at < OLD.read_at OR NEW.breached < OLD.breached OR NEW.history_unknown IS NOT OLD.history_unknown OR(OLD.bond_hash IS NOT NULL AND NEW.bond_hash IS NOT OLD.bond_hash)OR(OLD.escrow_hash IS NOT NULL AND NEW.escrow_hash IS NOT OLD.escrow_hash AND NEW.take IS OLD.take)OR(OLD.escrow_hash IS NOT NULL AND NEW.escrow_hash IS OLD.escrow_hash AND NEW.take IS NOT OLD.take)OR(OLD.bond_step_seen_at IS NOT NULL AND(NEW.bond_step_seen_at IS NULL OR NEW.bond_step_seen_at < OLD.bond_step_seen_at))OR(OLD.bond_step_deadline IS NOT NULL AND NEW.bond_step_deadline IS NULL)OR(OLD.position IN (\'succeeded\', \'makerLostDispute\', \'takerLostDispute\', \'expired\', \'cancelled\', \'publicAgain\', \'notAvailable\') AND NEW.position IS NOT OLD.position)OR(NEW.take IS NOT OLD.take AND NOT(NEW.take IS OLD.take + 1 AND OLD.position IN (\'public\', \'paused\', \'waitingForBoth\', \'waitingForEscrow\', \'waitingForPayout\') AND NOT(OLD.position = \'waitingForPayout\' AND OLD.role = \'buyer\')AND OLD.take_deadline IS NOT NULL AND((NEW.position IN (\'waitingForBoth\', \'waitingForEscrow\', \'waitingForPayout\') AND NEW.take_deadline IS NOT NULL AND NEW.take_deadline > OLD.take_deadline AND NEW.seen_late = 0)OR(NEW.position IN (\'chatting\', \'fiatSent\', \'inDispute\', \'sendingSats\', \'succeeded\', \'routingFailed\', \'waitingDisputeResolution\', \'makerLostDispute\', \'takerLostDispute\') AND NEW.take_deadline IS OLD.take_deadline AND NEW.taker_hash_id IS NOT NULL AND NEW.escrow_hash IS NULL AND(OLD.position IN (\'public\', \'paused\') OR NEW.taker_hash_id IS NOT OLD.taker_hash_id)AND NEW.seen_late = 1))AND NEW.earlier_escrows IS(OLD.earlier_escrows || coalesce(OLD.escrow_hash || \';\', \'\'))AND EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = OLD.key_fingerprint AND robot_index = OLD.robot_index AND(origin = \'madeHere\' OR(origin = \'recovered\' AND EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = OLD.key_fingerprint AND found_terms.robot_index = OLD.robot_index AND found_terms.side = \'maker\'))))))OR(NEW.take IS OLD.take AND(NEW.earlier_escrows IS NOT OLD.earlier_escrows OR NEW.seen_late IS NOT OLD.seen_late))OR(NEW.escrow_hash IS NOT NULL AND instr(\';\' || NEW.earlier_escrows, \';\' || NEW.escrow_hash || \';\') > 0)OR(OLD.take_deadline IS NOT NULL AND NEW.take_deadline IS NULL)OR(OLD.taker_hash_id IS NOT NULL AND NEW.taker_hash_id IS NULL)OR(OLD.taken_amount IS NOT NULL AND NEW.taken_amount IS NULL)OR(NEW.take IS OLD.take AND OLD.take_deadline IS NOT NULL AND NEW.take_deadline IS NOT OLD.take_deadline)OR(NEW.take IS OLD.take AND OLD.taker_hash_id IS NOT NULL AND NEW.taker_hash_id IS NOT OLD.taker_hash_id)OR(NEW.take IS OLD.take AND OLD.taken_amount IS NOT NULL AND NEW.taken_amount IS NOT OLD.taken_amount)OR(NEW.take IS NOT OLD.take AND OLD.taker_hash_id IS NULL AND NEW.taker_hash_id IS NOT NULL)OR(NEW.take IS NOT OLD.take AND OLD.taken_amount IS NULL AND NEW.taken_amount IS NOT NULL)OR((NEW.take_deadline IS NOT NULL OR NEW.taker_hash_id IS NOT NULL OR NEW.taken_amount IS NOT NULL)AND NOT EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = OLD.key_fingerprint AND robot_index = OLD.robot_index AND(origin = \'madeHere\' OR(origin = \'recovered\' AND EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = OLD.key_fingerprint AND found_terms.robot_index = OLD.robot_index AND found_terms.side = \'maker\')))))BEGIN SELECT RAISE (ABORT, \'a trail only moves forward\');END',
-    'trade_trails_forward',
   );
   late final Index robotBindingsNetwork = Index(
     'robot_bindings_network',
@@ -8996,11 +8997,11 @@ class DatabaseAtV14 extends GeneratedDatabase {
     tradeChatNostrPinsOfTheirTrade,
     tradePaymentsNeverDeleted,
     tradePaymentsInsertedOnce,
+    tradePaymentsOfTheirTrade,
     tradePaymentsForward,
     tradePaymentsHashOnce,
     tradePaymentsSatsKnown,
     tradePaymentsSatsForward,
-    tradePaymentsOfTheirTrade,
     tradesOneOpenPerOrder,
     tradesOneOpenPerOrderUpdate,
     tradeTermsNeverDeleted,
@@ -9010,10 +9011,10 @@ class DatabaseAtV14 extends GeneratedDatabase {
     tradeTrailsNeverDeleted,
     tradeTrailsInsertedOnce,
     tradeTrailsClosed,
+    tradeTrailsForward,
     tradeTrailsTermsTrace,
     tradeTrailsBondNeverLocked,
     tradeTrailsOfTheirTrade,
-    tradeTrailsForward,
     robotBindingsNetwork,
     tradesNeverDeleted,
     tradesSetOnce,
@@ -9300,20 +9301,6 @@ class DatabaseAtV14 extends GeneratedDatabase {
     WritePropagation(
       on: TableUpdateQuery.onTableName(
         'trade_payments',
-        limitUpdateKind: UpdateKind.update,
-      ),
-      result: [],
-    ),
-    WritePropagation(
-      on: TableUpdateQuery.onTableName(
-        'trade_payments',
-        limitUpdateKind: UpdateKind.insert,
-      ),
-      result: [],
-    ),
-    WritePropagation(
-      on: TableUpdateQuery.onTableName(
-        'trade_payments',
         limitUpdateKind: UpdateKind.insert,
       ),
       result: [],
@@ -9329,6 +9316,20 @@ class DatabaseAtV14 extends GeneratedDatabase {
       on: TableUpdateQuery.onTableName(
         'trade_payments',
         limitUpdateKind: UpdateKind.insert,
+      ),
+      result: [],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'trade_payments',
+        limitUpdateKind: UpdateKind.insert,
+      ),
+      result: [],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'trade_payments',
+        limitUpdateKind: UpdateKind.update,
       ),
       result: [],
     ),
@@ -9412,14 +9413,14 @@ class DatabaseAtV14 extends GeneratedDatabase {
     WritePropagation(
       on: TableUpdateQuery.onTableName(
         'trade_trails',
-        limitUpdateKind: UpdateKind.insert,
+        limitUpdateKind: UpdateKind.update,
       ),
       result: [],
     ),
     WritePropagation(
       on: TableUpdateQuery.onTableName(
         'trade_trails',
-        limitUpdateKind: UpdateKind.update,
+        limitUpdateKind: UpdateKind.insert,
       ),
       result: [],
     ),

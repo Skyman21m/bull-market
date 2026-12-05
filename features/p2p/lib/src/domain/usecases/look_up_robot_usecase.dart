@@ -24,12 +24,19 @@ final class RobotLookupPlan {
   /// The settled answers this run already holds for the robot ([RobotLookupMemory]), by the coordinator's short alias: those coordinators are not asked again.
   final Map<String, RobotNamedAnswer> kept;
 
-  RobotLookupPlan(Iterable<Coordinator> coordinators, this.kept)
-    : coordinators = List.unmodifiable(coordinators);
+  /// The short aliases of the coordinators a request of another lookup of the robot is in flight to: a lookup waits for them, sending nothing of its own (#360, its second pull request: the robot the tab looked up, shown in the Garage meanwhile).
+  final Set<String> asking;
+
+  RobotLookupPlan(
+    Iterable<Coordinator> coordinators,
+    this.kept, {
+    Set<String> asking = const {},
+  }) : coordinators = List.unmodifiable(coordinators),
+       asking = Set.unmodifiable(asking);
 
   @override
   String toString() =>
-      'RobotLookupPlan(${coordinators.length} coordinators, ${kept.length} kept)';
+      'RobotLookupPlan(${coordinators.length} coordinators, ${kept.length} kept, ${asking.length} in flight)';
 }
 
 /// « Retry » of the lines of a lookup that is still running (functional review of PR 362, C3): the Garage's panel holds one for each run of [LookUpRobotUsecase.execute], which answers it while it runs.
@@ -162,12 +169,22 @@ final class LookUpRobotUsecase {
     ];
     if (coordinators.isEmpty) return const Ok(null);
     final aliases = {for (final each in coordinators) each.shortAlias};
+    final kept = {
+      for (final MapEntry(key: alias, value: answer)
+          in _memory.answersOf(robot.slot).entries)
+        if (aliases.contains(alias)) alias: answer,
+    };
     return Ok(
-      RobotLookupPlan(coordinators, {
-        for (final MapEntry(key: alias, value: answer)
-            in _memory.answersOf(robot.slot).entries)
-          if (aliases.contains(alias)) alias: answer,
-      }),
+      RobotLookupPlan(
+        coordinators,
+        kept,
+        asking: {
+          for (final alias in aliases)
+            if (!kept.containsKey(alias) &&
+                _memory.askingOf(robot.slot, alias) != null)
+              alias,
+        },
+      ),
     );
   }
 

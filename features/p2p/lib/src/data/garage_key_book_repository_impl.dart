@@ -8,7 +8,7 @@ import '../domain/p2p_failure.dart';
 import '../domain/repositories/garage_key_book_repository.dart';
 import 'p2p_database.dart';
 
-/// The Garage Keys of the words this device activated, the key selected on each network with the last internal one, and the Garage's notices shown once, in the feature's database (schema 10, #81).
+/// The Garage Keys of the words this device activated, the key selected on each network with the last internal one and whether it is the default of a first opening (schema 14, #364), and the Garage's notices shown once, in the feature's database (schema 10, #81).
 ///
 /// Every statement commits on its own, synced to disk, before its future completes; it returns no row of the database, and a [P2pStorageFailure] for any [Exception] the database throws, or for a row this code never writes.
 final class GarageKeyBookRepositoryImpl implements GarageKeyBookRepository {
@@ -30,15 +30,35 @@ final class GarageKeyBookRepositoryImpl implements GarageKeyBookRepository {
       'INSERT INTO selected_garage_keys (network, key_index, last_internal_index) '
       'SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM derived_garage_keys WHERE network = ? AND key_index = ?) '
       'ON CONFLICT (network) DO UPDATE SET key_index = excluded.key_index, '
-      'last_internal_index = excluded.last_internal_index '
+      'last_internal_index = excluded.last_internal_index, by_default = 0 '
       'RETURNING network';
 
   /// The selection of the external Garage Key, with no index; the internal one selected until then is kept as the last internal one (SQLite reads every column of the update in the row as it was).
   static const String _selectExternal =
       'INSERT INTO selected_garage_keys (network, key_index, last_internal_index) VALUES (?, NULL, NULL) '
       'ON CONFLICT (network) DO UPDATE SET key_index = NULL, '
-      'last_internal_index = coalesce(key_index, last_internal_index) '
+      'last_internal_index = coalesce(key_index, last_internal_index), by_default = 0 '
       'RETURNING network';
+
+  /// Key 0 selected by default (#364): written only by the first opening of the Garage without a key in the vault, only when no selection is recorded on the network and key 0 is activated there, so that it never replaces a choice written meanwhile.
+  static const String _selectDefault =
+      'INSERT INTO selected_garage_keys (network, key_index, last_internal_index, by_default) '
+      'SELECT ?, 0, 0, 1 WHERE EXISTS (SELECT 1 FROM derived_garage_keys WHERE network = ? AND key_index = 0) '
+      'ON CONFLICT (network) DO NOTHING '
+      'RETURNING network';
+
+  /// The end of a selection by default, after a reading of the note of the words that reached a majority (#364, decided on 2026-12-03): one statement, so that a choice written meanwhile is never replaced. Only a selection by default changes, and it turns into a choice; it moves to the key the note gives, `?2`, only when that very index is activated on the network and no trade was started on this device on that network: no trade recorded, and no robot reserved for one (a binding `generated`, which only a reservation for a new trade or « Select Host » on a robot of a key drawn here writes). `?1` is the network; `?2` is `NULL` when the reading gave no note.
+  static const String _selectFromNote =
+      'WITH moved (note_index) AS (SELECT ?2 WHERE ?2 IS NOT NULL '
+      'AND EXISTS (SELECT 1 FROM derived_garage_keys WHERE network = ?1 AND key_index = ?2) '
+      'AND NOT EXISTS (SELECT 1 FROM trades WHERE network = ?1) '
+      "AND NOT EXISTS (SELECT 1 FROM robot_bindings WHERE network = ?1 AND provenance = 'generated')) "
+      'UPDATE selected_garage_keys SET '
+      'key_index = coalesce((SELECT note_index FROM moved), key_index), '
+      'last_internal_index = coalesce((SELECT note_index FROM moved), last_internal_index), '
+      'by_default = 0 '
+      'WHERE network = ?1 AND by_default = 1 '
+      'RETURNING key_index';
 
   /// « Your Garage Keys » turned shown, only when it is due.
   static const String _noticeShown =
@@ -160,6 +180,28 @@ final class GarageKeyBookRepositoryImpl implements GarageKeyBookRepository {
   }
 
   @override
+  Future<Result<bool, P2pFailure>> selectedByDefault(
+    RobosatsNetwork network,
+  ) async {
+    try {
+      final row = await _database
+          .customSelect(
+            'SELECT by_default FROM selected_garage_keys WHERE network = ?',
+            variables: [Variable.withString(_networkValue(network))],
+            readsFrom: {_database.selectedGarageKeys},
+          )
+          .getSingleOrNull();
+      return switch (row?.data['by_default']) {
+        null || 0 => const Ok(false),
+        1 => const Ok(true),
+        _ => const Err(P2pStorageFailure()),
+      };
+    } on Exception {
+      return const Err(P2pStorageFailure());
+    }
+  }
+
+  @override
   Future<Result<int?, P2pFailure>> lastInternal(RobosatsNetwork network) async {
     try {
       final row = await _database
@@ -240,6 +282,58 @@ final class GarageKeyBookRepositoryImpl implements GarageKeyBookRepository {
         ),
       };
       return Ok(written.isNotEmpty);
+    } on Exception {
+      return const Err(P2pStorageFailure());
+    }
+  }
+
+  @override
+  Future<Result<bool, P2pFailure>> selectDefault(
+    RobosatsNetwork network,
+  ) async {
+    final value = _networkValue(network);
+    try {
+      final written = await _database.customWriteReturning(
+        _selectDefault,
+        variables: [Variable.withString(value), Variable.withString(value)],
+        updates: {_database.selectedGarageKeys},
+      );
+      return Ok(written.isNotEmpty);
+    } on Exception {
+      return const Err(P2pStorageFailure());
+    }
+  }
+
+  @override
+  Future<Result<bool, P2pFailure>> selectFromNote(
+    RobosatsNetwork network, {
+    required int? index,
+  }) async {
+    if (index != null && (index < 0 || index > 0x7fffffff)) {
+      throw ArgumentError.value(
+        index,
+        'index',
+        'must be between 0 and 0x7fffffff',
+      );
+    }
+    try {
+      final written = await _database.customWriteReturning(
+        _selectFromNote,
+        variables: [
+          Variable.withString(_networkValue(network)),
+          Variable<int>(index),
+        ],
+        updates: {_database.selectedGarageKeys},
+      );
+      return switch (written) {
+        [] => const Ok(false),
+        // A default is always key 0 (its CHECK): the selection moved when it names another key now.
+        [final row] => switch (row.data['key_index']) {
+          final int now => Ok(now != 0),
+          _ => const Err(P2pStorageFailure()),
+        },
+        _ => const Err(P2pStorageFailure()),
+      };
     } on Exception {
       return const Err(P2pStorageFailure());
     }

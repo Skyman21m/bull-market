@@ -513,7 +513,7 @@ void main() {
       };
       expect(shown(), 0);
       // While the note is read, robot 0 says so, with a bar and no « Select Host » (#345).
-      expect(find.text("Reading your robots' backup…"), findsOneWidget);
+      expect(_inPanel("Reading your robots' backup…"), findsOneWidget);
       expect(find.text('No coordinator knows this robot yet.'), findsNothing);
       expect(find.text('Select Host'), findsNothing);
       // A put asked of the panel meanwhile, as « Select Host », lake, « Continue » asked it before #345: ignored, nothing sent (the put's own wait for the note stays, `words_note_bindings_test.dart`, P6).
@@ -546,6 +546,8 @@ void main() {
       // The panel followed the pass that bound robot 0: its coordinator, read there, and its order.
       expect(find.text('Active order #4242'), findsOneWidget);
       expect(find.text('Temple of Sats'), findsWidgets);
+      expect(_inPanel("Reading your robots' backup…"), findsNothing);
+      // The reading ended: nowhere on the screen, the Garage Key card included (#364).
       expect(find.text("Reading your robots' backup…"), findsNothing);
 
       // The external key imported after the reading, as after a reinstall: its robot 3 is bound at once to bazaar, no relay read again.
@@ -741,7 +743,7 @@ void main() {
       await pumpFor(const Duration(seconds: 1));
       await tester.tap(find.text('Garage'));
       await pumpFor(const Duration(seconds: 8));
-      expect(find.text("Reading your robots' backup…"), findsOneWidget);
+      expect(_inPanel("Reading your robots' backup…"), findsOneWidget);
       // The majority answers at 15 s: the links act then, and the panel follows.
       var waited = 0;
       while (waited < 60 &&
@@ -788,3 +790,9 @@ Future<T> _wait<T>(WidgetTester tester, Future<T> Function() run) async {
   if (!done) throw StateError('never done');
   return value;
 }
+
+/// [text] in the robot panel: since #364 the Garage Key card of a key selected by default says « Reading your robots' backup… » too, until the reading ends.
+Finder _inPanel(String text) => find.descendant(
+  of: find.byType(RobotCoordinatorPanel),
+  matching: find.text(text),
+);

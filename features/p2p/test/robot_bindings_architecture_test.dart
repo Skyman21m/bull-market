@@ -284,6 +284,7 @@ void main() {
             'readUnboundByTearOff': {'FetchRobotUsecase.readWithoutBinding'},
             'lookUpByTearOff': {'FetchRobotUsecase.lookUp'},
             'bindFoundByTearOff': {'RobotBindingRepository.bindFound'},
+            'lookUpUseCaseByTearOff': {'LookUpRobotUsecase.execute'},
             'closeByPort': {'CoordinatorSessionsPort.closeRobotSessions'},
             'firstContactOutsidePut': {'RobotContact.firstContact'},
             'reserveByTearOff': {'TradeRecordRepository.reserveForNewTrade'},
@@ -968,6 +969,53 @@ void main() {
       },
     );
 
+    test(
+      'the key selected is written on a gesture of the user, by default at a first opening, and without a gesture only after a reading of the note of the words (#364)',
+      () {
+        // The gestures reach the repository through the Garage's use case: the arrows, « Switch to the external Garage Key », « Back to internal Garage Keys ».
+        expect(referring((r) => r == 'GarageKeyRepository.select'), {
+          'lib/src/domain/usecases/read_garage_key_usecase.dart',
+          // « Back to internal Garage Keys » selects the internal key it returns to.
+          'lib/src/data/garage_key_repository_impl.dart',
+        });
+        expect(referring((r) => r == 'GarageKeyRepository.selectInternal'), {
+          'lib/src/domain/usecases/read_garage_key_usecase.dart',
+        });
+        // The repository writes every choice (a gesture, « New internal Garage Key », the import, the delete, a first opening with a key in the vault) and the default of a first opening without one.
+        for (final member in ['select', 'selectDefault']) {
+          expect(referring((r) => r == 'GarageKeyBookRepository.$member'), {
+            'lib/src/data/garage_key_repository_impl.dart',
+          }, reason: member);
+        }
+        // The one write of the selection without a gesture: handed by the composition to the synchronisation of the note of the words, which calls it after a reading that reached a majority.
+        expect(
+          referring((r) => r == 'GarageKeyBookRepository.selectFromNote'),
+          {'lib/src/p2p_locator.dart'},
+        );
+        // And nothing else reaches the table (security review of PR 367, C1): only the book, the database's step that adds its column and drift's code name it, so no other file writes it through drift's typed calls; and no SQL text outside the book writes, deletes or changes it, so no `customUpdate` deletes the selection a choice wrote.
+        expect(where((facts) => facts.names.contains('selectedGarageKeys')), {
+          'lib/src/data/garage_key_book_repository_impl.dart',
+          'lib/src/data/p2p_database.dart',
+          'lib/src/data/p2p_database.steps.dart',
+          if (File('lib/src/data/p2p_database.g.dart').existsSync())
+            'lib/src/data/p2p_database.g.dart',
+        });
+        expect(
+          where(
+            (facts) => facts.strings.any(
+              (text) =>
+                  RegExp(r'\bselected_garage_keys\b').hasMatch(text) &&
+                  RegExp(
+                    r'\b(insert|update|delete|replace|alter|drop)\b',
+                    caseSensitive: false,
+                  ).hasMatch(text),
+            ),
+          ),
+          {'lib/src/data/garage_key_book_repository_impl.dart'},
+        );
+      },
+    );
+
     test('only the acknowledgement of the user records a key as acknowledged', () {
       // It lets the robots of a key of unknown history be bound: no other path may write it on the user's behalf.
       expect(
@@ -1015,7 +1063,20 @@ void main() {
           {cubit},
         );
         // The lookup of a robot nothing places, at every coordinator (#360): the panel's cubit alone, for the robot it shows, two seconds after it showed it; its plan, read on the device only, by the cubit and by the lookup itself before it sends anything.
-        expect(referring((r) => r == 'LookUpRobotUsecase.execute'), {cubit});
+        // And the robot the Garage would open on, at the first showing of the tab of a network in the run (#360, its second pull request): the one lookup without a panel, from that entry only, which the router alone calls.
+        const opening = 'lib/src/domain/opening_robot_lookup.dart';
+        expect(referring((r) => r == 'LookUpRobotUsecase.execute'), {
+          cubit,
+          opening,
+        });
+        expect(
+          referring(
+            (r) =>
+                r == 'OpeningRobotLookup.opened' ||
+                r == 'OpeningRobotLookup.left',
+          ),
+          {'lib/src/p2p_router.dart'},
+        );
         expect(referring((r) => r == 'LookUpRobotUsecase.plan'), {
           cubit,
           _lookUp,
@@ -1336,7 +1397,27 @@ class RobotCoordinatorCubit {
               !isSchema8Rebuild(facts, text),
         ),
       ),
-      {'lib/src/data/trade_record_repository_impl.dart'},
+      {
+        'lib/src/data/trade_record_repository_impl.dart',
+        // The end of a selection by default (#364) reads whether a trade is recorded on its network, in its one statement, and writes the selection only, pinned below.
+        'lib/src/data/garage_key_book_repository_impl.dart',
+      },
+    );
+    // That statement, as written: it names the trades and the bindings in `NOT EXISTS` only, and updates the selection alone.
+    expect(
+      [
+        for (final text
+            in libraries['lib/src/data/garage_key_book_repository_impl.dart']
+                    ?.strings ??
+                const <String>[])
+          if (RegExp(r'\b(trades|robot_bindings)\b').hasMatch(text)) text,
+      ],
+      // The statement, then its two parts that name them, as the scan reads adjacent strings.
+      [
+        _selectFromNoteText,
+        'AND NOT EXISTS (SELECT 1 FROM trades WHERE network = ?1) ',
+        "AND NOT EXISTS (SELECT 1 FROM robot_bindings WHERE network = ?1 AND provenance = 'generated')) ",
+      ],
     );
   });
 
@@ -1482,6 +1563,8 @@ class RobotCoordinatorCubit {
       'addColumn(schema.tradeTrails, schema.tradeTrails.bondNeverLocked)',
       // Schema 13 (#354): the end of a found order, a column of the trades.
       'addColumn(schema.trades, schema.trades.foundEnd)',
+      // Schema 14, completed by #364: whether the key selected is the default of a first opening, a column of the selection.
+      'addColumn(schema.selectedGarageKeys, schema.selectedGarageKeys.byDefault)',
     ]);
     // Every call of the migrator, in order: nothing else changes a table; schema 3 adds the table of the trades, the unique index its foreign key needs on the bindings, and its two triggers.
     expect(database.qualifiedCalls.where((call) => call.startsWith('m.')), [
@@ -1608,7 +1691,13 @@ class RobotCoordinatorCubit {
       'm.createTrigger(schema.foundTermsInsertedOnce)',
       'm.createTrigger(schema.tradeTermsOfTheirTrade)',
       'm.createTrigger(schema.tradeTrailsOfTheirTrade)',
-      // Completed by #359's third pull request before any build of schema 14: the trails' update trigger and the payments' insert trigger made again with their texts of the side (dropped by their pinned statements, below).
+      // Completed by #364: the column of the selection that says it is the default of a first opening.
+      'm.addColumn(schema.selectedGarageKeys, schema.selectedGarageKeys.byDefault)',
+      // Schema 15 (#359, third pull request): a range's smallest amount in the terms of a take-over, and the trigger of the sides with the insert's `IGNORE` after it, and the three triggers of a maker's contracts, made again with their texts of the side (dropped by their pinned statements, below).
+      'm.addColumn(schema.foundTerms, schema.foundTerms.minAmount)',
+      'm.createTrigger(schema.foundTermsSideKnown)',
+      'm.createTrigger(schema.foundTermsInsertedOnce)',
+      'm.createTrigger(schema.tradeTrailsOfTheirTrade)',
       'm.createTrigger(schema.tradeTrailsForward)',
       'm.createTrigger(schema.tradePaymentsOfTheirTrade)',
     ]);
@@ -1659,8 +1748,12 @@ class RobotCoordinatorCubit {
       'customStatement(_markPayoutsUnrecorded)',
       // The step to schema 10 (#81): « Your Garage Keys » made due, in its own new table.
       'customStatement(_externalKeyNamedDue)',
-      // The step to schema 14 (#354, PR A; #359): the take's terms' trigger and the trails' first dropped by the statements the step to schema 8 pinned, to be made again with their new texts; then (#359, third pull request) the trails' update trigger and the payments' insert trigger, the same way.
+      // The step to schema 14 (#354, PR A; #359): the take's terms' trigger and the trails' first dropped by the statements the step to schema 8 pinned, to be made again with their new texts.
       'customStatement(_dropTermsOfTheirTrade)',
+      'customStatement(_dropTradeTrailsOfTheirTrade)',
+      // The step to schema 15 (#359, third pull request): the trigger of the sides of a take-over's terms and the insert's `IGNORE` after it, by statements of their own, then the trails' first, the trails' update trigger and the payments' insert trigger by the statements the step to schema 8 pinned, each to be made again with its text of the side.
+      'customStatement(_dropFoundTermsSideKnown)',
+      'customStatement(_dropFoundTermsInsertedOnce)',
       'customStatement(_dropTradeTrailsOfTheirTrade)',
       'customStatement(_dropTradeTrailsForward)',
       'customStatement(_dropTradePaymentsOfTheirTrade)',
@@ -1811,7 +1904,18 @@ class RobotCoordinatorCubit {
       'createTrigger(schema.tradeTermsOfTheirTrade)',
       'customStatement(_dropTradeTrailsOfTheirTrade)',
       'createTrigger(schema.tradeTrailsOfTheirTrade)',
-      // Completed by #359's third pull request: the trails' update trigger and the payments' insert trigger, each dropped and made again with its text of the side.
+      // Completed by #364 before any build of schema 14 was given out: the column of the selection that says it is the default of a first opening, added only while missing.
+      '_hasColumn(\'selected_garage_keys\', \'by_default\')',
+      'addColumn(schema.selectedGarageKeys, schema.selectedGarageKeys.byDefault)',
+      // Schema 15 (#359, third pull request): a range's smallest amount in the terms of a take-over, added only while missing, then the trigger of the sides with the insert's `IGNORE` after it, and the three triggers of a maker's contracts, each dropped and made again with its text of the side; no row written.
+      '_hasColumn(\'found_terms\', \'min_amount\')',
+      'addColumn(schema.foundTerms, schema.foundTerms.minAmount)',
+      'customStatement(_dropFoundTermsSideKnown)',
+      'createTrigger(schema.foundTermsSideKnown)',
+      'customStatement(_dropFoundTermsInsertedOnce)',
+      'createTrigger(schema.foundTermsInsertedOnce)',
+      'customStatement(_dropTradeTrailsOfTheirTrade)',
+      'createTrigger(schema.tradeTrailsOfTheirTrade)',
       'customStatement(_dropTradeTrailsForward)',
       'createTrigger(schema.tradeTrailsForward)',
       'customStatement(_dropTradePaymentsOfTheirTrade)',
@@ -1907,6 +2011,11 @@ class RobotCoordinatorCubit {
           'DROP TRIGGER IF EXISTS trade_payments_hash_once',
       '_dropTermsOfTheirTrade':
           'DROP TRIGGER IF EXISTS trade_terms_of_their_trade',
+      // Schema 15 (#359, third pull request): the trigger of the sides of a take-over's terms, dropped to be made again with the maker listed, and the insert's `IGNORE` after it, to stay the newest.
+      '_dropFoundTermsSideKnown':
+          'DROP TRIGGER IF EXISTS found_terms_side_known',
+      '_dropFoundTermsInsertedOnce':
+          'DROP TRIGGER IF EXISTS found_terms_inserted_once',
       // Schema 9 (#204): the triggers of the payouts, dropped while the step writes the marks of the contracts under way, and the statement that writes them, the one row it writes being a mark of a buyer's contract under way, each once.
       '_dropTradePayoutsNeverDeleted':
           'DROP TRIGGER IF EXISTS trade_payouts_never_deleted',
@@ -3332,10 +3441,16 @@ const _watched = {
       'releaseOrder',
     },
   ),
-  'GarageKeyRepository': ('package:p2p/', {'import', 'activateNext'}),
+  'GarageKeyRepository': (
+    'package:p2p/',
+    {'import', 'activateNext', 'select', 'selectInternal'},
+  ),
   'GarageKeys': ('package:secrets/', {'create', 'import', 'delete'}),
-  // The keys of the words (#81): who activates one.
-  'GarageKeyBookRepository': ('package:p2p/', {'activate'}),
+  // The keys of the words (#81): who activates one; who writes the key selected, by a gesture, at the first opening, and, without a gesture, after a reading of the note of the words (#364).
+  'GarageKeyBookRepository': (
+    'package:p2p/',
+    {'activate', 'select', 'selectDefault', 'selectFromNote'},
+  ),
   'NewGarageKeyUsecase': ('package:p2p/', {'execute'}),
   'FetchRobotUsecase': (
     'package:p2p/',
@@ -3347,6 +3462,8 @@ const _watched = {
   'RobotNamedAnswer': ('package:p2p/', {'classify'}),
   // The lookup of a robot nothing places, at every coordinator, and what it keeps for the run (#360).
   'LookUpRobotUsecase': ('package:p2p/', {'execute', 'plan'}),
+  // The lookup of the robot the Garage would open on, at the first showing of the tab (#360).
+  'OpeningRobotLookup': ('package:p2p/', {'opened', 'left'}),
   'RobotLookupMemory': ('package:p2p/', {'keep', 'asking'}),
   'RobotLookupRetries': ('package:p2p/', {'ask'}),
   'CloseRobotSessionsUsecase': ('package:p2p/', {'execute'}),
@@ -3802,9 +3919,9 @@ const _trailTriggersAsWritten = [
   "CREATE TRIGGER IF NOT EXISTS trade_trails_terms_trace BEFORE UPDATE ON trade_trails WHEN (OLD.terms_changed_at IS NOT NULL AND NEW.terms_changed_at IS NOT OLD.terms_changed_at) OR (OLD.terms_changed_at IS NULL AND NEW.terms_changed_at IS NOT NULL AND NEW.terms_changed_at IS NOT NEW.read_at) OR (OLD.terms_changed_premium_low IS NOT NULL AND (NEW.terms_changed_premium_low IS NULL OR NEW.terms_changed_premium_low > OLD.terms_changed_premium_low)) OR (OLD.terms_changed_premium_high IS NOT NULL AND (NEW.terms_changed_premium_high IS NULL OR NEW.terms_changed_premium_high < OLD.terms_changed_premium_high)) BEGIN SELECT RAISE(ABORT, 'the trace of terms shown otherwise is kept'); END",
   // Schema 12, completed by #273: whether a take's bond never locked, set only in the write that reaches a taker's end out of the order, never on an end already reached, then never changed nor cleared.
   "CREATE TRIGGER IF NOT EXISTS trade_trails_bond_never_locked BEFORE UPDATE ON trade_trails WHEN (OLD.bond_never_locked IS NOT NULL AND NEW.bond_never_locked IS NOT OLD.bond_never_locked) OR (OLD.bond_never_locked IS NULL AND NEW.bond_never_locked IS NOT NULL AND OLD.position IN ('publicAgain', 'notAvailable')) BEGIN SELECT RAISE(ABORT, 'whether the bond never locked is set once'); END",
-  // Schema 14 (#354, PR A): a recovered trade taken over has its first trail with its terms in `found_terms`, a maker's with the contract its first read shows (#359, third pull request); made again by the step, so after every trigger but the next one here, as in a file of any version.
+  // Schema 14 (#354, PR A): a recovered trade taken over has its first trail with its terms in `found_terms`; schema 15 (#359, third pull request), a maker's with the contract its first read shows; made again by the step to schema 15, so after every trigger but the next one here, as in a file of any version.
   "CREATE TRIGGER IF NOT EXISTS trade_trails_of_their_trade BEFORE INSERT ON trade_trails WHEN NOT EXISTS (SELECT 1 FROM trades WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.network = NEW.network AND trades.coordinator_alias = NEW.coordinator_alias AND trades.order_id = NEW.order_id AND trades.role = NEW.role AND trades.closed_at IS NULL AND NEW.take = 0 AND ((trades.origin IN ('takenHere', 'recovered') AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM trade_terms WHERE trade_terms.key_fingerprint = trades.key_fingerprint AND trade_terms.robot_index = trades.robot_index)) OR (trades.origin = 'recovered' AND NEW.history_unknown = 1 AND EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = trades.key_fingerprint AND found_terms.robot_index = trades.robot_index AND (found_terms.side = 'maker' OR (NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL)))) OR (trades.origin = 'madeHere' AND EXISTS (SELECT 1 FROM maker_terms WHERE maker_terms.key_fingerprint = trades.key_fingerprint AND maker_terms.robot_index = trades.robot_index)))) BEGIN SELECT RAISE(ABORT, 'a trail of no open trade'); END",
-  // Schema 14 (#359, third pull request): a maker's contracts by the side, not the origin: an order made here, or a recovered trade taken over as its maker; made again by the step, so last here, as in a file of any version.
+  // Schema 15 (#359, third pull request): a maker's contracts by the side, not the origin: an order made here, or a recovered trade taken over as its maker; made again by the step, so last here, as in a file of any version.
   "CREATE TRIGGER IF NOT EXISTS trade_trails_forward BEFORE UPDATE ON trade_trails WHEN NEW.key_fingerprint IS NOT OLD.key_fingerprint OR NEW.robot_index IS NOT OLD.robot_index OR NEW.network IS NOT OLD.network OR NEW.coordinator_alias IS NOT OLD.coordinator_alias OR NEW.order_id IS NOT OLD.order_id OR NEW.role IS NOT OLD.role OR NEW.version < OLD.version OR NEW.read_at < OLD.read_at OR NEW.breached < OLD.breached OR NEW.history_unknown IS NOT OLD.history_unknown OR (OLD.bond_hash IS NOT NULL AND NEW.bond_hash IS NOT OLD.bond_hash) OR (OLD.escrow_hash IS NOT NULL AND NEW.escrow_hash IS NOT OLD.escrow_hash AND NEW.take IS OLD.take) OR (OLD.escrow_hash IS NOT NULL AND NEW.escrow_hash IS OLD.escrow_hash AND NEW.take IS NOT OLD.take) OR (OLD.bond_step_seen_at IS NOT NULL AND (NEW.bond_step_seen_at IS NULL OR NEW.bond_step_seen_at < OLD.bond_step_seen_at)) OR (OLD.bond_step_deadline IS NOT NULL AND NEW.bond_step_deadline IS NULL) OR (OLD.position IN ('succeeded', 'makerLostDispute', 'takerLostDispute', 'expired', 'cancelled', 'publicAgain', 'notAvailable') AND NEW.position IS NOT OLD.position) OR (NEW.take IS NOT OLD.take AND NOT (NEW.take IS OLD.take + 1 AND OLD.position IN ('public', 'paused', 'waitingForBoth', 'waitingForEscrow', 'waitingForPayout') AND NOT (OLD.position = 'waitingForPayout' AND OLD.role = 'buyer') AND OLD.take_deadline IS NOT NULL AND ((NEW.position IN ('waitingForBoth', 'waitingForEscrow', 'waitingForPayout') AND NEW.take_deadline IS NOT NULL AND NEW.take_deadline > OLD.take_deadline AND NEW.seen_late = 0) OR (NEW.position IN ('chatting', 'fiatSent', 'inDispute', 'sendingSats', 'succeeded', 'routingFailed', 'waitingDisputeResolution', 'makerLostDispute', 'takerLostDispute') AND NEW.take_deadline IS OLD.take_deadline AND NEW.taker_hash_id IS NOT NULL AND NEW.escrow_hash IS NULL AND (OLD.position IN ('public', 'paused') OR NEW.taker_hash_id IS NOT OLD.taker_hash_id) AND NEW.seen_late = 1)) AND NEW.earlier_escrows IS (OLD.earlier_escrows || coalesce(OLD.escrow_hash || ';', '')) AND EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = OLD.key_fingerprint AND robot_index = OLD.robot_index AND (origin = 'madeHere' OR (origin = 'recovered' AND EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = OLD.key_fingerprint AND found_terms.robot_index = OLD.robot_index AND found_terms.side = 'maker')))))) OR (NEW.take IS OLD.take AND (NEW.earlier_escrows IS NOT OLD.earlier_escrows OR NEW.seen_late IS NOT OLD.seen_late)) OR (NEW.escrow_hash IS NOT NULL AND instr(';' || NEW.earlier_escrows, ';' || NEW.escrow_hash || ';') > 0) OR (OLD.take_deadline IS NOT NULL AND NEW.take_deadline IS NULL) OR (OLD.taker_hash_id IS NOT NULL AND NEW.taker_hash_id IS NULL) OR (OLD.taken_amount IS NOT NULL AND NEW.taken_amount IS NULL) OR (NEW.take IS OLD.take AND OLD.take_deadline IS NOT NULL AND NEW.take_deadline IS NOT OLD.take_deadline) OR (NEW.take IS OLD.take AND OLD.taker_hash_id IS NOT NULL AND NEW.taker_hash_id IS NOT OLD.taker_hash_id) OR (NEW.take IS OLD.take AND OLD.taken_amount IS NOT NULL AND NEW.taken_amount IS NOT OLD.taken_amount) OR (NEW.take IS NOT OLD.take AND OLD.taker_hash_id IS NULL AND NEW.taker_hash_id IS NOT NULL) OR (NEW.take IS NOT OLD.take AND OLD.taken_amount IS NULL AND NEW.taken_amount IS NOT NULL) OR ((NEW.take_deadline IS NOT NULL OR NEW.taker_hash_id IS NOT NULL OR NEW.taken_amount IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = OLD.key_fingerprint AND robot_index = OLD.robot_index AND (origin = 'madeHere' OR (origin = 'recovered' AND EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = OLD.key_fingerprint AND found_terms.robot_index = OLD.robot_index AND found_terms.side = 'maker'))))) BEGIN SELECT RAISE(ABORT, 'a trail only moves forward'); END",
 ];
 
@@ -3822,7 +3939,7 @@ const _paymentTriggersAsWritten = [
   // Schema 9 (#233): a payment recorded with its amount, which never goes down, nor appears for a payment whose amount was unknown.
   "CREATE TRIGGER IF NOT EXISTS trade_payments_sats_known BEFORE INSERT ON trade_payments WHEN NEW.confirmed_sats IS NULL BEGIN SELECT RAISE(ABORT, 'a payment is recorded with its amount'); END",
   "CREATE TRIGGER IF NOT EXISTS trade_payments_sats_forward BEFORE UPDATE ON trade_payments WHEN (OLD.confirmed_sats IS NULL AND NEW.confirmed_sats IS NOT NULL) OR (OLD.confirmed_sats IS NOT NULL AND (NEW.confirmed_sats IS NULL OR NEW.confirmed_sats < OLD.confirmed_sats)) BEGIN SELECT RAISE(ABORT, 'the amount of a payment never goes down'); END",
-  // Schema 14 (#359, third pull request): a contract after the first also for a recovered trade taken over as its maker; made again by the step, so last here, as in a file of any version.
+  // Schema 15 (#359, third pull request): a contract after the first also for a recovered trade taken over as its maker; made again by the step, so last here, as in a file of any version.
   "CREATE TRIGGER IF NOT EXISTS trade_payments_of_their_trade BEFORE INSERT ON trade_payments WHEN NOT EXISTS (SELECT 1 FROM trades JOIN trade_trails ON trade_trails.key_fingerprint = trades.key_fingerprint AND trade_trails.robot_index = trades.robot_index WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.closed_at IS NULL AND trade_trails.take = NEW.take AND (NEW.take = 0 OR trades.origin = 'madeHere' OR (trades.origin = 'recovered' AND EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = trades.key_fingerprint AND found_terms.robot_index = trades.robot_index AND found_terms.side = 'maker')))) BEGIN SELECT RAISE(ABORT, 'a payment of no open trade'); END",
 ];
 
@@ -3915,12 +4032,12 @@ final _wordsNoteTriggers = [
   for (final trigger in _wordsNoteTriggersAsWritten) _squeezed(trigger),
 ];
 
-/// The triggers of the terms of a trade taken over (schema 14, #354), as `found_terms.drift` writes them: never deleted, set once, a side listed (the taker only), only for an open recovered trade without an end of the same order, coordinator, network and role and without a taker's terms, written once.
+/// The triggers of the terms of a trade taken over (schema 14, #354), as `found_terms.drift` writes them: never deleted, set once, a side listed (the taker, and since schema 15 the maker, both made again by the step to schema 15 with the trigger after it), only for an open recovered trade without an end of the same order, coordinator, network and role and without a taker's terms, written once.
 const _foundTermsTriggersAsWritten = [
   "CREATE TRIGGER IF NOT EXISTS found_terms_never_deleted BEFORE DELETE ON found_terms BEGIN SELECT RAISE(ABORT, 'the terms of a trade taken over are kept'); END",
   "CREATE TRIGGER IF NOT EXISTS found_terms_set_once BEFORE UPDATE ON found_terms BEGIN SELECT RAISE(ABORT, 'the terms of a trade taken over are set once'); END",
-  "CREATE TRIGGER IF NOT EXISTS found_terms_side_known BEFORE INSERT ON found_terms WHEN NEW.side IS NOT 'taker' AND NEW.side IS NOT 'maker' BEGIN SELECT RAISE(ABORT, 'not a side a trade is taken over at'); END",
   "CREATE TRIGGER IF NOT EXISTS found_terms_of_their_trade BEFORE INSERT ON found_terms WHEN NOT EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index AND network = NEW.network AND coordinator_alias = NEW.coordinator_alias AND order_id = NEW.order_id AND role = NEW.role AND origin = 'recovered' AND closed_at IS NULL AND found_end IS NULL) OR EXISTS (SELECT 1 FROM trade_terms WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index) BEGIN SELECT RAISE(ABORT, 'terms of no trade taken over'); END",
+  "CREATE TRIGGER IF NOT EXISTS found_terms_side_known BEFORE INSERT ON found_terms WHEN NEW.side IS NOT 'taker' AND NEW.side IS NOT 'maker' BEGIN SELECT RAISE(ABORT, 'not a side a trade is taken over at'); END",
   "CREATE TRIGGER IF NOT EXISTS found_terms_inserted_once BEFORE INSERT ON found_terms WHEN EXISTS (SELECT 1 FROM found_terms WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index) BEGIN SELECT RAISE(IGNORE); END",
 ];
 
@@ -3928,7 +4045,7 @@ final _foundTermsTriggers = [
   for (final trigger in _foundTermsTriggersAsWritten) _squeezed(trigger),
 ];
 
-/// The triggers schema 8 replaced (#176), as the `.drift` files wrote them up to schema 7, and the one schema 14 replaced (#354), as written from schema 8 to 13: the migration steps keep them in the schemas of their versions, as drift copies them.
+/// The triggers schema 8 replaced (#176), as the `.drift` files wrote them up to schema 7, those schema 14 replaced (#354), as written from schema 8 to 13, and those schema 15 replaced (#359, third pull request), as written up to schema 14: the migration steps keep them in the schemas of their versions, as drift copies them.
 const _replacedTriggersAsWritten = [
   // The take's terms' trigger of schemas 8 to 13, before found terms (schema 14, #359).
   "CREATE TRIGGER IF NOT EXISTS trade_terms_of_their_trade BEFORE INSERT ON trade_terms WHEN NOT EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index AND network = NEW.network AND coordinator_alias = NEW.coordinator_alias AND order_id = NEW.order_id AND role = NEW.role AND origin IN ('takenHere', 'recovered') AND closed_at IS NULL) BEGIN SELECT RAISE(ABORT, 'terms of no open trade'); END",
@@ -3941,9 +4058,12 @@ const _replacedTriggersAsWritten = [
   "CREATE TRIGGER IF NOT EXISTS trade_payments_inserted_once BEFORE INSERT ON trade_payments WHEN EXISTS (SELECT 1 FROM trade_payments WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index AND step = NEW.step) BEGIN SELECT RAISE(IGNORE); END",
   "CREATE TRIGGER IF NOT EXISTS trade_payments_of_their_trade BEFORE INSERT ON trade_payments WHEN NOT EXISTS (SELECT 1 FROM trades JOIN trade_trails ON trade_trails.key_fingerprint = trades.key_fingerprint AND trade_trails.robot_index = trades.robot_index WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.closed_at IS NULL) BEGIN SELECT RAISE(ABORT, 'a payment of no open trade'); END",
   "CREATE TRIGGER IF NOT EXISTS trade_payments_forward BEFORE UPDATE ON trade_payments WHEN NEW.key_fingerprint IS NOT OLD.key_fingerprint OR NEW.robot_index IS NOT OLD.robot_index OR NEW.step IS NOT OLD.step OR NEW.payment_hash IS NOT OLD.payment_hash OR NEW.started_at < OLD.started_at BEGIN SELECT RAISE(ABORT, 'a payment only moves forward'); END",
-  // The trails' update trigger and the payments' insert trigger of schemas 8 to 13, before a maker taken over (schema 14, #359, third pull request).
+  // The trails' update trigger and the payments' insert trigger of schemas 8 to 14, before a maker taken over (schema 15, #359, third pull request).
   "CREATE TRIGGER IF NOT EXISTS trade_trails_forward BEFORE UPDATE ON trade_trails WHEN NEW.key_fingerprint IS NOT OLD.key_fingerprint OR NEW.robot_index IS NOT OLD.robot_index OR NEW.network IS NOT OLD.network OR NEW.coordinator_alias IS NOT OLD.coordinator_alias OR NEW.order_id IS NOT OLD.order_id OR NEW.role IS NOT OLD.role OR NEW.version < OLD.version OR NEW.read_at < OLD.read_at OR NEW.breached < OLD.breached OR NEW.history_unknown IS NOT OLD.history_unknown OR (OLD.bond_hash IS NOT NULL AND NEW.bond_hash IS NOT OLD.bond_hash) OR (OLD.escrow_hash IS NOT NULL AND NEW.escrow_hash IS NOT OLD.escrow_hash AND NEW.take IS OLD.take) OR (OLD.escrow_hash IS NOT NULL AND NEW.escrow_hash IS OLD.escrow_hash AND NEW.take IS NOT OLD.take) OR (OLD.bond_step_seen_at IS NOT NULL AND (NEW.bond_step_seen_at IS NULL OR NEW.bond_step_seen_at < OLD.bond_step_seen_at)) OR (OLD.bond_step_deadline IS NOT NULL AND NEW.bond_step_deadline IS NULL) OR (OLD.position IN ('succeeded', 'makerLostDispute', 'takerLostDispute', 'expired', 'cancelled', 'publicAgain', 'notAvailable') AND NEW.position IS NOT OLD.position) OR (NEW.take IS NOT OLD.take AND NOT (NEW.take IS OLD.take + 1 AND OLD.position IN ('public', 'paused', 'waitingForBoth', 'waitingForEscrow', 'waitingForPayout') AND NOT (OLD.position = 'waitingForPayout' AND OLD.role = 'buyer') AND OLD.take_deadline IS NOT NULL AND ((NEW.position IN ('waitingForBoth', 'waitingForEscrow', 'waitingForPayout') AND NEW.take_deadline IS NOT NULL AND NEW.take_deadline > OLD.take_deadline AND NEW.seen_late = 0) OR (NEW.position IN ('chatting', 'fiatSent', 'inDispute', 'sendingSats', 'succeeded', 'routingFailed', 'waitingDisputeResolution', 'makerLostDispute', 'takerLostDispute') AND NEW.take_deadline IS OLD.take_deadline AND NEW.taker_hash_id IS NOT NULL AND NEW.escrow_hash IS NULL AND (OLD.position IN ('public', 'paused') OR NEW.taker_hash_id IS NOT OLD.taker_hash_id) AND NEW.seen_late = 1)) AND NEW.earlier_escrows IS (OLD.earlier_escrows || coalesce(OLD.escrow_hash || ';', '')) AND EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = OLD.key_fingerprint AND robot_index = OLD.robot_index AND origin = 'madeHere'))) OR (NEW.take IS OLD.take AND (NEW.earlier_escrows IS NOT OLD.earlier_escrows OR NEW.seen_late IS NOT OLD.seen_late)) OR (NEW.escrow_hash IS NOT NULL AND instr(';' || NEW.earlier_escrows, ';' || NEW.escrow_hash || ';') > 0) OR (OLD.take_deadline IS NOT NULL AND NEW.take_deadline IS NULL) OR (OLD.taker_hash_id IS NOT NULL AND NEW.taker_hash_id IS NULL) OR (OLD.taken_amount IS NOT NULL AND NEW.taken_amount IS NULL) OR (NEW.take IS OLD.take AND OLD.take_deadline IS NOT NULL AND NEW.take_deadline IS NOT OLD.take_deadline) OR (NEW.take IS OLD.take AND OLD.taker_hash_id IS NOT NULL AND NEW.taker_hash_id IS NOT OLD.taker_hash_id) OR (NEW.take IS OLD.take AND OLD.taken_amount IS NOT NULL AND NEW.taken_amount IS NOT OLD.taken_amount) OR (NEW.take IS NOT OLD.take AND OLD.taker_hash_id IS NULL AND NEW.taker_hash_id IS NOT NULL) OR (NEW.take IS NOT OLD.take AND OLD.taken_amount IS NULL AND NEW.taken_amount IS NOT NULL) OR ((NEW.take_deadline IS NOT NULL OR NEW.taker_hash_id IS NOT NULL OR NEW.taken_amount IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = OLD.key_fingerprint AND robot_index = OLD.robot_index AND origin = 'madeHere')) BEGIN SELECT RAISE(ABORT, 'a trail only moves forward'); END",
   "CREATE TRIGGER IF NOT EXISTS trade_payments_of_their_trade BEFORE INSERT ON trade_payments WHEN NOT EXISTS (SELECT 1 FROM trades JOIN trade_trails ON trade_trails.key_fingerprint = trades.key_fingerprint AND trade_trails.robot_index = trades.robot_index WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.closed_at IS NULL AND trade_trails.take = NEW.take AND (NEW.take = 0 OR trades.origin = 'madeHere')) BEGIN SELECT RAISE(ABORT, 'a payment of no open trade'); END",
+  // The trigger of the sides of a take-over's terms and the trails' first trigger of schema 14, before a maker taken over (schema 15, #359, third pull request).
+  "CREATE TRIGGER IF NOT EXISTS found_terms_side_known BEFORE INSERT ON found_terms WHEN NEW.side IS NOT 'taker' BEGIN SELECT RAISE(ABORT, 'not a side a trade is taken over at'); END",
+  "CREATE TRIGGER IF NOT EXISTS trade_trails_of_their_trade BEFORE INSERT ON trade_trails WHEN NOT EXISTS (SELECT 1 FROM trades WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.network = NEW.network AND trades.coordinator_alias = NEW.coordinator_alias AND trades.order_id = NEW.order_id AND trades.role = NEW.role AND trades.closed_at IS NULL AND NEW.take = 0 AND ((trades.origin IN ('takenHere', 'recovered') AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM trade_terms WHERE trade_terms.key_fingerprint = trades.key_fingerprint AND trade_terms.robot_index = trades.robot_index)) OR (trades.origin = 'recovered' AND NEW.history_unknown = 1 AND NEW.take_deadline IS NULL AND NEW.taker_hash_id IS NULL AND NEW.taken_amount IS NULL AND EXISTS (SELECT 1 FROM found_terms WHERE found_terms.key_fingerprint = trades.key_fingerprint AND found_terms.robot_index = trades.robot_index)) OR (trades.origin = 'madeHere' AND EXISTS (SELECT 1 FROM maker_terms WHERE maker_terms.key_fingerprint = trades.key_fingerprint AND maker_terms.robot_index = trades.robot_index)))) BEGIN SELECT RAISE(ABORT, 'a trail of no open trade'); END",
 ];
 
 /// Every trigger the `.drift` files write, as drift copies them into its code: the only SQL text there that names an update or a delete, to refuse it.
@@ -3991,6 +4111,8 @@ const _rebuildDrops = {
   'DROP TRIGGER IF EXISTS trade_payments_forward',
   'DROP TRIGGER IF EXISTS trade_payments_hash_once',
   'DROP TRIGGER IF EXISTS trade_terms_of_their_trade',
+  'DROP TRIGGER IF EXISTS found_terms_side_known',
+  'DROP TRIGGER IF EXISTS found_terms_inserted_once',
   'DROP TRIGGER IF EXISTS trade_payouts_never_deleted',
   'DROP TRIGGER IF EXISTS trade_payouts_forward',
   'DROP TRIGGER IF EXISTS trade_payouts_of_their_trade',
@@ -4048,3 +4170,16 @@ final class _IdentifierNames extends RecursiveAstVisitor<void> {
     super.visitMethodInvocation(node);
   }
 }
+
+/// The one statement of `GarageKeyBookRepositoryImpl` that names the trades and the bindings (#364): the end of a selection by default, after a reading of the note of the words with a majority.
+const _selectFromNoteText =
+    'WITH moved (note_index) AS (SELECT ?2 WHERE ?2 IS NOT NULL '
+    'AND EXISTS (SELECT 1 FROM derived_garage_keys WHERE network = ?1 AND key_index = ?2) '
+    'AND NOT EXISTS (SELECT 1 FROM trades WHERE network = ?1) '
+    "AND NOT EXISTS (SELECT 1 FROM robot_bindings WHERE network = ?1 AND provenance = 'generated')) "
+    'UPDATE selected_garage_keys SET '
+    'key_index = coalesce((SELECT note_index FROM moved), key_index), '
+    'last_internal_index = coalesce((SELECT note_index FROM moved), last_internal_index), '
+    'by_default = 0 '
+    'WHERE network = ?1 AND by_default = 1 '
+    'RETURNING key_index';

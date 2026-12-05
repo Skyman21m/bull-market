@@ -669,6 +669,14 @@ class SelectedGarageKeys extends Table {
   /// The index of the last internal Garage Key selected on that network, kept while the external Garage Key is: where « Back to internal Garage Keys » returns. `NULL` when none was selected yet (the highest is then taken).
   IntColumn get lastInternalIndex => integer().nullable()();
 
+  /// `1` while the selection is key 0 as the first opening of the Garage wrote it without a key in the vault, a default nobody chose; `0` for every other selection, a choice: a move of the user's, « New internal Garage Key », the external Garage Key selected, imported or deleted, or the first opening with a key in the vault (schema 14, #364, decided on 2026-12-03).
+  ///
+  /// A default only turns into a choice: every other write of the selection writes `0`, and the first reading of the note of the words that reached a majority writes `0`, having moved the selection to the key its note gives when no trade was started on this device on that network (`GarageKeyBookRepositoryImpl.selectFromNote`). Its constraints are the column's own, so that the step to schema 14 adds it to the table without rebuilding it; its default is for the rows of an older schema, each a choice.
+  IntColumn get byDefault => integer().customConstraint(
+    'NOT NULL DEFAULT 0 '
+    "CHECK (typeof(by_default) = 'integer' AND by_default IN (0, 1) AND (by_default = 0 OR key_index IS 0))",
+  )();
+
   @override
   Set<Column<Object>> get primaryKey => {network};
 
@@ -827,7 +835,7 @@ class StoredWordsNoteReadings extends Table {
 
 /// The terms of each trade found again and taken over, `FoundTermsRecord` column for column (schema 14, #354; design note `docs/design/garage-key-from-the-words.md` § 7): what the first read of the take-over gave, as the coordinator described the order to its robot, written once with the record of the take-over and its first trail, in one transaction, and never changed nor deleted.
 ///
-/// One row per trade, keyed as `trades` is (a foreign key to it). It holds nothing this device ever accepted: no book price, no fee announced, no price of the creation, so no ceiling of a payment; `premium_percent` is absent only for an order priced in sats. The sides its rows may name are the trigger `found_terms_side_known`'s (`taker`, and `maker` since #359's third pull request, in the same step to schema 14, no build having carried it), which a later version may replace without rebuilding the table, as `trades_found_end_known` (security review of PR 356, R5); the CHECK below keeps that a side is a text and the role it implies for each side, and that `min_amount` is given exactly for a maker's range.
+/// One row per trade, keyed as `trades` is (a foreign key to it). It holds nothing this device ever accepted: no book price, no fee announced, no price of the creation, so no ceiling of a payment; `premium_percent` is absent only for an order priced in sats. The sides its rows may name are the trigger `found_terms_side_known`'s (`taker`, and `maker` since schema 15, #359's third pull request, which replaced that trigger), which a later version may replace without rebuilding the table, as `trades_found_end_known` (security review of PR 356, R5); the CHECK below keeps that a side is a text and the role it implies for each side, and the column `min_amount`'s own that it is given exactly for a maker's range.
 /// The triggers of `found_terms.drift` refuse any update, any delete, a second insert (`INSERT OR REPLACE` included), a side not listed, and terms of no open trade of origin `recovered` without an end, of a trade that has a taker's terms, or of another order, coordinator, network or role than the trade's, whatever the code that writes.
 /// Written only by the take-over's transaction (`TradeRecordRepositoryImpl.recordTakeOver`), read by `TradeTrailRepositoryImpl`.
 @DataClassName('FoundTermsRow')
@@ -859,9 +867,6 @@ class StoredFoundTerms extends Table {
   RealColumn get amount => real()();
   BoolColumn get isRange => boolean()();
 
-  /// A maker's range only: its smallest amount, at most [amount]; absent for a taker and for a fixed order (#359, third pull request).
-  RealColumn get minAmount => real().nullable()();
-
   /// The premium the read gave, absent only for an order priced in sats.
   RealColumn get premiumPercent => real().nullable()();
 
@@ -872,6 +877,13 @@ class StoredFoundTerms extends Table {
 
   /// When the first read of the take-over was answered, in microseconds since the epoch, as the trails keep their times.
   IntColumn get readAt => integer()();
+
+  /// A maker's range only: its smallest amount, a real number above 0, at most [amount]; absent for a taker and for a fixed order (schema 15, #359, third pull request).
+  ///
+  /// Its constraints are the column's own, so that the step to schema 15 adds it to the table without rebuilding it; every row of schema 14 is a taker's, without it.
+  RealColumn get minAmount => real().nullable().customConstraint(
+    "NULL CHECK ((min_amount IS NULL AND (side = 'taker' OR is_range = 0)) OR (min_amount IS NOT NULL AND side = 'maker' AND is_range = 1 AND typeof(min_amount) = 'real' AND min_amount > 0 AND min_amount <= amount))",
+  )();
 
   @override
   Set<Column<Object>> get primaryKey => {keyFingerprint, robotIndex};
@@ -892,8 +904,6 @@ class StoredFoundTerms extends Table {
     'CHECK (currency_id > 0)',
     // The doubles as `TradeTerms` holds them, as for the terms of a take: real numbers, finite, in the bounds its checks give; the upper bounds written out.
     "CHECK (typeof(amount) = 'real' AND amount > 0 AND amount < 1000000000000000)",
-    // A range's smallest amount for a maker's range, and only then: a real number above 0, at most the largest (#359, third pull request).
-    "CHECK ((min_amount IS NULL AND (side = 'taker' OR is_range = 0)) OR (min_amount IS NOT NULL AND side = 'maker' AND is_range = 1 AND typeof(min_amount) = 'real' AND min_amount > 0 AND min_amount <= amount))",
     "CHECK (premium_percent IS NULL OR (typeof(premium_percent) = 'real' AND premium_percent >= -100 AND premium_percent < 1000000000000000))",
     'CHECK (explicit_satoshis IS NULL OR explicit_satoshis BETWEEN 1 AND 2100000000000000)',
     // A premium, but for an order priced in sats.
