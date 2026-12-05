@@ -605,12 +605,13 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
     required int orderId,
     required TradeRole role,
     required FoundEnd end,
+    DateTime? at,
   }) async {
     if (coordinator.network != robot.network) {
       return const Err(RobotBoundToAnotherCoordinatorFailure());
     }
     final fingerprint = robot.keyFingerprint.hex;
-    final now = _clock().millisecondsSinceEpoch;
+    final now = (at ?? _clock()).millisecondsSinceEpoch;
     final List<QueryRow> written;
     try {
       written = await _database.customWriteReturning(

@@ -4,7 +4,9 @@ import 'package:p2p/src/data/garage_key_book_repository_impl.dart';
 import 'package:p2p/src/data/p2p_database.dart';
 import 'package:p2p/src/data/robot_binding_repository_impl.dart';
 import 'package:p2p/src/data/trade_record_repository_impl.dart';
+import 'package:p2p/src/data/trade_trail_repository_impl.dart';
 import 'package:p2p/src/data/words_note_repository_impl.dart';
+import 'package:p2p/src/domain/found_order.dart';
 import 'package:p2p/src/domain/garage_key_fingerprint.dart';
 import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/p2p_failure.dart';
@@ -12,7 +14,9 @@ import 'package:p2p/src/domain/p2p_tor_state.dart';
 import 'package:p2p/src/domain/repositories/words_note_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/robot_request_limiter.dart';
+import 'package:p2p/src/domain/trade/bolt11.dart';
 import 'package:p2p/src/domain/trade_record.dart';
+import 'package:p2p/src/domain/trade_robots.dart';
 import 'package:p2p/src/domain/usecases/close_robot_sessions_usecase.dart';
 import 'package:p2p/src/domain/usecases/fetch_robot_usecase.dart';
 import 'package:p2p/src/domain/usecases/put_robot_on_coordinator_usecase.dart';
@@ -20,9 +24,13 @@ import 'package:p2p/src/domain/usecases/read_robot_at_named_coordinators_usecase
 import 'package:p2p/src/domain/usecases/read_robot_on_coordinator_usecase.dart';
 import 'package:p2p/src/domain/usecases/read_robot_standing_usecase.dart';
 import 'package:p2p/src/domain/usecases/release_robot_usecase.dart';
+import 'package:p2p/src/domain/usecases/trade/recover_trade_usecase.dart';
+import 'package:p2p/src/domain/usecases/trade/trade_read_order.dart';
+import 'package:p2p/src/domain/usecases/trade/trade_reader.dart';
 import 'package:p2p/src/domain/words_note_bindings.dart';
 import 'package:p2p/src/domain/words_note_key_source.dart';
 import 'package:p2p/src/domain/words_note_sync.dart';
+import 'package:p2p/testing.dart' show Bolt11TestDecoder;
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart';
 import 'package:test/test.dart';
@@ -61,6 +69,9 @@ final class WordsNoteDevice {
 
   /// The read of a robot the note places at several coordinators, at each of them, without a binding (#349).
   late final ReadRobotAtNamedCoordinatorsUsecase readAtNamed;
+
+  /// The read of a found order, the sheet's and the background pass's (#354, #365), as the composition builds it.
+  late final RecoverTradeUsecase recover;
   late final WordsNoteBindings bindings;
   final List<Future<void>> _waits = [];
 
@@ -76,6 +87,14 @@ final class WordsNoteDevice {
     Future<void> Function(Duration)? delay,
     this.noteRead,
     Stream<P2pTorReport> Function()? torReports,
+    double Function()? random,
+    Future<FoundOrderRead> Function(
+      RobotSlot robot,
+      int orderId, {
+      required RobotCallOwner owner,
+      required DateTime at,
+    })?
+    recordEnded,
   }) {
     bindingsRepository = RobotBindingRepositoryImpl(database, clock: now);
     records = TradeRecordRepositoryImpl(database, clock: now);
@@ -111,6 +130,31 @@ final class WordsNoteDevice {
       Federation.robosats,
       clock: now,
     );
+    final robots = _DeviceRobots(this);
+    final release = ReleaseRobotUsecase(
+      limiter,
+      CloseRobotSessionsUsecase(RecordingSessions()),
+    );
+    recover = RecoverTradeUsecase(
+      robots,
+      bindingsRepository,
+      records,
+      TradeReader(
+        robots,
+        records,
+        TradeTrailRepositoryImpl(database),
+        bindingsRepository,
+        CoordinatorClient(coordinators, clock: now),
+        Federation.robosats,
+        Bolt11Reader(Bolt11TestDecoder()),
+        clock: now,
+        requestOrder: TradeReadOrder(),
+      ),
+      limiter,
+      release,
+      Federation.robosats,
+      notes: notes,
+    );
     bindings = WordsNoteBindings(
       notes: notes,
       activated: book.activatedKeys,
@@ -120,25 +164,26 @@ final class WordsNoteDevice {
             : null,
       ),
       bindings: records.noteBindingsOf,
-      robotOf: (slot) async {
-        for (final key in [internalKey, externalKey]) {
-          if (_fingerprint(key) == slot.keyFingerprint) {
-            return key.firstUsableRobot(slot.accountIndex);
-          }
-        }
-        return const Err(TradeKeyMissingFailure());
-      },
+      robotOf: robotOfSlot,
       read: read,
-      release: ReleaseRobotUsecase(
-        limiter,
-        CloseRobotSessionsUsecase(RecordingSessions()),
-      ),
+      recordEnded: recordEnded ?? recover.recordEnded,
+      release: release,
       federation: Federation.robosats,
       clock: now,
       delay: delay ?? (_) => Future<void>.value(),
-      random: () => 0,
+      random: random ?? () => 0,
       torReports: torReports,
     );
+  }
+
+  /// The robot of [slot], from [internalKey] or [externalKey].
+  Future<Result<NetworkRobot, P2pFailure>> robotOfSlot(RobotSlot slot) async {
+    for (final key in [internalKey, externalKey]) {
+      if (_fingerprint(key) == slot.keyFingerprint) {
+        return key.firstUsableRobot(slot.accountIndex);
+      }
+    }
+    return const Err(TradeKeyMissingFailure());
   }
 
   static GarageKeyFingerprint _fingerprint(NetworkGarageKey key) =>
@@ -270,6 +315,32 @@ final class WordsNoteDevice {
     await Future.wait(_waits);
     _waits.clear();
   }
+}
+
+/// The robots of a device's two keys, as `TradeRobots.robotOfSlot` derives them; a found order needs nothing else.
+final class _DeviceRobots implements TradeRobots {
+  final WordsNoteDevice _device;
+
+  const _DeviceRobots(this._device);
+
+  @override
+  Future<Result<NetworkRobot, P2pFailure>> robotOfSlot(RobotSlot slot) =>
+      _device.robotOfSlot(slot);
+
+  @override
+  Future<Result<ReservedRobot, P2pFailure>> robotForNewTrade(
+    RobosatsNetwork network,
+    Coordinator coordinator,
+  ) => throw UnimplementedError('no new trade here');
+
+  @override
+  Future<Result<NetworkRobot, P2pFailure>> robotOfTrade(TradeRecord record) =>
+      throw UnimplementedError('no trade here');
+
+  @override
+  Stream<Result<List<TradeRecord>, P2pFailure>> activeTrades(
+    RobosatsNetwork network,
+  ) => throw UnimplementedError('no trade here');
 }
 
 final class TestWordsNoteKeys implements WordsNoteKeySource {

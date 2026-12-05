@@ -142,7 +142,7 @@ abstract final class OrderHistory {
   ///
   /// A found order's end is its recorded end (it has no trail); a recovered record without one ends as its trail says, « End unknown » without a trail.
   /// Its time is the time it was recorded, which orders the lines only: the history says no day for it (decided on 2026-12-02).
-  /// Equal ends are ordered by the higher order number, then the higher robot index, so that the order of the lines never depends on the order of the rows.
+  /// Equal ends are ordered by the higher robot index, then the higher order number, so that the order of the lines never depends on the order of the rows: the orders the background pass of the history after a restore records all share the moment the pass began (#365), and within a Garage Key a robot's index grows from one trade to the next, whereas order numbers differ from one coordinator to another.
   static List<FinishedOrder> of(
     Iterable<ClosedTrade> closed, [
     GarageKeyFingerprint? key,
@@ -169,9 +169,11 @@ abstract final class OrderHistory {
     orders.sort((a, b) {
       final byEnd = b.endedAt.compareTo(a.endedAt);
       if (byEnd != 0) return byEnd;
-      final byOrder = b.record.orderId.compareTo(a.record.orderId);
-      if (byOrder != 0) return byOrder;
-      return b.record.robot.accountIndex.compareTo(a.record.robot.accountIndex);
+      final byIndex = b.record.robot.accountIndex.compareTo(
+        a.record.robot.accountIndex,
+      );
+      if (byIndex != 0) return byIndex;
+      return b.record.orderId.compareTo(a.record.orderId);
     });
     return List.unmodifiable(orders);
   }

@@ -114,7 +114,7 @@ abstract final class WordsNoteLinks {
     }
   }
 
-  /// What a read back of [robot] from the coordinator of its binding, [bound], whose links say [links], records, whoever made it: a `RobotUnknown` sets a binding bound again from a note aside, once; a robot shown without an active order is seen closed, once. A record that fails is logged and changes nothing else.
+  /// What a read back of [robot] from the coordinator of its binding, [bound], whose links say [links], records, whoever made it: a `RobotUnknown` sets a binding bound again from a note aside, once; a robot shown without an active order is seen closed, once, unless [seenClosed] is false: the background pass of the history after a restore (#365) records it itself, once the robot's last order is dealt with ([recordSeenClosed]). A record that fails is logged and changes nothing else.
   static Future<void> recordRead(
     WordsNoteRepository notes,
     RobotSlot robot,
@@ -122,6 +122,7 @@ abstract final class WordsNoteLinks {
     RobotLinkBound links,
     Result<CoordinatorRobot, CoordinatorFailure> answer, {
     required DateTime at,
+    bool seenClosed = true,
   }) async {
     final tag = tagOf(bound);
     if (tag == null) return;
@@ -131,12 +132,24 @@ abstract final class WordsNoteLinks {
           log.fine('P2P words note links: a set-aside not recorded');
         }
       case Ok(value: CoordinatorRobot(activeOrderId: null))
-          when !links.seenClosed:
-        if (await notes.recordSeenClosed(robot, tag, at: at) case Err()) {
-          log.fine('P2P words note links: a robot seen closed not recorded');
-        }
+          when seenClosed && !links.seenClosed:
+        await recordSeenClosed(notes, robot, bound, at: at);
       case _:
         break;
+    }
+  }
+
+  /// Records, once, that the coordinator of its binding, [bound], showed [robot] without an active order: a note this device writes no longer says its trade is in progress, and the robot is read no more in the background. A record that fails is logged and changes nothing else.
+  static Future<void> recordSeenClosed(
+    WordsNoteRepository notes,
+    RobotSlot robot,
+    CoordinatorIdentity bound, {
+    required DateTime at,
+  }) async {
+    final tag = tagOf(bound);
+    if (tag == null) return;
+    if (await notes.recordSeenClosed(robot, tag, at: at) case Err()) {
+      log.fine('P2P words note links: a robot seen closed not recorded');
     }
   }
 }

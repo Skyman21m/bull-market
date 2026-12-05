@@ -456,8 +456,8 @@ final class RobotLinkBound extends RobotNoteLinks {
     required this.others,
   });
 
-  /// Whether the robot is read at its coordinator in the background: bound again from a note, marked in progress, not seen without an active order and not set aside.
-  bool get readInBackground => restored && open && !seenClosed && !setAside;
+  /// Whether the robot may be read at its coordinator in the background: bound again from a note, not seen without an active order and not set aside, whatever its links say of its trade (#365: since the history after a restore, a robot the note does not mark in progress is read too, its last order with it); `WordsNoteBindings` also leaves out a robot that has a trade record.
+  bool get readInBackground => restored && !seenClosed && !setAside;
 
   @override
   bool operator ==(Object other) =>

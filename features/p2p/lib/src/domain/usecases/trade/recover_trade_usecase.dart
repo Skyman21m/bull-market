@@ -23,6 +23,7 @@ import 'trade_reader.dart';
 /// - The answer must be the order asked (the package refuses another number) and the robot one of its participants; an order at an end that leaves nothing due (14, 5, 17, 18) is recorded recovered and closed, in one write ([TradeRecordRepository.recordFoundOrder]); 13, 15, a cancelled order (1043, which does not say the robot's side) and any other status are shown and never recorded.
 /// - Since #354's second step (PR A, decided on 2026-12-03, as the official client opens the active order of a robot on its trade screen), an order still in progress that the robot takes is taken over by that same read, while its sheet is shown and no link of the note places the robot elsewhere ([RobotLinkBound.others]): the record, of origin `recovered`, open, the terms of this read ([TradeTerms.found], nothing this device ever accepted, no ceiling) and the first trail, in one transaction ([TradeRecordRepository.recordTakeOver]); the sheet then gives way to the trade screen ([FoundOrderTakenOver]). An order the robot made stays read-only, as any order of a robot placed elsewhere too.
 /// - It writes no payment, no payout: a trade taken over is paid by the wallet only from its trade screen, after the user's confirmation (`PayBondFromWalletUsecase`, #359's second pull request), and a found order at an end holds no terms, never letting the app believe it knows what the user accepted (design note § 7).
+/// - Since #365 (the history after a restore, decided on 2026-12-06), [recordEnded] reads the last order of a robot the note of the words bound again, from the background pass of `WordsNoteBindings`, with no screen: the same read, the same refusals and the same record of an order at an end, but never a take-over, whatever the order, and no condition of a sheet still shown (a deliberate departure from R3 of the functional review of PR 356, for this pass only).
 ///
 /// The only caller of [TradeRecordRepository.recordFoundOrder] and [TradeRecordRepository.recordTakeOver] (`robot_bindings_architecture_test.dart`).
 final class RecoverTradeUsecase {
@@ -80,6 +81,23 @@ final class RecoverTradeUsecase {
     int orderId, {
     required RobotCallOwner owner,
     required bool Function() stillShown,
+  }) => _read(robot, orderId, owner: owner, stillShown: stillShown);
+
+  /// One read of order [orderId], the last order a read of [robot] at the coordinator of its binding named, from the background pass of the history after a restore (#365, `WordsNoteBindings`): as [read], with its refusals and its record of an order at an end that leaves nothing due, recorded at [at], the moment the pass began, but with no screen, so never a take-over (an order still in progress is shown to nobody and left to the take-over of a tap, #359) and no condition of a sheet still shown.
+  Future<FoundOrderRead> recordEnded(
+    RobotSlot robot,
+    int orderId, {
+    required RobotCallOwner owner,
+    required DateTime at,
+  }) => _read(robot, orderId, owner: owner, at: at);
+
+  /// [read] with a sheet ([stillShown] given), [recordEnded] without one ([stillShown] `null`, never a take-over).
+  Future<FoundOrderRead> _read(
+    RobotSlot robot,
+    int orderId, {
+    required RobotCallOwner owner,
+    bool Function()? stillShown,
+    DateTime? at,
   }) async {
     if (await heldRecordOf(robot, orderId) case Err(:final failure)) {
       return FoundOrderRefused(failure);
@@ -174,14 +192,17 @@ final class RecoverTradeUsecase {
           false => TradeRole.seller,
           null => null,
         };
-        // A sheet left during the read records nothing: the user never saw this end.
-        if (role == null || !stillShown()) return FoundOrderShown(view);
+        // A sheet left during the read records nothing: the user never saw this end. The background pass has no sheet (#365).
+        if (role == null || !(stillShown?.call() ?? true)) {
+          return FoundOrderShown(view);
+        }
         return switch (await _records.recordFoundOrder(
           robot,
           identity,
           orderId: orderId,
           role: role,
           end: end,
+          at: at,
         )) {
           Ok(:final value) => FoundOrderShown(view, recorded: value),
           // Recorded at an earlier opening, or held as a trade of this device: nothing more to write.
@@ -189,10 +210,12 @@ final class RecoverTradeUsecase {
           Err(:final failure) => FoundOrderShown(view, recordProblem: failure),
         };
       }
+      // Only from a sheet still shown: the background pass never takes a trade over (#365).
       if (view case FoundOrderInProgress()
           when order.isTaker &&
               !order.isMaker &&
               !placedElsewhere &&
+              stillShown != null &&
               stillShown()) {
         return _takeOver(robot, identity, order, view);
       }

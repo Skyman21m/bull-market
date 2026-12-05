@@ -263,7 +263,7 @@ final class P2pLocator {
       locator.registerLazySingleton<WordsNoteRepository>(
         () => WordsNoteRepositoryImpl(locator()),
       );
-      // What the links read do (#81, the second half of step 5): the robots of this device's keys bound again before any request, the third writer of `robot_bindings`, and those marked in progress read at their coordinator in the background, one at a time, each after a wait drawn at random. One for the feature: the robots it read in a run are its memory.
+      // What the links read do (#81, the second half of step 5): the robots of this device's keys bound again before any request, the third writer of `robot_bindings`, and those robots read at their coordinator in the background, one at a time, each after a wait drawn at random, with their last order recorded when it ended (#365). One for the feature: the robots it read in a run are its memory.
       locator.registerLazySingleton<WordsNoteBindings>(() {
         final waits = locator<P2pWaits>();
         return WordsNoteBindings(
@@ -284,6 +284,14 @@ final class P2pLocator {
           bindings: locator<TradeRecordRepository>().noteBindingsOf,
           robotOf: (slot) => locator<TradeRobots>().robotOfSlot(slot),
           read: locator(),
+          // The last order of each robot read, recorded when it ended with nothing left due, never taken over (#365): the very writer of the sheet of a found order.
+          recordEnded: (robot, orderId, {required owner, required at}) =>
+              locator<RecoverTradeUsecase>().recordEnded(
+                robot,
+                orderId,
+                owner: owner,
+                at: at,
+              ),
           release: locator(),
           federation: Federation.robosats,
           clock: clock,

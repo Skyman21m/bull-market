@@ -360,12 +360,14 @@ final class _KillingRecords implements TradeRecordRepository {
     required int orderId,
     required TradeRole role,
     required FoundEnd end,
+    DateTime? at,
   }) => _inner.recordFoundOrder(
     robot,
     coordinator,
     orderId: orderId,
     role: role,
     end: end,
+    at: at,
   );
 
   @override
