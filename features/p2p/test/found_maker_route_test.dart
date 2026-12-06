@@ -569,21 +569,30 @@ void main() {
         final scene = await _Scene.open(tester, locale: locale, status: 1);
         final l10n = scene.l10n;
         await scene.tapActive();
-        expect(find.textContaining(l10n.p2pTradeTitleOrderPublic), findsOneWidget);
+        expect(
+          find.textContaining(l10n.p2pTradeTitleOrderPublic),
+          findsOneWidget,
+        );
         await scene.tapAndSettle(find.byTooltip(l10n.p2pTradePauseOrder));
         expect(scene.temple.order(scene.orderId).status, 2);
         expect(
           scene.temple.received.where((k) => k == ScriptedMakerRequest.pause),
           hasLength(1),
         );
-        expect(find.textContaining(l10n.p2pTradeTitleOrderPaused), findsOneWidget);
+        expect(
+          find.textContaining(l10n.p2pTradeTitleOrderPaused),
+          findsOneWidget,
+        );
         await scene.tapAndSettle(find.text(l10n.p2pTradeUnpauseOrder));
         expect(scene.temple.order(scene.orderId).status, 1);
         expect(
           scene.temple.received.where((k) => k == ScriptedMakerRequest.pause),
           hasLength(2),
         );
-        expect(find.textContaining(l10n.p2pTradeTitleOrderPublic), findsOneWidget);
+        expect(
+          find.textContaining(l10n.p2pTradeTitleOrderPublic),
+          findsOneWidget,
+        );
         // The cancel of a maker's public order: one tap, no dialog, the bond returned (`CancelButton.tsx:30`).
         await scene.tapAndSettle(find.text(l10n.p2pCommonCancel));
         expect(scene.temple.order(scene.orderId).status, 4);
@@ -611,7 +620,10 @@ void main() {
       );
       final l10n = scene.l10n;
       await scene.tapActive();
-      expect(find.textContaining(l10n.p2pTradeTitleOrderPaused), findsOneWidget);
+      expect(
+        find.textContaining(l10n.p2pTradeTitleOrderPaused),
+        findsOneWidget,
+      );
       await scene.tapAndSettle(find.text(l10n.p2pCommonCancel));
       expect(scene.temple.order(scene.orderId).status, 4);
       expect(await scene.trades(), [
@@ -643,6 +655,8 @@ void main() {
         {'position': 'waitingForBoth', 'take': 0},
       ]);
       expect(find.byType(QrImageView), findsOneWidget);
+      // The collateral of a maker who sells, never offered to the wallet.
+      scene.expectWalletClosed();
       final first = (await scene.rows(
         'SELECT escrow_hash FROM trade_trails',
       )).single['escrow_hash'];
