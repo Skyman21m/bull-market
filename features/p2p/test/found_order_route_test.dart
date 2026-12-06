@@ -353,6 +353,7 @@ final class _Scene {
     bool conflict = false,
     Size size = const Size(390, 2600),
     double textScale = 1,
+    Map<int, Map<String, Object?>> others = const {},
   }) async {
     tester.view
       ..physicalSize = size * 3
@@ -386,6 +387,9 @@ final class _Scene {
           links: [
             WordsNoteLink.internal(0, 0, _tagOf('temple')),
             if (conflict) WordsNoteLink.internal(0, 0, _tagOf('lake')),
+            // The other robots the note binds again to temple (#365), not marked in progress.
+            for (final index in others.keys)
+              WordsNoteLink.internal(0, index, _tagOf('temple')),
           ],
         ),
         now: now.subtract(const Duration(days: 2)),
@@ -423,7 +427,7 @@ final class _Scene {
       Err(:final failure) => throw StateError('$failure'),
     };
     final robots = FakeRobotCoordinators([
-      for (var i = 0; i < 4; i++) robotOf(key0, i).identity,
+      for (var i = 0; i < 6; i++) robotOf(key0, i).identity,
     ]);
     await tester.runAsync(() async {
       final robot = robotOf(key0, 0);
@@ -433,6 +437,13 @@ final class _Scene {
       if (conflict) robots.keepFor(robot.identity, 'lake', _net, pair);
       robots.fields[robot.identity.sessionKey] =
           robotFields ?? {'last_order_id': lastOrder};
+      for (final MapEntry(key: index, value: fields) in others.entries) {
+        final other = robotOf(key0, index);
+        final otherPair = pairOf(other.identity);
+        pairs[other.identity.hashId] = otherPair;
+        robots.keepFor(other.identity, 'temple', _net, otherPair);
+        robots.fields[other.identity.sessionKey] = fields;
+      }
     });
     transport.robots = robots;
     final router = GoRouter(
@@ -779,6 +790,96 @@ Future<T> _wait<T>(WidgetTester tester, Future<T> Function() run) async {
 void main() {
   for (final locale in const [Locale('en'), Locale('fr')]) {
     final lang = locale.languageCode;
+
+    group('the history after a restore (#365), in $lang', () {
+      testWidgets(
+        'the robots the note bound again are read in the background with their last order: the orders at an end join the history with no tap, newest robot first, one read of each robot and of each order, at temple only, short header; the order still in progress is not recorded; the robot shown is left to its panel',
+        (tester) async {
+          // Robot 0 is shown, read by its panel, and left to « Last order #1717 »; robot 1 bought, 14; robot 2 sold, 5; robot 4, still in progress, 13; robot 5 has no last order.
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            others: {
+              1: {'last_order_id': 1801},
+              2: {'last_order_id': 1802},
+              4: {'last_order_id': 1804},
+              5: const {},
+            },
+          );
+          final l10n = scene.l10n;
+          NetworkRobot robot(int index) => _Scene.robotOf(scene.key0, index);
+          scene.answer(
+            1801,
+            _order(robot(1).identity, scene.peer, id: 1801, status: 14),
+          );
+          scene.answer(
+            1802,
+            _order(
+              robot(2).identity,
+              scene.peer,
+              id: 1802,
+              status: 5,
+              maker: true,
+            ),
+          );
+          scene.answer(
+            1804,
+            _order(robot(4).identity, scene.peer, id: 1804, status: 13),
+          );
+          // Five robots chosen (robot 0 skipped once its turn comes, its panel having seen it closed), each after a wait of 40 s at the test's draw.
+          await scene.pumpFor(const Duration(seconds: 210));
+          expect(await scene.trades(), [
+            (1, 1801, 'buyer', 'recovered', true, 'succeeded'),
+            (2, 1802, 'seller', 'recovered', true, 'expired'),
+          ]);
+          expect(await scene.elsewhere(), 0);
+          final temple = FakeRobotCoordinators.hostOf('temple', _net);
+          for (final index in [1, 2, 4, 5]) {
+            final requests = [
+              for (final request in scene.transport.robotRequests)
+                if (request.robot == robot(index).identity.sessionKey) request,
+            ];
+            expect(
+              [for (final request in requests) request.url.path],
+              ['/api/robot/', if (index != 5) '/api/order/'],
+              reason: 'robot $index',
+            );
+            for (final request in requests) {
+              expect(request.url.host, temple);
+              expect(
+                request.headers['Authorization']?.split(' | '),
+                hasLength(1),
+              );
+            }
+          }
+          // Robot 0, read by its panel before the pass, is not read again: its order waits for its link.
+          expect([
+            for (final read in scene.transport.orderReads)
+              if (read.robot == scene.robot0.sessionKey) read,
+          ], isEmpty);
+          expect(scene.robots.firstContacts, isEmpty);
+          // The history, with no tap but its own: robot 2, then robot 1.
+          await tester.ensureVisible(find.text(l10n.p2pHistoryShow));
+          await tester.tap(find.text(l10n.p2pHistoryShow));
+          await scene.pumpFor(const Duration(seconds: 1));
+          final sold = find.text(
+            l10n.p2pHistoryRecoveredFacts(l10n.p2pHistorySell),
+          );
+          final bought = find.text(
+            l10n.p2pHistoryRecoveredFacts(l10n.p2pHistoryBuy),
+          );
+          expect(sold, findsOneWidget);
+          expect(bought, findsOneWidget);
+          expect(find.text(l10n.p2pHistoryExpired), findsOneWidget);
+          expect(find.text(l10n.p2pHistoryTraded), findsOneWidget);
+          expect(
+            tester.getTopLeft(sold).dy,
+            lessThan(tester.getTopLeft(bought).dy),
+          );
+          await scene.close();
+        },
+      );
+    });
 
     group('a finished order, in $lang', () {
       testWidgets(

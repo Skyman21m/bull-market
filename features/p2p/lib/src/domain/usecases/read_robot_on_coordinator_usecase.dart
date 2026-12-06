@@ -42,15 +42,23 @@ final class ReadRobotOnCoordinatorUsecase {
   /// [FetchRobotUsecase] checks the binding again against the coordinator as the list gives it now.
   /// A busy answer of the transport is sent again after a growing wait, as [RobotRequestLimiter] says; [RobotCoordinatorBusyFailure] when that does not get through, and [RobotReleasedFailure] once the robot was released, from the start of the call, the read of the binding included: nothing is then bound or sent.
   /// The inner result is what the coordinator answered, checked: [RobotUnknown] for a robot bound there whose first contact never created it, or its robot shown as a [RobotOnCoordinatorFace].
+  /// With [seenClosedByCaller], a robot shown without an active order is not recorded as seen closed here: the background pass of the history after a restore (`WordsNoteBindings`, #365) records it once it has dealt with the robot's last order, so that a read of that order which fails, or an app closed in between, never loses the robot; a `RobotUnknown` still sets the binding aside at once.
   Future<Result<Result<RobotOnCoordinatorFace, CoordinatorFailure>, P2pFailure>>
-  execute(NetworkRobot robot, {RobotCallOwner? owner}) async =>
-      switch (await _read(robot, owner: owner)) {
-        Err(:final failure) => Err(failure),
-        Ok(value: Err(:final failure)) => Ok(Err(failure)),
-        Ok(value: Ok(value: final known)) => Ok(
-          Ok(RobotOnCoordinatorFace.of(known, alreadyExisted: false)),
-        ),
-      };
+  execute(
+    NetworkRobot robot, {
+    RobotCallOwner? owner,
+    bool seenClosedByCaller = false,
+  }) async => switch (await _read(
+    robot,
+    owner: owner,
+    seenClosed: !seenClosedByCaller,
+  )) {
+    Err(:final failure) => Err(failure),
+    Ok(value: Err(:final failure)) => Ok(Err(failure)),
+    Ok(value: Ok(value: final known)) => Ok(
+      Ok(RobotOnCoordinatorFace.of(known, alreadyExisted: false)),
+    ),
+  };
 
   /// The key pair of [robot] as its coordinator holds it, read back exactly as [execute] reads it and proven by the robot's token, still locked: for the keyring of a trade only (`TradeKeyring`, #90, design note § 3.4), which unlocks it away from the UI isolate to sign the trade's payout.
   ///
@@ -68,7 +76,11 @@ final class ReadRobotOnCoordinatorUsecase {
 
   /// [robot] read back from the coordinator of its binding, as [execute] says.
   Future<Result<Result<CoordinatorRobot, CoordinatorFailure>, P2pFailure>>
-  _read(NetworkRobot robot, {RobotCallOwner? owner}) async {
+  _read(
+    NetworkRobot robot, {
+    RobotCallOwner? owner,
+    bool seenClosed = true,
+  }) async {
     // Opened before the binding is read, so that a release of the robot by [owner] during that read stops the request before it binds or leaves (security review of step 5); without an owner, as for a trade's keyring, no release stops it.
     final requests = _limiter.open(robot.identity.sessionKey, owner: owner);
     try {
@@ -131,6 +143,7 @@ final class ReadRobotOnCoordinatorUsecase {
           links,
           answer,
           at: _clock(),
+          seenClosed: seenClosed,
         );
       }
       return read;

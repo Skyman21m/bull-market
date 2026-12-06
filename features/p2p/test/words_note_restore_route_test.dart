@@ -73,7 +73,7 @@ final class _Coordinators implements CoordinatorTransport {
 
 void main() {
   testWidgets(
-    'a reinstall: the three bindings are back before any request, the robot in progress is read at temple only, and the Garage shows its active and last orders at the right coordinators',
+    'a reinstall: the three bindings are back before any request, every robot is read at its own coordinator only, its last order with it (#365), and the Garage shows its active and last orders at the right coordinators',
     (tester) async {
       tester.view
         ..physicalSize = const Size(390 * 3, 2600 * 3)
@@ -280,13 +280,17 @@ void main() {
       );
       expect(produced.read<int>('n'), 3);
 
-      // The robot in progress is read at temple in the background, after its wait (20 s and a share of 40 s), and there only.
-      await tester.pump(const Duration(seconds: 41));
-      for (var i = 0; i < 20; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
+      // Every robot bound again is read in the background at its own coordinator, one at a time, each after its wait (20 s and a share of 40 s), and there only (#365): the robot in progress alone; the two others with their last order right after, which neither coordinator has, so nothing is recorded.
+      for (var robot = 0; robot < 3; robot++) {
+        await tester.pump(const Duration(seconds: 41));
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
       }
       expect(received(), {
         'temple': ['robot 0'],
+        'lake': ['robot 1', 'robot 1'],
+        'bazaar': ['external robot 3', 'external robot 3'],
       });
 
       // The Garage, on key 0: robot 1 and robot 0, as on a device that kept its records.
@@ -327,9 +331,10 @@ void main() {
 
       // Each coordinator received its own robot only, and no robot was created anywhere.
       // (robot 0 is read at temple each time the Garage shows it, as the official client reads its robots at each display.)
-      expect(received().keys, unorderedEquals(['temple', 'lake']));
+      expect(received().keys, unorderedEquals(['temple', 'lake', 'bazaar']));
       expect(received()['temple'], everyElement('robot 0'));
       expect(received()['lake'], everyElement('robot 1'));
+      expect(received()['bazaar'], everyElement('external robot 3'));
       expect(robots.firstContacts, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 61));

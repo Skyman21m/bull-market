@@ -68,6 +68,27 @@ final class FakeRobotCoordinators implements CoordinatorTransport {
   /// Runs as each request arrives, before it is answered.
   void Function(CoordinatorRequest request)? onSend;
 
+  /// The answer of each read of an order (`GET /api/order/`), by onion host and order number: a status code and a body; an order not given is error 404 « Invalid Order Id » (#365).
+  final Map<(String, int), (int, Object)> orders = {};
+
+  /// The replies to the next reads of an order, before [orders]: only [RobotReply.unreachable] and [RobotReply.busy] mean anything there, any other reply answers from [orders].
+  final List<RobotReply> orderScript = [];
+
+  /// When set, every read of an order waits for it before it is answered: an app closed between the read of a robot and the read of its last order never gets the answer.
+  Completer<void>? holdOrders;
+
+  /// The reads of an order received, in order.
+  List<CoordinatorRequest> get orderReads => [
+    for (final request in requests)
+      if (request.url.path == '/api/order/') request,
+  ];
+
+  /// The reads of a robot received, in order.
+  List<CoordinatorRequest> get robotReads => [
+    for (final request in requests)
+      if (request.url.path != '/api/order/') request,
+  ];
+
   FakeRobotCoordinators(Iterable<RobotIdentity> robots)
     : _robots = {for (final robot in robots) robot.sessionKey: robot};
 
@@ -111,6 +132,7 @@ final class FakeRobotCoordinators implements CoordinatorTransport {
         : script.isEmpty
         ? RobotReply.keep
         : script.removeAt(0);
+    if (request.url.path == '/api/order/') return _order(request);
     final key = request.robot;
     final identity = key == null ? null : _robots[key];
     if (key == null || identity == null) {
@@ -176,6 +198,27 @@ final class FakeRobotCoordinators implements CoordinatorTransport {
             ...?fields[key],
           }),
         );
+    }
+  }
+
+  Future<Result<CoordinatorResponse, CoordinatorTransportFailure>> _order(
+    CoordinatorRequest request,
+  ) async {
+    if (holdOrders case final hold?) await hold.future;
+    final reply = orderScript.isEmpty
+        ? RobotReply.keep
+        : orderScript.removeAt(0);
+    switch (reply) {
+      case RobotReply.unreachable:
+        return const Err(CoordinatorUnreachable());
+      case RobotReply.busy:
+        return const Err(CoordinatorTransportBusy());
+      case _:
+        final id = int.parse(request.url.queryParameters['order_id'] ?? '0');
+        final (status, body) =
+            orders[(request.url.host, id)] ??
+            (404, {'error_code': 1042, 'bad_request': 'Invalid Order Id'});
+        return Ok(_json(status, body));
     }
   }
 

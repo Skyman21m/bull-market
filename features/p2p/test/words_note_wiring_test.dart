@@ -171,7 +171,8 @@ void main() {
       expect(bindings.read<int>('n'), 0);
       expect(words.noteKeysAsked, isNotEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 61));
+      // The robots bound again are read in the background one after the other, each after its wait (#365): let the last one end.
+      await tester.pump(const Duration(seconds: 181));
     },
   );
 }

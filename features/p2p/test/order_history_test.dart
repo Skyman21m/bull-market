@@ -270,7 +270,7 @@ void main() {
     );
 
     test(
-      'the newest end first; equal ends by the higher order, then the higher robot',
+      'the newest end first; equal ends by the higher robot, then the higher order (#365: one moment per background pass, robots in their key\'s order)',
       () {
         ClosedTrade at(int index, int orderId, int hours) => ClosedTrade(
           record(
@@ -287,12 +287,31 @@ void main() {
           at(4, 50, 9),
           at(5, 200, 5),
         ];
-        final expected = [(4, 50), (2, 300), (5, 200), (3, 200), (1, 100)];
+        final expected = [(4, 50), (5, 200), (3, 200), (2, 300), (1, 100)];
         for (final order in [rows, rows.reversed.toList()]) {
           expect([
             for (final line in OrderHistory.of(order, key))
               (line.record.robot.accountIndex, line.record.orderId),
           ], expected);
+        }
+        // The same index on two keys, at the same end: the higher order first.
+        final twoKeys = [
+          at(3, 200, 5),
+          ClosedTrade(
+            record(
+              index: 3,
+              orderId: 250,
+              of: otherKey,
+              closedAt: base.add(const Duration(hours: 5)),
+            ),
+            TradePosition.succeeded,
+          ),
+        ];
+        for (final order in [twoKeys, twoKeys.reversed.toList()]) {
+          expect(
+            [for (final line in OrderHistory.of(order)) line.record.orderId],
+            [250, 200],
+          );
         }
       },
     );

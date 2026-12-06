@@ -133,6 +133,7 @@ abstract interface class TradeRecordRepository {
   ///
   /// One statement, so that no half-written record is ever left: nothing in `trade_terms`, `trade_trails`, `maker_terms`, `trade_payments` or `trade_payouts`, and no record that the active trades, the card of a bond or the note of the words could take for a trade in progress.
   /// It writes under the very conditions of [recordRecoveredTrade] and refuses as it does: a robot that already has a record is a [TradeAlreadyRecordedFailure], one without a binding a [RobotNotBoundFailure], one bound to another coordinator or on another network a [RobotBoundToAnotherCoordinatorFailure], one bound to a coordinator that changed a [RobotCoordinatorChangedFailure].
+  /// Its times of taking, confirmation and closing are [at], or the time of the call: the background pass of the history after a restore (#365) gives every order it records the moment the pass began, so that the history orders them by their robots' indexes (`OrderHistory.of`).
   /// Only `RecoverTradeUsecase` is to call it (`robot_bindings_architecture_test.dart`).
   @useResult
   Future<Result<TradeRecord, P2pFailure>> recordFoundOrder(
@@ -141,6 +142,7 @@ abstract interface class TradeRecordRepository {
     required int orderId,
     required TradeRole role,
     required FoundEnd end,
+    DateTime? at,
   });
 
   /// Confirms the pending take of [record]: the coordinator's answer showed that its robot took the order.

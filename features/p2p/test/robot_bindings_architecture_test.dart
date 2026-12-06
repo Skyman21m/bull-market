@@ -499,6 +499,13 @@ void main() {
         ),
         {'lib/src/domain/words_note_links.dart'},
       );
+      // A robot seen without an active order is recorded by the background pass itself once its last order is dealt with (#365), through the same rule.
+      expect(
+        referring(
+          (r) => r == 'WordsNoteLinks.recordSeenClosed',
+        ).difference({'lib/src/domain/words_note_links.dart'}),
+        {'lib/src/domain/words_note_bindings.dart'},
+      );
       expect(referring((r) => r == 'CoordinatorTransport.send'), isEmpty);
     });
 
@@ -689,6 +696,10 @@ void main() {
         expect(referring((r) => r == 'RecoverTradeUsecase.heldRecordOf'), {
           'lib/src/p2p_router.dart',
           _recoverTradeUseCase,
+        });
+        // Its entry without a sheet (#365), which never takes a trade over: handed by the composition alone to the background pass of the note of the words, which names it only as the function it was given.
+        expect(referring((r) => r == 'RecoverTradeUsecase.recordEnded'), {
+          'lib/src/p2p_locator.dart',
         });
       },
     );
@@ -1043,7 +1054,7 @@ void main() {
       () {
         // A robot reaches a coordinator from a screen only through the panel's cubit, which the user drives: « Select Host », then « Continue ».
         const cubit = 'lib/src/presentation/robot_coordinator_cubit.dart';
-        // And the background reads of the robots bound again from a note and marked in progress (#81), which read each at the coordinator of its binding, through the same use case, and close its sessions after.
+        // And the background reads of the robots bound again from a note (#81; every such robot since #365, with its last order), which read each at the coordinator of its binding, through the same use case, and close its sessions after.
         const bindings = 'lib/src/domain/words_note_bindings.dart';
         // And the read-only sheet of a found order (#354), which lets go of the calls of its sheet when it closes, through the use case that read its order.
         expect(referring((r) => r == 'ReleaseRobotUsecase.execute'), {
@@ -3428,8 +3439,13 @@ const _watched = {
       'abandonRead',
     },
   ),
-  // The read of a found order (#354): who reads, who lets the robot go, who asks whether the device holds the order.
-  'RecoverTradeUsecase': ('package:p2p/', {'read', 'release', 'heldRecordOf'}),
+  // The read of a found order (#354): who reads, who lets the robot go, who asks whether the device holds the order; and who reads the last order of a robot in the background, with no sheet (#365).
+  'RecoverTradeUsecase': (
+    'package:p2p/',
+    {'read', 'release', 'heldRecordOf', 'recordEnded'},
+  ),
+  // The robot seen closed by the background pass once its last order is dealt with (#365): who records it.
+  'WordsNoteLinks': ('package:p2p/', {'recordSeenClosed'}),
   // The takes prepared and not sent, which hold a reserved robot and its token (review of #126).
   'PreparedTakes': (
     'package:p2p/',
