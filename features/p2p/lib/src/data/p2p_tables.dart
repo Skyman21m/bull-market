@@ -835,7 +835,7 @@ class StoredWordsNoteReadings extends Table {
 
 /// The terms of each trade found again and taken over, `FoundTermsRecord` column for column (schema 14, #354; design note `docs/design/garage-key-from-the-words.md` § 7): what the first read of the take-over gave, as the coordinator described the order to its robot, written once with the record of the take-over and its first trail, in one transaction, and never changed nor deleted.
 ///
-/// One row per trade, keyed as `trades` is (a foreign key to it). It holds nothing this device ever accepted: no book price, no fee announced, so no ceiling of a payment; `premium_percent` is absent only for an order priced in sats. The sides its rows may name are the trigger `found_terms_side_known`'s (`taker` only in this version), which a later version may replace without rebuilding the table, as `trades_found_end_known` (security review of PR 356, R5); the CHECK below keeps that a side is a text and the role it implies for each side.
+/// One row per trade, keyed as `trades` is (a foreign key to it). It holds nothing this device ever accepted: no book price, no fee announced, no price of the creation, so no ceiling of a payment; `premium_percent` is absent only for an order priced in sats. The sides its rows may name are the trigger `found_terms_side_known`'s (`taker`, and `maker` since schema 15, #359's third pull request, which replaced that trigger), which a later version may replace without rebuilding the table, as `trades_found_end_known` (security review of PR 356, R5); the CHECK below keeps that a side is a text and the role it implies for each side, and the column `min_amount`'s own that it is given exactly for a maker's range.
 /// The triggers of `found_terms.drift` refuse any update, any delete, a second insert (`INSERT OR REPLACE` included), a side not listed, and terms of no open trade of origin `recovered` without an end, of a trade that has a taker's terms, or of another order, coordinator, network or role than the trade's, whatever the code that writes.
 /// Written only by the take-over's transaction (`TradeRecordRepositoryImpl.recordTakeOver`), read by `TradeTrailRepositoryImpl`.
 @DataClassName('FoundTermsRow')
@@ -856,14 +856,14 @@ class StoredFoundTerms extends Table {
   IntColumn get orderId => integer()();
   TextColumn get role => text()();
 
-  /// The robot's side in the order: `taker` (the trigger `found_terms_side_known`).
+  /// The robot's side in the order: `taker` or `maker` (the trigger `found_terms_side_known`).
   TextColumn get side => text()();
 
   /// `OrderType.wire`: 0 buy, 1 sell.
   IntColumn get orderType => integer()();
   IntColumn get currencyId => integer()();
 
-  /// The fiat amount traded, in the order's currency: the fixed amount, or the amount the take of a range chose.
+  /// In the order's currency: for a taker, the fiat amount traded (the fixed amount, or the amount the take of a range chose); for a maker, the fixed amount, or its range's largest amount, a contract's amount being kept in the trail.
   RealColumn get amount => real()();
   BoolColumn get isRange => boolean()();
 
@@ -877,6 +877,13 @@ class StoredFoundTerms extends Table {
 
   /// When the first read of the take-over was answered, in microseconds since the epoch, as the trails keep their times.
   IntColumn get readAt => integer()();
+
+  /// A maker's range only: its smallest amount, a real number above 0, at most [amount]; absent for a taker and for a fixed order (schema 15, #359, third pull request).
+  ///
+  /// Its constraints are the column's own, so that the step to schema 15 adds it to the table without rebuilding it; every row of schema 14 is a taker's, without it.
+  RealColumn get minAmount => real().nullable().customConstraint(
+    "NULL CHECK ((min_amount IS NULL AND (side = 'taker' OR is_range = 0)) OR (min_amount IS NOT NULL AND side = 'maker' AND is_range = 1 AND typeof(min_amount) = 'real' AND min_amount > 0 AND min_amount <= amount))",
+  )();
 
   @override
   Set<Column<Object>> get primaryKey => {keyFingerprint, robotIndex};
@@ -892,7 +899,7 @@ class StoredFoundTerms extends Table {
     'CHECK (length(coordinator_alias) > 0)',
     'CHECK (order_id BETWEEN 1 AND 9007199254740992)',
     "CHECK (role IN ('buyer', 'seller'))",
-    // The role a side implies: a taker of a sell order buys, of a buy order sells; a maker the other way (a side the trigger `found_terms_side_known` allows by a later version).
+    // The role a side implies: a taker of a sell order buys, of a buy order sells; a maker the other way.
     "CHECK ((side = 'taker' AND ((order_type = 1 AND role = 'buyer') OR (order_type = 0 AND role = 'seller'))) OR (side = 'maker' AND ((order_type = 0 AND role = 'buyer') OR (order_type = 1 AND role = 'seller'))))",
     'CHECK (currency_id > 0)',
     // The doubles as `TradeTerms` holds them, as for the terms of a take: real numbers, finite, in the bounds its checks give; the upper bounds written out.

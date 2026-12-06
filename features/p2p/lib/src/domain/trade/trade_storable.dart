@@ -55,7 +55,7 @@ enum TrailReplacementRefusal {
   /// It moves the position along no edge of the trade (and records no breach), or leaves an end.
   positionMoved,
 
-  /// It moves a maker's contract other than forward (schema 8): `take` back or by more than one, or by one without a later contract deadline from and to the positions a new contract allows; or a contract's deadline, taker or amount taken cleared, changed within the contract, or first written in the write that moves `take`; or gives a trade not made here a contract at all.
+  /// It moves a maker's contract other than forward (schema 8): `take` back or by more than one, or by one without a later contract deadline from and to the positions a new contract allows; or a contract's deadline, taker or amount taken cleared, changed within the contract, or first written in the write that moves `take`; or gives a taker's trail a contract at all.
   contractMoved,
 
   /// It changes or clears the trace of terms shown otherwise once set, or sets it with another time than its own read's (schema 9, #231).
@@ -149,15 +149,18 @@ final class TradeTermsRecord {
 
 /// The exact, storable form of the terms of a trade found again and taken over (schema 14, #354; design note `docs/design/garage-key-from-the-words.md` § 7): what the first read of the take-over gave, as the coordinator described the order to its robot, and nothing this device ever accepted (no book price, no fee announced, no ceiling).
 ///
-/// Plain values only, read back as they were; the coordinator is its short alias. [side] is the robot's side in the order, `taker` only in this version (the database's trigger `found_terms_side_known` keeps that list). [premiumPercent] is `null` only for an order priced in sats ([explicitSatoshis]), whose answer gives no premium to a participant. [readAtMicros] is when that first read was answered.
+/// Plain values only, read back as they were; the coordinator is its short alias. [side] is the robot's side in the order, [takerSide] or, since #359's third pull request, [makerSide] (the database's trigger `found_terms_side_known` keeps that list). [premiumPercent] is `null` only for an order priced in sats ([explicitSatoshis]), whose answer gives no premium to a participant. [readAtMicros] is when that first read was answered.
 /// **Set once**: written with the record of the take-over and its first trail, in one transaction, and never changed afterwards (`found_terms` in `trade_trails.drift` refuses any update and any delete of it).
 @immutable
 final class FoundTermsRecord {
   /// The version of this form: a record of another version is refused, never guessed.
   static const currentVersion = 1;
 
-  /// The one side a found trade may be taken over at in this version.
+  /// The robot took the order: a taker's side.
   static const takerSide = 'taker';
+
+  /// The robot made the order (#359, third pull request): a maker's side, whose trail keeps the contracts seen since the take-over.
+  static const makerSide = 'maker';
 
   final int version;
 
@@ -169,16 +172,19 @@ final class FoundTermsRecord {
   /// `TradeRole.name`.
   final String role;
 
-  /// The robot's side in the order: [takerSide].
+  /// The robot's side in the order: [takerSide] or [makerSide].
   final String side;
 
   /// `OrderType.wire`.
   final int type;
   final int currencyId;
 
-  /// The fiat amount traded: the order's fixed amount, or the amount the take of a range chose, as the read gave it.
+  /// For a taker, the fiat amount traded: the order's fixed amount, or the amount the take of a range chose, as the read gave it. For a maker, the order's fixed amount, or its range's largest amount: what a take of a range chooses belongs to its contract, kept in the trail, as for an order made here.
   final double amount;
   final bool isRange;
+
+  /// A maker's range only: its smallest amount, as the read gave it; `null` for a taker and for a fixed order.
+  final double? minAmount;
   final double? premiumPercent;
   final int? explicitSatoshis;
   final double bondSizePercent;
@@ -196,6 +202,7 @@ final class FoundTermsRecord {
     required this.currencyId,
     required this.amount,
     required this.isRange,
+    this.minAmount,
     required this.premiumPercent,
     required this.explicitSatoshis,
     required this.bondSizePercent,
@@ -214,6 +221,7 @@ final class FoundTermsRecord {
     currencyId,
     amount,
     isRange,
+    minAmount,
     premiumPercent,
     explicitSatoshis,
     bondSizePercent,
@@ -448,14 +456,14 @@ final class TradeTrailRecord {
   bool mayReplace(TradeTrailRecord stored, {required bool madeHere}) =>
       whyNotReplace(stored, madeHere: madeHere) == null;
 
-  /// Why this record may not replace [stored] as the trade's trail, or `null` when it may (#87 asks before every write of a trail); [madeHere] says whether the trade is a maker's, which the record does not hold (the trade's origin, `madeHere`), required so that no caller applies a taker's rule to a maker's trail by forgetting it.
+  /// Why this record may not replace [stored] as the trade's trail, or `null` when it may (#87 asks before every write of a trail); [madeHere] says whether the trail is a maker's, which the record does not hold, required so that no caller applies a taker's rule to a maker's trail by forgetting it. It is the trade's side, not its origin (#359, third pull request): true for an order made here, and for a trade found again and taken over whose robot made the order (found terms of the side `maker`); false for a take, and for a trade taken over whose robot took the order. The name is the one it had when only an order made here was a maker's.
   ///
   /// The rule, which every trail `TradeStatus.from` writes after [stored] meets, and which a trail of an earlier read never meets:
   /// - the version does not go down, and the trade (order, coordinator, network, role) is the same;
   /// - the read is not earlier than the stored one's;
   /// - a breach of trust stays recorded, and whether the history is known never changes;
   /// - a pinned payment hash (bond, escrow) stays set and the same, but the escrow's in the write that moves a maker's contract to the next, where it is cleared or replaced by another hash, never kept, as the trigger `trade_trails_forward` says (design note `docs/design/phase-3-making-an-order.md` § 3.5);
-  /// - a maker's contract moves only forward, as the same trigger says (schema 8, as amended by #178): `take` stays, or moves by one from `public`, `paused`, `waitingForBoth`, `waitingForEscrow` or `waitingForPayout` (not a maker buyer's, from which the order never goes back to the book) with a contract deadline, either to `waitingForBoth`, `waitingForEscrow` or `waitingForPayout` with a later one, or to a position from the chat on (a next contract seen late) with the same deadline, a taker, no escrow, and from 6, 7 or 8 another taker; the contract's deadline, taker and amount taken are written from nothing with `take` unchanged, changed only when it moves, never cleared; a trade not made here never has a contract;
+  /// - a maker's contract moves only forward, as the same trigger says (schema 8, as amended by #178): `take` stays, or moves by one from `public`, `paused`, `waitingForBoth`, `waitingForEscrow` or `waitingForPayout` (not a maker buyer's, from which the order never goes back to the book) with a contract deadline, either to `waitingForBoth`, `waitingForEscrow` or `waitingForPayout` with a later one, or to a position from the chat on (a next contract seen late) with the same deadline, a taker, no escrow, and from 6, 7 or 8 another taker; the contract's deadline, taker and amount taken are written from nothing with `take` unchanged, changed only when it moves, never cleared; a taker's trail never has a contract (since schema 15, the trigger says the same of the side: an order made here, or a trade taken over whose robot made the order);
   /// - the escrows of earlier contracts only grow, by the escrow hash held when `take` moves, in that very write, and an escrow hash pinned is never one of them; whether the contract was seen late is set in the write that moves `take`, true exactly when it moves to the chat or later, and kept while the contract lasts;
   /// - the trace of terms shown otherwise (schema 9, #231): its time, once set, is kept as it is, and is set only with this record's own read time; its lowest premium never goes up, its highest never down, neither is cleared, as the trigger `trade_trails_terms_trace` says;
   /// - the pre-take's last read stays set and does not move back, and its deadline stays set (the coordinator may move it either way);

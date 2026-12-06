@@ -8,12 +8,12 @@ import 'p2p_tables.dart';
 
 part 'p2p_database.g.dart';
 
-/// The P2P feature's own database, `p2p.sqlite`, apart from the wallet's: the bindings of the robots, the history of the Garage Keys, the trades of the robots, the terms and trail of each trade (a make's terms apart, since schema 8), the payments of its invoices asked of the wallet, the payouts a buyer gave per contract (since schema 9), and the keys of the peer its chat pinned (the PGP public key with its fingerprints, and the Nostr keys); since schema 10 (#81), the Garage Keys of the wallet's words this device activated, by index and fingerprint, the key selected on each network (an internal Garage Key, or the external Garage Key the vault keeps) with the last internal one selected, and the Garage's notices shown once; since schema 11 (#81), what this device read of the RoboSats recovery note of each Garage Key on each network's relays (the floor of the key's new trades, and whether a reading had an answer); since schema 12 (#81), the links of the note of the words this device read, and per network the times of its last readings, the highest key number read and its last write accepted, and (#273) at a taker's end out of the order whether its bond never locked; since schema 13 (#354), the end the coordinator showed of a found order recorded recovered and closed; since schema 14 (#354), the terms of a trade found again and taken over, as its first read gave them.
+/// The P2P feature's own database, `p2p.sqlite`, apart from the wallet's: the bindings of the robots, the history of the Garage Keys, the trades of the robots, the terms and trail of each trade (a make's terms apart, since schema 8), the payments of its invoices asked of the wallet, the payouts a buyer gave per contract (since schema 9), and the keys of the peer its chat pinned (the PGP public key with its fingerprints, and the Nostr keys); since schema 10 (#81), the Garage Keys of the wallet's words this device activated, by index and fingerprint, the key selected on each network (an internal Garage Key, or the external Garage Key the vault keeps) with the last internal one selected, and the Garage's notices shown once; since schema 11 (#81), what this device read of the RoboSats recovery note of each Garage Key on each network's relays (the floor of the key's new trades, and whether a reading had an answer); since schema 12 (#81), the links of the note of the words this device read, and per network the times of its last readings, the highest key number read and its last write accepted, and (#273) at a taker's end out of the order whether its bond never locked; since schema 13 (#354), the end the coordinator showed of a found order recorded recovered and closed; since schema 14 (#354), the terms of a trade found again and taken over, as its first read gave them, and since schema 15 (#359, third pull request) a maker's among them, its range's smallest amount kept.
 ///
 /// It holds no secret, and lives where the shell says, which keeps it out of cloud backups.
 /// Only the foreground composition of the app opens it: the WorkManager isolate is given no directory, so no background task opens or migrates it.
 /// Every schema version a release ships stays a supported upgrade source; a change adds a version, an idempotent migration step and a schema snapshot (`make drift-migrations`).
-/// From schema 8 on, a file is not opened by a version of the app older than its schema: drift refuses a file newer than the code it runs. Schema 8 is in APKs given out, with real trades: its snapshot and its steps never change; so is schema 12 since the build given out on 2026-12-02 (its step from 11 never changes; schema 13 is a step of its own), and schema 13 since the build given out on 2026-12-03 (its step from 12 never changes; schema 14 is a step of its own).
+/// From schema 8 on, a file is not opened by a version of the app older than its schema: drift refuses a file newer than the code it runs. Schema 8 is in APKs given out, with real trades: its snapshot and its steps never change; so is schema 12 since the build given out on 2026-12-02 (its step from 11 never changes; schema 13 is a step of its own), schema 13 since the build given out on 2026-12-03 (its step from 12 never changes; schema 14 is a step of its own), and schema 14 since the build given out on 2026-12-04 (its step from 13 never changes; schema 15 is a step of its own).
 @DriftDatabase(
   tables: [
     GarageKeyHistories,
@@ -48,7 +48,7 @@ part 'p2p_database.g.dart';
   },
 )
 final class P2pDatabase extends _$P2pDatabase {
-  static const int schema = 14;
+  static const int schema = 15;
 
   /// Turns on SQLite's foreign keys for the connection, which are off by default: a trade's robot must be bound.
   ///
@@ -139,6 +139,12 @@ final class P2pDatabase extends _$P2pDatabase {
       'DROP TRIGGER IF EXISTS trade_payments_hash_once';
   static const String _dropTermsOfTheirTrade =
       'DROP TRIGGER IF EXISTS trade_terms_of_their_trade';
+
+  /// The two triggers of the terms of a take-over the step to schema 15 makes again (#359, third pull request): the sides', with the maker listed, then the insert's `IGNORE`, so that it stays the newest of the insert, as in a new file.
+  static const String _dropFoundTermsSideKnown =
+      'DROP TRIGGER IF EXISTS found_terms_side_known';
+  static const String _dropFoundTermsInsertedOnce =
+      'DROP TRIGGER IF EXISTS found_terms_inserted_once';
 
   /// The table, the triggers and the statement of the step to schema 9 (#204, #231, #233; design note `docs/design/phase-3-making-an-order.md` § 3.5 bis), pinned as written by `robot_bindings_architecture_test.dart`: none names a binding, and none changes or deletes a row of a table older than schema 9.
   ///
@@ -494,6 +500,22 @@ final class P2pDatabase extends _$P2pDatabase {
             schema.selectedGarageKeys.byDefault,
           );
         }
+      },
+      from14To15: (m, schema) async {
+        // A maker's trade found again and taken over (#359, third pull request; design note `docs/design/garage-key-from-the-words.md` § 7), its records only, nothing reachable yet: the smallest amount of a maker's range, one column of the terms of a take-over added in place with its own constraints, while missing (every row of schema 14 is a taker's, without it); then the trigger of the sides, with the maker listed, and the insert's `IGNORE` after it, to stay the newest of the insert; then the three triggers of a maker's contracts, by the side and no longer the origin alone: the trails' first insert (a maker's first trail may hold the contract its first read shows), the trails' updates (`trade_trails_forward`) and the payments' inserts (`trade_payments_of_their_trade`). Each trigger is dropped while it exists and made again, in the order a new file has them, so that a step that stopped after any of them runs again over the file it left. The step writes no row: no row is copied, changed or deleted, and no version before this one took a maker's trade over.
+        if (!await _hasColumn('found_terms', 'min_amount')) {
+          await m.addColumn(schema.foundTerms, schema.foundTerms.minAmount);
+        }
+        await customStatement(_dropFoundTermsSideKnown);
+        await m.createTrigger(schema.foundTermsSideKnown);
+        await customStatement(_dropFoundTermsInsertedOnce);
+        await m.createTrigger(schema.foundTermsInsertedOnce);
+        await customStatement(_dropTradeTrailsOfTheirTrade);
+        await m.createTrigger(schema.tradeTrailsOfTheirTrade);
+        await customStatement(_dropTradeTrailsForward);
+        await m.createTrigger(schema.tradeTrailsForward);
+        await customStatement(_dropTradePaymentsOfTheirTrade);
+        await m.createTrigger(schema.tradePaymentsOfTheirTrade);
       },
     ),
     // Every connection, the app's and the tests', enforces the foreign key of the trades.

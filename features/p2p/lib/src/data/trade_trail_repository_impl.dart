@@ -143,6 +143,7 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
       'found_terms.currency_id AS found_currency_id, '
       'found_terms.amount AS found_amount, '
       'found_terms.is_range AS found_is_range, '
+      'found_terms.min_amount AS found_min_amount, '
       'found_terms.premium_percent AS found_premium_percent, '
       'found_terms.explicit_satoshis AS found_explicit_satoshis, '
       'found_terms.bond_size_percent AS found_bond_size_percent, '
@@ -344,6 +345,7 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
     TradeTrailRecord trail,
   ) async {
     final TradeTrailRecord? stored;
+    final bool maker;
     switch (await historyOf(trade)) {
       case Err(:final failure):
         return Err(failure);
@@ -351,14 +353,11 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
         return const Err(P2pStorageFailure());
       case Ok(:final value):
         stored = value.trail;
+        maker = _isMakerSide(trade, value);
     }
     if (stored != null) {
-      // Always asked first: a trail that may not replace the stored one is never sent to the database. A trade made here moves along a maker's edges and contracts (#178).
-      if (trail.whyNotReplace(
-            stored,
-            madeHere: trade.origin == TradeOrigin.madeHere,
-          )
-          case final reason?) {
+      // Always asked first: a trail that may not replace the stored one is never sent to the database. A maker's trail moves along a maker's edges and contracts (#178): by the trade's side, never its origin (#359).
+      if (trail.whyNotReplace(stored, madeHere: maker) case final reason?) {
         return Ok(TrailKept(stored, reason: reason));
       }
     }
@@ -530,6 +529,12 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
         ),
       );
 
+  /// Whether [trade], whose stored terms are [history], is a maker's, so that its trail moves along a maker's edges and keeps its contracts (#359, third pull request): an order made here (its terms in `maker_terms`), or a trade found again and taken over whose found terms are of the side `maker`; never a take, nor a trade taken over whose robot took the order. The side, as the trigger `trade_trails_forward` reads it, never the origin alone.
+  static bool _isMakerSide(TradeRecord trade, StoredTradeHistory history) =>
+      trade.origin == TradeOrigin.madeHere ||
+      (trade.origin == TradeOrigin.recovered &&
+          history.found?.side == FoundTermsRecord.makerSide);
+
   /// The robot's key fingerprint and index, as the tables key a trade.
   static List<Variable<Object>> _robotVariables(RobotSlot robot) => [
     Variable.withString(robot.keyFingerprint.hex),
@@ -592,6 +597,7 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
           column('currency_id'),
           column('amount'),
           _boolFrom(column('is_range')),
+          column('min_amount'),
           column('premium_percent'),
           column('explicit_satoshis'),
           column('bond_size_percent'),
@@ -609,6 +615,7 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
           final int currencyId,
           final double amount,
           final bool isRange,
+          final double? minAmount,
           final double? premium,
           final int? explicit,
           final double bondSize,
@@ -626,6 +633,7 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
         currencyId: currencyId,
         amount: amount,
         isRange: isRange,
+        minAmount: minAmount,
         premiumPercent: premium,
         explicitSatoshis: explicit,
         bondSizePercent: bondSize,

@@ -17,7 +17,7 @@ part 'checked_invoice.dart';
 ///
 /// It must outlive the app: the trade's use cases store its [record] after each read, only when [TradeTrailRecord.mayReplace] allows it over the stored one, and resume a recorded trade with [restore], never with a fresh trail, or a coordinator could swap an invoice, or make a breach forgotten, across a restart (#86, reviews of #106).
 /// A fresh trail comes only from the take's own answer ([TradeStatus.afterTake]), from [forPendingTake] for a take whose answer was lost and which has no trail yet, from the first read of an order made here ([TradeStatus.afterMake]), and from [recovered], for a trade found by recovery, whose history is unknown, on which the wallet pays only with found terms and this warning alone (`walletPaymentFor`, #359): since #359, the first trail of a trade found again and taken over, that first read over it, stored with its record and terms (`TradeReader.firstFoundTrail`).
-/// It belongs to one trade (order, coordinator, network, role, and whether it was taken or made here): [TradeStatus.from] refuses terms of another trade, and [restore] a record of another trade.
+/// It belongs to one trade (order, coordinator, network, role, and whether it is a taker's or a maker's, [made]): [TradeStatus.from] refuses terms of another trade, and [restore] a record of another trade.
 /// A maker's trail also keeps its current contract (design note `docs/design/phase-3-making-an-order.md` § 3.2): [take], [takeDeadline], [takerHashId], [takenAmount]; a taker's keeps 0 and none of them.
 @immutable
 final class TradeTrail {
@@ -27,7 +27,7 @@ final class TradeTrail {
   final int orderId;
   final TradeRole role;
 
-  /// Whether the trade is a maker's, of an order made here: its terms are `TradeTerms<MadeSide>`, its edges [TradeEdges.allowsMade]. Not stored: it follows from the terms the trail is restored with.
+  /// Whether the trade is a maker's: of an order made here (its terms `TradeTerms<MadeSide>`) or, since #359's third pull request, a trade found again whose robot made the order (found terms of a maker, [FoundSide.isMaker]); its edges [TradeEdges.allowsMade], its contracts kept. The side, never the origin. Not stored: it follows from the terms the trail is restored with.
   final bool made;
 
   /// Where the trade stood at its last status.
@@ -134,8 +134,12 @@ final class TradeTrail {
     bondNeverLocked: null,
   );
 
-  /// Whether [terms] are a maker's: every factory of [TradeTerms] instantiates the type of its side, so the side tells.
-  static bool _isMade(TradeTerms terms) => terms.side is MadeSide;
+  /// Whether [terms] are a maker's: every factory of [TradeTerms] instantiates the type of its side, so the side tells; found terms say which side they are of (#359).
+  static bool _isMade(TradeTerms terms) => switch (terms.side) {
+    MadeSide() => true,
+    FoundSide(:final isMaker) => isMaker,
+    TakenSide() => false,
+  };
 
   /// The trail of a take of [terms] made at [takenAt] whose answer was lost (the request timed out), for the first read of the order after it: the first answer must be one a take gives (the pre-take, or the order out of reach).
   ///
@@ -492,6 +496,77 @@ final class _TakerTerms {
   );
 }
 
+/// A maker's own terms, as the state machine reads them (#359, third pull request): the maker's role, the order's amount (fixed, or the range a take chooses in, each contract's amount kept in the trail), the premium its trace of terms shown otherwise compares (`null` for an order priced in sats), and whether a read shows other terms. An order made here has what its maker asked ([_MakerTerms.made]: [asked], every check of #178 and #187); a trade found again whose robot made the order, the first read of the take-over ([_MakerTerms.found]: no [asked], so no check of the bond, the fee or the rate of the creation, and none in their place).
+@immutable
+final class _MakerTerms {
+  final TradeRole role;
+  final OrderAmount amount;
+  final double? ownPremium;
+
+  /// What the maker of an order made here asked: the bond, the fee and the rate of the creation its reads are checked against ([MakerTerms.bondAgrees], [MakerTerms.feeAgrees], [MakerTerms.rateGap]); `null` for found terms, of which this device knows none of these (decided on 2026-12-03: as the official client, which compares nothing).
+  final MakerTerms? asked;
+  final bool Function(
+    CoordinatorOrder order,
+    TradePosition to,
+    TradeTrail trail,
+    _Contract? contract,
+  )
+  termsChanged;
+
+  const _MakerTerms._({
+    required this.role,
+    required this.amount,
+    required this.ownPremium,
+    required this.asked,
+    required this.termsChanged,
+  });
+
+  factory _MakerTerms.made(TradeTerms<MadeSide> terms) {
+    final maker = terms.side.maker;
+    return _MakerTerms._(
+      role: maker.role,
+      amount: maker.amount,
+      ownPremium: terms.premium.percent,
+      asked: maker,
+      termsChanged: (order, to, trail, contract) =>
+          TradeStatus._madeTermsChanged(order, maker, to, trail, contract),
+    );
+  }
+
+  /// `null` for found terms of a taker, whose side has no order amount of a maker.
+  static _MakerTerms? found(TradeTerms<FoundSide> terms) {
+    final amount = terms.side.makerAmount;
+    if (amount == null) return null;
+    return _MakerTerms._(
+      role: terms.role,
+      amount: amount,
+      ownPremium: terms.explicitSatoshis == null
+          ? terms.readPremium?.percent
+          : null,
+      asked: null,
+      termsChanged: (order, to, trail, contract) =>
+          TradeStatus._foundMakerTermsChanged(
+            order,
+            terms,
+            amount,
+            to,
+            trail,
+            contract,
+          ),
+    );
+  }
+
+  /// The fiat amount of a contract of this order: the fixed amount when [rangeAmount] is `null`, or for a range [rangeAmount] when it is within the range's bounds; `null` otherwise, as [MakerTerms.contractAmount] says it of an order made here.
+  FiatAmount? contractAmount(FiatAmount? rangeAmount) =>
+      switch ((amount, rangeAmount)) {
+        (FixedOrderAmount(:final amount), null) => amount,
+        (RangeOrderAmount(:final min, :final max), final taken?)
+            when taken.value >= min.value && taken.value <= max.value =>
+          taken,
+        _ => null,
+      };
+}
+
 /// What a maker's read of 6 or later says of its contract, against the one its trail keeps (design note `docs/design/phase-3-making-an-order.md` § 3.2): the trail's contract after the read ([take], [deadline], [taker], [amount], each `null` to keep the trail's), whether the read opens the next contract ([isNext]), whether it moves the contract's deadline back ([movedBack]), and why it is refused ([refusal]), if it is.
 @immutable
 final class _Contract {
@@ -629,7 +704,7 @@ sealed class TradeStatus {
   /// The status of the trade [terms] after [answer], read at [now], when the last status was [previous]: a pure function, with no clock, no I/O and no randomness, which [reader] decodes invoices for.
   ///
   /// [previous] is the last status, or [beforeFirstRead] of the trade's trail: there is no status without a trail, and a fresh trail only at the take ([afterTake]), at the first read of an order made here ([afterMake]), for a pending take, or after recovery.
-  /// Terms of another trade than the trail's are refused ([TradeOrderMismatch]), and the trail is left as it is. Terms of a maker (`TradeTerms<MadeSide>`) are followed along a maker's edges ([TradeEdges.allowsMade]) with a maker's checks (design note `docs/design/phase-3-making-an-order.md` § 3.2, § 3.3), the rules below applying the same.
+  /// Terms of another trade than the trail's are refused ([TradeOrderMismatch]), and the trail is left as it is. Terms of a maker (`TradeTerms<MadeSide>`, and since #359's third pull request found terms of a maker) are followed along a maker's edges ([TradeEdges.allowsMade]) with a maker's checks (design note `docs/design/phase-3-making-an-order.md` § 3.2, § 3.3), the rules below applying the same.
   /// - A terminal [previous] is never left: any answer returns [previous] as it is, but an order of the same status (5, 14, 17, 18), which refreshes it.
   /// - An answer refused as a whole leaves [previous] in place with the reason added ([TradeOrderMismatch], [TradeRoleMismatch], [TradeStatusRegressed], or [TradeStatusUnexpected] for an unlisted edge into a terminal position).
   /// - Any other answer gives its status, with [TradeStatusUnexpected] when its edge is not one of [TradeEdges], and the warnings of the order's checks and of its invoice.
@@ -646,9 +721,21 @@ sealed class TradeStatus {
         if (!previous.has<TradeOrderMismatch>()) const TradeOrderMismatch(),
       ], trail);
     }
-    // A maker's trade has its own positions, edges and checks (#178). Every factory of [TradeTerms] instantiates the type of its side, so these tests are those of the side.
+    // A maker's trade has its own positions, edges and checks (#178): made here, or taken over after it was found again (#359, third pull request), along the same positions, edges and contracts, each answer checked against its own terms ([_MakerTerms]). Every factory of [TradeTerms] instantiates the type of its side, so these tests are those of the side; found terms say which side they are of.
     if (terms is TradeTerms<MadeSide>) {
-      return _fromMade(previous, answer, terms, now, reader);
+      return _fromMade(
+        previous,
+        answer,
+        terms,
+        _MakerTerms.made(terms),
+        now,
+        reader,
+      );
+    }
+    if (terms is TradeTerms<FoundSide>) {
+      if (_MakerTerms.found(terms) case final maker?) {
+        return _fromMade(previous, answer, terms, maker, now, reader);
+      }
     }
     // A taker's trade: taken here, or taken over after it was found again (#354), along the same positions, edges and rules, each answer checked against its own terms ([_TakerTerms]). No other side exists: refused, as of a role this state machine does not know, and the trail left as it is.
     final _TakerTerms taker;
@@ -1298,18 +1385,18 @@ sealed class TradeStatus {
     }
   }
 
-  // A maker's trade (#178; design note `docs/design/phase-3-making-an-order.md` § 3.2, § 3.3): the same rules as a taker's, along a maker's edges, with a maker's checks.
+  // A maker's trade (#178; design note `docs/design/phase-3-making-an-order.md` § 3.2, § 3.3): the same rules as a taker's, along a maker's edges, with a maker's checks; since #359's third pull request, of an order made here or of a trade found again whose robot made the order ([_MakerTerms]).
 
-  /// [from] for a maker's [terms].
+  /// [from] for a maker's [terms], read as [maker].
   static TradeStatus _fromMade(
     TradeStatus previous,
     TradeAnswer answer,
-    TradeTerms<MadeSide> terms,
+    TradeTerms terms,
+    _MakerTerms maker,
     DateTime now,
     Bolt11Reader reader,
   ) {
     final trail = previous.trail;
-    final maker = terms.side.maker;
     final from = trail.position;
     final to = _madePositionOf(answer);
     // An end is refreshed only by an order of the same status, as a taker's.
@@ -1360,6 +1447,7 @@ sealed class TradeStatus {
           to: to,
           trail: trail,
           terms: terms,
+          maker: maker,
           now: now,
           reader: reader,
           contract: contract,
@@ -1432,7 +1520,7 @@ sealed class TradeStatus {
   /// Why a maker's [answer] is refused as a whole, or `null` when it is not.
   static TradeWarning? _madeRefusalOf(
     TradeAnswer answer,
-    TradeTerms<MadeSide> terms,
+    TradeTerms terms,
     TradeTrail trail,
     TradePosition? to,
     _Contract? contract,
@@ -1495,7 +1583,7 @@ sealed class TradeStatus {
     CoordinatorOrder order,
     TradePosition to,
     TradeTrail trail,
-    MakerTerms maker,
+    _MakerTerms maker,
   ) {
     final atStep = _contractSteps.contains(to);
     final afterStep = !atStep && order.status.wire >= 9;
@@ -1587,22 +1675,25 @@ sealed class TradeStatus {
   /// The checks of a maker's [order] against what the maker asked and the trade's history (design note `docs/design/phase-3-making-an-order.md` § 3.2, § 3.3).
   ///
   /// No check compares the trade's sats with a price: the coordinator fixes them at the take, at its price then, up to a day after the make (`api/logics.py:1332-1335`), and a warning on them would fire after any move of the market (§ 3.3); the gap from the rate of the creation is information ([MakerTerms.rateGap]), and what this wallet pays is compared with the wallet's own price when it pays (`WalletRateCheck`, the owner's rule of 2026-11-17, #187), a warning that never stops it.
+  ///
+  /// For a trade found again whose robot made the order (#359, third pull request), those that need nothing this device never accepted, against the first read of the take-over: `TradeTermsChanged` ([_foundMakerTermsChanged]), the answer's own agreements (`EscrowAmountMismatch`, `PayoutAmountMismatch`) and `DeadlineMovedBack`; never `BondAmountOutsideOrder` nor `MakerFeeAboveAnnounced`, which need the price of the creation and the fee announced at the make, and no check in their place (decided on 2026-12-03: as the official client, which compares nothing).
   static List<TradeWarning> _madeOrderWarnings(
     CoordinatorOrder order,
-    MakerTerms maker,
+    _MakerTerms maker,
     TradePosition to,
     TradePosition from,
     TradeTrail trail,
     _Contract? contract,
   ) {
     final warnings = <TradeWarning>[];
-    if (_madeTermsChanged(order, maker, to, trail, contract)) {
+    final asked = maker.asked;
+    if (maker.termsChanged(order, to, trail, contract)) {
       warnings.add(const TradeTermsChanged());
     }
     // The maker bond, made at the maker's first read seconds after the make, at the coordinator's price then (`api/logics.py:1266-1268`).
     if (order.bondInvoice case final bond?
-        when to == TradePosition.makerBondStep) {
-      if (!maker.bondAgrees(bond.satoshis)) {
+        when to == TradePosition.makerBondStep && asked != null) {
+      if (!asked.bondAgrees(bond.satoshis)) {
         warnings.add(const BondAmountOutsideOrder());
       }
     }
@@ -1623,10 +1714,10 @@ sealed class TradeStatus {
         paid = payout ?? trade;
     }
     // From the take on, `satoshis_now` is the order's `last_satoshis`, the trade's sats fixed then (`api/views.py:324`): the fee is what the escrow adds to them, or the payout takes from them (`api/logics.py:650-668`, `:733-749`).
-    if (order.isParticipant && order.status.wire >= 6) {
+    if (order.isParticipant && order.status.wire >= 6 && asked != null) {
       final last = order.satoshisNow;
       if (last == null ||
-          (paid != null && !maker.feeAgrees(tradeSatoshis: last, paid: paid))) {
+          (paid != null && !asked.feeAgrees(tradeSatoshis: last, paid: paid))) {
         warnings.add(const MakerFeeAboveAnnounced());
       }
     }
@@ -1708,17 +1799,82 @@ sealed class TradeStatus {
     }
   }
 
+  /// Whether a maker's [order] read at [to] is not the order the first read of its take-over described (#359, third pull request; [terms] found terms of a maker, [asked] their order amount): the comparisons a trade taken over makes ([_foundTermsChanged]: type, currency, bond size, escrow duration, the sats of an order priced in sats or the premium of any other), and the amount as an order made here compares it ([_madeTermsChanged]): a fixed amount, or a range's bounds, and for a range an amount taken before any take (0 to 2), outside the range, or other than the one the trail keeps for the same contract.
+  ///
+  /// Never what the first read of a take-over keeps nothing of (the payment method, the password's presence, the meeting point, the description, the public duration): no check is made against what this device never recorded.
+  static bool _foundMakerTermsChanged(
+    CoordinatorOrder order,
+    TradeTerms<FoundSide> terms,
+    OrderAmount asked,
+    TradePosition to,
+    TradeTrail trail,
+    _Contract? contract,
+  ) {
+    if (order.currency != terms.currency || order.type != terms.type) {
+      return true;
+    }
+    if (!_samePercent(order.bondSize.percent, terms.bondSize.percent) ||
+        order.escrowDuration != terms.escrowDuration) {
+      return true;
+    }
+    switch ((terms.explicitSatoshis, terms.readPremium)) {
+      case (final sats?, _):
+        if (order.explicitSatoshis != sats) return true;
+      case (null, final own?):
+        if (order.isExplicit) return true;
+        if (order.premium case final premium?
+            when !_samePercent(premium.percent, own.percent)) {
+          return true;
+        }
+      case (null, null):
+        // Never: found terms of an order not priced in sats have a premium.
+        return true;
+    }
+    switch ((asked, order.amount)) {
+      case (
+        FixedOrderAmount(amount: final first),
+        FixedOrderAmount(:final amount),
+      ):
+        return !_sameFiat(amount.value, first.value);
+      case (
+        RangeOrderAmount(min: final firstMin, max: final firstMax),
+        RangeOrderAmount(:final min, :final max),
+      ):
+        if (!_sameFiat(min.value, firstMin.value) ||
+            !_sameFiat(max.value, firstMax.value)) {
+          return true;
+        }
+        final taken = order.takenAmount;
+        if (taken == null) return false;
+        if (to == TradePosition.makerBondStep ||
+            to == TradePosition.public ||
+            to == TradePosition.paused) {
+          return true;
+        }
+        if (!(taken.value >= firstMin.value && taken.value <= firstMax.value)) {
+          return true;
+        }
+        final kept = trail.takenAmount;
+        return contract != null &&
+            !contract.isNext &&
+            kept != null &&
+            !_sameFiat(taken.value, kept);
+      default:
+        return true;
+    }
+  }
+
   static TradeStatus _ofMadeOrder(
     CoordinatorOrder order, {
     required TradePosition to,
     required TradeTrail trail,
-    required TradeTerms<MadeSide> terms,
+    required TradeTerms terms,
+    required _MakerTerms maker,
     required DateTime now,
     required Bolt11Reader reader,
     required _Contract? contract,
     required List<TradeWarning> readWarnings,
   }) {
-    final maker = terms.side.maker;
     final breached = _breaches(readWarnings);
     final deadline = order.expiresAt;
     final role = terms.role;
@@ -1778,7 +1934,7 @@ sealed class TradeStatus {
       termsChange: _TermsChange.of(
         order,
         readWarnings,
-        ownPremium: terms.premium.percent,
+        ownPremium: maker.ownPremium,
         now: now,
       ),
     );
@@ -1787,14 +1943,15 @@ sealed class TradeStatus {
         ? invoiceOf(order.escrowInvoice, InvoiceStep.escrow)
         : null;
 
-    // The contract's sats are the order's `last_satoshis` (`satoshis_now`, `api/views.py:324`), bounded by `package:robosats`; its amount, the fixed one or the range's amount kept with the contract.
+    // The contract's sats are the order's `last_satoshis` (`satoshis_now`, `api/views.py:324`), bounded by `package:robosats`; its amount, the fixed one or the range's amount kept with the contract. Only an order made here has a rate of the creation to compare them with (#359: none for found terms).
     final kept = contract?.amount ?? trail.takenAmount;
-    final rateGap = switch (order.satoshisNow) {
-      final last? => maker.rateGap(
+    final asked = maker.asked;
+    final rateGap = switch ((order.satoshisNow, asked)) {
+      (final last?, final asked?) => asked.rateGap(
         rangeAmount: kept == null ? null : FiatAmount.tryCreate(kept),
         tradeSatoshis: last,
       ),
-      null => null,
+      _ => null,
     };
 
     switch (to) {
