@@ -826,8 +826,8 @@ void main() {
             1804,
             _order(robot(4).identity, scene.peer, id: 1804, status: 13),
           );
-          // Four robots, each after a wait of 40 s at the test's draw.
-          await scene.pumpFor(const Duration(seconds: 170));
+          // Five robots chosen (robot 0 skipped once its turn comes, its panel having seen it closed), each after a wait of 40 s at the test's draw.
+          await scene.pumpFor(const Duration(seconds: 210));
           expect(await scene.trades(), [
             (1, 1801, 'buyer', 'recovered', true, 'succeeded'),
             (2, 1802, 'seller', 'recovered', true, 'expired'),
