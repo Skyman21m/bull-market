@@ -217,7 +217,7 @@ final class FakeRobotCoordinators implements CoordinatorTransport {
         final id = int.parse(request.url.queryParameters['order_id'] ?? '0');
         final (status, body) =
             orders[(request.url.host, id)] ??
-            (404, {'bad_request': 'Invalid Order Id'});
+            (404, {'error_code': 1042, 'bad_request': 'Invalid Order Id'});
         return Ok(_json(status, body));
     }
   }
