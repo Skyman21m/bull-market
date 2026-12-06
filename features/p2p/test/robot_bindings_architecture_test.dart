@@ -1943,7 +1943,7 @@ class RobotCoordinatorCubit {
       'CREATE TABLE trade_payments_of_schema6 AS SELECT * FROM trade_payments',
     );
     expect(database.constants['_dropPayments'], 'DROP TABLE trade_payments');
-    // Every string constant of the database, each value as written: the rebuilds' statements that write rows (`_restorePayments`, and since schema 8 `_restoreTrades`, `_restoreTrails`, `_restorePaymentsOfSchema7`) copy each table's own columns from its copy back into that table, each row once, and nowhere else; the copies are the tables as they were; the drops name the rebuilt tables, their copies, their triggers and the trigger schema 8 replaces on `trade_terms`; the pragmas read whether the foreign keys are on and which rows break one, and turn them off for the step to schema 8; a new constant, or another value, fails here (security review of #172).
+    // Every string constant of the database, each value as written: the rebuilds' statements that write rows (`_restorePayments`, and since schema 8 `_restoreTrades`, `_restoreTrails`, `_restorePaymentsOfSchema7`) copy each table's own columns from its copy back into that table, each row once, and nowhere else; the copies are the tables as they were; the drops name the rebuilt tables, their copies, their triggers, the trigger schema 8 replaces on `trade_terms` and (schema 15) the two triggers of `found_terms` made again; the pragmas read whether the foreign keys are on and which rows break one, and turn them off for the step to schema 8; a new constant, or another value, fails here (security review of #172).
     expect(database.constants, {
       '_foreignKeysOn': 'PRAGMA foreign_keys = ON',
       'fileName': 'p2p.sqlite',
@@ -4087,7 +4087,7 @@ final _replacedTriggers = {
   for (final trigger in _replacedTriggersAsWritten) _squeezed(trigger),
 };
 
-/// The drops of the steps to schema 7 (#97), 8 (#176) and 9 (#204): the tables they rebuild, their copies, the triggers of the tables schema 8 rebuilds (made again together, in a new file's order), the one it replaces on a table it does not rebuild, and the triggers of the payouts' new table, which schema 9 drops before it writes their marks and makes again after, never a binding.
+/// The drops of the steps to schema 7 (#97), 8 (#176) and 9 (#204): the tables they rebuild, their copies, the triggers of the tables schema 8 rebuilds (made again together, in a new file's order), the one it replaces on a table it does not rebuild, the triggers of the payouts' new table, which schema 9 drops before it writes their marks and makes again after, and the two triggers of the terms of a take-over schema 15 makes again (#359, third pull request: the sides', then the insert's `IGNORE`, to stay the newest), never a binding; schemas 14 and 15 make their other replaced triggers again by the drops of schema 8.
 const _rebuildDrops = {
   'DROP TABLE IF EXISTS trade_payments_of_schema6',
   'DROP TABLE trade_payments',
