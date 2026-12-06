@@ -1932,6 +1932,8 @@ void main() {
           tester,
           locale: locale,
           robotFields: {'active_order_id': 4242},
+          // Placed at lake too by a link of the note: since #359's third pull request a maker's order in progress is taken over too; the sheet stays for a robot placed elsewhere.
+          placedElsewhere: true,
         );
         final l10n = scene.l10n;
         final database = scene.locator<P2pDatabase>();
