@@ -323,8 +323,10 @@ final class _Scene {
   }
 
   /// The watch of the trade screen reads the order again at its own pace: the time of a few of its reads given.
-  Future<void> readAgain() async {
-    for (var i = 0; i < 40; i++) {
+  ///
+  /// [seconds] covers the cadence of the status shown: 100 s at 11, 300 s at 16 (`trade_cadence.dart`).
+  Future<void> readAgain({int seconds = 80}) async {
+    for (var i = 0; i < seconds ~/ 2; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );
@@ -728,34 +730,53 @@ void main() {
   );
 
   testWidgets(
-    'the later statuses of a maker taken over read by the trade screen: 11 and 16, buyer and seller, 13 and 15 for a buyer, as for an order made here (no « Renew », never the wallet); the ends 17 and 18 are the state machine\'s (`found_maker_status_test.dart`), which this scripted coordinator does not play',
+    'the later statuses of a maker taken over read by the trade screen: 11, 16, then 17 and 18 ending the trade, buyer and seller; 13 and 15 for a buyer; as for an order made here (no « Renew », never the wallet)',
     (tester) async {
       for (final seller in [false, true]) {
-        final scene = await _Scene.open(
-          tester,
-          locale: const Locale('en'),
-          status: 10,
-          seller: seller,
-        );
-        await scene.tapActive();
-        for (final (status, position) in const [
-          (11, 'inDispute'),
-          (16, 'waitingDisputeResolution'),
+        for (final (end, endPosition) in const [
+          (17, 'makerLostDispute'),
+          (18, 'takerLostDispute'),
         ]) {
-          scene.temple.order(scene.orderId).status = status;
-          await scene.readAgain();
-          expect(
-            (await scene.rows('SELECT position FROM trade_trails')).single,
-            {'position': position},
-            reason: '$status, seller $seller',
+          final reason = 'seller $seller, end $end';
+          final scene = await _Scene.open(
+            tester,
+            locale: const Locale('en'),
+            status: 10,
+            seller: seller,
           );
+          final l10n = scene.l10n;
+          await scene.tapActive();
+          // Each status read at the screen's own cadence: 11 every 100 s, 16 every 300 s.
+          for (final (status, position, seconds) in [
+            (11, 'inDispute', 150),
+            (16, 'waitingDisputeResolution', 150),
+            (end, endPosition, 400),
+          ]) {
+            scene.temple.order(scene.orderId).status = status;
+            await scene.readAgain(seconds: seconds);
+            expect(
+              (await scene.rows('SELECT position FROM trade_trails')).single,
+              {'position': position},
+              reason: '$status, $reason',
+            );
+          }
+          // 17: the maker lost the dispute; 18: the taker did.
+          expect(
+            find.textContaining(
+              end == 17
+                  ? l10n.p2pTradeTitleDisputeLost
+                  : l10n.p2pTradeTitleDisputeWon,
+            ),
+            findsOneWidget,
+            reason: reason,
+          );
+          expect(await scene.trades(), [
+            (0, scene.orderId, seller ? 'seller' : 'buyer', 'recovered', false),
+          ], reason: reason);
+          expect(find.byKey(const ValueKey('trade-renew')), findsNothing);
+          scene.expectWalletClosed(reason: reason);
+          await scene.close();
         }
-        expect(await scene.trades(), [
-          (0, scene.orderId, seller ? 'seller' : 'buyer', 'recovered', true),
-        ]);
-        expect(find.byKey(const ValueKey('trade-renew')), findsNothing);
-        scene.expectWalletClosed();
-        await scene.close();
       }
       // 13 and 15 for a buyer.
       final scene = await _Scene.open(
@@ -777,6 +798,57 @@ void main() {
         );
       }
       expect(find.byKey(const ValueKey('trade-renew')), findsNothing);
+      scene.expectWalletClosed();
+      await scene.close();
+    },
+    timeout: const Timeout(Duration(minutes: 6)),
+  );
+
+  testWidgets(
+    'a maker taken over at 1 whose cancel the coordinator answers with the whole order at 4: the order ended, its trail not breached, as for an order made here (security review of PR 373, R1)',
+    (tester) async {
+      final scene = await _Scene.open(
+        tester,
+        locale: const Locale('en'),
+        status: 1,
+      );
+      scene.temple.cancelAnswersWholeOrder = true;
+      await scene.tapActive();
+      await scene.tapAndSettle(find.text(scene.l10n.p2pCommonCancel));
+      expect(scene.temple.order(scene.orderId).status, 4);
+      expect(await scene.trades(), [
+        (0, scene.orderId, 'buyer', 'recovered', false),
+      ]);
+      expect(
+        await scene.rows('SELECT position, breached FROM trade_trails'),
+        [
+          {'position': 'cancelled', 'breached': 0},
+        ],
+      );
+      scene.expectWalletClosed();
+      await scene.close();
+    },
+  );
+
+  testWidgets(
+    'a maker taken over at 1, its order paused at the coordinator between the read and the tap on « Cancel »: refused for the status moved (1020), « Tap "Cancel" again » said, nothing cancelled (functional review of PR 373, R5)',
+    (tester) async {
+      final scene = await _Scene.open(
+        tester,
+        locale: const Locale('en'),
+        status: 1,
+      );
+      final l10n = scene.l10n;
+      await scene.tapActive();
+      expect(find.textContaining(l10n.p2pTradeTitleOrderPublic), findsOneWidget);
+      // Paused elsewhere (the official client with the same key): the cancel's guard, the status shown, no longer the stored one.
+      scene.temple.pause(scene.orderId);
+      await scene.tapAndSettle(find.text(l10n.p2pCommonCancel));
+      expect(find.text(l10n.p2pTradeCancelMovedOnTapAgain), findsOneWidget);
+      expect(scene.temple.order(scene.orderId).status, 2);
+      expect(await scene.trades(), [
+        (0, scene.orderId, 'buyer', 'recovered', true),
+      ]);
       scene.expectWalletClosed();
       await scene.close();
     },

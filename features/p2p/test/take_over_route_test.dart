@@ -485,6 +485,13 @@ void main() {
             );
             expect(find.text(l10n.p2pPayWalletUnavailable), findsNothing);
             expect(find.text(l10n.p2pPayEscrowWalletUnavailable), findsNothing);
+            // A taker taken over never pauses: no pause button, no « Unpause Order » (#359, functional review of PR 373, R2).
+            expect(
+              find.byTooltip(l10n.p2pTradePauseOrder),
+              findsNothing,
+              reason: reason,
+            );
+            expect(find.text(l10n.p2pTradeUnpauseOrder), findsNothing);
             expect(
               find.text(l10n.p2pPayoutSubmit),
               !seller && (status == 6 || status == 8)

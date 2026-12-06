@@ -3296,7 +3296,8 @@ void main() {
               matching: find.byType(Scrollable),
             );
             var page = 1;
-            while (page < 6 &&
+            // Up to twelve pages, so that the copy, the pause and « Cancel » are captured at three times the text size (functional review of PR 373, R1).
+            while (page < 12 &&
                 tester
                         .state<ScrollableState>(scrollable.first)
                         .position

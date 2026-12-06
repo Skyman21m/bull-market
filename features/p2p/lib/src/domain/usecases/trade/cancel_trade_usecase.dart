@@ -111,6 +111,9 @@ final class CancelTradeUsecase {
       }
     }
 
+    // A maker's cancel by its side: an order made here, or a trade taken over whose found terms are a maker's (#359; security review of PR 373, R1), its order answered whole at 4 or 12 taken as ended and its bond returned at 1 or 2 as for an order made here.
+    final maker = made || (found && terms.isMakerSide);
+
     // One action of an order at a time in the process: its take, its payout, the payment of its bond and this cancel (`TradeTakeLocks`): a cancel waits for a payment of the bond being sent.
     return _locks.run(
       record.network,
@@ -157,7 +160,7 @@ final class CancelTradeUsecase {
               ended = true;
               await keep(const TradeOrderCancelled(), cancelTimes);
             case Ok(value: Ok(value: OrderCancelAccepted(:final order)))
-                when made &&
+                when maker &&
                     (order.status == CoordinatorOrderStatus.cancelled ||
                         order.status ==
                             CoordinatorOrderStatus.collaborativelyCancelled):
@@ -170,7 +173,7 @@ final class CancelTradeUsecase {
           }
           // The coordinator ended a maker's public or paused order on this very cancel, guarded by the status shown: it returned the maker bond first (`close_public_order`, `api/logics.py:961-1003`, called at `:1048-1060`), which `Cancelled.bondMayHaveBeenLost` cannot know.
           final bondReturned =
-              made &&
+              maker &&
               ended &&
               (lastRead.status == CoordinatorOrderStatus.public ||
                   lastRead.status == CoordinatorOrderStatus.paused);
