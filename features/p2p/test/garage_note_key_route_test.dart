@@ -251,6 +251,42 @@ void main() {
       await app.close();
     },
   );
+
+  testWidgets(
+    '« New Garage Key » opened on key 0 chosen before the reading closes when the note activates key 1 under the same card, and no key is made (#368)',
+    (tester) async {
+      final app = await start(tester, chooseKey0First: true);
+      await app.openGarage();
+      expect(app.keyShown(), 0);
+      expect(app.highest(), 0);
+      final card = tester.state(find.byType(GarageKeyCard));
+      await tester.ensureVisible(find.text('New internal Garage Key'));
+      await app.pumpFor(const Duration(milliseconds: 300));
+      await tester.tap(find.text('New internal Garage Key'));
+      await app.pumpFor(const Duration(seconds: 1));
+      expect(find.text('Create internal Garage Key #1'), findsOneWidget);
+      for (var i = 0; i < 40 && app.highest() < 1; i++) {
+        await app.pumpFor(const Duration(seconds: 1));
+      }
+      await app.pumpFor(const Duration(seconds: 2));
+      // Key 1 is activated by the note while the card stays on key 0, the same card: only the highest key moved under the dialog.
+      expect(app.highest(), 1);
+      expect(app.keyShown(), 0);
+      expect(tester.state(find.byType(GarageKeyCard)), same(card));
+      // The dialog named a key « Create » would no longer activate: it is closed, and nothing was made.
+      expect(find.text('Create internal Garage Key #1'), findsNothing);
+      expect(find.text('New Garage Key'), findsNothing);
+      expect(app.highest(), 1);
+      expect(await app.selection(), (0, 0));
+      // Opened again, it names the key after the note's.
+      await tester.ensureVisible(find.text('New internal Garage Key'));
+      await app.pumpFor(const Duration(milliseconds: 300));
+      await tester.tap(find.text('New internal Garage Key'));
+      await app.pumpFor(const Duration(seconds: 1));
+      expect(find.text('Create internal Garage Key #2'), findsOneWidget);
+      await app.close();
+    },
+  );
 }
 
 /// The app of one test: its container, and what the Garage shows.
