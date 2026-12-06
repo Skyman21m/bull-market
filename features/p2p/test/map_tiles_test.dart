@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:p2p/src/data/osm_map_tile_adapter.dart';
 import 'package:p2p/src/domain/map_tiles.dart';
 
+import 'support/log_lines.dart';
 import 'support/map_tiles.dart';
 
 /// The tiles of the maps (#246): the tile numbers, and the rules of the client of OpenStreetMap's tiles (design note `docs/design/phase-3-map-tiles.md` § 3), against a provider of the test on the loopback, which the client reaches through its connection factory: no request ever leaves the machine, and no real tile is read.
@@ -812,7 +813,8 @@ void main() {
         } finally {
           debugPrint = original;
         }
-        final all = printed.join('\n');
+        // Each line after its time, whose digits could hold a column or a row (#371).
+        final all = printed.map(afterLogTime).join('\n');
         expect(all, contains('P2P map tile: failed'));
         expect(all, contains('P2P map tile: refused'));
         for (final secret in const [

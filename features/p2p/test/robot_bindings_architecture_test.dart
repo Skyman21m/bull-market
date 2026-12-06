@@ -1015,7 +1015,7 @@ void main() {
           where(
             (facts) => facts.strings.any(
               (text) =>
-                  RegExp(r'\bselected_garage_keys\b').hasMatch(text) &&
+                  _namesSelectedGarageKeys(text) &&
                   RegExp(
                     r'\b(insert|update|delete|replace|alter|drop)\b',
                     caseSensitive: false,
@@ -1024,6 +1024,36 @@ void main() {
           ),
           {'lib/src/data/garage_key_book_repository_impl.dart'},
         );
+        // Nor does any other text name the table, whatever its verb (#368): a name kept in a constant of another file and interpolated into a statement (`'DELETE FROM $t'`) would pass the check above. The database names it to check its column, drift's code to make and migrate it.
+        expect(where((facts) => facts.strings.any(_namesSelectedGarageKeys)), {
+          'lib/src/data/garage_key_book_repository_impl.dart',
+          'lib/src/data/p2p_database.dart',
+          'lib/src/data/p2p_database.steps.dart',
+          if (File('lib/src/data/p2p_database.g.dart').existsSync())
+            'lib/src/data/p2p_database.g.dart',
+        });
+        // Nor does a `.drift` file, whose queries and triggers drift copies into its code.
+        for (final file in Directory('lib').listSync(recursive: true)) {
+          if (file is File && file.path.endsWith('.drift')) {
+            expect(
+              _namesSelectedGarageKeys(file.readAsStringSync()),
+              isFalse,
+              reason: file.path,
+            );
+          }
+        }
+        // The check sees the name in a constant, alone, in capitals or as adjacent strings.
+        for (final mutant in [
+          "const t = 'selected_garage_keys'; Future<void> f(dynamic d) => d.customUpdate('DELETE FROM \$t');",
+          "const t = 'SELECTED_GARAGE_KEYS'; Future<void> f(dynamic d) => d.customUpdate('DELETE FROM \$t');",
+          "const t = 'selected_' 'garage_keys'; Future<void> f(dynamic d) => d.customUpdate('DELETE FROM \$t');",
+        ]) {
+          expect(
+            _Facts.of(mutant).strings.any(_namesSelectedGarageKeys),
+            isTrue,
+            reason: mutant,
+          );
+        }
       },
     );
 
@@ -3181,6 +3211,10 @@ bool _namesBindingsOutsidePinned(String text, List<String> pinned) =>
     RegExp(r'\btrades\b').hasMatch(text) ||
     (RegExp(r'\b(robot_bindings|derived_garage_keys)\b').hasMatch(text) &&
         !pinned.any((statement) => statement.contains(text)));
+
+/// Whether [text] names the table of the Garage Key selected, in any case, as SQLite reads a name (#368).
+bool _namesSelectedGarageKeys(String text) =>
+    text.toLowerCase().contains('selected_garage_keys');
 
 /// What one library imports, names, invokes, constructs and spells out in strings.
 final class _Facts {

@@ -14,6 +14,8 @@ import 'package:socks5_proxy/enums.dart';
 import 'package:socks5_proxy/exceptions.dart';
 import 'package:test/test.dart';
 
+import 'support/log_lines.dart';
+
 /// The Tor side, faked: each session gets its own endpoint, and the tests see which sessions were opened and closed.
 final class _Sessions {
   final List<TorSession> opened = [];
@@ -3606,6 +3608,8 @@ void main() {
     );
 
     /// The lines of the transport, none of which holds the address, the path, the credential or the body of [request].
+    ///
+    /// Each line is searched after its time, whose digits could hold the port or the amount (#371), and whole from its level on.
     List<String> transportLines(CoordinatorRequest request) {
       final ours = [
         for (final line in lines)
@@ -3613,15 +3617,43 @@ void main() {
       ];
       final token = (request.headers['Authorization'] ?? '').split(' ').last;
       for (final line in ours) {
-        expect(line, isNot(contains(request.url.host)));
-        expect(line, isNot(contains(request.url.path)));
-        expect(line, isNot(contains('${request.url.port}')));
-        expect(line, isNot(contains(token)));
-        expect(line, isNot(contains('premium')));
-        expect(line, isNot(contains('212')));
+        final said = afterLogTime(line);
+        // Every line of the transport starts with its time, which is all that is left out.
+        expect(said.length, lessThan(line.length));
+        expect(said, isNot(contains(request.url.host)));
+        expect(said, isNot(contains(request.url.path)));
+        expect(said, isNot(contains('${request.url.port}')));
+        expect(said, isNot(contains(token)));
+        expect(said, isNot(contains('premium')));
+        expect(said, isNot(contains('212')));
       }
       return ours;
     }
+
+    test(
+      'a line is searched after its time only: the figures of the time are not the request\'s, those of the rest of the line are',
+      () {
+        expect(
+          afterLogTime(
+            '2026-12-06T02:50:48.212072\tFINE\tP2P coordinator post answered (5xx)\t\t',
+          ),
+          isNot(contains('212')),
+        );
+        expect(
+          afterLogTime('2026-12-06T02:12:00.000Z\tFINE\tP2P x\t\t'),
+          isNot(contains('212')),
+        );
+        for (final line in [
+          '2026-12-06T02:50:48.000001\tFINE\tP2P coordinator post 212\t\t',
+          '2026-12-06T02:50:48.000001\tFINE\tP2P coordinator post\tamount 212\t',
+          '2026-12-06T02:50:48.000001\tFINE\tP2P coordinator post\t\t#0 212',
+          '2026-12-06T02:50:48.212072 FINE P2P coordinator post',
+          'P2P coordinator post 2026-12-06T02:50:48.212072\t',
+        ]) {
+          expect(afterLogTime(line), contains('212'), reason: line);
+        }
+      },
+    );
 
     test('a connection refused: the reason, nothing of the request', () async {
       final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
