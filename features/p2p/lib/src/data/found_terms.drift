@@ -13,13 +13,6 @@ BEGIN
   SELECT RAISE(ABORT, 'the terms of a trade taken over are set once');
 END;
 
--- The sides a trade may be taken over at (schema 14: its taker only): a trigger rather than the column's CHECK, so that a later version allows the maker by replacing this trigger, never by rebuilding the table (the lesson of `trades_found_end_known`, security review of PR 356, R5).
-CREATE TRIGGER IF NOT EXISTS found_terms_side_known BEFORE INSERT ON found_terms
-WHEN NEW.side IS NOT 'taker'
-BEGIN
-  SELECT RAISE(ABORT, 'not a side a trade is taken over at');
-END;
-
 -- The terms belong to the open trade of their robot that recovery found and the user took over: the same order, coordinator, network and role, of origin `recovered`, open and without the end of a found order, and without a taker's terms.
 CREATE TRIGGER IF NOT EXISTS found_terms_of_their_trade BEFORE INSERT ON found_terms
 WHEN NOT EXISTS (SELECT 1 FROM trades WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index AND network = NEW.network AND coordinator_alias = NEW.coordinator_alias AND order_id = NEW.order_id AND role = NEW.role AND origin = 'recovered' AND closed_at IS NULL AND found_end IS NULL)
@@ -28,7 +21,14 @@ BEGIN
   SELECT RAISE(ABORT, 'terms of no trade taken over');
 END;
 
--- The terms of a trade taken over are written once: a second insert, `INSERT OR REPLACE` included (whose delete fires no trigger while recursive triggers are off), writes nothing. The newest trigger of the insert, so that SQLite fires it first.
+-- The sides a trade may be taken over at: its taker (schema 14), and since schema 15 (#359, third pull request) its maker. A trigger rather than the column's CHECK, so that a later version changes the list by replacing this trigger, never by rebuilding the table (the lesson of `trades_found_end_known`, security review of PR 356, R5). The step to schema 15 drops it and makes it again with this text, then `found_terms_inserted_once`: here after every other trigger but that one, so that a new file has them in the order of a migrated one (the order SQLite fires the triggers of one event in, newest first).
+CREATE TRIGGER IF NOT EXISTS found_terms_side_known BEFORE INSERT ON found_terms
+WHEN NEW.side IS NOT 'taker' AND NEW.side IS NOT 'maker'
+BEGIN
+  SELECT RAISE(ABORT, 'not a side a trade is taken over at');
+END;
+
+-- The terms of a trade taken over are written once: a second insert, `INSERT OR REPLACE` included (whose delete fires no trigger while recursive triggers are off), writes nothing. The newest trigger of the insert, so that SQLite fires it first: the step to schema 15 drops it and makes it again after `found_terms_side_known`, so that it stays so.
 CREATE TRIGGER IF NOT EXISTS found_terms_inserted_once BEFORE INSERT ON found_terms
 WHEN EXISTS (SELECT 1 FROM found_terms WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index)
 BEGIN

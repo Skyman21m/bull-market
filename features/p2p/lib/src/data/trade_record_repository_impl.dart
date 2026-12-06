@@ -127,9 +127,9 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
   static const String _recordFoundTermsSql =
       'INSERT INTO found_terms (key_fingerprint, robot_index, version, '
       'network, coordinator_alias, order_id, role, side, order_type, '
-      'currency_id, amount, is_range, premium_percent, explicit_satoshis, '
-      'bond_size_percent, escrow_seconds, read_at) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
+      'currency_id, amount, is_range, min_amount, premium_percent, '
+      'explicit_satoshis, bond_size_percent, escrow_seconds, read_at) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
       'ON CONFLICT (key_fingerprint, robot_index) DO NOTHING '
       'RETURNING robot_index';
 
@@ -534,6 +534,7 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
             Variable.withInt(terms.currencyId),
             Variable.withReal(terms.amount),
             Variable.withBool(terms.isRange),
+            Variable<double>(terms.minAmount),
             Variable<double>(terms.premiumPercent),
             Variable<int>(terms.explicitSatoshis),
             Variable.withReal(terms.bondSizePercent),

@@ -113,8 +113,8 @@ void main() {
 
       final migrated = P2pDatabase.forTesting(NativeDatabase(file));
       expect(await _versionOf(migrated), P2pDatabase.schema);
-      // Schema 10 (#81) adds three tables after this step, schema 11 (#81) one more, schema 12 (#81) two, schema 13 (#354) a column of the trades and schema 14 (#354) the terms of a take-over, which change no row of it: `schema10_migration_test.dart` to `schema14_migration_test.dart` play them.
-      expect(P2pDatabase.schema, 14);
+      // Schema 10 (#81) adds three tables after this step, schema 11 (#81) one more, schema 12 (#81) two, schema 13 (#354) a column of the trades, schema 14 (#354) the terms of a take-over and schema 15 (#359) a column of them, which change no row of it: `schema10_migration_test.dart` to `schema15_migration_test.dart` play them.
+      expect(P2pDatabase.schema, 15);
       await migrated.validateDatabaseSchema();
       expect(await _rowsOf(migrated, _schema8Columns), before);
       // The new columns of every older row: empty, « unknown » and « no trace recorded », never 0.
@@ -667,6 +667,18 @@ const _stepKinds = [
   'trigger trade_trails_of_their_trade',
   // Completed by #364: the column of the selection that says it is the default of a first opening, no row written.
   'add selected_garage_keys.by_default',
+  // Then the step to schema 15 (#359, third pull request): a range's smallest amount in the terms of a take-over, then the trigger of the sides with the insert's `IGNORE` after it, the trails' first, the trails' update trigger and the payments' insert trigger, each made again with its text of the side, no row written.
+  'add found_terms.min_amount',
+  'drop trigger found_terms_side_known',
+  'trigger found_terms_side_known',
+  'drop trigger found_terms_inserted_once',
+  'trigger found_terms_inserted_once',
+  'drop trigger trade_trails_of_their_trade',
+  'trigger trade_trails_of_their_trade',
+  'drop trigger trade_trails_forward',
+  'trigger trade_trails_forward',
+  'drop trigger trade_payments_of_their_trade',
+  'trigger trade_payments_of_their_trade',
 ];
 
 Future<int> _versionOf(GeneratedDatabase database) async =>
