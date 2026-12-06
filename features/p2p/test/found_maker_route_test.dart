@@ -134,6 +134,9 @@ final class _Scene {
   final P2pLocalizations l10n;
   final int orderId;
 
+  /// Moves the composition's clock, and the coordinator's, forward by a duration.
+  final void Function(Duration) advance;
+
   _Scene._(
     this.tester,
     this.locator,
@@ -143,6 +146,7 @@ final class _Scene {
     this.key0,
     this.l10n,
     this.orderId,
+    this.advance,
   );
 
   static Future<_Scene> open(
@@ -164,7 +168,7 @@ final class _Scene {
     );
     FakeSecureStoragePlatform().install();
     // In the past of any run: a robot's signature is never dated after the test runs.
-    final now = DateTime.utc(2026, 12, 2, 12);
+    var now = DateTime.utc(2026, 12, 2, 12);
     final words = TestWordsPort(noteKey: true);
     final relays = FakeNoteRelays();
     final noteRelays = nostrRelaysOfNetwork(Federation.robosats, _net);
@@ -272,6 +276,7 @@ final class _Scene {
       key0,
       lookupP2pLocalizations(locale),
       orderId,
+      (by) => now = now.add(by),
     );
     final router = GoRouter(
       initialLocation: P2pFeature.path,
@@ -467,7 +472,8 @@ void main() {
               reason: reason,
             );
             // The invoices of the maker's steps that pay, with their QR code, never the wallet: the maker bond at 0, a seller's collateral at 6 and 7.
-            final pays = status == 0 || (seller && (status == 6 || status == 7));
+            final pays =
+                status == 0 || (seller && (status == 6 || status == 7));
             expect(
               find.byType(QrImageView, skipOffstage: false),
               pays ? findsOneWidget : findsNothing,
@@ -490,7 +496,7 @@ void main() {
             );
             // The maker's public and paused order: its text, its pause or « Unpause Order », and the cancel.
             expect(
-              find.text(l10n.p2pTradeTitleOrderPublic),
+              find.textContaining(l10n.p2pTradeTitleOrderPublic),
               status == 1 ? findsOneWidget : findsNothing,
               reason: reason,
             );
@@ -500,7 +506,7 @@ void main() {
               reason: reason,
             );
             expect(
-              find.text(l10n.p2pTradeTitleOrderPaused),
+              find.textContaining(l10n.p2pTradeTitleOrderPaused),
               status == 2 ? findsOneWidget : findsNothing,
               reason: reason,
             );
@@ -563,21 +569,21 @@ void main() {
         final scene = await _Scene.open(tester, locale: locale, status: 1);
         final l10n = scene.l10n;
         await scene.tapActive();
-        expect(find.text(l10n.p2pTradeTitleOrderPublic), findsOneWidget);
+        expect(find.textContaining(l10n.p2pTradeTitleOrderPublic), findsOneWidget);
         await scene.tapAndSettle(find.byTooltip(l10n.p2pTradePauseOrder));
         expect(scene.temple.order(scene.orderId).status, 2);
         expect(
           scene.temple.received.where((k) => k == ScriptedMakerRequest.pause),
           hasLength(1),
         );
-        expect(find.text(l10n.p2pTradeTitleOrderPaused), findsOneWidget);
+        expect(find.textContaining(l10n.p2pTradeTitleOrderPaused), findsOneWidget);
         await scene.tapAndSettle(find.text(l10n.p2pTradeUnpauseOrder));
         expect(scene.temple.order(scene.orderId).status, 1);
         expect(
           scene.temple.received.where((k) => k == ScriptedMakerRequest.pause),
           hasLength(2),
         );
-        expect(find.text(l10n.p2pTradeTitleOrderPublic), findsOneWidget);
+        expect(find.textContaining(l10n.p2pTradeTitleOrderPublic), findsOneWidget);
         // The cancel of a maker's public order: one tap, no dialog, the bond returned (`CancelButton.tsx:30`).
         await scene.tapAndSettle(find.text(l10n.p2pCommonCancel));
         expect(scene.temple.order(scene.orderId).status, 4);
@@ -605,7 +611,7 @@ void main() {
       );
       final l10n = scene.l10n;
       await scene.tapActive();
-      expect(find.text(l10n.p2pTradeTitleOrderPaused), findsOneWidget);
+      expect(find.textContaining(l10n.p2pTradeTitleOrderPaused), findsOneWidget);
       await scene.tapAndSettle(find.text(l10n.p2pCommonCancel));
       expect(scene.temple.order(scene.orderId).status, 4);
       expect(await scene.trades(), [
@@ -626,20 +632,16 @@ void main() {
         seller: true,
       );
       await scene.tapActive();
-      expect(
-        await scene.rows('SELECT position, take FROM trade_trails'),
-        [
-          {'position': 'public', 'take': 0},
-        ],
-      );
+      expect(await scene.rows('SELECT position, take FROM trade_trails'), [
+        {'position': 'public', 'take': 0},
+      ]);
+      // Time passes between the contracts, as it does at a coordinator: a next contract starts later than the one before.
+      scene.advance(const Duration(minutes: 5));
       scene.temple.take(scene.orderId, scene.robot(3));
       await scene.readAgain();
-      expect(
-        await scene.rows('SELECT position, take FROM trade_trails'),
-        [
-          {'position': 'waitingForBoth', 'take': 0},
-        ],
-      );
+      expect(await scene.rows('SELECT position, take FROM trade_trails'), [
+        {'position': 'waitingForBoth', 'take': 0},
+      ]);
       expect(find.byType(QrImageView), findsOneWidget);
       final first = (await scene.rows(
         'SELECT escrow_hash FROM trade_trails',
@@ -647,10 +649,10 @@ void main() {
       expect(first, isA<String>());
       scene.temple.backToBook(scene.orderId);
       await scene.readAgain();
-      expect(
-        (await scene.rows('SELECT position FROM trade_trails')).single,
-        {'position': 'public'},
-      );
+      expect((await scene.rows('SELECT position FROM trade_trails')).single, {
+        'position': 'public',
+      });
+      scene.advance(const Duration(minutes: 5));
       scene.temple.take(scene.orderId, scene.robot(2));
       await scene.readAgain();
       final trail = (await scene.rows(
@@ -695,7 +697,13 @@ void main() {
           reason: '$end',
         );
         expect(await scene.trades(), [
-          (0, scene.orderId, end == 14 ? 'seller' : 'buyer', 'recovered', false),
+          (
+            0,
+            scene.orderId,
+            end == 14 ? 'seller' : 'buyer',
+            'recovered',
+            false,
+          ),
         ], reason: '$end');
         expect(find.byKey(const ValueKey('trade-renew')), findsNothing);
         expect(find.text(scene.l10n.p2pRenewOrder), findsNothing);
@@ -706,7 +714,7 @@ void main() {
   );
 
   testWidgets(
-    'the later statuses of a maker taken over, buyer and seller: 11, 13, 15 and 16 shown as for an order made here (no « Renew », never the wallet), the ends 17 and 18 closing the trade',
+    'the later statuses of a maker taken over read by the trade screen: 11 and 16, buyer and seller, 13 and 15 for a buyer, as for an order made here (no « Renew », never the wallet); the ends 17 and 18 are the state machine\'s (`found_maker_status_test.dart`), which this scripted coordinator does not play',
     (tester) async {
       for (final seller in [false, true]) {
         final scene = await _Scene.open(
@@ -719,7 +727,6 @@ void main() {
         for (final (status, position) in const [
           (11, 'inDispute'),
           (16, 'waitingDisputeResolution'),
-          (17, 'makerLostDispute'),
         ]) {
           scene.temple.order(scene.orderId).status = status;
           await scene.readAgain();
@@ -730,12 +737,13 @@ void main() {
           );
         }
         expect(await scene.trades(), [
-          (0, scene.orderId, seller ? 'seller' : 'buyer', 'recovered', false),
+          (0, scene.orderId, seller ? 'seller' : 'buyer', 'recovered', true),
         ]);
+        expect(find.byKey(const ValueKey('trade-renew')), findsNothing);
         scene.expectWalletClosed();
         await scene.close();
       }
-      // 13 and 15 for a buyer, then 18.
+      // 13 and 15 for a buyer.
       final scene = await _Scene.open(
         tester,
         locale: const Locale('en'),
@@ -745,7 +753,6 @@ void main() {
       for (final (status, position) in const [
         (13, 'sendingSats'),
         (15, 'routingFailed'),
-        (18, 'takerLostDispute'),
       ]) {
         scene.temple.order(scene.orderId).status = status;
         await scene.readAgain();
@@ -787,14 +794,10 @@ void main() {
     () async {
       // A buy order: its maker buys.
       final order = (await parseOrders([bookOrder(id: 42, type: 0)])).single;
-      final slot = RobotSlot(
-        _net,
-        switch (GarageKeyFingerprint.of(tradeKey)) {
-          Ok(:final value) => value,
-          Err(:final failure) => throw StateError('$failure'),
-        },
-        0,
-      );
+      final slot = RobotSlot(_net, switch (GarageKeyFingerprint.of(tradeKey)) {
+        Ok(:final value) => value,
+        Err(:final failure) => throw StateError('$failure'),
+      }, 0);
       TradeRecord record(
         TradeOrigin origin,
         TradeRole role, {

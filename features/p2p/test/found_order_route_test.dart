@@ -2269,8 +2269,8 @@ void main() {
             tester,
             locale: locale,
             robotFields: {'active_order_id': 4242},
-          // Placed at lake too: the sheet stays read-only (#359).
-          placedElsewhere: true,
+            // Placed at lake too: the sheet stays read-only (#359).
+            placedElsewhere: true,
             size: size,
             textScale: scale,
           );

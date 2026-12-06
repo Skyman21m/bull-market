@@ -3242,7 +3242,12 @@ void main() {
           );
           await settle();
           final peer = identityOf(7);
-          for (final (index, status) in const [(1, 0), (2, 1), (3, 2), (4, 6)]) {
+          for (final (index, status) in const [
+            (1, 0),
+            (2, 1),
+            (3, 2),
+            (4, 6),
+          ]) {
             final identity = identityOf(index);
             final orderId = 4250 + index;
             final pair = switch (await tester.runAsync(
@@ -3310,10 +3315,7 @@ void main() {
           await nextRobot();
           await takenOver('1-caution', find.byType(QrImageView));
           await nextRobot();
-          await takenOver(
-            '2-public',
-            find.byTooltip(l10n.p2pTradePauseOrder),
-          );
+          await takenOver('2-public', find.byTooltip(l10n.p2pTradePauseOrder));
           await nextRobot();
           await takenOver('3-en-pause', find.text(l10n.p2pTradeUnpauseOrder));
           await nextRobot();
@@ -6536,13 +6538,11 @@ Map<String, Object?> _makerTakenOverOrder(
     'maker_locked': status >= 1,
     'taker_locked': taken,
     'escrow_locked': false,
-    'expires_at': _now
-        .add(switch (status) {
-          0 => const Duration(seconds: 250),
-          6 => const Duration(hours: 3),
-          _ => const Duration(hours: 23),
-        })
-        .toIso8601String(),
+    'expires_at': _now.add(switch (status) {
+      0 => const Duration(seconds: 250),
+      6 => const Duration(hours: 3),
+      _ => const Duration(hours: 23),
+    }).toIso8601String(),
     'total_secs_exp': switch (status) {
       0 => 250,
       6 => 10800,
