@@ -351,6 +351,7 @@ final class _Scene {
     int lastOrder = 1717,
     Map<String, Object?>? robotFields,
     bool conflict = false,
+    bool placedElsewhere = false,
     Size size = const Size(390, 2600),
     double textScale = 1,
     Map<int, Map<String, Object?>> others = const {},
@@ -383,10 +384,14 @@ final class _Scene {
         WordsNoteKeys.fromNoteKey(material.bytes),
         WordsNoteContent(
           index: 0,
-          coordinators: [_tagOf('temple'), if (conflict) _tagOf('lake')],
+          coordinators: [
+            _tagOf('temple'),
+            if (conflict || placedElsewhere) _tagOf('lake'),
+          ],
           links: [
             WordsNoteLink.internal(0, 0, _tagOf('temple')),
-            if (conflict) WordsNoteLink.internal(0, 0, _tagOf('lake')),
+            if (conflict || placedElsewhere)
+              WordsNoteLink.internal(0, 0, _tagOf('lake')),
             // The other robots the note binds again to temple (#365), not marked in progress.
             for (final index in others.keys)
               WordsNoteLink.internal(0, index, _tagOf('temple')),
@@ -445,6 +450,23 @@ final class _Scene {
         robots.fields[other.identity.sessionKey] = fields;
       }
     });
+    if (placedElsewhere) {
+      // Bound to temple before the note is read, which names lake too: the binding stays, and a link places the robot elsewhere (#349); its order is never taken over, its sheet stays read-only (#359).
+      final temples =
+          CoordinatorIdentity.of(_coordinator('temple'), _net) ??
+          (throw StateError('no temple'));
+      await _wait(
+        tester,
+        () => locator<P2pDatabase>().customStatement(
+          'INSERT INTO robot_bindings (network, key_fingerprint, robot_index, '
+          'coordinator_alias, coordinator_onion, coordinator_node_keys, '
+          'coordinator_nostr_key, bound_at, provenance) VALUES '
+          "('mainnet', '${robotOf(key0, 0).slot.keyFingerprint.hex}', 0, 'temple', "
+          "'${temples.onion}', '${temples.nodeKeys.join(',')}', "
+          "'${temples.nostrKey}', 5, 'acknowledged')",
+        ),
+      );
+    }
     transport.robots = robots;
     final router = GoRouter(
       initialLocation: P2pFeature.path,
@@ -1030,7 +1052,12 @@ void main() {
         testWidgets(
           '$status for the robot that made the order: the reference\'s label of its status, the alert « View only » (its detail folded), the summary and the details, and nothing recorded (a taker\'s is taken over since #354\'s PR A: `take_over_route_test.dart`)',
           (tester) async {
-            final scene = await _Scene.open(tester, locale: locale);
+            // Placed at lake too by a link of the note: since #359's third pull request a maker's order in progress is taken over, as a taker's; the sheet stays for a robot placed elsewhere.
+            final scene = await _Scene.open(
+              tester,
+              locale: locale,
+              placedElsewhere: true,
+            );
             final l10n = scene.l10n;
             scene.answer(
               1717,
@@ -1208,7 +1235,12 @@ void main() {
     testWidgets(
       'a « Last order » the coordinator shows at 7, with an escrow invoice: the reference\'s label, the alert, the details, nothing of the invoice, nothing recorded',
       (tester) async {
-        final scene = await _Scene.open(tester, locale: locale);
+        // Placed at lake too: the sheet stays read-only (#359).
+        final scene = await _Scene.open(
+          tester,
+          locale: locale,
+          placedElsewhere: true,
+        );
         final l10n = scene.l10n;
         final invoice = Bolt11TestInvoice(
           network: Bolt11Network.mainnet,
@@ -1415,6 +1447,8 @@ void main() {
           tester,
           locale: locale,
           robotFields: {'active_order_id': 4242},
+          // Placed at lake too: the sheet stays read-only (#359).
+          placedElsewhere: true,
         );
         final l10n = scene.l10n;
         scene.answer(
@@ -1465,6 +1499,8 @@ void main() {
           tester,
           locale: locale,
           robotFields: {'active_order_id': 4242},
+          // Placed at lake too: the sheet stays read-only (#359).
+          placedElsewhere: true,
         );
         final l10n = scene.l10n;
         scene.answer(
@@ -1500,6 +1536,8 @@ void main() {
           tester,
           locale: locale,
           robotFields: {'active_order_id': 4242},
+          // Placed at lake too: the sheet stays read-only (#359).
+          placedElsewhere: true,
         );
         final l10n = scene.l10n;
         final formats = P2pFormats(l10n);
@@ -1555,6 +1593,8 @@ void main() {
           tester,
           locale: locale,
           robotFields: {'active_order_id': 4242},
+          // Placed at lake too: the sheet stays read-only (#359).
+          placedElsewhere: true,
           size: const Size(320, 568),
           textScale: 3,
         );
@@ -1688,36 +1728,100 @@ void main() {
     );
 
     testWidgets(
-      'the robot that made an order in progress: its read is shown, never taken over, and nothing is even tried (#354, PR A: a creator keeps the sheet)',
+      'the robot that made an order in progress: taken over as its maker since #359\'s third pull request (found terms of the side `maker`, one record, recovered and open); a second read writes nothing more; placed at lake too by a link, its read is shown and nothing is even tried',
       (tester) async {
         final scene = await _Scene.open(
           tester,
           locale: locale,
           robotFields: {'active_order_id': 4242},
         );
+        Future<FoundOrderRead> read() => _wait(
+          tester,
+          () => scene.locator<RecoverTradeUsecase>().read(
+            scene.slot0,
+            4242,
+            owner: RobotCallOwner(),
+            stillShown: () => true,
+          ),
+        );
+        scene.answer(
+          4242,
+          _caseOrder(
+            scene.robot0,
+            scene.peer,
+            id: 4242,
+            status: 9,
+            maker: true,
+            buyOrder: true,
+          ),
+        );
+        expect(
+          await read(),
+          isA<FoundOrderTakenOver>()
+              .having((taken) => taken.record.role, 'role', TradeRole.buyer)
+              .having(
+                (taken) => taken.record.origin,
+                'origin',
+                TradeOrigin.recovered,
+              ),
+        );
+        expect(await scene.trades(), [
+          (0, 4242, 'buyer', 'recovered', false, null),
+        ]);
+        Future<List<Map<String, Object?>>> rows(String sql) async => [
+          for (final row in await _wait(
+            tester,
+            () => scene.locator<P2pDatabase>().customSelect(sql).get(),
+          ))
+            row.data,
+        ];
+        expect(await rows('SELECT side, role, order_type FROM found_terms'), [
+          {'side': 'maker', 'role': 'buyer', 'order_type': 0},
+        ]);
+        expect(await rows('SELECT history_unknown, take FROM trade_trails'), [
+          {'history_unknown': 1, 'take': 0},
+        ]);
+        // A robot serves once: read again, nothing more is written.
+        expect(
+          await read(),
+          isA<FoundOrderShown>()
+              .having((shown) => shown.recorded, 'recorded', isNull)
+              .having((shown) => shown.recordProblem, 'problem', isNull),
+        );
+        expect(await rows('SELECT * FROM found_terms'), hasLength(1));
+        // The trail of the take-over only: no terms of a take or a make, no payment, no payout.
+        expect(await scene.elsewhere(), 1);
+        await scene.close();
+        // Placed at lake too: read-only, nothing tried.
+        final placed = await _Scene.open(
+          tester,
+          locale: locale,
+          robotFields: {'active_order_id': 4242},
+          placedElsewhere: true,
+        );
         for (final buyOrder in [true, false]) {
-          scene.answer(
+          placed.answer(
             4242,
             _caseOrder(
-              scene.robot0,
-              scene.peer,
+              placed.robot0,
+              placed.peer,
               id: 4242,
               status: 9,
               maker: true,
               buyOrder: buyOrder,
             ),
           );
-          final read = await _wait(
+          final shown = await _wait(
             tester,
-            () => scene.locator<RecoverTradeUsecase>().read(
-              scene.slot0,
+            () => placed.locator<RecoverTradeUsecase>().read(
+              placed.slot0,
               4242,
               owner: RobotCallOwner(),
               stillShown: () => true,
             ),
           );
           expect(
-            read,
+            shown,
             isA<FoundOrderShown>()
                 .having(
                   (shown) => shown.view,
@@ -1729,9 +1833,8 @@ void main() {
             reason: buyOrder ? 'buy order' : 'sell order',
           );
         }
-        expect(await scene.trades(), isEmpty);
-        expect(await scene.elsewhere(), 0);
-        await scene.close();
+        expect(await placed.trades(), isEmpty);
+        await placed.close();
       },
     );
 
@@ -2166,6 +2269,8 @@ void main() {
             tester,
             locale: locale,
             robotFields: {'active_order_id': 4242},
+          // Placed at lake too: the sheet stays read-only (#359).
+          placedElsewhere: true,
             size: size,
             textScale: scale,
           );

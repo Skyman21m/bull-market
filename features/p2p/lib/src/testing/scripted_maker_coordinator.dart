@@ -297,6 +297,81 @@ final class ScriptedMakerCoordinator implements CoordinatorTransport {
     return made;
   }
 
+  /// A robot found again (#359, its third pull request): [robot] known here with its key pair ([publicKeyArmored], [encryptedPrivateKeyArmored]), as after its first contact on a device since lost, with the Nostr key of [robot], and the maker of an order of [type] (0 a buy order, 1 a sell order) made before on that device, which this one never sent: at [status] 0 (its bond made at its first read), 1, 2, or 6 to 10, taken by [taker] at 6 and moved on as the reference moves a maker's order (7 or 8 by the taker's payout or the escrow, then the chat). The robot's own answer then names the order as its active one (`active_order_id`).
+  ScriptedMadeOrder heldBy(
+    RobotIdentity robot, {
+    required String publicKeyArmored,
+    required String encryptedPrivateKeyArmored,
+    required int status,
+    int type = 0,
+    RobotIdentity? taker,
+  }) {
+    if (!_robots.containsKey(robot.sessionKey)) {
+      throw ArgumentError('a robot of the test only');
+    }
+    _kept[robot.sessionKey] = {
+      'public_key': publicKeyArmored,
+      'encrypted_private_key': encryptedPrivateKeyArmored,
+      'nostr_pubkey': robot.nostrKeyPair().publicKeyHex,
+    };
+    final now = clock().toUtc();
+    final createdAt = now.subtract(const Duration(minutes: 1));
+    final made = ScriptedMadeOrder._(
+      id: nextOrderId++,
+      maker: robot,
+      body: {
+        'type': type,
+        'currency': 2,
+        'amount': 100,
+        'has_range': false,
+        'min_amount': null,
+        'max_amount': null,
+        'payment_method': 'Revolut Instant SEPA',
+        'is_explicit': false,
+        'premium': 2,
+        'satoshis': null,
+        'public_duration': 86340,
+        'escrow_duration': 10800,
+        'bond_size': 3,
+        'latitude': null,
+        'longitude': null,
+        'password': null,
+        'description': null,
+      },
+      createdAt: createdAt,
+      expiresAt: createdAt.add(
+        status == 0 ? makerBondTime : const Duration(seconds: 86340),
+      ),
+      lastSatoshis: 0,
+    )..status = status == 0 ? 0 : 1;
+    made.lastSatoshis = _satsOf(made, made.largestAmount);
+    orders[made.id] = made;
+    if (status == 2) pause(made.id);
+    if (status >= 6) {
+      take(made.id, taker ?? (throw ArgumentError('a taker from 6 on')));
+      switch (status) {
+        case 6:
+          break;
+        // 7: the buyer's payout given, the escrow not locked yet; 8: the escrow locked, the payout not given yet.
+        case 7 || 8:
+          made.status = status;
+        case 9 || 10:
+          made.status = 8;
+          _toChat(made);
+          if (status == 10) {
+            made
+              ..status = 10
+              ..fiatSent = true;
+          }
+        default:
+          throw ArgumentError('a maker found again at 0, 1, 2 or 6 to 10');
+      }
+    } else if (status > 2) {
+      throw ArgumentError('a maker found again at 0, 1, 2 or 6 to 10');
+    }
+    return made;
+  }
+
   /// The requests held by [ScriptedFault.landsLate] reach the coordinator now, in order, and it acts on them; their answers are gone.
   void landLate() {
     final held = List.of(_late);

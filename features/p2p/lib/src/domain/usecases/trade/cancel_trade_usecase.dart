@@ -48,6 +48,8 @@ final class CancelTradeUsecase {
     if (lastRead == null) return const Err(CancelNeedsARead());
     // A trade made here is cancelled as its maker (#179, design note `docs/design/phase-3-making-an-order.md` § 1.7): free before any take, at 0, 1 and 2.
     final made = record.origin == TradeOrigin.madeHere;
+    // A trade found again and taken over (#359): its side is its found terms', checked once the trade is opened (below); here only what its read says.
+    final found = record.origin == TradeOrigin.recovered;
     switch (lastRead.status) {
       // The pre-take, a taker's only: a maker never sees 3 (the coordinator shows it only to a robot that holds a live pre-take, `api/views.py:381-396`, which a maker cannot, `api/logics.py:75-100`), so a read of an order made here at 3 is no cancel (functional review of #179).
       case CoordinatorOrderStatus.waitingForTakerBond:
@@ -57,7 +59,9 @@ final class CancelTradeUsecase {
           CoordinatorOrderStatus.public ||
           CoordinatorOrderStatus.paused:
         // Both halves, each for a coordinator that lies: a taker's record whose read says this robot is the maker, and an order made here whose read says it is not.
-        if (!made || !lastRead.isMaker) return const Err(CancelNotPossible());
+        if ((!made && !found) || !lastRead.isMaker) {
+          return const Err(CancelNotPossible());
+        }
       case CoordinatorOrderStatus.waitingForCollateralAndInvoice ||
           CoordinatorOrderStatus.waitingForCollateral:
         if (bondLoss == null) return const Err(CancelLosesTheBond());
@@ -92,6 +96,19 @@ final class CancelTradeUsecase {
         lastRead.coordinator != terms.coordinator ||
         lastRead.network != terms.network) {
       return const Err(CancelOfAnotherTrade());
+    }
+    // A trade taken over (#359): a maker's cancel before any take (0, 1, 2) only for found terms of a maker, the pre-take's only for a taker's.
+    if (found) {
+      final makerStep = switch (lastRead.status) {
+        CoordinatorOrderStatus.waitingForMakerBond ||
+        CoordinatorOrderStatus.public ||
+        CoordinatorOrderStatus.paused => true,
+        CoordinatorOrderStatus.waitingForTakerBond => false,
+        _ => null,
+      };
+      if (makerStep != null && makerStep != terms.isMakerSide) {
+        return const Err(CancelNotPossible());
+      }
     }
 
     // One action of an order at a time in the process: its take, its payout, the payment of its bond and this cancel (`TradeTakeLocks`): a cancel waits for a payment of the bond being sent.

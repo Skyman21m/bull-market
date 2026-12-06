@@ -2904,6 +2904,24 @@ void main() {
             ),
           );
           await settle();
+          // Robot 4 placed at lake too by a later reading, its binding to temple kept: since #359's third pull request a maker's order in progress is taken over as a taker's, and only a robot placed elsewhere keeps the read-only sheet.
+          await tester.runAsync(
+            () => recordWordsNoteLinksForTesting(
+              locator,
+              RobosatsNetwork.testnet,
+              [
+                for (final alias in const ['temple', 'lake'])
+                  (
+                    key: 0,
+                    robot: 4,
+                    alias: alias,
+                    changedOnion: null,
+                    open: false,
+                  ),
+              ],
+            ),
+          );
+          await settle();
           final peer = identityOf(7);
           for (final (index, orderId, order) in [
             (1, 4242, _inProgressFoundOrder),
@@ -3055,6 +3073,251 @@ void main() {
             l10n.p2pOrderStatusSendingFiat,
             detail: true,
           );
+
+          relays.answer();
+          await settle();
+          await tester.pumpWidget(const SizedBox.shrink());
+          await settle();
+          await tester.pump(const Duration(minutes: 8));
+          await settle();
+        },
+      );
+    }
+  }
+
+  // A maker's trade taken over (#359, its third pull request's second part, decided on 2026-12-03: the screen of an order made here, no text of its own), on testnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), the links of the note recorded as a reading records them (test values): robots 1 to 4 bound again to temple, the maker of a sell order of 100 EUR at 0 (its bond awaited), 1 (public), 2 (paused) and 6 (taken, its collateral awaited). « Active order » takes the trade over and opens the trade screen of a maker: the bond's and the collateral's invoices with their QR code and copy, « This wallet cannot pay … now » in the wallet's place (no « Pay with this wallet »), the pause, « Unpause Order » and « Cancel ». In each language, on a phone of 360 × 800 points, then of 320 × 568 points with the text three times as large. Nothing is read of a real relay or coordinator, and no money moves: the wallet's port is the captures' own and is never asked to pay.
+  for (final locale in const [Locale('fr'), Locale('en')]) {
+    for (final (size, scale, label) in const [
+      (Size(720, 1600), 1.0, '360x800'),
+      (Size(640, 1136), 3.0, '320x568-texte-x3'),
+    ]) {
+      testWidgets(
+        'captures of a maker\'s trade taken over in ${locale.languageCode}, $label',
+        skip: directory == null,
+        timeout: const Timeout(Duration(minutes: 8)),
+        (tester) async {
+          final out = Directory(directory ?? '.')..createSync(recursive: true);
+          tester.view
+            ..physicalSize = size
+            ..devicePixelRatio = 2;
+          addTearDown(tester.view.reset);
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final messenger =
+              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+          messenger.setMockMethodCallHandler(
+            _privacyChannel,
+            (call) async => true,
+          );
+          addTearDown(
+            () => messenger.setMockMethodCallHandler(_privacyChannel, null),
+          );
+
+          Future<void> capture(String name) async {
+            await tester.pump(const Duration(milliseconds: 50));
+            await tester.runAsync(() async {
+              final boundary =
+                  tester.renderObject(find.byKey(_frame))
+                      as RenderRepaintBoundary;
+              final image = await boundary.toImage(pixelRatio: 2);
+              final png = await image.toByteData(
+                format: ui.ImageByteFormat.png,
+              );
+              if (png == null) throw StateError('no PNG for $name');
+              File(
+                '${out.path}/${locale.languageCode}-$label-createur-repris-$name.png',
+              ).writeAsBytesSync(png.buffer.asUint8List());
+            });
+          }
+
+          Future<void> settle() async {
+            for (var i = 0; i < 10; i++) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 20)),
+              );
+              await tester.pump(const Duration(milliseconds: 20));
+            }
+            await tester.pump(const Duration(seconds: 1));
+          }
+
+          Finder needed(Finder finder, String what) {
+            if (finder.evaluate().isEmpty) throw StateError('not shown: $what');
+            return finder;
+          }
+
+          /// [finder] shown, the reads and the proofs of the robot's pair, away from the UI isolate, done.
+          Future<void> shownAfterReads(Finder finder, String what) async {
+            for (var i = 0; i < 60 && finder.evaluate().isEmpty; i++) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 200)),
+              );
+              await settle();
+            }
+            needed(finder, what);
+          }
+
+          final l10n = lookupP2pLocalizations(locale);
+          FakeSecureStoragePlatform().install();
+          final secrets = Secrets(scratchDirectory: () async => '.');
+          final imported = await tester.runAsync(
+            () => secrets.import(words: _abandonWords),
+          );
+          final fingerprint = switch (imported) {
+            Ok(:final value) => value.id.hex,
+            _ => throw StateError('the test words were not stored'),
+          };
+          final key0 = switch (GarageKey.parse(_abandonTestnetKey0)) {
+            Ok(:final value) => value,
+            Err() => throw StateError('not a key'),
+          };
+          RobotIdentity identityOf(int index) =>
+              switch (key0.deriveIdentity(index)) {
+                Ok(:final value) => value,
+                Err() => throw StateError('no robot $index'),
+              };
+          final robots = _Robots([for (var i = 0; i < 8; i++) identityOf(i)]);
+          final relays = QuietNoteRelaysForTesting();
+          final wallet = _CaptureWallet(_now);
+          addTearDown(wallet.close);
+          final locator = GetIt.asNewInstance();
+          final tor = StreamController<P2pTorState>.broadcast();
+          addTearDown(tor.close);
+          addTearDown(locator.reset);
+          // Registered last, so run first: whatever happened, the reads still waiting end before the composition goes.
+          addTearDown(relays.answer);
+          setUpP2pForTesting(
+            locator,
+            transport: _RecordedTransport(
+              RobosatsNetwork.testnet,
+              robots: robots,
+            ),
+            torStates: () => tor.stream,
+            clock: () => _now,
+            garageKeys: secrets.garageKeys(),
+            derivedGarageKeys: DerivedGarageKeyAdapter(
+              secrets,
+              () => _DefaultWallet(fingerprint),
+            ),
+            noteRelays: relays,
+            // The wallet's port of the captures, never asked to pay: the screen offers it nothing for a maker's trade taken over.
+            wallet: wallet,
+            // The invoices the coordinator gives the trades taken over: the tests' own, never real ones.
+            bolt11Decoder: Bolt11TestDecoder([
+              _foundMakerBondInvoice,
+              _foundEscrowInvoice,
+            ]),
+          );
+          await tester.pumpWidget(
+            _App(
+              locale: locale,
+              locator: locator,
+              network: RobosatsNetwork.testnet,
+            ),
+          );
+          tor.add(P2pTorState.ready);
+          await settle();
+          await tester.tap(find.text(l10n.p2pNavGarage));
+          await settle();
+          tor.add(P2pTorState.ready);
+          await settle();
+          await tester.pump(const Duration(seconds: 6));
+          await settle();
+
+          // Robots 1 to 4 bound again to temple by the note, each with its own pair kept there and its active order, which it made.
+          await tester.runAsync(
+            () => recordWordsNoteLinksForTesting(
+              locator,
+              RobosatsNetwork.testnet,
+              [
+                for (final robot in const [1, 2, 3, 4])
+                  (
+                    key: 0,
+                    robot: robot,
+                    alias: 'temple',
+                    changedOnion: null,
+                    open: false,
+                  ),
+              ],
+            ),
+          );
+          await settle();
+          final peer = identityOf(7);
+          for (final (index, status) in const [(1, 0), (2, 1), (3, 2), (4, 6)]) {
+            final identity = identityOf(index);
+            final orderId = 4250 + index;
+            final pair = switch (await tester.runAsync(
+              () async => RobotPgpKey.generate(identity),
+            )) {
+              Ok(:final value) => value,
+              _ => throw StateError('no pair'),
+            };
+            robots.kept[('temple', identity.sessionKey)] = {
+              'public_key': pair.publicKey.armored,
+              'encrypted_private_key': pair.encryptedPrivateKeyArmored,
+              'nostr_pubkey': identity.nostrKeyPair().publicKeyHex,
+              'active_order_id': orderId,
+            };
+            robots.orders[('temple', orderId)] = (
+              200,
+              _makerTakenOverOrder(identity, peer, id: orderId, status: status),
+            );
+          }
+
+          Future<void> nextRobot() async {
+            final next = find.byTooltip(l10n.p2pGarageNextAccount);
+            await tester.ensureVisible(next);
+            await settle();
+            await tester.tap(next);
+            await settle();
+            tor.add(P2pTorState.ready);
+            await settle();
+            await settle();
+          }
+
+          /// The trade screen of the robot shown, opened from its « Active order » link, which takes the trade over, waited for until [shown] is drawn, captured as [name], then half a screen down at a time to its end; then left.
+          Future<void> takenOver(String name, Finder shown) async {
+            final link = find.byKey(const ValueKey('robot-active-order-link'));
+            await shownAfterReads(link, 'the link of $name');
+            await tester.ensureVisible(link);
+            await settle();
+            await tester.tap(link);
+            await shownAfterReads(shown, name);
+            await capture(name);
+            final screen = find.byWidgetPredicate(
+              (widget) => widget.runtimeType.toString() == 'TradeScreen',
+            );
+            final scrollable = find.descendant(
+              of: screen,
+              matching: find.byType(Scrollable),
+            );
+            var page = 1;
+            while (page < 6 &&
+                tester
+                        .state<ScrollableState>(scrollable.first)
+                        .position
+                        .extentAfter >
+                    0) {
+              await tester.drag(screen, Offset(0, -size.height / 2 * 0.7));
+              await settle();
+              page++;
+              await capture('$name-suite-$page');
+            }
+            await tester.tap(find.byIcon(Icons.arrow_back).first);
+            await settle();
+          }
+
+          // 1: robot 1, the maker bond awaited (0); 2: robot 2, public (1); 3: robot 3, paused (2); 4: robot 4, taken, its collateral awaited (6).
+          await nextRobot();
+          await takenOver('1-caution', find.byType(QrImageView));
+          await nextRobot();
+          await takenOver(
+            '2-public',
+            find.byTooltip(l10n.p2pTradePauseOrder),
+          );
+          await nextRobot();
+          await takenOver('3-en-pause', find.text(l10n.p2pTradeUnpauseOrder));
+          await nextRobot();
+          await takenOver('4-garantie', find.byType(QrImageView));
 
           relays.answer();
           await settle();
@@ -6243,6 +6506,63 @@ Map<String, Object?> _takenOverSellerOrder(
   'escrow_invoice': _foundEscrowInvoice.text,
   'escrow_satoshis': 107087,
 };
+
+/// The maker bond temple gives a maker taken over at 0 (#359, third pull request): a test invoice, never a real one.
+final _foundMakerBondInvoice = Bolt11TestInvoice(
+  network: Bolt11Network.testnet,
+  sats: 3207,
+  seed: 33,
+  createdAt: _now,
+  expiry: const Duration(seconds: 300),
+  description: 'Maker bond',
+);
+
+/// A sell order of 100 EUR by Revolut on testnet as temple describes it to its maker [robot], who sells, at [status] 0 (its bond awaited, with its invoice), 1 (public), 2 (paused) or 6 (taken by [peer], its collateral awaited with its invoice) (#359, third pull request). Test values only.
+Map<String, Object?> _makerTakenOverOrder(
+  RobotIdentity robot,
+  RobotIdentity peer, {
+  required int id,
+  required int status,
+}) {
+  final taken = status >= 6;
+  return {
+    ..._madeFoundOrder(robot, peer, id: id, status: status),
+    'status': status,
+    'taker': taken ? 8 : null,
+    'taker_nick': taken ? peer.nickname : 'None',
+    'taker_hash_id': taken ? peer.hashId.hex : null,
+    'taker_nostr_pubkey': taken ? 'None' : null,
+    'maker_status': 'Active',
+    'maker_locked': status >= 1,
+    'taker_locked': taken,
+    'escrow_locked': false,
+    'expires_at': _now
+        .add(switch (status) {
+          0 => const Duration(seconds: 250),
+          6 => const Duration(hours: 3),
+          _ => const Duration(hours: 23),
+        })
+        .toIso8601String(),
+    'total_secs_exp': switch (status) {
+      0 => 250,
+      6 => 10800,
+      _ => 82800,
+    },
+    if (status >= 1 && status < 6) ...{
+      'price_now': 93545.0,
+      'premium_now': 2.0,
+    },
+    if (status == 0) ...{
+      'bond_invoice': _foundMakerBondInvoice.text,
+      'bond_satoshis': 3207,
+    },
+    if (taken) ...{
+      'trade_satoshis': 107087,
+      'escrow_invoice': _foundEscrowInvoice.text,
+      'escrow_satoshis': 107087,
+    },
+  };
+}
 
 /// A sell order of 100 EUR by Revolut on testnet as temple describes it to its maker [robot], who sells, at [status] (#354): its taker [peer]. Test values only.
 Map<String, Object?> _madeFoundOrder(

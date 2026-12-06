@@ -647,6 +647,10 @@ final class PayBondFromWalletUsecase {
     final Sats accepted;
     // A trade found again and taken over (#359, PR B, decided on 2026-12-03: as the official client, which pays the invoice the coordinator shows): its taker's steps only, the bond at the pre-take and a seller's escrow at 6 and 7; no ceiling, the user having accepted nothing of it before, none invented: the invoice's own amount, the one the confirmation shows, which `walletPaymentFor` offers with its unknown history alone and nothing else.
     if (terms is TradeTerms<FoundSide>) {
+      // A maker's trade taken over (#359, third pull request) is not paid from this wallet yet: its maker bond at 0 and a maker seller's escrow at 6 and 7 are shown with their QR code and copy only, « This wallet cannot pay this bond now » in the wallet's place, as for any refusal of the wallet; `walletPaymentFor` refuses it too.
+      if (terms.isMaker) {
+        return const Err(BondPayNotOffered(WalletPaymentRefusal.checkFailed));
+      }
       switch (step) {
         case InvoiceStep.bond:
           if (status is! WaitingForTakerBond) {
