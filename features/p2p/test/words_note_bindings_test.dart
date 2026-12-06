@@ -560,7 +560,10 @@ void main() {
       expect(await first.bindingRows(), hasLength(3));
       expect(await second.bindingRows(), hasLength(3));
       // Each robot went to its own coordinator only: robots 1 and 2, bound again on one phone, are read there in the background too (#365).
-      expect(received().keys.toSet(), everyElement(isIn({'temple', 'lake', 'bazaar'})));
+      expect(
+        received().keys.toSet(),
+        everyElement(isIn({'temple', 'lake', 'bazaar'})),
+      );
       expect(received()['temple'] ?? const [], everyElement('i0'));
       expect(received()['lake'] ?? const [], everyElement('i1'));
       expect(received()['bazaar'] ?? const [], everyElement('i2'));
