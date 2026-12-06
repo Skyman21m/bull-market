@@ -819,12 +819,9 @@ void main() {
       expect(await scene.trades(), [
         (0, scene.orderId, 'buyer', 'recovered', false),
       ]);
-      expect(
-        await scene.rows('SELECT position, breached FROM trade_trails'),
-        [
-          {'position': 'cancelled', 'breached': 0},
-        ],
-      );
+      expect(await scene.rows('SELECT position, breached FROM trade_trails'), [
+        {'position': 'cancelled', 'breached': 0},
+      ]);
       scene.expectWalletClosed();
       await scene.close();
     },
@@ -840,7 +837,10 @@ void main() {
       );
       final l10n = scene.l10n;
       await scene.tapActive();
-      expect(find.textContaining(l10n.p2pTradeTitleOrderPublic), findsOneWidget);
+      expect(
+        find.textContaining(l10n.p2pTradeTitleOrderPublic),
+        findsOneWidget,
+      );
       // Paused elsewhere (the official client with the same key): the cancel's guard, the status shown, no longer the stored one.
       scene.temple.pause(scene.orderId);
       await scene.tapAndSettle(find.text(l10n.p2pCommonCancel));

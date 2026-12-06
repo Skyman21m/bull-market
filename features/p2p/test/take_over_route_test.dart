@@ -734,10 +734,8 @@ void main() {
       // A coordinator that lies: the order of this very number, this robot its maker, public.
       final lie = await _wait(
         tester,
-        () => readOrder(
-          makerOrderJson(1, changes: {'id': 4242}),
-          orderId: 4242,
-        ),
+        () =>
+            readOrder(makerOrderJson(1, changes: {'id': 4242}), orderId: 4242),
       );
       final cancels = scene.temple.received
           .where((kind) => kind == ScriptedRequest.cancel)
@@ -750,10 +748,7 @@ void main() {
         ),
       );
       expect(outcome, isA<Err<Object?, Object?>>());
-      expect(
-        (outcome as Err).failure,
-        isA<CancelNotPossible>(),
-      );
+      expect((outcome as Err).failure, isA<CancelNotPossible>());
       expect(
         scene.temple.received.where((kind) => kind == ScriptedRequest.cancel),
         hasLength(cancels),
