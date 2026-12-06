@@ -4,7 +4,12 @@ import 'package:bull_logger/bull_logger.dart';
 import 'package:meta/meta.dart';
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart'
-    show Federation, OrderNotAvailable, OrderNotFound, RobosatsNetwork;
+    show
+        Federation,
+        OrderNotAvailable,
+        OrderNotFound,
+        RobosatsNetwork,
+        RobotUnknown;
 
 import 'found_order.dart';
 import 'garage_key_fingerprint.dart';
@@ -398,8 +403,12 @@ final class WordsNoteBindings {
       case Ok(value: Ok()):
         count('active order');
         return;
-      case Ok(value: Err()):
+      // « not known » only for a robot its coordinator does not know; a coordinator silent or answering wrong is no answer (review of PR 370, C2): these are the lines a user is asked to send.
+      case Ok(value: Err(failure: RobotUnknown())):
         count('not known');
+        return;
+      case Ok(value: Err()):
+        count('no answer');
         return;
       case Err():
         count('not read');
@@ -425,7 +434,7 @@ final class WordsNoteBindings {
     );
   }
 
-  /// Whether nothing is left to read of a robot whose last order gave [order]: recorded or already recorded, an end that cannot be recorded, cancelled, not found, not available, or not the robot's; never an order still in progress, an answer that did not come or a record refused.
+  /// Whether nothing is left to read of a robot whose last order gave [order]: recorded or already recorded, cancelled, not found, not available, or shown as an order the robot takes no part in; never an order still in progress, an answer that did not come or that the package refused (an answer about another number, a non-participant the package does not read: review of PR 370, C1), or a record refused. An end without a side, which the package never lets through (it asks for a consistent `is_buyer`), counts as dealt with: defensive only.
   static bool _dealtWith(FoundOrderRead order) => switch (order) {
     FoundOrderShown(view: FoundOrderAtEnd(), recordProblem: null) => true,
     FoundOrderShown(view: FoundOrderCancelled()) => true,
@@ -444,7 +453,9 @@ final class WordsNoteBindings {
     FoundOrderShown(view: FoundOrderInProgress()) => 'in progress',
     FoundOrderTakenOver() => 'in progress',
     FoundOrderNotParticipant() => 'not a participant',
-    FoundOrderNotRead() => 'order not read',
+    FoundOrderNotRead(failure: OrderNotFound() || OrderNotAvailable()) =>
+      'order not found',
+    FoundOrderNotRead() => 'order no answer',
     FoundOrderRefused() => 'order refused',
   };
 

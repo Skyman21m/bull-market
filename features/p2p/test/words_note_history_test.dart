@@ -7,9 +7,11 @@ import 'package:p2p/src/domain/found_order.dart';
 import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/order_history.dart';
 import 'package:p2p/src/domain/p2p_failure.dart';
+import 'package:p2p/src/domain/repositories/trade_record_repository.dart';
 import 'package:p2p/src/domain/repositories/words_note_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/robot_request_limiter.dart';
+import 'package:p2p/src/domain/trade_record.dart';
 import 'package:p2p/src/domain/words_note_links.dart';
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart';
@@ -93,13 +95,17 @@ void main() {
     P2pDatabase database, {
     List<Duration>? waits,
     Future<void> Function(Duration)? delay,
+    DateTime Function()? clock,
+    TradeRecordRepository Function(TradeRecordRepository records)?
+    recoverRecords,
   }) => WordsNoteDevice(
     database,
     coordinators,
     relays,
     pairs,
     () => throw StateError('no note read here'),
-    now: () => now,
+    now: clock ?? () => now,
+    recoverRecords: recoverRecords,
     internalKey: internalKey,
     externalKey: externalKey,
     delay:
@@ -586,7 +592,7 @@ void main() {
   });
 
   test(
-    'an answer about another order than the one the robot\'s read named, or an order the robot takes no part in: nothing recorded',
+    'an answer about another order than the one the robot\'s read named, or an order the robot takes no part in: nothing recorded, the robot not seen closed, read again at each run (review of PR 370, C1)',
     () async {
       final database = newDatabase();
       final phone = run(database);
@@ -615,6 +621,92 @@ void main() {
         'temple': unorderedEquals(['r1', 'o1', 'r2', 'o2']),
       });
       expect(await trades(database), isEmpty);
+      // The package refuses both answers: nothing is dealt with, so neither robot is seen closed, and the next run reads both again, two requests each.
+      expect(await seenClosed(phone), isEmpty);
+      coordinators.requests.clear();
+      await pass(run(database));
+      expect(received(), {
+        'temple': unorderedEquals(['r1', 'o1', 'r2', 'o2']),
+      });
+      expect(await trades(database), isEmpty);
+    },
+  );
+
+  test(
+    'a record refused: the robot is not seen closed, and the next run reads it again and records its order (review of PR 370, R1)',
+    () async {
+      final database = newDatabase();
+      final phone = run(
+        database,
+        recoverRecords: (records) => _RefusingRecords(records),
+      );
+      await phone.withInternalKey();
+      keptBy(1, 'temple', {'last_order_id': 1001});
+      answer(
+        'temple',
+        1001,
+        foundOrderOf(robotAt(1), robotAt(9), id: 1001, status: 14),
+      );
+      await links(phone, {1: 'temple'});
+
+      await pass(phone);
+
+      expect(received(), {
+        'temple': ['r1', 'o1'],
+      });
+      expect(await trades(database), isEmpty);
+      expect(await seenClosed(phone), isEmpty);
+
+      coordinators.requests.clear();
+      await pass(run(database));
+      expect(received(), {
+        'temple': ['r1', 'o1'],
+      });
+      expect(await trades(database), [
+        (1, 1001, 'buyer', 'recovered', true, 'succeeded'),
+      ]);
+      expect(await seenClosed(phone), {1});
+    },
+  );
+
+  test(
+    'a clock that runs during a pass: every order the pass records takes the moment it began, and the history keeps the order of the robots (review of PR 370, R1)',
+    () async {
+      final database = newDatabase();
+      var time = now;
+      // Each reading of the clock a second later than the one before.
+      DateTime clock() => time = time.add(const Duration(seconds: 1));
+      final phone = run(database, clock: clock);
+      await phone.withInternalKey();
+      // The robots read in the order of the links (the test's draw), their order numbers falling as their indexes rise.
+      for (final (index, id) in [(1, 1103), (2, 1102), (3, 1101)]) {
+        keptBy(index, 'temple', {'last_order_id': id});
+        answer(
+          'temple',
+          id,
+          foundOrderOf(robotAt(index), robotAt(9), id: id, status: 14),
+        );
+      }
+      await links(phone, {1: 'temple', 2: 'temple', 3: 'temple'});
+
+      await pass(phone);
+
+      final times = {
+        for (final row
+            in await database
+                .customSelect(
+                  'SELECT taken_at, confirmed_at, closed_at FROM trades',
+                )
+                .get())
+          for (final column in ['taken_at', 'confirmed_at', 'closed_at'])
+            row.read<int>(column),
+      };
+      expect(times, hasLength(1), reason: 'one moment for the pass');
+      expect(await history(phone), [
+        (3, 1101, OrderEnd.traded),
+        (2, 1102, OrderEnd.traded),
+        (1, 1103, OrderEnd.traded),
+      ]);
     },
   );
 
@@ -663,6 +755,32 @@ void main() {
       expect(coordinators.requests, isEmpty);
     },
   );
+}
+
+/// The device's records, but a found order's record refused, as a database that fails the write would (review of PR 370, R1).
+final class _RefusingRecords implements TradeRecordRepository {
+  final TradeRecordRepository _inner;
+
+  _RefusingRecords(this._inner);
+
+  @override
+  Stream<Result<List<TradeRecord>, P2pFailure>> watchTrades(
+    RobosatsNetwork network,
+  ) => _inner.watchTrades(network);
+
+  @override
+  Future<Result<TradeRecord, P2pFailure>> recordFoundOrder(
+    RobotSlot robot,
+    CoordinatorIdentity coordinator, {
+    required int orderId,
+    required TradeRole role,
+    required FoundEnd end,
+    DateTime? at,
+  }) async => const Err(P2pStorageFailure());
+
+  @override
+  Object? noSuchMethod(Invocation invocation) =>
+      throw StateError('not used: ${invocation.memberName}');
 }
 
 /// The taker's summary at 13, 14 and 15, for a buyer taker and a seller maker.

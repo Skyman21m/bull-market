@@ -11,6 +11,7 @@ import 'package:p2p/src/domain/garage_key_fingerprint.dart';
 import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/p2p_failure.dart';
 import 'package:p2p/src/domain/p2p_tor_state.dart';
+import 'package:p2p/src/domain/repositories/trade_record_repository.dart';
 import 'package:p2p/src/domain/repositories/words_note_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/robot_request_limiter.dart';
@@ -88,6 +89,8 @@ final class WordsNoteDevice {
     this.noteRead,
     Stream<P2pTorReport> Function()? torReports,
     double Function()? random,
+    TradeRecordRepository Function(TradeRecordRepository records)?
+    recoverRecords,
     Future<FoundOrderRead> Function(
       RobotSlot robot,
       int orderId, {
@@ -138,7 +141,7 @@ final class WordsNoteDevice {
     recover = RecoverTradeUsecase(
       robots,
       bindingsRepository,
-      records,
+      recoverRecords?.call(records) ?? records,
       TradeReader(
         robots,
         records,
