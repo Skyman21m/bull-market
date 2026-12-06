@@ -5628,6 +5628,224 @@ void main() {
       );
     }
   }
+
+  // A robot this device holds a trade record of, whose coordinator no longer knows it (#352, seen in a real trial of 2026-12-03: a take whose bond was never locked, the robot deleted at the coordinator's nightly cleaning), on mainnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's): robot 0 of internal Garage Key 0 bound to temple, its take of order 1717 recorded and closed, written in the book as the take's path writes them (test values); temple answers that it does not know the robot. « Does not know this robot » in grey, with no « Retry ». In each language, on a phone of 360 × 800 points, then of 320 × 568 points with the text three times as large. Nothing is read of a real relay or coordinator, and no money moves.
+  for (final locale in const [Locale('fr'), Locale('en')]) {
+    for (final (size, scale, label) in const [
+      (Size(720, 1600), 1.0, '360x800'),
+      (Size(640, 1136), 3.0, '320x568-texte-x3'),
+    ]) {
+      testWidgets(
+        'captures of a robot with a trade record its coordinator forgot in ${locale.languageCode}, $label',
+        skip: directory == null,
+        timeout: const Timeout(Duration(minutes: 5)),
+        (tester) async {
+          final out = Directory(directory ?? '.')..createSync(recursive: true);
+          tester.view
+            ..physicalSize = size
+            ..devicePixelRatio = 2;
+          addTearDown(tester.view.reset);
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final messenger =
+              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+          messenger.setMockMethodCallHandler(
+            _privacyChannel,
+            (call) async => true,
+          );
+          addTearDown(
+            () => messenger.setMockMethodCallHandler(_privacyChannel, null),
+          );
+
+          Future<void> capture(String name) async {
+            await tester.pump(const Duration(milliseconds: 50));
+            await tester.runAsync(() async {
+              final boundary =
+                  tester.renderObject(find.byKey(_frame))
+                      as RenderRepaintBoundary;
+              final image = await boundary.toImage(pixelRatio: 2);
+              final png = await image.toByteData(
+                format: ui.ImageByteFormat.png,
+              );
+              if (png == null) throw StateError('no PNG for $name');
+              File(
+                '${out.path}/${locale.languageCode}-$label-robot-oublie-$name.png',
+              ).writeAsBytesSync(png.buffer.asUint8List());
+            });
+          }
+
+          Future<void> settle() async {
+            for (var i = 0; i < 10; i++) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 20)),
+              );
+              await tester.pump(const Duration(milliseconds: 20));
+            }
+            await tester.pump(const Duration(seconds: 1));
+          }
+
+          Finder needed(Finder finder, String what) {
+            if (finder.evaluate().isEmpty) throw StateError('not shown: $what');
+            return finder;
+          }
+
+          final l10n = lookupP2pLocalizations(locale);
+          FakeSecureStoragePlatform().install();
+          final secrets = Secrets(scratchDirectory: () async => '.');
+          final imported = await tester.runAsync(
+            () => secrets.import(words: _abandonWords),
+          );
+          final fingerprint = switch (imported) {
+            Ok(:final value) => value.id.hex,
+            _ => throw StateError('the test words were not stored'),
+          };
+          final key0 = switch (GarageKey.parse(_abandonMainnetKey0)) {
+            Ok(:final value) => value,
+            Err() => throw StateError('not a key'),
+          };
+          final robots = _Robots([
+            for (var i = 0; i < 3; i++)
+              switch (key0.deriveIdentity(i)) {
+                Ok(:final value) => value,
+                Err() => throw StateError('no robot $i'),
+              },
+          ]);
+          final books = Directory.systemTemp.createTempSync(
+            'p2p-forgotten-robot-capture-',
+          );
+          addTearDown(() => books.deleteSync(recursive: true));
+          final file = File('${books.path}/book.sqlite');
+
+          /// The app over the book, the Garage shown.
+          Future<(GetIt, StreamController<P2pTorState>)> open() async {
+            final locator = GetIt.asNewInstance();
+            final tor = StreamController<P2pTorState>.broadcast();
+            setUpP2pForTesting(
+              locator,
+              transport: _RecordedTransport(
+                RobosatsNetwork.mainnet,
+                robots: robots,
+              ),
+              torStates: () => tor.stream,
+              clock: () => _now,
+              garageKeys: secrets.garageKeys(),
+              derivedGarageKeys: DerivedGarageKeyAdapter(
+                secrets,
+                () => _DefaultWallet(fingerprint, mainnet: true),
+              ),
+              databaseOpener: () => NativeDatabase(file),
+            );
+            await tester.pumpWidget(
+              _App(
+                locale: locale,
+                locator: locator,
+                network: RobosatsNetwork.mainnet,
+              ),
+            );
+            tor.add(P2pTorState.ready);
+            await settle();
+            await tester.tap(find.text(l10n.p2pNavGarage));
+            await settle();
+            tor.add(P2pTorState.ready);
+            await tester.pump(const Duration(seconds: 6));
+            await settle();
+            return (locator, tor);
+          }
+
+          // A first opening writes the book and internal key 0 of the words.
+          var (locator, tor) = await open();
+          await tester.pumpWidget(const SizedBox.shrink());
+          await settle();
+          await tor.close();
+          await tester.runAsync(locator.reset);
+          // Robot 0 bound to temple for a new trade, its take of order 1717 recorded, then closed with its bond never locked: the rows the take's path writes, the identity of temple as the list of the app gives it.
+          final temple =
+              Federation.robosats.byAlias('temple') ??
+              (throw StateError('no temple'));
+          final onion =
+              temple.origins(RobosatsNetwork.mainnet).onion ??
+              (throw StateError('temple without an onion address'));
+          final nodes = temple.nodesPubkeys(RobosatsNetwork.mainnet).join(',');
+          final database = sqlite3.open(file.path);
+          try {
+            final hex =
+                database
+                        .select(
+                          "SELECT key_fingerprint FROM derived_garage_keys WHERE network = 'mainnet' AND key_index = 0",
+                        )
+                        .single
+                        .values
+                        .single
+                    as String;
+            final taken = _now.subtract(const Duration(days: 1));
+            for (final statement in [
+              "INSERT INTO robot_bindings (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, coordinator_node_keys, coordinator_nostr_key, bound_at, provenance) VALUES ('mainnet', '$hex', 0, 'temple', '$onion', '$nodes', '${temple.nostrHexPubkey}', ${taken.millisecondsSinceEpoch - 1000}, 'generated')",
+              "INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ('mainnet', '$hex', 0, 'temple', '$onion', 1717, 'buyer', 'takenHere', ${taken.millisecondsSinceEpoch}, NULL, ${taken.millisecondsSinceEpoch + 600000})",
+            ]) {
+              database.execute(statement);
+            }
+          } finally {
+            database.dispose();
+          }
+          addTearDown(() async {
+            await tor.close();
+            locator.reset();
+          });
+          (locator, tor) = await open();
+          // Robot 0, from the robot the Garage opened on.
+          for (var i = 0; i < 3; i++) {
+            final previous = find.byTooltip(l10n.p2pGaragePreviousAccount);
+            if (previous.evaluate().isEmpty ||
+                find.text(l10n.p2pRobotUnknownTitle).evaluate().isNotEmpty) {
+              break;
+            }
+            await Scrollable.ensureVisible(
+              tester.element(previous),
+              alignment: 0.2,
+            );
+            await tester.pump(Duration.zero);
+            await tester.tap(previous);
+            await tester.pump(const Duration(milliseconds: 100));
+            tor.add(P2pTorState.ready);
+            for (var j = 0; j < 20; j++) {
+              await settle();
+              if (find.text(l10n.p2pRobotUnknownTitle).evaluate().isNotEmpty) {
+                break;
+              }
+            }
+          }
+          final unknown = needed(
+            find.text(l10n.p2pRobotUnknownTitle),
+            'robot 0 unknown to temple',
+          );
+          if (find.text(l10n.p2pCommonRetry).evaluate().isNotEmpty) {
+            throw StateError('« Retry » shown');
+          }
+          final title = needed(
+            find.text(l10n.p2pRobotCoordinatorTitle),
+            'the title of the panel',
+          );
+          await Scrollable.ensureVisible(
+            tester.element(title),
+            alignment: 0.02,
+          );
+          await settle();
+          await capture('1-panneau');
+          await Scrollable.ensureVisible(
+            tester.element(unknown),
+            alignment: 0.5,
+          );
+          await settle();
+          await capture('2-ligne');
+
+          await tester.pumpWidget(const SizedBox.shrink());
+          await settle();
+          await tester.pump(const Duration(minutes: 5));
+          await settle();
+        },
+      );
+    }
+  }
 }
 
 const _frame = ValueKey('p2p-capture-frame');

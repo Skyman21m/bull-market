@@ -1655,7 +1655,7 @@ abstract class P2pLocalizations {
   /// **'This robot\'s name is already taken on {coordinator}, so it cannot be created there. Use the next robot.'**
   String p2pRobotNicknameTaken(String coordinator);
 
-  /// A robot bound to the coordinator, which says it does not know it. Not in the RoboSats texts (design note of #29, § 2.3). With « Retry », which makes a new first contact to that coordinator, except for a robot bound again from the note of the words or that a link of it places at another coordinator (#81), where « Retry » only reads it back there. A binding bound again from the note of the words whose coordinator says it does not know the robot is said with p2pRobotUnknownTitle instead (#345).
+  /// A robot bound to the coordinator, which says it does not know it. Not in the RoboSats texts (design note of #29, § 2.3). With « Retry », which makes a new first contact to that coordinator, except for a robot bound again from the note of the words or that a link of it places at another coordinator (#81), where « Retry » only reads it back there. A binding bound again from the note of the words whose coordinator says it does not know the robot is said with p2pRobotUnknownTitle instead (#345), and so is, in grey and with no button, a robot this device holds a trade record of (#352).
   ///
   /// In en, this message translates to:
   /// **'{coordinator} does not know this robot yet.'**
@@ -1781,7 +1781,7 @@ abstract class P2pLocalizations {
   /// **'{coordinator} changed its address or keys. Your backup shows a trade in progress with this robot. Bull Market will not follow it until an app update has checked this change. Contact {coordinator} if the trade cannot wait. You can also follow it with the official RoboSats app, by pasting your Garage Key there.'**
   String p2pRobotChangedInProgressDetail(String coordinator);
 
-  /// Not in the RoboSats texts: the project's own, decided on 2026-12-02 on a mock-up (#345). Bold first line of the alert of the Garage's robot panel, under the coordinator's row, when the coordinator where the note of the words (« your backup ») placed the robot answered that it does not know it; the app no longer reads the robot there on its own. Orange with p2pRobotUnknownLine, red with p2pRobotUnknownInProgressLine.
+  /// Not in the RoboSats texts: the project's own, decided on 2026-12-02 on a mock-up (#345). Bold first line of the alert of the Garage's robot panel, under the coordinator's row, when the coordinator where the note of the words (« your backup ») placed the robot answered that it does not know it; the app no longer reads the robot there on its own. Orange with p2pRobotUnknownLine, red with p2pRobotUnknownInProgressLine. Also a grey line alone, with no button: under a coordinator of a robot the note places at several that does not know it (#349), and under the coordinator of a robot this device holds a trade record of, which says it does not know it (#352).
   ///
   /// In en, this message translates to:
   /// **'Does not know this robot'**

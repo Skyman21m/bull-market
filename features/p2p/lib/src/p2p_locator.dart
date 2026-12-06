@@ -463,6 +463,8 @@ final class P2pLocator {
         locator(),
         // What the links of the note of the words say of the robot, where the relays were lent (#81).
         notes: locator.isRegistered<WordsNoteRepository>() ? locator() : null,
+        // Whether the device holds a trade record of a robot bound (#352): a coordinator that no longer knows such a robot is said in grey, with no « Retry ».
+        records: locator<TradeRecordRepository>().noteBindingsOf,
       ),
     );
     locator.registerFactory<AcknowledgeGarageKeyHistoryUsecase>(

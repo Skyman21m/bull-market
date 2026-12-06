@@ -74,6 +74,9 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   /// What the links of the note of the words said of the robot at the last read of where it stands, when it is bound (#345): a `RobotUnknown` of a binding bound again from a note, and a coordinator changed, are said with whether the note says the trade is in progress.
   RobotLinkBound? _boundLinks;
 
+  /// Whether this device holds a trade record of the robot, at the last read of where it stands, when it is bound (#352): a `RobotUnknown` of its coordinator is then said in grey, with no « Retry ».
+  bool _hasTradeRecord = false;
+
   /// The read of a robot the note of the words places at several coordinators, at each of them, without a binding (#349); `null` where nothing reads the note, and such a robot is only listed.
   final ReadRobotAtNamedCoordinatorsUsecase? _readAtNamed;
 
@@ -353,6 +356,7 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
         final RobotLinkBound links when binding != null => links,
         _ => null,
       };
+      _hasTradeRecord = binding != null && standing.hasTradeRecord;
       if (binding == null) {
         // What the links of the note of the words say of a robot they do not bind (#81, design note § 4): a coordinator changed or gone is shown as for a binding, with whether the note says its trade is in progress (#345), one of the other network as for a binding there; a conflict names its coordinators, from the note alone, and nothing is read (#345); any other link keeps « Select Host » disabled.
         switch (standing.noteLinks) {
@@ -881,7 +885,7 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
     null => false,
   };
 
-  /// The failure [problem] of a request of [kind], as the panel shows it: a `RobotUnknown` from the coordinator of a binding bound again from the note of the words is [RobotUnknownToNoteCoordinator] (#345); any other, as before.
+  /// The failure [problem] of a request of [kind], as the panel shows it: a `RobotUnknown` from the coordinator of a binding bound again from the note of the words is [RobotUnknownToNoteCoordinator] (#345); from the coordinator of a robot this device holds a trade record of, [RobotUnknownWithTradeRecord], grey and with no « Retry » (#352); any other, as before.
   RobotActivity _failed(RobotRequestProblem problem, RobotContactKind kind) =>
       switch ((problem, _boundLinks)) {
         (
@@ -889,6 +893,9 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
           RobotLinkBound(restored: true),
         ) =>
           RobotUnknownToNoteCoordinator(inProgress: _noteSaysInProgress),
+        (RobotRequestAnswered(failure: RobotUnknown()), _)
+            when _hasTradeRecord =>
+          const RobotUnknownWithTradeRecord(),
         _ => RobotFailed(problem, kind: kind),
       };
 
