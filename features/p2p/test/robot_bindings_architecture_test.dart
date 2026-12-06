@@ -3406,8 +3406,13 @@ const _watched = {
       'abandonRead',
     },
   ),
-  // The read of a found order (#354): who reads, who lets the robot go, who asks whether the device holds the order.
-  'RecoverTradeUsecase': ('package:p2p/', {'read', 'release', 'heldRecordOf'}),
+  // The read of a found order (#354): who reads, who lets the robot go, who asks whether the device holds the order; and who reads the last order of a robot in the background, with no sheet (#365).
+  'RecoverTradeUsecase': (
+    'package:p2p/',
+    {'read', 'release', 'heldRecordOf', 'recordEnded'},
+  ),
+  // The robot seen closed by the background pass once its last order is dealt with (#365): who records it.
+  'WordsNoteLinks': ('package:p2p/', {'recordSeenClosed'}),
   // The takes prepared and not sent, which hold a reserved robot and its token (review of #126).
   'PreparedTakes': (
     'package:p2p/',

@@ -419,10 +419,12 @@ void main() {
         await phone.bindings.linksRead(network);
         await phone.bindings.backgroundReads();
 
+        // Robot 1, without an active order, has its last order read right after it, at the same coordinator (#365): lake does not have order 77, so nothing is recorded and the robot is seen closed.
         expect(received().map((alias, robots) => MapEntry(alias, robots)), {
-          'lake': ['i1'],
+          'lake': ['i1', 'i1'],
           'temple': ['i2'],
         });
+        expect(coordinators.orderReads, hasLength(1));
         expect(
           await phone.noteLinksOf(robotAt(1)),
           isA<RobotLinkBound>().having(
@@ -485,7 +487,11 @@ void main() {
           (1, 'bazaar', 'acknowledged'),
           (3, 'temple', 'acknowledged'),
         ]);
-        expect(received(), isEmpty, reason: 'no link is open');
+        // Every robot bound again is read in the background, open or not (#365): each at its own coordinator, which does not know it.
+        expect(received(), {
+          'temple': ['i3'],
+          'bazaar': ['x1'],
+        });
         expect(
           await phone.noteLinksOf(robotAt(3)),
           isA<RobotLinkBound>().having((l) => l.restored, 'restored', true),
@@ -553,9 +559,11 @@ void main() {
       ], links);
       expect(await first.bindingRows(), hasLength(3));
       expect(await second.bindingRows(), hasLength(3));
-      // Each robot went to its own coordinator only.
-      expect(received().keys.toSet(), isNot(contains('lake')));
+      // Each robot went to its own coordinator only: robots 1 and 2, bound again on one phone, are read there in the background too (#365).
+      expect(received().keys.toSet(), everyElement(isIn({'temple', 'lake', 'bazaar'})));
       expect(received()['temple'] ?? const [], everyElement('i0'));
+      expect(received()['lake'] ?? const [], everyElement('i1'));
+      expect(received()['bazaar'] ?? const [], everyElement('i2'));
     },
   );
 
@@ -842,6 +850,11 @@ void main() {
         expect(await pass, network);
         expect(await phone.bindingRows(), [(1, 'bazaar', 'acknowledged')]);
         expect(relays.reads, isEmpty);
+        // And the robot bound again is read in the background, at its coordinator only (#365).
+        await phone.bindings.backgroundReads();
+        expect(received(), {
+          'bazaar': ['x1'],
+        });
       },
     );
 
@@ -896,6 +909,11 @@ void main() {
         expect(relays.reads, isEmpty);
         expect(await phone.bindingRows(), [(0, 'temple', 'acknowledged')]);
         await sync.readingEnded(network);
+        // The robot bound again is read in the background, at its coordinator only (#365).
+        await phone.bindings.backgroundReads();
+        expect(received(), {
+          'temple': ['i0'],
+        });
       },
     );
   });
