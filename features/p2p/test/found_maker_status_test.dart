@@ -783,9 +783,69 @@ void main() {
     );
 
     test(
-      'other terms than the first read\'s after the take-over (G5): the premium, the range\'s bounds, an amount taken before any take, an amount taken outside the range; never what the first read keeps nothing of',
+      'other terms than the first read\'s after the take-over (G5): each term the first read keeps (the currency, the fixed amount, the premium, the sats of an order priced in sats, the bond size, the escrow duration), the range\'s bounds, an amount taken before any take, an amount taken outside the range; never what the first read keeps nothing of, nor the same terms read again',
       () async {
         final fixed = await foundOf(s);
+        // The same terms read again: nothing changed.
+        expect(
+          next(
+            firstRead(fixed, await made(1, role: s)),
+            await made(1, role: s),
+            fixed,
+          ).has<TradeTermsChanged>(),
+          isFalse,
+        );
+        // Each term the first read keeps, changed alone (security review of PR 369, C1: the only defence once the coordinator changes the order after the take-over). The type is not changed alone: an answer whose type is not the one its robot's side implies (`is_buyer`) is refused as malformed by the package before any comparison.
+        for (final (label, changes) in [
+          ('the currency', <String, Object?>{'currency': 1}),
+          ('the fixed amount', <String, Object?>{'amount': '110.00000000'}),
+          ('the bond size', <String, Object?>{'bond_size': '4.00'}),
+          ('the escrow duration', <String, Object?>{'escrow_duration': 14400}),
+        ]) {
+          expect(
+            next(
+              firstRead(fixed, await made(1, role: s)),
+              await made(1, role: s, changes: changes),
+              fixed,
+            ).has<TradeTermsChanged>(),
+            isTrue,
+            reason: label,
+          );
+        }
+        // An order priced in sats: its sats changed, or the same read again.
+        const inSats = <String, Object?>{
+          'is_explicit': true,
+          'satoshis': 150000,
+          'premium': null,
+        };
+        final sats = switch (TradeTerms.found(
+          await readOrder(makerOrderJson(1, role: s, changes: inSats)),
+          readAt: tradeNow,
+        )) {
+          Ok(:final value) => value,
+          Err(:final failure) => fail('$failure'),
+        };
+        expect(sats.explicitSatoshis, isNotNull);
+        final satsPublic = firstRead(
+          sats,
+          await made(1, role: s, changes: inSats),
+        );
+        expect(
+          next(
+            satsPublic,
+            await made(1, role: s, changes: inSats),
+            sats,
+          ).has<TradeTermsChanged>(),
+          isFalse,
+        );
+        expect(
+          next(
+            satsPublic,
+            await made(1, role: s, changes: {...inSats, 'satoshis': 160000}),
+            sats,
+          ).has<TradeTermsChanged>(),
+          isTrue,
+        );
         final premium = next(
           firstRead(fixed, await made(1, role: s)),
           await made(1, role: s, changes: {'premium': '5.00'}),
