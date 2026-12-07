@@ -1,3 +1,5 @@
+import 'dart:math' show max, min;
+
 import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:robosats/robosats.dart';
@@ -9,7 +11,11 @@ import 'coordinator_avatar.dart';
 import 'robot_avatar.dart';
 
 /// The coordinator that hosts an order, and the number of the order on it, as the official client's order details open (`components/OrderDetails/index.tsx:300-328`); a tap does [onTap].
+///
+/// When a word of the name does not fit beside the avatar and the number, at a large text on a narrow phone, the number goes under the name rather than the word being broken in its middle (#357).
 class OrderHostRow extends StatelessWidget {
+  static const double _avatarSize = 44;
+
   final Coordinator coordinator;
   final int orderId;
   final VoidCallback? onTap;
@@ -26,48 +32,79 @@ class OrderHostRow extends StatelessWidget {
     final colors = context.bull;
     final text = Theme.of(context).textTheme;
     final l10n = P2pLocalizations.of(context);
+    final name = CoordinatorText.of(
+      coordinator.longAlias,
+      maxCodePoints: CoordinatorText.name,
+    );
+    final nameStyle = text.headlineLarge?.copyWith(color: colors.text);
+    final hostStyle = text.labelMedium?.copyWith(color: colors.textMuted);
+    final number = '# $orderId';
+    final numberStyle = text.headlineMedium?.copyWith(
+      color: colors.textMuted,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
     final row = LayoutBuilder(
-      builder: (context, box) => Row(
-        children: [
-          CoordinatorAvatar(coordinator: coordinator, size: 44),
-          const Gap(BullSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  CoordinatorText.of(
-                    coordinator.longAlias,
-                    maxCodePoints: CoordinatorText.name,
-                  ),
-                  style: text.headlineLarge?.copyWith(color: colors.text),
-                ),
-                Text(
-                  l10n.p2pOrderHost,
-                  style: text.labelMedium?.copyWith(color: colors.textMuted),
-                ),
-              ],
+      builder: (context, box) {
+        final names = Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(name, style: nameStyle),
+              Text(l10n.p2pOrderHost, style: hostStyle),
+            ],
+          ),
+        );
+        Widget numberIn(double maxWidth) => ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Semantics(
+              label: l10n.p2pOrderId,
+              child: Text(number, style: numberStyle),
             ),
           ),
-          // At most 40 % of the row, shrunk rather than overflowing on a narrow phone with a large text, where the avatar and the number left the name no width (seen with the sheet of a found order, #354; the trade screen too); at its natural size whenever it fits, as before.
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: box.maxWidth * 0.4),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Semantics(
-                label: l10n.p2pOrderId,
-                child: Text(
-                  '# $orderId',
-                  style: text.headlineMedium?.copyWith(
-                    color: colors.textMuted,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
+        );
+        // The width the number takes beside the name: its own, at most 40 % of the row.
+        final numberWidth = min(
+          _TextWidths.of(context, number, numberStyle).whole,
+          box.maxWidth * 0.4,
+        );
+        final room =
+            box.maxWidth -
+            _avatarSize -
+            BullSpacing.sm -
+            numberWidth;
+        final widest = max(
+          _TextWidths.of(context, name, nameStyle).widestWord,
+          _TextWidths.of(context, l10n.p2pOrderHost, hostStyle).widestWord,
+        );
+        if (widest > room) {
+          // A word of the name or of « Order host » wider than the room the number leaves it, as « Temple » on a phone of 320 points with the text three times as large (#357): the number goes under them, on the side it stands, and the name takes the row's width beside the avatar.
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Row(
+                children: [
+                  CoordinatorAvatar(coordinator: coordinator, size: _avatarSize),
+                  const Gap(BullSpacing.sm),
+                  names,
+                ],
               ),
-            ),
-          ),
-        ],
-      ),
+              numberIn(box.maxWidth),
+            ],
+          );
+        }
+        return Row(
+          children: [
+            CoordinatorAvatar(coordinator: coordinator, size: _avatarSize),
+            const Gap(BullSpacing.sm),
+            names,
+            // At most 40 % of the row, shrunk rather than overflowing on a narrow phone with a large text, where the avatar and the number left the name no width (seen with the sheet of a found order, #354; the trade screen too); at its natural size whenever it fits, as before.
+            numberIn(box.maxWidth * 0.4),
+          ],
+        );
+      },
     );
     final onTap = this.onTap;
     if (onTap == null) return row;
@@ -77,10 +114,14 @@ class OrderHostRow extends StatelessWidget {
 
 /// One row of the order details: label and value share the width equally, so that a long label wraps on two lines at most.
 ///
+/// When a word of the label or of the value is wider than its half, at a large text on a narrow phone, the label goes over the value, each on the whole width, rather than the word being broken in its middle (#357); a word wider than the whole width still breaks, as any text does.
+///
 /// With [warning], the row shows the orange warning of the official client and opens it when tapped.
 ///
 /// With [changed], its value differs from the read the user saw before (#119): the label and the value take the warning colour, the value bold, and a screen reader hears « New value: … ». The label marks a changed row apart from an expiry near its end, whose value only is coloured, as in the official client.
 class OrderDetailRow extends StatelessWidget {
+  static const double _warningSize = 20;
+
   final String label;
   final String value;
   final Color? color;
@@ -104,44 +145,74 @@ class OrderDetailRow extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final l10n = P2pLocalizations.of(context);
     final warning = this.warning;
+    final labelStyle = text.bodyMedium?.copyWith(
+      color: changed ? colors.warning : colors.textMuted,
+    );
+    final valueStyle = text.bodyLarge?.copyWith(
+      color: color ?? (changed ? colors.warning : colors.text),
+      fontWeight: bold || changed ? FontWeight.w700 : null,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    Widget valueText(TextAlign align) => Text(
+      value,
+      semanticsLabel: changed ? l10n.p2pOrderNewValue(value) : null,
+      textAlign: align,
+      style: valueStyle,
+    );
+    final icon = [
+      if (warning != null) ...[
+        const Gap(BullSpacing.xs),
+        Tooltip(
+          message: l10n.p2pReversibleTitle,
+          child: Icon(
+            Icons.warning_amber_rounded,
+            size: _warningSize,
+            color: colors.warning,
+          ),
+        ),
+      ],
+    ];
     final row = Padding(
       padding: const EdgeInsets.symmetric(vertical: BullSpacing.xxs),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: text.bodyMedium?.copyWith(
-                color: changed ? colors.warning : colors.textMuted,
-              ),
-            ),
-          ),
-          const Gap(BullSpacing.sm),
-          Expanded(
-            child: Text(
-              value,
-              semanticsLabel: changed ? l10n.p2pOrderNewValue(value) : null,
-              textAlign: TextAlign.end,
-              style: text.bodyLarge?.copyWith(
-                color: color ?? (changed ? colors.warning : colors.text),
-                fontWeight: bold || changed ? FontWeight.w700 : null,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-          if (warning != null) ...[
-            const Gap(BullSpacing.xs),
-            Tooltip(
-              message: l10n.p2pReversibleTitle,
-              child: Icon(
-                Icons.warning_amber_rounded,
-                size: 20,
-                color: colors.warning,
-              ),
-            ),
-          ],
-        ],
+      child: LayoutBuilder(
+        builder: (context, box) {
+          // Each of the two columns: half of what the gap and the warning leave.
+          final column =
+              (box.maxWidth -
+                  BullSpacing.sm -
+                  (warning == null ? 0 : BullSpacing.xs + _warningSize)) /
+              2;
+          final side =
+              _TextWidths.of(context, label, labelStyle).widestWord <=
+                  column &&
+              _TextWidths.of(context, value, valueStyle).widestWord <= column;
+          if (!side) {
+            // A word of the label or of the value wider than its half of the row, as at three times the text size on a phone of 320 points (#357): the label over the value, each on the whole width, rather than a word broken in its middle.
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(label, style: labelStyle),
+                const Gap(BullSpacing.xxs),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: valueText(TextAlign.start)),
+                    ...icon,
+                  ],
+                ),
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: Text(label, style: labelStyle)),
+              const Gap(BullSpacing.sm),
+              Expanded(child: valueText(TextAlign.end)),
+              ...icon,
+            ],
+          );
+        },
       ),
     );
     if (warning == null) return row;
@@ -357,5 +428,39 @@ class OrderMakerRow extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+/// How wide a [Text] of [text] in [style] is drawn under [context]: [whole] on one line, and [widestWord], its widest piece that a line cannot break inside (a word, or a group joined by non-breaking spaces, as an amount's): in a narrower room, that piece is broken in its middle (#357).
+///
+/// Measured as [Text] lays it out: the default text style merged under [style], the bold text of the accessibility settings, the user's text scale, the locale.
+final class _TextWidths {
+  final double whole;
+  final double widestWord;
+
+  const _TextWidths._(this.whole, this.widestWord);
+
+  static _TextWidths of(BuildContext context, String text, TextStyle? style) {
+    final defaults = DefaultTextStyle.of(context);
+    var merged = defaults.style.merge(style);
+    if (MediaQuery.boldTextOf(context)) {
+      merged = merged.merge(const TextStyle(fontWeight: FontWeight.bold));
+    }
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: merged),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+      textWidthBasis: defaults.textWidthBasis,
+      textHeightBehavior:
+          defaults.textHeightBehavior ??
+          DefaultTextHeightBehavior.maybeOf(context),
+    )..layout();
+    final widths = _TextWidths._(
+      painter.maxIntrinsicWidth,
+      painter.minIntrinsicWidth,
+    );
+    painter.dispose();
+    return widths;
   }
 }

@@ -1,0 +1,233 @@
+import 'package:bull_ui/bull_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:p2p/src/ui/widgets/big_button_height.dart';
+import 'package:p2p/src/ui/widgets/order_detail_row.dart';
+
+import 'support/fakes.dart' show coordinator;
+import 'support/harness.dart';
+
+/// Words broken in their middle at a large text on a narrow phone (#357): a row of the order details puts its label over its value, and the host's row its number under the name, only when a word does not fit beside; a big button of Bull is given the height its label needs. The test font draws each glyph as a square of the text's size: at three times, a glyph of `bodyLarge` (14) is 42 points wide.
+void main() {
+  Future<void> show(
+    WidgetTester tester,
+    Widget child, {
+    required double width,
+    required double scale,
+  }) async {
+    await tester.pumpWidget(
+      harness(
+        Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(scale)),
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(width: width, child: child),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  group('a row of the order details', () {
+    testWidgets('side by side while each word fits its half', (tester) async {
+      // A half of (288 - 8) / 2 = 140: « Revolut » is 98 wide at ×1.
+      await show(
+        tester,
+        const OrderDetailRow('Payment methods', 'Revolut · Wise'),
+        width: 288,
+        scale: 1,
+      );
+      final label = tester.getTopLeft(find.text('Payment methods'));
+      final value = tester.getTopRight(find.text('Revolut · Wise'));
+      expect(value.dy, label.dy);
+      expect(value.dx, 288);
+    });
+
+    testWidgets(
+      'a value whose words fit stays beside its label, on several lines',
+      (tester) async {
+        // Six words of 28 at ×1, 118 with their spaces on a line of 140: two lines, no word broken.
+        await show(
+          tester,
+          const OrderDetailRow('Amount', 'ab cd ef gh ij kl'),
+          width: 288,
+          scale: 1,
+        );
+        final label = tester.getTopLeft(find.text('Amount'));
+        final value = tester.getRect(find.text('ab cd ef gh ij kl'));
+        expect(value.top, label.dy);
+        expect(value.height, greaterThan(14 * 1.5));
+      },
+    );
+
+    testWidgets(
+      'the label over the value when a word of the value is wider than its half',
+      (tester) async {
+        // « Revolut » is 7 × 42 = 294 wide at ×3, its half 140.
+        await show(
+          tester,
+          const OrderDetailRow('Payment methods', 'Revolut · Wise'),
+          width: 288,
+          scale: 3,
+        );
+        final label = tester.getRect(find.text('Payment methods'));
+        final value = tester.getRect(find.text('Revolut · Wise'));
+        expect(value.top, greaterThanOrEqualTo(label.bottom));
+        expect(value.left, label.left);
+      },
+    );
+
+    testWidgets(
+      'the label over the value when a word of the label is wider than its half',
+      (tester) async {
+        // « Deposit » is 7 × 42 = 294 wide at ×3; « 3h » fits beside.
+        await show(
+          tester,
+          const OrderDetailRow('Deposit', '3h'),
+          width: 288,
+          scale: 3,
+        );
+        final label = tester.getRect(find.text('Deposit'));
+        final value = tester.getRect(find.text('3h'));
+        expect(value.top, greaterThanOrEqualTo(label.bottom));
+      },
+    );
+
+    testWidgets(
+      'a group joined by non-breaking spaces is one word: its pieces fitting is not enough',
+      (tester) async {
+        // At ×2 a glyph is 28: « 1 000 000 » is 9 × 28 = 252 wide, its pieces at most 84, the half 140.
+        await show(
+          tester,
+          const OrderDetailRow('Sum', '1 000 000 EUR'),
+          width: 288,
+          scale: 2,
+        );
+        final label = tester.getRect(find.text('Sum'));
+        final value = tester.getRect(find.text('1 000 000 EUR'));
+        expect(value.top, greaterThanOrEqualTo(label.bottom));
+        // The same pieces joined by breaking spaces fit beside the label.
+        await show(
+          tester,
+          const OrderDetailRow('Sum', '1 000 000 EUR'),
+          width: 288,
+          scale: 2,
+        );
+        expect(
+          tester.getTopLeft(find.text('1 000 000 EUR')).dy,
+          tester.getTopLeft(find.text('Sum')).dy,
+        );
+      },
+    );
+
+    testWidgets('the warning narrows the value\'s half', (tester) async {
+      // A half of (288 - 8 - 4 - 20) / 2 = 128 with the warning, 140 without: « abcde » is 5 × 28 = 140 at ×2.
+      await show(
+        tester,
+        const OrderDetailRow('ab', 'abcde'),
+        width: 288,
+        scale: 2,
+      );
+      expect(
+        tester.getTopLeft(find.text('abcde')).dy,
+        tester.getTopLeft(find.text('ab')).dy,
+      );
+      await show(
+        tester,
+        OrderDetailRow('ab', 'abcde', warning: () {}),
+        width: 288,
+        scale: 2,
+      );
+      expect(
+        tester.getTopLeft(find.text('abcde')).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(find.text('ab')).dy),
+      );
+      expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
+    });
+  });
+
+  group('the host\'s row', () {
+    testWidgets('the number beside the name while the name fits', (
+      tester,
+    ) async {
+      await show(
+        tester,
+        OrderHostRow(coordinator: coordinator('temple'), orderId: 1717),
+        width: 360,
+        scale: 1,
+      );
+      final name = tester.getRect(find.text('Temple of Sats'));
+      final number = tester.getRect(find.text('# 1717'));
+      expect(number.left, greaterThan(name.right));
+      expect(number.top, lessThan(name.bottom));
+    });
+
+    testWidgets(
+      'the number under the name when a word of the name does not fit beside it',
+      (tester) async {
+        // At ×2, « Temple » is 6 × 32 = 192 wide; beside the avatar and the number (« # 1717 » held to 40 % of 288) it would have 121, under it 236.
+        await show(
+          tester,
+          OrderHostRow(coordinator: coordinator('temple'), orderId: 1717),
+          width: 288,
+          scale: 2,
+        );
+        final name = tester.getRect(find.text('Temple of Sats'));
+        final number = tester.getRect(find.text('# 1717'));
+        expect(number.top, greaterThanOrEqualTo(name.bottom));
+        expect(number.right, 288);
+        expect(name.width, greaterThanOrEqualTo(192));
+      },
+    );
+  });
+
+  group('the height of a big button', () {
+    testWidgets('none at the usual size: the button keeps its own', (
+      tester,
+    ) async {
+      double? height;
+      await show(
+        tester,
+        Builder(
+          builder: (context) {
+            height = bigButtonHeight(context, 'Retry');
+            return const SizedBox();
+          },
+        ),
+        width: 288,
+        scale: 1,
+      );
+      expect(height, isNull);
+    });
+
+    testWidgets('at three times, the label\'s line and Bull\'s margins', (
+      tester,
+    ) async {
+      await show(
+        tester,
+        Builder(
+          builder: (context) => BullButton.big(
+            label: 'Retry',
+            height: bigButtonHeight(context, 'Retry'),
+            onPressed: () {},
+            bgColor: context.bull.transparent,
+            textColor: context.bull.primary,
+          ),
+        ),
+        width: 288,
+        scale: 3,
+      );
+      // A line of 16 × 3 = 48 in the test font, and 12 above and below.
+      final button = tester.getRect(find.byType(BullButton));
+      expect(button.height, 72);
+      final label = tester.getRect(find.text('Retry'));
+      expect(label.height, 48);
+      expect(label.top, button.top + 12);
+      expect(label.bottom, button.bottom - 12);
+    });
+  });
+}

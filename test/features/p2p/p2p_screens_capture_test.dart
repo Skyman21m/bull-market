@@ -2478,11 +2478,12 @@ void main() {
     }
   }
 
-  // The order of a robot found again, opened read-only from the Garage (#354, decided on 2026-12-02), on testnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), the links of the note recorded as a reading records them (test values): robots 1, 2 and 3 bound again to temple, which names their last orders 1717 (traded), 1718 (expired, the escrow not locked) and 1719 (cancelled). The panel's link, the sheet of each, then the history with the two orders recorded. In each language, on a phone of 360 × 640 points, then of 320 × 568 points with the text twice as large. Nothing is read of a real relay or coordinator, and no money moves: the sheet offers no action.
+  // The order of a robot found again, opened read-only from the Garage (#354, decided on 2026-12-02), on testnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), the links of the note recorded as a reading records them (test values): robots 1, 2 and 3 bound again to temple, which names their last orders 1717 (traded), 1718 (expired, the escrow not locked) and 1719 (cancelled). The panel's link, the sheet of each, then the history with the two orders recorded. In each language, on a phone of 360 × 640 points, then of 320 × 568 points with the text twice, then three times as large (#357). Nothing is read of a real relay or coordinator, and no money moves: the sheet offers no action.
   for (final locale in const [Locale('fr'), Locale('en')]) {
     for (final (size, scale, label) in const [
       (Size(720, 1280), 1.0, '360x640'),
       (Size(640, 1136), 2.0, '320x568-texte-x2'),
+      (Size(640, 1136), 3.0, '320x568-texte-x3'),
     ]) {
       testWidgets(
         'captures of the sheet of a found order in ${locale.languageCode}, $label',
@@ -2743,11 +2744,12 @@ void main() {
     }
   }
 
-  // The order of a robot found again still in progress (#354), on testnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), the links of the note recorded as a reading records them (test values): robots 1 to 4 bound again to temple, which names their active orders 4242 (robot 1 its taker, who buys, the taker bond awaited), 4243 (robot 2 its taker, who buys, the chat open), 4244 (robot 3 its taker, who sells, the collateral awaited) and 4245 (robot 4 its maker, the chat open). Since #354's PR A (decided on 2026-12-03, as the official client), « Active order » of a taker takes the trade over and opens the trade screen: at 3 and at 6 the invoice, its QR code and its copy (this scene gives no wallet: « Pay with this wallet » of a trade taken over, #359's PR B, has its own captures below); the maker's stays the read-only sheet « View only », its detail opened. In each language, on a phone of 360 × 640 points, then of 320 × 568 points with the text twice as large. Nothing is read of a real relay or coordinator, and no money moves: the wallet is never asked.
+  // The order of a robot found again still in progress (#354), on testnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), the links of the note recorded as a reading records them (test values): robots 1 to 4 bound again to temple, which names their active orders 4242 (robot 1 its taker, who buys, the taker bond awaited), 4243 (robot 2 its taker, who buys, the chat open), 4244 (robot 3 its taker, who sells, the collateral awaited) and 4245 (robot 4 its maker, the chat open). Since #354's PR A (decided on 2026-12-03, as the official client), « Active order » of a taker takes the trade over and opens the trade screen: at 3 and at 6 the invoice, its QR code and its copy (this scene gives no wallet: « Pay with this wallet » of a trade taken over, #359's PR B, has its own captures below); the maker's stays the read-only sheet « View only », its detail opened. In each language, on a phone of 360 × 640 points, then of 320 × 568 points with the text twice, then three times as large, where the « Order » tab of the first trade is shown too (#357). Nothing is read of a real relay or coordinator, and no money moves: the wallet is never asked.
   for (final locale in const [Locale('fr'), Locale('en')]) {
     for (final (size, scale, label) in const [
       (Size(720, 1280), 1.0, '360x640'),
       (Size(640, 1136), 2.0, '320x568-texte-x2'),
+      (Size(640, 1136), 3.0, '320x568-texte-x3'),
     ]) {
       testWidgets(
         'captures of a found order in progress, taken over or read-only, in ${locale.languageCode}, $label',
@@ -3035,7 +3037,11 @@ void main() {
           await capture('1-panneau-lien-actif');
 
           /// The trade screen of the robot shown, opened from its « Active order » link, which takes the trade over, waited for until [shown] is drawn, captured as [name], then once more half a screen down; then left.
-          Future<void> takenOver(String name, Finder shown) async {
+          Future<void> takenOver(
+            String name,
+            Finder shown, {
+            bool orderTab = false,
+          }) async {
             final link = find.byKey(const ValueKey('robot-active-order-link'));
             await shownAfterReads(link, 'the link of $name');
             await tester.ensureVisible(link);
@@ -3051,12 +3057,35 @@ void main() {
             );
             await settle();
             await capture('$name-suite');
+            // With a large text, the « Order » tab too, from its top to its end (#357: its details, the host's row).
+            if (scale > 1 && orderTab) {
+              final screen = find.byWidgetPredicate(
+                (widget) => widget.runtimeType.toString() == 'TradeScreen',
+              );
+              await tester.ensureVisible(find.text(l10n.p2pNavOrder).last);
+              await settle();
+              await tester.tap(find.text(l10n.p2pNavOrder).last);
+              await settle();
+              // Back to the top of the tab.
+              await tester.drag(screen, Offset(0, size.height));
+              await settle();
+              await capture('$name-onglet-ordre');
+              for (var page = 2; page <= 6; page++) {
+                await tester.drag(screen, Offset(0, -size.height / 2 * 0.7));
+                await settle();
+                await capture('$name-onglet-ordre-suite-$page');
+              }
+            }
             await tester.tap(find.byIcon(Icons.arrow_back).first);
             await settle();
           }
 
           // 2: robot 1, the taker bond awaited, its invoice and QR code; 3: robot 2, the chat open; 4: robot 3, the collateral of a seller; 5: robot 4, which made its order, read-only, the alert's detail opened.
-          await takenOver('2-repris-caution', find.byType(QrImageView));
+          await takenOver(
+            '2-repris-caution',
+            find.byType(QrImageView),
+            orderTab: true,
+          );
           await nextRobot();
           await takenOver(
             '3-repris-chat',
