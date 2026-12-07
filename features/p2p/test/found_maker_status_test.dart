@@ -985,9 +985,7 @@ void main() {
           ('escrow at 6', six, InvoiceStep.escrow, seller),
           ('escrow at 7', seven, InvoiceStep.escrow, seller),
         ]) {
-          expect(status.warnings, [
-            isA<TradeHistoryUnknown>(),
-          ], reason: label);
+          expect(status.warnings, [isA<TradeHistoryUnknown>()], reason: label);
           final invoice = checkedOf(status);
           final offered = decide(
             status,

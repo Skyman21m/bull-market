@@ -261,9 +261,7 @@ void main() {
     'the comparison of a maker taken over (#359, last pull request): its bond against the bond of the order\'s largest amount, as for an order made here; its collateral against the sats of the contract\'s amount given, never the range\'s largest',
     () async {
       final range = switch (TradeTerms.found(
-        await readOrder(
-          makerOrderJson(1, role: TradeRole.seller, range: true),
-        ),
+        await readOrder(makerOrderJson(1, role: TradeRole.seller, range: true)),
         readAt: tradeNow,
       )) {
         Ok(:final value) => value,
