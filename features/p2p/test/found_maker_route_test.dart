@@ -432,7 +432,7 @@ void main() {
     for (final seller in [false, true]) {
       final side = seller ? 'seller' : 'buyer';
       testWidgets(
-        '« Active order #42 » of a robot restored by the note, the maker who is the $side, at each status 0, 1, 2 and 6 to 10, in $lang: one read at temple, the take-over recorded (the record recovered and open, found terms of the side `maker`, the first trail at its position, its history unknown), the trade screen of a maker opened with the warning of an unknown history; the bond\'s and a seller\'s collateral invoice with their QR code, « Pay with this wallet » offered there and nowhere else, nothing paid without a tap; the pause, « Unpause Order » and the cancel at 1 and 2; the buyer\'s payout at 6 and 8, the chat\'s confirmations at 9 and 10',
+        '« Active order #42 » of a robot restored by the note, the maker who is the $side, at each status 0, 1, 2 and 6 to 10, in $lang: one read at temple, the take-over recorded (the record recovered and open, found terms of the side `maker`, the first trail at its position, its history unknown), the trade screen of a maker opened with the warning of an unknown history; « Pay with this wallet » at the maker bond (its invoice and QR code under « Pay with another wallet ») and at a seller\'s collateral (its QR code shown) and nowhere else, nothing paid without a tap; the pause, « Unpause Order » and the cancel at 1 and 2; the buyer\'s payout at 6 and 8, the chat\'s confirmations at 9 and 10',
         (tester) async {
           for (final MapEntry(key: status, value: position)
               in _positions.entries) {
@@ -488,12 +488,17 @@ void main() {
               findsOneWidget,
               reason: reason,
             );
-            // The invoices of the maker's steps that pay, with their QR code, and the wallet offered there only (#359, last pull request): the maker bond at 0, a seller's collateral at 6 and 7.
+            // The wallet offered at the maker's steps that pay, and there only (#359, last pull request): the maker bond at 0, its invoice, QR code and copy under « Pay with another wallet », closed, as for an order made here; a seller's collateral at 6 and 7, its QR code under the wallet's offer.
             final pays =
                 status == 0 || (seller && (status == 6 || status == 7));
             expect(
+              find.text(l10n.p2pTradePayOtherWallet, skipOffstage: false),
+              status == 0 ? findsOneWidget : findsNothing,
+              reason: reason,
+            );
+            expect(
               find.byType(QrImageView, skipOffstage: false),
-              pays ? findsOneWidget : findsNothing,
+              pays && status != 0 ? findsOneWidget : findsNothing,
               reason: reason,
             );
             expect(
