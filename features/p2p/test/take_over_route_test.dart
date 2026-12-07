@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart'
     show DebugSemanticsDumpOrder, SemanticsNode;
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
@@ -17,6 +18,11 @@ import 'package:p2p/src/domain/usecases/trade/pay_bond_from_wallet_usecase.dart'
 import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
+import 'package:p2p/src/presentation/trade_cubit.dart';
+import 'package:p2p/src/domain/usecases/trade/recover_trade_usecase.dart';
+import 'package:p2p/src/domain/usecases/trade/cancel_trade_usecase.dart';
+import 'package:p2p/src/domain/trade/trade_watch.dart';
+import 'package:p2p/src/domain/trade/trade_cancel.dart';
 import 'package:p2p/src/ui/bond_waiting_card.dart';
 import 'package:p2p/src/presentation/p2p_formats.dart';
 import 'package:p2p/src/ui/found_order_screen.dart';
@@ -33,9 +39,11 @@ import 'package:secrets/secrets.dart' show Secrets;
 import 'package:secrets/testing.dart';
 
 import 'support/garage_words.dart';
+import 'support/maker_orders.dart' show makerOrderJson;
 import 'support/harness.dart';
 import 'support/note_relays.dart';
 import 'support/robot_coordinators.dart';
+import 'support/trade_orders.dart' show readOrder;
 
 /// The take-over of a trade found again (#354, PR A, decided on 2026-12-03: as the official client opens the active order of a robot on its trade screen), on the app's real composition: `P2pFeature().route` over `setUpP2pForTesting`, temple scripted (`ScriptedCoordinator`), relays in memory, never real ones; the keys of the public test phrase « abandon ×11 about » derived by the real package; the wallet a fake that counts its calls.
 ///
@@ -485,6 +493,13 @@ void main() {
             );
             expect(find.text(l10n.p2pPayWalletUnavailable), findsNothing);
             expect(find.text(l10n.p2pPayEscrowWalletUnavailable), findsNothing);
+            // A taker taken over never pauses: no pause button, no « Unpause Order » (#359, functional review of PR 373, R2).
+            expect(
+              find.byTooltip(l10n.p2pTradePauseOrder),
+              findsNothing,
+              reason: reason,
+            );
+            expect(find.text(l10n.p2pTradeUnpauseOrder), findsNothing);
             expect(
               find.text(l10n.p2pPayoutSubmit),
               !seller && (status == 6 || status == 8)
@@ -689,6 +704,59 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'a taker taken over shown a read that says it made the order, public: the cancel of a maker refused once its found terms are opened (`isMakerSide`), nothing sent (security review of PR 373, R2)',
+    (tester) async {
+      final scene = await _Scene.open(
+        tester,
+        locale: const Locale('en'),
+        status: 9,
+      );
+      await scene.tapActive();
+      expect(find.byType(TradeScreen), findsOneWidget);
+      final record = switch (await _wait(
+        tester,
+        () => scene.locator<RecoverTradeUsecase>().heldRecordOf(
+          _Scene.robotOf(scene.key0, 0).slot,
+          4242,
+        ),
+      )) {
+        Ok(value: final record?) => record,
+        final other => throw StateError('$other'),
+      };
+      final shown = switch (BlocProvider.of<TradeCubit>(
+        tester.element(find.byType(TradeScreen)),
+      ).state.watch) {
+        TradeWatchStatus(:final seen) => seen,
+        final other => throw StateError('$other'),
+      };
+      // A coordinator that lies: the order of this very number, this robot its maker, public.
+      final lie = await _wait(
+        tester,
+        () =>
+            readOrder(makerOrderJson(1, changes: {'id': 4242}), orderId: 4242),
+      );
+      final cancels = scene.temple.received
+          .where((kind) => kind == ScriptedRequest.cancel)
+          .length;
+      final outcome = await _wait(
+        tester,
+        () => scene.locator<CancelTradeUsecase>().execute(
+          record,
+          TradeSeen(shown.status, order: lie, stored: true),
+        ),
+      );
+      expect(outcome, isA<Err<Object?, Object?>>());
+      expect((outcome as Err).failure, isA<CancelNotPossible>());
+      expect(
+        scene.temple.received.where((kind) => kind == ScriptedRequest.cancel),
+        hasLength(cancels),
+      );
+      scene.expectNoWalletPayment();
+      await scene.close();
+    },
+  );
 
   group('what stays read-only, in en', () {
     const locale = Locale('en');

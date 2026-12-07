@@ -688,6 +688,13 @@ final class TradeTerms<S extends TradeSide> {
     FoundSide() => throw StateError('found terms have no ceiling'),
   };
 
+  /// Whether these terms are a maker's: an order made here ([MadeSide]), or a trade found again whose robot made the order ([FoundSide.isMaker], #359); what the maker's actions (the pause, a cancel before any take) are allowed by, never the record's origin alone.
+  bool get isMakerSide => switch (side) {
+    MadeSide() => true,
+    FoundSide(:final isMaker) => isMaker,
+    TakenSide() => false,
+  };
+
   /// The Lightning node keys the federation list gives [coordinator] on [network]: an invoice of the trade must be one of theirs.
   List<String> get nodeKeys => coordinator.nodesPubkeys(network);
 
