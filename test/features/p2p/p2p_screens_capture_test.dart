@@ -2994,6 +2994,15 @@ void main() {
                 of: find.byKey(const ValueKey('found-order-view-only-toggle')),
                 matching: find.byType(TextButton),
               );
+              // At three times the text size the alert lies beyond what the lazy list has built: reached by scrolling (#357).
+              if (toggle.evaluate().isEmpty) {
+                await tester.dragUntilVisible(
+                  toggle,
+                  find.byKey(const ValueKey('found-order-list')),
+                  Offset(0, -size.height / 4),
+                );
+                await settle();
+              }
               await tester.ensureVisible(toggle);
               await settle();
               await tester.tap(toggle);
