@@ -1328,7 +1328,7 @@ void main() {
 
     for (final locale in const [Locale('en'), Locale('fr')]) {
       testWidgets(
-        'a payment the wallet already holds for the invoice (begun before the screen opened), in ${locale.languageCode}: followed as a payment made here is (functional review of PR 363, C1): on its way or kept, said with neither QR code nor copy of the invoice, never offered; refunding, said; ended with nothing sent, the wallet offered again; the screen opened again: the same',
+        'a payment the wallet already holds for the invoice (begun before the screen opened), in ${locale.languageCode}: followed as a payment made here is (functional review of PR 363, C1): on its way, left signed or kept, said with neither QR code nor copy of the invoice, never offered; refunding, said; ended with nothing sent, the wallet offered again; the screen opened again: the same; the check itself, asked directly, refuses with that payment unless it moved nothing (security review of PR 363, R4)',
         (tester) async {
           for (final (status, seller, progress) in [
             (
@@ -1337,6 +1337,7 @@ void main() {
               const P2pWalletPaymentPending() as P2pWalletPaymentProgress,
             ),
             (3, false, const P2pWalletPaymentPaid()),
+            (3, false, const P2pWalletPaymentSigned()),
             (3, false, const P2pWalletPaymentRefundPending()),
             (3, false, const P2pWalletPaymentFailed(P2pWalletFunds.notSent)),
             (6, true, const P2pWalletPaymentPending()),
@@ -1417,6 +1418,37 @@ void main() {
                 expect(
                   find.text(l10n.p2pTradeCopyToClipboard),
                   findsNothing,
+                  reason: reason,
+                );
+              }
+              // The check behind the offer, asked directly (security review of PR 363, R4): a payment that may have left, or left signed, refused with that payment; one that moved nothing offered.
+              if (round == 0 && status == 3) {
+                final request = tester
+                    .widget<BondPaymentPanel>(find.byType(BondPaymentPanel))
+                    .request;
+                final checked = await tester.runAsync(
+                  () => scene.locator<PayBondFromWalletUsecase>().checkBond(
+                    request.record,
+                    request.seen,
+                  ),
+                );
+                expect(
+                  checked,
+                  again
+                      ? isA<Ok<Object?, BondPayRefusal>>()
+                      : isA<Err<Object?, BondPayRefusal>>().having(
+                          (e) => e.failure,
+                          'failure',
+                          isA<BondPayWalletRefused>().having(
+                            (refused) => refused.refusal,
+                            'refusal',
+                            isA<P2pWalletPaymentExists>().having(
+                              (exists) => exists.progress,
+                              'progress',
+                              progress,
+                            ),
+                          ),
+                        ),
                   reason: reason,
                 );
               }
