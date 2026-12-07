@@ -3314,7 +3314,8 @@ void main() {
 
           // 1: robot 1, the maker bond awaited (0); 2: robot 2, public (1); 3: robot 3, paused (2); 4: robot 4, taken, its collateral awaited (6).
           await nextRobot();
-          await takenOver('1-caution', find.byType(QrImageView));
+          // The maker bond's invoice under « Pay with another wallet », closed, the wallet offered (#359, last pull request).
+          await takenOver('1-caution', find.text(l10n.p2pPayWithThisWallet));
           await nextRobot();
           await takenOver('2-public', find.byTooltip(l10n.p2pTradePauseOrder));
           await nextRobot();
