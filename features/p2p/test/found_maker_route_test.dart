@@ -1308,18 +1308,38 @@ void main() {
           );
           // The collateral's line follows the wallet's payment of that hash, the bond's: never « Pay with this wallet ».
           expect(find.text(l10n.p2pPayWithThisWallet), findsNothing);
-          // The check behind the offer, asked directly: an invoice presented before, refused.
+          // The check behind the offer, asked directly: first the wallet's own payment of that hash, on its way, refused with it.
           final request = tester
               .widget<BondPaymentPanel>(find.byType(BondPaymentPanel).first)
               .request;
+          Future<Object?> check() => tester.runAsync(
+            () => scene
+                .locator<PayBondFromWalletUsecase>(
+                  instanceName: InvoiceStep.escrow.name,
+                )
+                .checkBond(request.record, request.seen),
+          );
           expect(
-            await tester.runAsync(
-              () => scene
-                  .locator<PayBondFromWalletUsecase>(
-                    instanceName: InvoiceStep.escrow.name,
-                  )
-                  .checkBond(request.record, request.seen),
+            await check(),
+            isA<Err<Object?, BondPayRefusal>>().having(
+              (e) => e.failure,
+              'failure',
+              isA<BondPayWalletRefused>(),
             ),
+          );
+          // The wallet's records saying that payment moved nothing: the device's records of the trade refuse an invoice presented before (`_contractOf`).
+          scene.wallet.setFound(
+            bond.facts.paymentHash,
+            P2pWalletPaymentFound(
+              payment: P2pWalletPayment(
+                id: 'swap-bond',
+                paymentHash: bond.facts.paymentHash,
+              ),
+              progress: const P2pWalletPaymentFailed(P2pWalletFunds.notSent),
+            ),
+          );
+          expect(
+            await check(),
             isA<Err<Object?, BondPayRefusal>>().having(
               (e) => e.failure,
               'failure',
