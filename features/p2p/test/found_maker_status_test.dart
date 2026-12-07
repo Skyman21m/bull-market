@@ -959,23 +959,87 @@ void main() {
     );
 
     test(
-      'the wallet stays closed to a maker taken over (G12): its bond at 0 and a seller\'s escrow at 6 refused, every warning refusing as for any trade; a taker taken over is offered',
+      'the wallet\'s gate open to a maker taken over (#359, last pull request; G12 of the first part, now open): its bond at 0, buyer or seller, and a seller\'s escrow at 6 and 7 offered with the unknown history alone, for the invoice\'s own amount; without the terms, or beside any other warning, refused; a taker taken over offered as before',
       () async {
+        WalletPaymentDecision decide(
+          TradeStatus status,
+          InvoiceStep step, {
+          TradeTerms? terms,
+          Sats? accepted,
+        }) => walletPaymentFor(
+          accepted: accepted ?? Sats.fromInt(1 << 40),
+          status: status,
+          step: step,
+          now: tradeNow,
+          terms: terms,
+        );
         final seller = await foundOf(s);
-        final zero = firstRead(seller, await made(0, role: s));
+        final buyer = await foundOf(b);
+        final sellerZero = firstRead(seller, await made(0, role: s));
+        final buyerZero = firstRead(buyer, await made(0));
         final six = firstRead(seller, await made(6, role: s));
-        for (final (label, status, step) in [
-          ('bond at 0', zero, InvoiceStep.bond),
-          ('escrow at 6', six, InvoiceStep.escrow),
+        final seven = firstRead(seller, await made(7, role: s));
+        for (final (label, status, step, terms) in [
+          ('a seller\'s bond at 0', sellerZero, InvoiceStep.bond, seller),
+          ('a buyer\'s bond at 0', buyerZero, InvoiceStep.bond, buyer),
+          ('escrow at 6', six, InvoiceStep.escrow, seller),
+          ('escrow at 7', seven, InvoiceStep.escrow, seller),
         ]) {
+          expect(status.warnings, [isA<TradeHistoryUnknown>()], reason: label);
+          final invoice = checkedOf(status);
+          final offered = decide(
+            status,
+            step,
+            terms: terms,
+            accepted: invoice.amount,
+          );
+          expect(offered, isA<WalletPaymentOffered>(), reason: label);
           expect(
-            walletPaymentFor(
-              accepted: Sats.fromInt(1 << 40),
-              status: status,
-              step: step,
-              now: tradeNow,
-              terms: seller,
+            (offered as WalletPaymentOffered).walletInvoice.amount,
+            invoice.amount,
+            reason: label,
+          );
+          expect(offered.take, 0, reason: label);
+          // One sat less accepted than the invoice asks, or no terms: refused.
+          expect(
+            decide(
+              status,
+              step,
+              terms: terms,
+              accepted: Sats(invoice.amount.value - BigInt.one),
             ),
+            isA<WalletPaymentRefused>(),
+            reason: label,
+          );
+          expect(
+            decide(status, step),
+            isA<WalletPaymentRefused>().having(
+              (r) => r.reason,
+              'reason',
+              WalletPaymentRefusal.checkFailed,
+            ),
+            reason: label,
+          );
+        }
+        // A buyer's status holds no escrow invoice: nothing at its 6 for the escrow.
+        final buyerSix = firstRead(buyer, await made(6));
+        expect(
+          decide(buyerSix, InvoiceStep.escrow, terms: buyer),
+          isA<WalletPaymentRefused>(),
+        );
+        // Beside another warning: the premium changed after the take-over, at 0 and at 6.
+        for (final (label, first, wire, step) in [
+          ('bond at 0', sellerZero, 0, InvoiceStep.bond),
+          ('escrow at 6', six, 6, InvoiceStep.escrow),
+        ]) {
+          final changed = next(
+            first,
+            await made(wire, role: s, changes: {'premium': '5.00'}),
+            seller,
+          );
+          expect(changed.has<TradeTermsChanged>(), isTrue, reason: label);
+          expect(
+            decide(changed, step, terms: seller),
             isA<WalletPaymentRefused>().having(
               (r) => r.reason,
               'reason',
@@ -1001,13 +1065,7 @@ void main() {
           taker,
         );
         expect(
-          walletPaymentFor(
-            accepted: Sats.fromInt(1 << 40),
-            status: takerSix,
-            step: InvoiceStep.escrow,
-            now: tradeNow,
-            terms: taker,
-          ),
+          decide(takerSix, InvoiceStep.escrow, terms: taker),
           isA<WalletPaymentOffered>(),
         );
       },

@@ -297,7 +297,7 @@ final class ScriptedMakerCoordinator implements CoordinatorTransport {
     return made;
   }
 
-  /// A robot found again (#359, its third pull request): [robot] known here with its key pair ([publicKeyArmored], [encryptedPrivateKeyArmored]), as after its first contact on a device since lost, with the Nostr key of [robot], and the maker of an order of [type] (0 a buy order, 1 a sell order) made before on that device, which this one never sent: at [status] 0 (its bond made at its first read), 1, 2, or 6 to 10, taken by [taker] at 6 and moved on as the reference moves a maker's order (7 or 8 by the taker's payout or the escrow, then the chat). The robot's own answer then names the order as its active one (`active_order_id`).
+  /// A robot found again (#359, its third pull request): [robot] known here with its key pair ([publicKeyArmored], [encryptedPrivateKeyArmored]), as after its first contact on a device since lost, with the Nostr key of [robot], and the maker of an order of [type] (0 a buy order, 1 a sell order) made before on that device, which this one never sent: at [status] 0 (its bond made at its first read), 1, 2, or 6 to 10, taken by [taker] at 6 and moved on as the reference moves a maker's order (7 or 8 by the taker's payout or the escrow, then the chat). The robot's own answer then names the order as its active one (`active_order_id`). The order is of 100 EUR, or with [range] of 50 to 150 EUR, a take at 6 choosing its largest amount.
   ScriptedMadeOrder heldBy(
     RobotIdentity robot, {
     required String publicKeyArmored,
@@ -305,6 +305,7 @@ final class ScriptedMakerCoordinator implements CoordinatorTransport {
     required int status,
     int type = 0,
     RobotIdentity? taker,
+    bool range = false,
   }) {
     if (!_robots.containsKey(robot.sessionKey)) {
       throw ArgumentError('a robot of the test only');
@@ -322,10 +323,10 @@ final class ScriptedMakerCoordinator implements CoordinatorTransport {
       body: {
         'type': type,
         'currency': 2,
-        'amount': 100,
-        'has_range': false,
-        'min_amount': null,
-        'max_amount': null,
+        'amount': range ? null : 100,
+        'has_range': range,
+        'min_amount': range ? 50 : null,
+        'max_amount': range ? 150 : null,
         'payment_method': 'Revolut Instant SEPA',
         'is_explicit': false,
         'premium': 2,

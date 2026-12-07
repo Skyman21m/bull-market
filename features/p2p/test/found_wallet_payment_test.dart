@@ -9,7 +9,9 @@ import 'package:p2p/src/domain/trade/wallet_payment.dart';
 import 'package:p2p/src/domain/trade/wallet_rate_check.dart';
 import 'package:p2p/src/testing/bolt11_test_invoice.dart';
 import 'package:primitives/primitives.dart';
+import 'package:robosats/robosats.dart' show FiatAmount;
 
+import 'support/maker_orders.dart' show makerOrderJson;
 import 'support/trade_orders.dart';
 
 /// The wallet's gate for a trade found again and taken over (#359, PR B, decided on 2026-12-03): `walletPaymentFor` lets the unknown history alone through, for found terms only, for the invoice's own amount; any other warning beside it still refuses; a trade taken here whose history is unknown (« already taken by this robot ») keeps its refusal; nothing changes without the terms. And the comparison with the Bull price that the card of such a trade shows, with the figures of its first read.
@@ -252,6 +254,45 @@ void main() {
         ),
         isNull,
       );
+    },
+  );
+
+  test(
+    'the comparison of a maker taken over (#359, last pull request): its bond against the bond of the order\'s largest amount, as for an order made here; its collateral against the sats of the contract\'s amount given, never the range\'s largest',
+    () async {
+      final range = switch (TradeTerms.found(
+        await readOrder(makerOrderJson(1, role: TradeRole.seller, range: true)),
+        readAt: tradeNow,
+      )) {
+        Ok(:final value) => value,
+        Err(:final failure) => fail('$failure'),
+      };
+      expect(range.isMaker, isTrue);
+      expect(range.amount.value, 200);
+      final wallet = P2pWalletRateRead(91711);
+      // 200 EUR at +2 % at the wallet's 91,711 EUR/BTC: 213,800 sats; its bond of 3 %, 6,414.
+      final bond = WalletRateCheck.ofFoundBond(
+        range,
+        asked: Sats.fromInt(6414),
+        wallet: wallet,
+      );
+      expect((bond as WalletRateCompared).expected, Sats.fromInt(6414));
+      expect(bond.warns, isFalse);
+      // A contract of 100 EUR: 106,900 sats expected; asked 120,000, it warns, which the range's largest would hide.
+      final contract = WalletRateCheck.ofFoundEscrow(
+        range,
+        asked: Sats.fromInt(120000),
+        wallet: wallet,
+        amount: FiatAmount.tryCreate(100),
+      );
+      expect((contract as WalletRateCompared).expected, Sats.fromInt(106900));
+      expect(contract.warns, isTrue);
+      final largest = WalletRateCheck.ofFoundEscrow(
+        range,
+        asked: Sats.fromInt(120000),
+        wallet: wallet,
+      );
+      expect((largest as WalletRateCompared).warns, isFalse);
     },
   );
 

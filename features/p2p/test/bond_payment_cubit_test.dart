@@ -717,4 +717,43 @@ void main() {
       },
     );
   });
+
+  test(
+    'a trade taken over whose first follow found nothing, and whose check finds a payment of the invoice the wallet now holds (#359, PR B; security review of PR 363, R5): the refusal that carries the payment becomes a follow, never « Pay with this wallet » beside the other wallet open; a payment that may have left, or left signed, is followed; one that moved nothing leaves the panel idle',
+    () async {
+      const payment = P2pWalletPayment(id: 'swap-race', paymentHash: 'aa');
+      for (final (progress, offered) in [
+        (const P2pWalletPaymentPending() as P2pWalletPaymentProgress, false),
+        (const P2pWalletPaymentSigned(), false),
+        (const P2pWalletPaymentFailed(P2pWalletFunds.notSent), true),
+      ]) {
+        final reason = '$progress';
+        final payments = Payments()
+          ..offer = Err(
+            BondPayWalletRefused(
+              P2pWalletPaymentExists(progress: progress, payment: payment),
+            ),
+          );
+        final cubit = payments.cubit()..start();
+        // The follow at the start: nothing in the records, nor in the wallet's, yet.
+        payments.follows.single.add(const BondPaymentNone());
+        await settle();
+        expect(cubit.state.step, isA<BondPayIdle>(), reason: reason);
+        await cubit.offerFor(seen);
+        await settle();
+        // Followed again, never left idle with the refusal shown.
+        expect(payments.follows, hasLength(2), reason: reason);
+        expect(cubit.state.step, isA<BondPayLooking>(), reason: reason);
+        payments.follows.last.add(BondPaymentFollowed(payment, progress));
+        await settle();
+        expect(
+          cubit.state.step,
+          offered ? isA<BondPayIdle>() : isA<BondPayFollowing>(),
+          reason: reason,
+        );
+        expect(payments.quotes, isEmpty, reason: reason);
+        await cubit.close();
+      }
+    },
+  );
 }
