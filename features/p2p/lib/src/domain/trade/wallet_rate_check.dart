@@ -229,19 +229,32 @@ sealed class WalletRateCheck {
     }
   }
 
-  /// The check of a taker bond of [asked] sats for a trade found again and taken over (#359, PR B), as [ofTakerBond] with the figures of the first read of the take-over ([FoundSide]: the coordinator's amount, premium and bond size); `null` for an order priced in sats, whose read gave no premium to compare with.
+  /// The check of a bond of [asked] sats for a trade found again and taken over (#359, PR B), as [ofTakerBond] with the figures of the first read of the take-over ([FoundSide]: the coordinator's amount, premium and bond size): a taker's bond, or since #359's last pull request a maker's, of the order's fixed amount or its range's largest (the amount of a maker's found terms, as [ofMakerBond] takes the order's largest amount); `null` for an order priced in sats, whose read gave no premium to compare with.
   static WalletRateCheck? ofFoundBond(
     TradeTerms<FoundSide> terms, {
     required Sats asked,
     required P2pWalletBitcoinRate wallet,
-  }) => _ofFound(terms, asked: asked, wallet: wallet, bond: true);
+  }) => _ofFound(
+    terms,
+    asked: asked,
+    wallet: wallet,
+    bond: true,
+    amount: terms.amount,
+  );
 
-  /// The check of a taker seller's escrow of [asked] sats for a trade found again and taken over (#359, PR B), as [ofTakerEscrow] with the figures of the first read of the take-over; `null` as [ofFoundBond].
+  /// The check of a seller's escrow of [asked] sats for a trade found again and taken over (#359, PR B), as [ofTakerEscrow] with the figures of the first read of the take-over; for a maker seller (#359, last pull request), as [ofMakerEscrow], of [amount], its contract's (the fixed amount, or the amount the take of a range chose, kept in the trail), [FoundSide.amount] being a range's largest; `null` as [ofFoundBond].
   static WalletRateCheck? ofFoundEscrow(
     TradeTerms<FoundSide> terms, {
     required Sats asked,
     required P2pWalletBitcoinRate wallet,
-  }) => _ofFound(terms, asked: asked, wallet: wallet, bond: false);
+    FiatAmount? amount,
+  }) => _ofFound(
+    terms,
+    asked: asked,
+    wallet: wallet,
+    bond: false,
+    amount: amount ?? terms.amount,
+  );
 
   /// [_ofTaker]'s rule, the figures of found terms in place of a take's: the sats of the amount at the wallet's price with the read's premium ([amountSatsAtPrice]), its bond size for a bond; nothing compared for a currency the wallet does not price or a price that could not be read.
   static WalletRateCheck? _ofFound(
@@ -249,11 +262,11 @@ sealed class WalletRateCheck {
     required Sats asked,
     required P2pWalletBitcoinRate wallet,
     required bool bond,
+    required FiatAmount amount,
   }) {
     final premium = terms.readPremium;
     if (premium == null) return null;
     final currency = terms.currency;
-    final amount = terms.amount;
     const side = WalletRateSide.pays;
     switch (wallet) {
       case P2pWalletRateRead(:final price):

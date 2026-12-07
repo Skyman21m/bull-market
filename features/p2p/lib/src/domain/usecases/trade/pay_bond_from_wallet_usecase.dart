@@ -33,6 +33,8 @@ import 'trade_take_locks.dart';
 /// - [payBond]: on the user's confirmation of that quote only, one action of the order at a time ([TradeTakeLocks], shared with the take and the payout). It reads the order again with the trade's robot, keeps what the read gives, and pays only when the status it now stores is [step]'s and `walletPaymentFor` offers the very invoice quoted; the payment is recorded ([TradePaymentRepository.recordStart]) before the wallet is asked, and the wallet's id of it after.
 /// - [followBond]: where the payment recorded for the trade stands, from the wallet's records ([P2pWalletPort.findPayment], then [P2pWalletPort.watchPayment]); it pays nothing.
 ///
+/// A trade found again and taken over (#359, decided on 2026-12-03) is paid at the steps of its side, for the invoice's own amount, with no ceiling: a taker's bond at the pre-take and a seller's escrow at 6 and 7 (PR B), a maker's bond at 0 and a maker seller's escrow at 6 and 7 (the last pull request), the latter checked contract by contract as a maker seller's escrow made here, with what this device recorded since the take-over; the wallet's own records are asked of the invoice's hash before it is offered ([checkBond]).
+///
 /// Nothing here retries a payment or pays by itself: a poll, a reopen or a follow never reaches [payBond]. Every refusal of the wallet but [P2pWalletBroadcastUnknown] means nothing left the wallet.
 final class PayBondFromWalletUsecase {
   final TradeReader _reader;
@@ -110,7 +112,7 @@ final class PayBondFromWalletUsecase {
           return Err(BondPayWalletRefused(failure));
       }
     }
-    // A maker seller's escrow (#187): never for a payment hash the trade, or another trade, saw before; earlier escrows not back are the confirmation's alert, never a refusal (the owner's decision of 2026-11-19).
+    // A maker seller's escrow (#187), made here or found again (#359): never for a payment hash the trade, or another trade, saw before; earlier escrows not back are the confirmation's alert, never a refusal (the owner's decision of 2026-11-19). For a trade found again, what this device knows since the take-over: its trail's earlier escrows and the payments it recorded.
     if (_isMakerEscrow(terms)) {
       switch (await _contractOf(
         record,
@@ -248,15 +250,28 @@ final class PayBondFromWalletUsecase {
         );
       case InvoiceStep.escrow:
         if (terms.role != TradeRole.seller) return const Ok(null);
-        if (trade.seen.status.trail.escrowHash != quote.invoice.paymentHash) {
+        final trail = trade.seen.status.trail;
+        if (trail.escrowHash != quote.invoice.paymentHash) {
           return const Err(BondPayInvoiceChanged());
         }
+        // A maker seller's escrow is the sats of its contract's amount (#359, last pull request), as for an order made here: a fixed order's amount, or the amount the take of a range chose, kept in the trail; a range without one kept (which the state machine never stores at 6 or 7) compares nothing and pays nothing, as for an order made here. A taker's terms hold the amount taken.
+        final kept = trail.takenAmount;
+        final amount = switch (terms.side.makerAmount) {
+          null => terms.amount,
+          FixedOrderAmount(amount: final fixed) => fixed,
+          RangeOrderAmount(:final min, :final max)
+              when kept != null && kept >= min.value && kept <= max.value =>
+            FiatAmount.tryCreate(kept),
+          RangeOrderAmount() => null,
+        };
+        if (amount == null) return const Err(BondPayNotAtBondStep());
         final rate = await _wallet.bitcoinRate(terms.network, terms.currency);
         return Ok(
           WalletRateCheck.ofFoundEscrow(
             terms,
             asked: quote.amount,
             wallet: rate,
+            amount: amount,
           ),
         );
     }
@@ -447,7 +462,7 @@ final class PayBondFromWalletUsecase {
 
   /// Where the payment of [record]'s bond stands: none when none was recorded from this device or the wallet has none for its invoice, then the wallet's progress of it at once and at each change it records.
   ///
-  /// For a maker seller's escrow (#187), the payment of the contract the trail stands at when the follow starts (`trade_payments.take`): an escrow of an earlier contract is [followEscrows]'.
+  /// For a maker seller's escrow (#187), the payment of the contract the trail stands at when the follow starts (`trade_payments.take`): an escrow of an earlier contract is [followEscrows]'. A trade found again whose robot made the order (#359, last pull request) is followed so too, by its side: its trail keeps a maker's contracts as an order made here does; a taker's trail stays at 0.
   Stream<BondPaymentWatch> followBond(TradeRecord record) async* {
     var take = 0;
     if (step == InvoiceStep.escrow && record.origin == TradeOrigin.madeHere) {
@@ -460,6 +475,18 @@ final class PayBondFromWalletUsecase {
         case TradeNotRestorable() || TradeTakeNeverSent():
           yield const BondPaymentUnreadable(P2pStorageFailure());
           return;
+      }
+    } else if (step == InvoiceStep.escrow &&
+        record.origin == TradeOrigin.recovered) {
+      switch (await _reader.open(record)) {
+        case TradeOpened(:final trade) when trade.terms.isMakerSide:
+          take = trade.seen.status.trail.take;
+        case TradeNotOpened(:final failure):
+          yield BondPaymentUnreadable(failure);
+          return;
+        // A taker's, at 0; a trade not restorable, never paid from here ([checkBond] opens it too), followed at 0 as before.
+        case TradeOpened() || TradeNotRestorable() || TradeTakeNeverSent():
+          break;
       }
     }
     final recorded = await _payments.paymentOf(record, step, take: take);
@@ -632,7 +659,7 @@ final class PayBondFromWalletUsecase {
     }
   }
 
-  /// Whether [status] is the step of [step]: the bond's pre-take or, for an order made here, the maker bond at 0 (#180), or the statuses that await the seller's escrow (`walletPaymentFor` then offers only an escrow invoice, which a buyer's status never holds). Which of them the trade's own terms may be paid at, [_offered] says.
+  /// Whether [status] is the step of [step]: the bond's pre-take or, for a maker (an order made here, #180, or a trade found again whose robot made it, #359), the maker bond at 0, or the statuses that await the seller's escrow (`walletPaymentFor` then offers only an escrow invoice, which a buyer's status never holds). Which of them the trade's own terms may be paid at, [_offered] says.
   bool _atStep(TradeStatus status) => switch (step) {
     InvoiceStep.bond =>
       status is WaitingForTakerBond || status is WaitingForMakerBond,
@@ -645,17 +672,14 @@ final class PayBondFromWalletUsecase {
     TradeStatus status,
   ) {
     final Sats accepted;
-    // A trade found again and taken over (#359, PR B, decided on 2026-12-03: as the official client, which pays the invoice the coordinator shows): its taker's steps only, the bond at the pre-take and a seller's escrow at 6 and 7; no ceiling, the user having accepted nothing of it before, none invented: the invoice's own amount, the one the confirmation shows, which `walletPaymentFor` offers with its unknown history alone and nothing else.
+    // A trade found again and taken over (#359, decided on 2026-12-03: as the official client, which pays the invoice the coordinator shows): the steps of its side only, a taker's bond at the pre-take (PR B), a maker's bond at 0 (the last pull request), a seller's escrow at 6 and 7, of either side; no ceiling, the user having accepted nothing of it before, none invented: the invoice's own amount, the one the confirmation shows, which `walletPaymentFor` offers with its unknown history alone and nothing else. A maker seller's escrow is then checked against the order's other contracts as an order made here ([_isMakerEscrow], [_contractOf]), with what this device recorded since the take-over.
     if (terms is TradeTerms<FoundSide>) {
-      // A maker's trade taken over (#359, third pull request) is not paid from this wallet yet: its maker bond at 0 and a maker seller's escrow at 6 and 7 are shown with their QR code and copy only, « This wallet cannot pay this bond now » in the wallet's place, as for any refusal of the wallet; `walletPaymentFor` refuses it too.
-      if (terms.isMaker) {
-        return const Err(BondPayNotOffered(WalletPaymentRefusal.checkFailed));
-      }
       switch (step) {
         case InvoiceStep.bond:
-          if (status is! WaitingForTakerBond) {
-            return const Err(BondPayNotAtBondStep());
-          }
+          final bondStep = terms.isMaker
+              ? status is WaitingForMakerBond
+              : status is WaitingForTakerBond;
+          if (!bondStep) return const Err(BondPayNotAtBondStep());
         case InvoiceStep.escrow:
           if (terms.role != TradeRole.seller ||
               (status is! WaitingForBoth && status is! WaitingForEscrow)) {
@@ -703,10 +727,10 @@ final class PayBondFromWalletUsecase {
     };
   }
 
-  /// Whether [terms] are a maker seller's and this instance pays the escrow: the payment of #187.
+  /// Whether [terms] are a maker seller's and this instance pays the escrow: the payment of #187, for an order made here or, since #359's last pull request, a trade found again whose robot made the order ([TradeTerms.isMakerSide]): the side, never the origin.
   bool _isMakerEscrow(TradeTerms terms) =>
       step == InvoiceStep.escrow &&
-      terms.side is MadeSide &&
+      terms.isMakerSide &&
       terms.role == TradeRole.seller;
 
   /// The contract of a maker seller's escrow of [paymentHash], [escrow] being what it takes out of the wallet (the quote's total; the invoice's amount where no quote was asked yet, `checkBond`), at contract [take], with the escrows of the order's other contracts this wallet was asked to pay (#187, design note § 6 row 13, the owner's decision of 2026-11-19): read from every payment recorded for the trade, whatever its contract, the maker bond's left aside, and the wallet's records of each ([EarlierEscrow.of]), their sats from their records (schema 9, #233), unknown for a payment recorded before.

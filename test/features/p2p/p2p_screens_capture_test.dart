@@ -3085,7 +3085,7 @@ void main() {
     }
   }
 
-  // A maker's trade taken over (#359, its third pull request's second part, decided on 2026-12-03: the screen of an order made here, no text of its own), on testnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), the links of the note recorded as a reading records them (test values): robots 1 to 4 bound again to temple, the maker of a sell order of 100 EUR at 0 (its bond awaited), 1 (public), 2 (paused) and 6 (taken, its collateral awaited). « Active order » takes the trade over and opens the trade screen of a maker: the bond's and the collateral's invoices with their QR code and copy, « This wallet cannot pay … now » in the wallet's place (no « Pay with this wallet »), the pause, « Unpause Order » and « Cancel ». In each language, on a phone of 360 × 800 points, then of 320 × 568 points with the text three times as large. Nothing is read of a real relay or coordinator, and no money moves: the wallet's port is the captures' own and is never asked to pay.
+  // A maker's trade taken over (#359, its third pull request's second part, decided on 2026-12-03: the screen of an order made here, no text of its own), on testnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), the links of the note recorded as a reading records them (test values): robots 1 to 4 bound again to temple, the maker of a sell order of 100 EUR at 0 (its bond awaited), 1 (public), 2 (paused) and 6 (taken, its collateral awaited). « Active order » takes the trade over and opens the trade screen of a maker: the bond's and the collateral's invoices with their QR code and copy, « Pay with this wallet » since #359's last pull request (its card captured apart, below), the pause, « Unpause Order » and « Cancel ». In each language, on a phone of 360 × 800 points, then of 320 × 568 points with the text three times as large. Nothing is read of a real relay or coordinator, and no money moves: the wallet's port is the captures' own and is never asked to pay.
   for (final locale in const [Locale('fr'), Locale('en')]) {
     for (final (size, scale, label) in const [
       (Size(720, 1600), 1.0, '360x800'),
@@ -3199,7 +3199,7 @@ void main() {
               () => _DefaultWallet(fingerprint),
             ),
             noteRelays: relays,
-            // The wallet's port of the captures, never asked to pay: the screen offers it nothing for a maker's trade taken over.
+            // The wallet's port of the captures, never asked to pay: no tap on « Pay with this wallet » here.
             wallet: wallet,
             // The invoices the coordinator gives the trades taken over: the tests' own, never real ones.
             bolt11Decoder: Bolt11TestDecoder([
@@ -3314,7 +3314,8 @@ void main() {
 
           // 1: robot 1, the maker bond awaited (0); 2: robot 2, public (1); 3: robot 3, paused (2); 4: robot 4, taken, its collateral awaited (6).
           await nextRobot();
-          await takenOver('1-caution', find.byType(QrImageView));
+          // The maker bond's invoice under « Pay with another wallet », closed, the wallet offered (#359, last pull request).
+          await takenOver('1-caution', find.text(l10n.p2pPayWithThisWallet));
           await nextRobot();
           await takenOver('2-public', find.byTooltip(l10n.p2pTradePauseOrder));
           await nextRobot();
@@ -3593,6 +3594,279 @@ void main() {
           await card('1-caution-preneur');
           await nextRobot();
           await card('2-garantie-vendeur');
+          if (wallet._payment != null) throw StateError('a payment was made');
+
+          relays.answer();
+          await settle();
+          await tester.pumpWidget(const SizedBox.shrink());
+          await settle();
+          await tester.pump(const Duration(minutes: 8));
+          await settle();
+        },
+      );
+    }
+  }
+
+  // A maker's trade taken over paid from this wallet (#359, its last pull request, decided on 2026-12-03, the rule of PR B unchanged), on testnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), the links of the note recorded as a reading records them (test values): robots 1 and 2 bound again to temple, which names their active orders 4251 (robot 1 the maker of a sell order of 100 EUR, its bond awaited at 0) and 4254 (robot 2 the maker of a sell order of 100 EUR, taken, its collateral awaited at 6). « Active order » takes the trade over; « Pay with this wallet » shows the confirmation card, the sentence against paying twice above its buttons; nothing is paid (« Go back »). In each language, on a phone of 360 × 640 points, then of 320 × 568 points with the text twice as large. Nothing is read of a real relay, coordinator or swap service, and no money moves: the wallet's port is the captures' own, with demonstration figures.
+  for (final locale in const [Locale('fr'), Locale('en')]) {
+    for (final (size, scale, label) in const [
+      (Size(720, 1280), 1.0, '360x640'),
+      (Size(640, 1136), 2.0, '320x568-texte-x2'),
+    ]) {
+      testWidgets(
+        'captures of a maker\'s trade taken over paid from this wallet in ${locale.languageCode}, $label',
+        skip: directory == null,
+        timeout: const Timeout(Duration(minutes: 8)),
+        (tester) async {
+          final out = Directory(directory ?? '.')..createSync(recursive: true);
+          tester.view
+            ..physicalSize = size
+            ..devicePixelRatio = 2;
+          addTearDown(tester.view.reset);
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final messenger =
+              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+          messenger.setMockMethodCallHandler(
+            _privacyChannel,
+            (call) async => true,
+          );
+          addTearDown(
+            () => messenger.setMockMethodCallHandler(_privacyChannel, null),
+          );
+
+          Future<void> capture(String name) async {
+            await tester.pump(const Duration(milliseconds: 50));
+            await tester.runAsync(() async {
+              final boundary =
+                  tester.renderObject(find.byKey(_frame))
+                      as RenderRepaintBoundary;
+              final image = await boundary.toImage(pixelRatio: 2);
+              final png = await image.toByteData(
+                format: ui.ImageByteFormat.png,
+              );
+              if (png == null) throw StateError('no PNG for $name');
+              File(
+                '${out.path}/${locale.languageCode}-$label-createur-repris-paiement-$name.png',
+              ).writeAsBytesSync(png.buffer.asUint8List());
+            });
+          }
+
+          Future<void> settle() async {
+            for (var i = 0; i < 10; i++) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 20)),
+              );
+              await tester.pump(const Duration(milliseconds: 20));
+            }
+            await tester.pump(const Duration(seconds: 1));
+          }
+
+          /// [finder] shown, the reads and the proofs of the robot's pair, away from the UI isolate, done.
+          Future<void> shownAfterReads(Finder finder, String what) async {
+            for (var i = 0; i < 60 && finder.evaluate().isEmpty; i++) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 200)),
+              );
+              await settle();
+            }
+            if (finder.evaluate().isEmpty) throw StateError('not shown: $what');
+          }
+
+          final l10n = lookupP2pLocalizations(locale);
+          FakeSecureStoragePlatform().install();
+          final secrets = Secrets(scratchDirectory: () async => '.');
+          final imported = await tester.runAsync(
+            () => secrets.import(words: _abandonWords),
+          );
+          final fingerprint = switch (imported) {
+            Ok(:final value) => value.id.hex,
+            _ => throw StateError('the test words were not stored'),
+          };
+          final key0 = switch (GarageKey.parse(_abandonTestnetKey0)) {
+            Ok(:final value) => value,
+            Err() => throw StateError('not a key'),
+          };
+          RobotIdentity identityOf(int index) =>
+              switch (key0.deriveIdentity(index)) {
+                Ok(:final value) => value,
+                Err() => throw StateError('no robot $index'),
+              };
+          final robots = _Robots([for (var i = 0; i < 8; i++) identityOf(i)]);
+          final relays = QuietNoteRelaysForTesting();
+          // The Bull wallet's price of the order's 106,900 sats for 100 EUR at a premium of 2 %: 91,711 EUR/BTC; a balance that covers the collateral.
+          final wallet = _CaptureWallet(_now, balance: Sats.fromInt(250000))
+            ..rate = P2pWalletRateRead(91711);
+          addTearDown(wallet.close);
+          final locator = GetIt.asNewInstance();
+          final tor = StreamController<P2pTorState>.broadcast();
+          addTearDown(tor.close);
+          addTearDown(locator.reset);
+          // Registered last, so run first: whatever happened, the reads still waiting end before the composition goes.
+          addTearDown(relays.answer);
+          setUpP2pForTesting(
+            locator,
+            transport: _RecordedTransport(
+              RobosatsNetwork.testnet,
+              robots: robots,
+            ),
+            torStates: () => tor.stream,
+            clock: () => _now,
+            garageKeys: secrets.garageKeys(),
+            derivedGarageKeys: DerivedGarageKeyAdapter(
+              secrets,
+              () => _DefaultWallet(fingerprint),
+            ),
+            noteRelays: relays,
+            // The invoices the coordinator gives the trades taken over: the tests' own, never real ones.
+            bolt11Decoder: Bolt11TestDecoder([
+              _foundMakerBondInvoice,
+              _foundEscrowInvoice,
+            ]),
+            wallet: wallet,
+          );
+          await tester.pumpWidget(
+            _App(
+              locale: locale,
+              locator: locator,
+              network: RobosatsNetwork.testnet,
+            ),
+          );
+          tor.add(P2pTorState.ready);
+          await settle();
+          await tester.tap(find.text(l10n.p2pNavGarage));
+          await settle();
+          tor.add(P2pTorState.ready);
+          await settle();
+          await tester.pump(const Duration(seconds: 6));
+          await settle();
+
+          // Robots 1 and 2 bound again to temple by the note, each with its own pair kept there and its active order, which it made.
+          await tester.runAsync(
+            () => recordWordsNoteLinksForTesting(
+              locator,
+              RobosatsNetwork.testnet,
+              [
+                for (final robot in const [1, 2])
+                  (
+                    key: 0,
+                    robot: robot,
+                    alias: 'temple',
+                    changedOnion: null,
+                    open: false,
+                  ),
+              ],
+            ),
+          );
+          await settle();
+          final peer = identityOf(7);
+          for (final (index, orderId, status) in const [
+            (1, 4251, 0),
+            (2, 4254, 6),
+          ]) {
+            final identity = identityOf(index);
+            final pair = switch (await tester.runAsync(
+              () async => RobotPgpKey.generate(identity),
+            )) {
+              Ok(:final value) => value,
+              _ => throw StateError('no pair'),
+            };
+            robots.kept[('temple', identity.sessionKey)] = {
+              'public_key': pair.publicKey.armored,
+              'encrypted_private_key': pair.encryptedPrivateKeyArmored,
+              'nostr_pubkey': identity.nostrKeyPair().publicKeyHex,
+              'active_order_id': orderId,
+            };
+            robots.orders[('temple', orderId)] = (
+              200,
+              _makerTakenOverOrder(identity, peer, id: orderId, status: status),
+            );
+          }
+
+          Future<void> nextRobot() async {
+            final next = find.byTooltip(l10n.p2pGarageNextAccount);
+            await tester.ensureVisible(next);
+            await settle();
+            await tester.tap(next);
+            await settle();
+            tor.add(P2pTorState.ready);
+            await settle();
+            await settle();
+          }
+
+          final parts = l10n.p2pPayConfirm('§').split('§');
+          final pay = find.textContaining(
+            RegExp(
+              '^${RegExp.escape(parts.first)}.+${RegExp.escape(parts.last)}\$',
+            ),
+          );
+
+          /// The trade of the robot shown taken over from its « Active order » link, « Pay with this wallet » tapped: its card captured as [name] as it comes, then down to « Pay » when it is not on the screen; then « Go back », nothing paid, and the screen left.
+          Future<void> card(String name) async {
+            final link = find.byKey(const ValueKey('robot-active-order-link'));
+            await shownAfterReads(link, 'the link of $name');
+            await tester.ensureVisible(link);
+            await settle();
+            await tester.tap(link);
+            final offer = find.text(l10n.p2pPayWithThisWallet);
+            await shownAfterReads(offer, 'the wallet offered for $name');
+            await tester.ensureVisible(offer);
+            await settle();
+            await tester.tap(offer);
+            await shownAfterReads(pay, 'the card of $name');
+            await shownAfterReads(
+              find.text(l10n.p2pPayFoundPaidBefore),
+              'the sentence of $name',
+            );
+            // « Pay » just shown ignores taps for a moment: never tapped here.
+            await tester.pump(const Duration(milliseconds: 700));
+            await settle();
+            await capture(name);
+            if (scale > 1) {
+              // The larger text: the card from its amount down to the sentence, then down to « Pay ».
+              await Scrollable.ensureVisible(
+                tester.element(
+                  find.byKey(const ValueKey('pay-confirmation-amount')),
+                ),
+                alignment: 0.05,
+              );
+              await settle();
+              await capture('$name-haut');
+              await tester.ensureVisible(pay.last);
+              await settle();
+              await capture('$name-bas');
+            } else {
+              // « Show details » opened: what the detail says of a trade taken over.
+              final toggle = find.byKey(
+                const ValueKey('pay-confirmation-detail-toggle'),
+              );
+              await tester.ensureVisible(toggle);
+              await settle();
+              await tester.tap(toggle);
+              await settle();
+              await Scrollable.ensureVisible(
+                tester.element(
+                  find.byKey(const ValueKey('pay-confirmation-detail')),
+                ),
+                alignment: 0.3,
+              );
+              await settle();
+              await capture('$name-detail');
+            }
+            final back = find.byKey(const ValueKey('pay-confirmation-go-back'));
+            await tester.ensureVisible(back);
+            await settle();
+            await tester.tap(back);
+            await settle();
+            await tester.tap(find.byIcon(Icons.arrow_back).first);
+            await settle();
+          }
+
+          // 1: robot 1, the maker bond at 0; 2: robot 2, the collateral of a maker seller at 6.
+          await nextRobot();
+          await card('1-caution-createur');
+          await nextRobot();
+          await card('2-garantie-createur-vendeur');
           if (wallet._payment != null) throw StateError('a payment was made');
 
           relays.answer();
