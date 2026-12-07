@@ -1245,7 +1245,7 @@ void main() {
       );
 
       testWidgets(
-        'a maker seller taken over at 0 whose bond is paid from the wallet, then taken with a collateral of the bond\'s payment hash: never offered, said as an invoice presented before; nothing quoted for it',
+        'a maker seller taken over at 0 whose bond is paid from the wallet, then taken with a collateral of the bond\'s payment hash: never offered, the check refusing it as an invoice presented before (the collateral\'s line following the wallet\'s payment of that hash, the bond\'s); nothing quoted for it',
         (tester) async {
           final scene = await _Scene.open(
             tester,
@@ -1306,8 +1306,26 @@ void main() {
             (await scene.rows('SELECT position FROM trade_trails')).single,
             {'position': 'waitingForBoth'},
           );
+          // The collateral's line follows the wallet's payment of that hash, the bond's: never « Pay with this wallet ».
           expect(find.text(l10n.p2pPayWithThisWallet), findsNothing);
-          expect(find.text(l10n.p2pPayEscrowShownBefore), findsOneWidget);
+          // The check behind the offer, asked directly: an invoice presented before, refused.
+          final request = tester
+              .widget<BondPaymentPanel>(find.byType(BondPaymentPanel).first)
+              .request;
+          expect(
+            await tester.runAsync(
+              () => scene
+                  .locator<PayBondFromWalletUsecase>(
+                    instanceName: InvoiceStep.escrow.name,
+                  )
+                  .checkBond(request.record, request.seen),
+            ),
+            isA<Err<Object?, BondPayRefusal>>().having(
+              (e) => e.failure,
+              'failure',
+              isA<BondPayEscrowSeenBefore>(),
+            ),
+          );
           expect(scene.wallet.quoted, hasLength(1));
           expect(scene.wallet.paid, hasLength(1));
           await scene.close();
@@ -1385,6 +1403,10 @@ void main() {
           );
           var l10n = scene.l10n;
           scene.wallet.rate = fair;
+          // The bond's invoice is made at the first read of 0: the screen opened once, the wallet holding nothing yet.
+          await scene.tapActive();
+          await tester.tap(find.byIcon(Icons.arrow_back).first);
+          await scene.pumpFor(const Duration(seconds: 2));
           final bond = invoiceOf(scene, 0);
           final payment = P2pWalletPayment(
             id: 'swap-before',
