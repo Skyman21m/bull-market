@@ -22,9 +22,10 @@ void main() {
             data: MediaQuery.of(
               context,
             ).copyWith(textScaler: TextScaler.linear(scale)),
-            child: Align(
-              alignment: Alignment.topLeft,
-              child: SizedBox(width: width, child: child),
+            // In a column, as on the screens: the height is the child's own.
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [SizedBox(width: width, child: child)],
             ),
           ),
         ),
