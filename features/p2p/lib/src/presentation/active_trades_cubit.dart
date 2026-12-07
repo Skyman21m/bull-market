@@ -7,6 +7,7 @@ import 'package:robosats/robosats.dart';
 
 import '../domain/p2p_failure.dart';
 import '../domain/trade/active_trade.dart';
+import '../domain/trade/maker_terms.dart' show tradeRoleMaking;
 import '../domain/trade/trade_status.dart';
 import '../domain/trade/trade_watch.dart';
 import '../domain/trade_record.dart';
@@ -39,11 +40,13 @@ final class ActiveTradesListed extends ActiveTradesState {
 
   const ActiveTradesListed(this.active);
 
-  /// The record of the open trade this device made for [order] of the book of [network] (its network, coordinator and number those of an open record of origin `madeHere`), which the book opens as its trade, never « Take Order » (design note § 3.7, #182); `null` for any other order.
+  /// The record of the open trade this device made for [order] of the book of [network] (its network, coordinator and number those of an open record of origin `madeHere`), which the book opens as its trade, never « Take Order » (design note § 3.7, #182); since #359's third pull request also a trade taken over whose robot made that order (origin `recovered`, the role a maker of the order's type has, which its taker never has); `null` for any other order.
   TradeRecord? madeHere(PublicOrder order, RobosatsNetwork network) {
     for (final trade in active) {
       final record = trade.record;
-      if (record.origin == TradeOrigin.madeHere &&
+      if ((record.origin == TradeOrigin.madeHere ||
+              (record.origin == TradeOrigin.recovered &&
+                  record.role == tradeRoleMaking(order.type))) &&
           record.isActive &&
           record.network == network &&
           record.coordinatorAlias == order.coordinator.shortAlias &&

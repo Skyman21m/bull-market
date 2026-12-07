@@ -1284,8 +1284,8 @@ class _Contract extends StatelessWidget {
           _Line(l10n.p2pTradePayoutWait),
           const Gap(BullSpacing.sm),
           _Line(l10n.p2pTradePayoutWaitHangOn),
-          // The reference's « you will get back the trade collateral and your bond automatically » is a taker's case: for a maker seller the collateral comes back, the order goes back to the book and its bond stays locked (`api/logics.py:445-458`, #188).
-          if (record.origin == TradeOrigin.madeHere) ...[
+          // The reference's « you will get back the trade collateral and your bond automatically » is a taker's case: for a maker seller the collateral comes back, the order goes back to the book and its bond stays locked (`api/logics.py:445-458`, #188); a maker's by its side, a trade taken over whose robot made the order included (#359).
+          if (contract.maker) ...[
             const Gap(BullSpacing.sm),
             _Line(
               l10n.p2pTradePayoutWaitMaker,
@@ -1296,7 +1296,7 @@ class _Contract extends StatelessWidget {
           // « you will get back the trade collateral and your bond »: both come back the same way when paid with this wallet; for a maker seller the collateral only.
           if (_backThroughSwap(
                 l10n,
-                record.origin == TradeOrigin.madeHere ? paid.escrowOnly : paid,
+                contract.maker ? paid.escrowOnly : paid,
                 escrow: true,
               )
               case final line?) ...[
@@ -1314,8 +1314,8 @@ class _Contract extends StatelessWidget {
           _Line(l10n.p2pTradeEscrowWait),
           const Gap(BullSpacing.sm),
           _Line(l10n.p2pTradeEscrowWaitHangOn),
-          // The reference's « you will get your bond back automatically » is a taker's case: for a maker the order goes back to the book, its bond locked (#182).
-          if (record.origin == TradeOrigin.madeHere) ...[
+          // The reference's « you will get your bond back automatically » is a taker's case: for a maker the order goes back to the book, its bond locked (#182); a maker's by its side (#359).
+          if (contract.maker) ...[
             const Gap(BullSpacing.sm),
             _Line(
               l10n.p2pTradeEscrowWaitMaker,
@@ -2127,11 +2127,11 @@ class _CancelRowState extends State<_CancelRow> {
     );
   }
 
-  /// Whether [notice] is a refusal of the coordinator because the status moved (1020), for an order made here now read public or paused.
+  /// Whether [notice] is a refusal of the coordinator because the status moved (1020), for a maker's order now read public or paused: an order made here, or a trade taken over whose robot made the order (#359), by its side.
   bool _movedPublicOrPaused(TradeCancelNotice notice) =>
       notice is CancelWasNotDone &&
       notice.cause is OrderStatusChanged &&
-      widget.record.origin == TradeOrigin.madeHere &&
+      widget.seen.status.trail.made &&
       widget.seen.status is MakerOrderPublic;
 }
 

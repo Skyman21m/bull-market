@@ -58,7 +58,9 @@ final class PauseOrderUsecase {
   ) async {
     final shown = seen.order;
     final wanted = PauseWanted.of(seen);
-    if (record.origin != TradeOrigin.madeHere ||
+    // An order made here, or a trade found again whose robot made the order (#359, third pull request): its terms, once opened, must be a maker's (below).
+    if ((record.origin != TradeOrigin.madeHere &&
+            record.origin != TradeOrigin.recovered) ||
         shown == null ||
         wanted == null) {
       return const Err(PauseNotOffered());
@@ -100,6 +102,8 @@ final class PauseOrderUsecase {
         return const Err(PauseOfAnotherTrade());
     }
     final terms = trade.terms;
+    // A taker never pauses: a trade taken over whose robot took the order is refused here, nothing sent.
+    if (!terms.isMakerSide) return const Err(PauseNotOffered());
     if (shown.id != terms.orderId ||
         shown.coordinator != terms.coordinator ||
         shown.network != terms.network) {

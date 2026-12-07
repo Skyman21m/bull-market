@@ -21,7 +21,7 @@ import 'trade_reader.dart';
 /// - The robot is derived from the Garage Key the vault holds for its network, as a trade's robot is (`TradeRobots.robotOfSlot`); the coordinator is the one of its binding, read from the feature's database before anything leaves, never one a screen gives: nothing is sent without a binding, on the other network, to a coordinator the list no longer gives that identity, nor for a binding the note of the words bound again and set aside after a `RobotUnknown` (that answer said again, as `ReadRobotOnCoordinatorUsecase` says it).
 /// - One `GET /api/order/` of the order the panel named, with the robot's short header (no key, never a first contact), through the robot's places ([RobotRequestLimiter]) under the caller's [RobotCallOwner], which [release] lets go when the sheet closes.
 /// - The answer must be the order asked (the package refuses another number) and the robot one of its participants; an order at an end that leaves nothing due (14, 5, 17, 18) is recorded recovered and closed, in one write ([TradeRecordRepository.recordFoundOrder]); 13, 15, a cancelled order (1043, which does not say the robot's side) and any other status are shown and never recorded.
-/// - Since #354's second step (PR A, decided on 2026-12-03, as the official client opens the active order of a robot on its trade screen), an order still in progress that the robot takes is taken over by that same read, while its sheet is shown and no link of the note places the robot elsewhere ([RobotLinkBound.others]): the record, of origin `recovered`, open, the terms of this read ([TradeTerms.found], nothing this device ever accepted, no ceiling) and the first trail, in one transaction ([TradeRecordRepository.recordTakeOver]); the sheet then gives way to the trade screen ([FoundOrderTakenOver]). An order the robot made stays read-only, as any order of a robot placed elsewhere too (its found terms exist since #359's third pull request, the take-over of a maker not yet).
+/// - Since #354's second step (PR A, decided on 2026-12-03, as the official client opens the active order of a robot on its trade screen), an order still in progress that the robot takes is taken over by that same read, while its sheet is shown and no link of the note places the robot elsewhere ([RobotLinkBound.others]): the record, of origin `recovered`, open, the terms of this read ([TradeTerms.found], nothing this device ever accepted, no ceiling) and the first trail, in one transaction ([TradeRecordRepository.recordTakeOver]); the sheet then gives way to the trade screen ([FoundOrderTakenOver]). Since #359's third pull request (its second part) an order the robot made is taken over the same way, its found terms a maker's ([FoundSide.isMaker]), and its trade screen is a maker's (the pause, the cancel before any take, no renewal); only an order of a robot placed elsewhere stays read-only.
 /// - It writes no payment, no payout: a trade taken over is paid by the wallet only from its trade screen, after the user's confirmation (`PayBondFromWalletUsecase`, #359's second pull request), and a found order at an end holds no terms, never letting the app believe it knows what the user accepted (design note § 7).
 /// - Since #365 (the history after a restore, decided on 2026-12-06), [recordEnded] reads the last order of a robot the note of the words bound again, from the background pass of `WordsNoteBindings`, with no screen: the same read, the same refusals and the same record of an order at an end, but never a take-over, whatever the order, and no condition of a sheet still shown (a deliberate departure from R3 of the functional review of PR 356, for this pass only).
 ///
@@ -210,10 +210,9 @@ final class RecoverTradeUsecase {
           Err(:final failure) => FoundOrderShown(view, recordProblem: failure),
         };
       }
-      // Only from a sheet still shown: the background pass never takes a trade over (#365).
+      // Only from a sheet still shown: the background pass never takes a trade over (#365). Its taker or, since #359's third pull request, its maker: one side, never both.
       if (view case FoundOrderInProgress()
-          when order.isTaker &&
-              !order.isMaker &&
+          when order.isTaker != order.isMaker &&
               !placedElsewhere &&
               stillShown != null &&
               stillShown()) {
@@ -225,7 +224,7 @@ final class RecoverTradeUsecase {
     }
   }
 
-  /// The take-over of [order], an order still in progress for its coordinator that [robot] takes (#354, PR A, decided on 2026-12-03: as the official client opens the active order of a robot on its trade screen): its terms are this very read's ([TradeTerms.found], nothing this device ever accepted), its first trail this read over a trail whose history is unknown ([TradeReader.firstFoundTrail]), written with the record in one transaction ([TradeRecordRepository.recordTakeOver]). Terms the read cannot give, a record already there or a write refused leave the sheet as it is, read-only, [view] shown.
+  /// The take-over of [order], an order still in progress for its coordinator that [robot] takes or, since #359's third pull request, made (#354, PR A, decided on 2026-12-03: as the official client opens the active order of a robot on its trade screen): its terms are this very read's ([TradeTerms.found], nothing this device ever accepted), its first trail this read over a trail whose history is unknown ([TradeReader.firstFoundTrail]), written with the record in one transaction ([TradeRecordRepository.recordTakeOver]). Terms the read cannot give, a record already there or a write refused leave the sheet as it is, read-only, [view] shown.
   Future<FoundOrderRead> _takeOver(
     RobotSlot robot,
     CoordinatorIdentity identity,
@@ -240,8 +239,7 @@ final class RecoverTradeUsecase {
       case Err():
         return FoundOrderShown(view);
     }
-    // Found terms take a maker's read too since #359's third pull request, whose trade is not taken over in this version: the sheet stays read-only, whatever the caller checked.
-    if (terms.isMaker) return FoundOrderShown(view);
+    // A maker's trade too since #359's third pull request (its second part): found terms of the side the read gives, `maker` or `taker`, and a first trail of that side (a maker's holds the contract its read shows, as contract 0).
     final trail = _reader.firstFoundTrail(terms, order, at: at);
     return switch (await _records.recordTakeOver(
       robot,
