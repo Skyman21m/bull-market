@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
@@ -40,15 +39,13 @@ const _net = RobosatsNetwork.mainnet;
 /// The `no_screenshot` plugin behind the Garage's `PrivacyScreen`.
 const _privacyChannel = MethodChannel('com.flutterplaza.no_screenshot_methods');
 
-/// The coordinators played in memory: a robot's request goes to [robots] and is kept; the anonymous requests (the book, the information) go to an empty book.
+/// The coordinators played in memory: a robot's request goes to [robots], which knows the robots of key 0 once the test derived them (a short header for a robot it does not keep is error 7001, as the reference answers), and is kept; the anonymous requests (the book, the information) go to an empty book.
 final class _Coordinators implements CoordinatorTransport {
-  final FakeRobotCoordinators robots;
+  late final FakeRobotCoordinators robots;
   final FakeTransport rest = FakeTransport(network: _net);
 
   /// Every robot request, in order: the coordinator's onion host, and whether it carried the short header (no key).
   final List<(String, bool)> robotRequests = [];
-
-  _Coordinators(this.robots);
 
   @override
   Future<Result<CoordinatorResponse, CoordinatorTransportFailure>> send(
@@ -59,19 +56,7 @@ final class _Coordinators implements CoordinatorTransport {
       request.url.host,
       (request.headers['Authorization'] ?? '').split(' | ').length == 1,
     ));
-    try {
-      return await robots.send(request);
-    } on StateError {
-      return Ok(
-        CoordinatorResponse(
-          statusCode: 400,
-          headers: const {'content-type': 'application/json'},
-          body: utf8.encode(
-            jsonEncode({'error_code': 7001, 'bad_request': 'no'}),
-          ),
-        ),
-      );
-    }
+    return robots.send(request);
   }
 }
 
@@ -91,6 +76,7 @@ final class _Scene {
     WidgetTester tester, {
     required Locale locale,
     required bool recorded,
+    bool offline = false,
   }) async {
     tester.view
       ..physicalSize = const Size(390 * 3, 2600 * 3)
@@ -108,9 +94,8 @@ final class _Scene {
     await tester.runAsync(() => words.precompute([(_net, 0)]));
     final locator = GetIt.asNewInstance();
     addTearDown(locator.reset);
-    final key0Robots = <RobotIdentity>[];
     final pairs = <RobotHashId, RobotPgpKey>{};
-    final transport = _Coordinators(FakeRobotCoordinators(key0Robots));
+    final transport = _Coordinators();
     setUpP2pForTesting(
       locator,
       transport: transport,
@@ -131,7 +116,13 @@ final class _Scene {
       Ok(:final value) => value,
       Err(:final failure) => throw StateError('$failure'),
     };
-    key0Robots.addAll([for (var i = 0; i < 3; i++) _robotOf(key0, i).identity]);
+    // The coordinators know the robots of key 0 (the robots of the test), and keep none of them: each answers that it does not know robot 0, or, [offline], cannot be reached.
+    transport.robots = FakeRobotCoordinators([
+      for (var i = 0; i < 3; i++) _robotOf(key0, i).identity,
+    ]);
+    if (offline) {
+      transport.robots.script.addAll(List.filled(20, RobotReply.unreachable));
+    }
     // The pair a first contact of robot 0 would send, made in the test.
     await tester.runAsync(() async {
       final robot0 = _robotOf(key0, 0).identity;
@@ -294,6 +285,28 @@ void main() {
             'temple': ['short'],
           });
           expect(scene.inPanel(l10n.p2pRobotUnknownTitle), findsOneWidget);
+          await scene.close();
+        },
+      );
+
+      testWidgets(
+        'with a take recorded, its coordinator offline: the failure in red with « Retry », as before',
+        (tester) async {
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            recorded: true,
+            offline: true,
+          );
+          final l10n = scene.l10n;
+          expect(
+            (scene.panel as RobotOnCoordinator).activity,
+            isA<RobotFailed>(),
+          );
+          expect(scene.inPanel(l10n.p2pRobotUnknownTitle), findsNothing);
+          expect(find.text(l10n.p2pCommonRetry), findsOneWidget);
+          expect(scene.received().keys, ['temple']);
+          expect(scene.received()['temple'], everyElement('short'));
           await scene.close();
         },
       );
