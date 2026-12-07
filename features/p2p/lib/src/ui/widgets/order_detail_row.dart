@@ -113,7 +113,7 @@ class OrderHostRow extends StatelessWidget {
 
 /// One row of the order details: label and value share the width equally, so that a long label wraps on two lines at most.
 ///
-/// When a word of the label or of the value is wider than its half, at a large text on a narrow phone, the label goes over the value, each on the whole width, rather than the word being broken in its middle (#357); a word wider than the whole width still breaks, as any text does.
+/// When a word of the label or of the value is wider than its half, at a large text on a narrow phone, the label goes over the value, each on the whole width, rather than the word being broken in its middle (#357). A word wider than the whole width (a Bitcoin address) breaks either way, as any text does: for it alone the row is not stacked, and stays as it was.
 ///
 /// With [warning], the row shows the orange warning of the official client and opens it when tapped.
 ///
@@ -175,16 +175,26 @@ class OrderDetailRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: BullSpacing.xxs),
       child: LayoutBuilder(
         builder: (context, box) {
+          final iconWidth = warning == null
+              ? 0.0
+              : BullSpacing.xs + _warningSize;
           // Each of the two columns: half of what the gap and the warning leave.
-          final column =
-              (box.maxWidth -
-                  BullSpacing.sm -
-                  (warning == null ? 0 : BullSpacing.xs + _warningSize)) /
-              2;
-          final side =
-              _TextWidths.of(context, label, labelStyle).widestWord <= column &&
-              _TextWidths.of(context, value, valueStyle).widestWord <= column;
-          if (!side) {
+          final column = (box.maxWidth - BullSpacing.sm - iconWidth) / 2;
+          final labelWord = _TextWidths.of(
+            context,
+            label,
+            labelStyle,
+          ).widestWord;
+          final valueWord = _TextWidths.of(
+            context,
+            value,
+            valueStyle,
+          ).widestWord;
+          // Stacked only where it keeps whole a word that its half breaks: a word wider than the whole row, as a Bitcoin address, breaks either way, and its row stays as it was.
+          final stacked =
+              (labelWord > column && labelWord <= box.maxWidth) ||
+              (valueWord > column && valueWord <= box.maxWidth - iconWidth);
+          if (stacked) {
             // A word of the label or of the value wider than its half of the row, as at three times the text size on a phone of 320 points (#357): the label over the value, each on the whole width, rather than a word broken in its middle.
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -125,6 +125,35 @@ void main() {
       },
     );
 
+    testWidgets(
+      'a word wider than the whole row breaks either way: its row stays side by side, as before',
+      (tester) async {
+        // A Bitcoin address of 42 glyphs is 588 wide at ×1, wider than the 288 of the row.
+        const address = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+        await show(
+          tester,
+          const OrderDetailRow('Address', address),
+          width: 288,
+          scale: 1,
+        );
+        expect(
+          tester.getTopLeft(find.text(address)).dy,
+          tester.getTopLeft(find.text('Address')).dy,
+        );
+        // At ×2 « Address » (196) no longer fits its half but fits the row: stacked for it.
+        await show(
+          tester,
+          const OrderDetailRow('Address', address),
+          width: 288,
+          scale: 2,
+        );
+        expect(
+          tester.getTopLeft(find.text(address)).dy,
+          greaterThanOrEqualTo(tester.getBottomLeft(find.text('Address')).dy),
+        );
+      },
+    );
+
     testWidgets('the warning narrows the value\'s half', (tester) async {
       // A half of (288 - 12 - 8 - 20) / 2 = 124 with the warning, 138 without: « abcdefghi » is 9 × 14 = 126 at ×1.
       await show(
