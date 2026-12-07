@@ -68,12 +68,12 @@ void main() {
     testWidgets(
       'the label over the value when a word of the value is wider than its half',
       (tester) async {
-        // « Revolut » is 7 × 42 = 294 wide at ×3, its half 138.
+        // « Revolut » is 7 × 28 = 196 wide at ×2, its half 138, the row 288.
         await show(
           tester,
           const OrderDetailRow('Payment methods', 'Revolut · Wise'),
           width: 288,
-          scale: 3,
+          scale: 2,
         );
         final label = tester.getRect(find.text('Payment methods'));
         final value = tester.getRect(find.text('Revolut · Wise'));
@@ -85,12 +85,12 @@ void main() {
     testWidgets(
       'the label over the value when a word of the label is wider than its half',
       (tester) async {
-        // « Deposit » is 7 × 42 = 294 wide at ×3; « 3h » fits beside.
+        // « Deposit » is 7 × 28 = 196 wide at ×2; « 3h » fits beside.
         await show(
           tester,
           const OrderDetailRow('Deposit', '3h'),
           width: 288,
-          scale: 3,
+          scale: 2,
         );
         final label = tester.getRect(find.text('Deposit'));
         final value = tester.getRect(find.text('3h'));
