@@ -207,10 +207,10 @@ final class RobotBinding {
   String toString() => 'RobotBinding($coordinator, ${provenance.name})';
 }
 
-/// Where a robot stands on this device: the coordinator its index is bound to, if any, and the history of its key on the robot's network.
+/// Where a robot stands on this device: the coordinator its index is bound to, if any, the history of its key on the robot's network, and whether the device holds a trade record of it.
 ///
 /// It is what the Garage reads to show a robot, with no request.
-/// It holds no token, no key and no fingerprint: the network of the robot, the coordinator as its binding recorded it with the provenance of that binding, and the history.
+/// It holds no token, no key and no fingerprint: the network of the robot, the coordinator as its binding recorded it with the provenance of that binding, the history, and a flag.
 @immutable
 final class RobotStanding {
   /// The network of the robot's key, the one [history] is about.
@@ -225,12 +225,25 @@ final class RobotStanding {
   /// What the links of the note of the words read say of the robot (#81): [RobotWithoutLink] when none names it.
   final RobotNoteLinks noteLinks;
 
+  /// Whether this device holds a trade record of the robot, whatever its origin and whether it is open or closed, a take whose bond was never locked included (#352): a coordinator that answers `RobotUnknown` for such a robot has forgotten a robot that served, and the panel says it in grey, with no « Retry ».
+  final bool hasTradeRecord;
+
   const RobotStanding({
     required this.network,
     required this.binding,
     required this.history,
     this.noteLinks = const RobotWithoutLink(),
+    this.hasTradeRecord = false,
   });
+
+  /// This standing with whether the device holds a trade record of the robot.
+  RobotStanding withTradeRecord(bool hasTradeRecord) => RobotStanding(
+    network: network,
+    binding: binding,
+    history: history,
+    noteLinks: noteLinks,
+    hasTradeRecord: hasTradeRecord,
+  );
 
   /// This standing with what the links read say of the robot.
   RobotStanding withNoteLinks(RobotNoteLinks links) => RobotStanding(
@@ -238,6 +251,7 @@ final class RobotStanding {
     binding: binding,
     history: history,
     noteLinks: links,
+    hasTradeRecord: hasTradeRecord,
   );
 
   /// Whether the user must acknowledge the history of the robot's key before the robot can be bound: it has no binding, and its key is neither recorded as drawn here nor acknowledged on [network].
@@ -256,10 +270,12 @@ final class RobotStanding {
       other.network == network &&
       other.binding == binding &&
       other.history == history &&
-      other.noteLinks == noteLinks;
+      other.noteLinks == noteLinks &&
+      other.hasTradeRecord == hasTradeRecord;
 
   @override
-  int get hashCode => Object.hash(network, binding, history, noteLinks);
+  int get hashCode =>
+      Object.hash(network, binding, history, noteLinks, hasTradeRecord);
 
   @override
   String toString() =>

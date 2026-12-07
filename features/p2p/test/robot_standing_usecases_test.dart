@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/p2p_failure.dart';
+import 'package:p2p/src/domain/repositories/trade_record_repository.dart'
+    show NoteBinding;
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/usecases/acknowledge_garage_key_history_usecase.dart';
 import 'package:p2p/src/domain/usecases/read_robot_standing_usecase.dart';
@@ -50,6 +52,69 @@ void main() {
       );
 
   group('ReadRobotStandingUsecase', () {
+    test(
+      'a robot bound on its network: whether the device holds a trade record of it, open or closed (#352)',
+      () async {
+        final bindings = RecordingBindings();
+        final temple = identityOf('temple', testnet);
+        expect(await bindings.recordGeneratedKey(testnet, fingerprint), passes);
+        for (final index in [0, 1, 2]) {
+          expect(
+            await bindings.bind(robotOf(keyOn(testnet), index).slot, temple),
+            passes,
+          );
+        }
+        final asked = <RobosatsNetwork>[];
+        // Robot 0 with a take closed, its bond never locked; robot 1 with a trade open; robot 2 bound, no record.
+        final read = ReadRobotStandingUsecase(
+          bindings,
+          records: (network) async {
+            asked.add(network);
+            return Ok([
+              NoteBinding(
+                robotOf(keyOn(testnet), 0).slot,
+                temple,
+                tradeOpen: false,
+                tradeClosed: true,
+              ),
+              NoteBinding(
+                robotOf(keyOn(testnet), 1).slot,
+                temple,
+                tradeOpen: true,
+              ),
+              NoteBinding(
+                robotOf(keyOn(testnet), 2).slot,
+                temple,
+                tradeOpen: false,
+              ),
+            ]);
+          },
+        );
+        Future<bool> recorded(NetworkRobot robot) async =>
+            switch (await read.execute(robot)) {
+              Ok(:final value) => value.hasTradeRecord,
+              Err(:final failure) => throw StateError('$failure'),
+            };
+        expect(await recorded(robotOf(keyOn(testnet), 0)), isTrue);
+        expect(await recorded(robotOf(keyOn(testnet), 1)), isTrue);
+        expect(await recorded(robotOf(keyOn(testnet), 2)), isFalse);
+        expect(asked, [testnet, testnet, testnet]);
+        // Unbound, or bound on the other network: the records are not read.
+        expect(await recorded(robotOf(keyOn(testnet), 3)), isFalse);
+        expect(await recorded(robotOf(keyOn(mainnet), 0)), isFalse);
+        expect(asked, [testnet, testnet, testnet]);
+        // Records that cannot be read: the standing cannot either.
+        final unreadable = ReadRobotStandingUsecase(
+          bindings,
+          records: (network) async => const Err(P2pStorageFailure()),
+        );
+        expect(
+          await unreadable.execute(robotOf(keyOn(testnet), 0)),
+          isA<Err<RobotStanding, P2pFailure>>(),
+        );
+      },
+    );
+
     test(
       'reads the slot of the robot, on the network of its key, and nothing else',
       () async {

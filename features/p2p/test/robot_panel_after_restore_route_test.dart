@@ -15,6 +15,7 @@ import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/repositories/trade_record_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
+import 'package:p2p/src/domain/trade_record.dart';
 import 'package:p2p/src/presentation/garage_cubit.dart';
 import 'package:p2p/src/presentation/garage_state.dart';
 import 'package:p2p/src/presentation/robot_coordinator_cubit.dart';
@@ -786,6 +787,64 @@ void main() {
             expect(scene.received(), {'temple': 2});
             expect(find.text(l10n.p2pRobotUnknownTitle), findsOneWidget);
             expect(find.text(l10n.p2pGarageBuildingRobot), findsNothing);
+            expect(scene.robots.firstContacts, isEmpty);
+            await scene.close();
+          },
+        );
+
+        testWidgets(
+          'a trade in progress and a trade record taken over (#359): still the red alert with « Retry », never the grey of #352, never a key sent',
+          (tester) async {
+            final scene = await _Scene.open(
+              tester,
+              locale: locale,
+              coordinators: () => [_tagOf('temple')],
+              links: () => [
+                WordsNoteLink.internal(0, 0, _tagOf('temple'), open: true),
+              ],
+              showGarage: false,
+            );
+            final l10n = scene.l10n;
+            // The binding the pass of the links writes again, then a record of the robot's trade taken over there, as the take-over records it, and closed.
+            for (var i = 0; i < 100 && (await scene.bindings()).isEmpty; i++) {
+              await scene.pumpFor(const Duration(milliseconds: 200));
+            }
+            expect(await scene.bindings(), [(0, 'temple')]);
+            // Under the test's clock, as the book's other reads here: the app runs on it.
+            final records = scene.locator<TradeRecordRepository>();
+            final recovered = switch (await _wait(
+              tester,
+              () => records.recordRecoveredTrade(
+                _Scene._robotOf(scene.key0, 0).slot,
+                CoordinatorIdentity.of(_coordinator('temple'), _net) ??
+                    (throw StateError('temple without an onion address')),
+                orderId: 4242,
+                role: TradeRole.buyer,
+              ),
+            )) {
+              Ok(:final value) => value,
+              Err(:final failure) => throw StateError('$failure'),
+            };
+            expect(
+              await _wait(tester, () => records.closeTrade(recovered)),
+              isA<Ok<Object?, Failure>>(),
+            );
+            await scene.garage();
+            await scene.pumpFor(const Duration(seconds: 3));
+            expect(find.text(l10n.p2pRobotUnknownTitle), findsOneWidget);
+            expect(
+              find.text(l10n.p2pRobotUnknownInProgressLine),
+              findsOneWidget,
+            );
+            expect(scene.tone, AmountRowTone.alert);
+            final retry = find.text(l10n.p2pCommonRetry);
+            expect(retry, findsOneWidget);
+            await tester.ensureVisible(retry);
+            await tester.tap(retry);
+            await scene.pumpFor(const Duration(seconds: 2));
+            expect(scene.tone, AmountRowTone.alert);
+            expect(find.text(l10n.p2pCommonRetry), findsOneWidget);
+            expect(scene.received().keys, ['temple']);
             expect(scene.robots.firstContacts, isEmpty);
             await scene.close();
           },

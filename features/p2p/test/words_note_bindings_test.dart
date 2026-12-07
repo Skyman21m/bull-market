@@ -686,7 +686,7 @@ void main() {
     );
 
     test(
-      'a crash between the two writes of a binding bound again leaves no binding without its mark: after the restart, no first contact',
+      'a crash between the two writes of a binding bound again leaves no binding without its mark, and no mark without its binding: after the restart, no first contact',
       () async {
         final crash = _CrashBetweenRestoreWrites();
         final database = P2pDatabase.forTesting(
@@ -696,6 +696,12 @@ void main() {
         await first.recordLinks([linkRead('0', 0, tag('temple'), open: true)]);
         await first.bindings.linksRead(network);
         expect(crash.crashed, isTrue);
+        // The binding failed after the links were marked: the one transaction of `restoreBinding` rolled the mark back with it (security review of PR 350, R8, #352).
+        expect(await first.bindingRows(), isEmpty);
+        expect(
+          [for (final link in await first.links()) link.restored],
+          [false],
+        );
         // The restart: the same book, new objects, a new run.
         final second = device(database: database, close: false);
         await second.bindings.linksRead(network);

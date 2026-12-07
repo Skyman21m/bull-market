@@ -221,11 +221,18 @@ enum RobotContactKind {
 
 /// The coordinator of a binding bound again from the note of the words answered that it does not know the robot (`RobotUnknown`, #345): the robot is no longer read there of the app's own accord. [inProgress] when the note says its trade is in progress: the red alert with « Retry », which reads it back there only, never a first contact; otherwise the orange alert, with no button.
 ///
-/// The ordinary « does not know this robot yet » of a robot this device bound itself stays a [RobotFailed].
+/// The ordinary « does not know this robot yet » of a robot this device bound itself stays a [RobotFailed], or a [RobotUnknownWithTradeRecord] when the device holds a trade record of it (#352).
 final class RobotUnknownToNoteCoordinator extends RobotActivity {
   final bool inProgress;
 
   const RobotUnknownToNoteCoordinator({required this.inProgress});
+}
+
+/// The coordinator of a binding made on this device answered that it does not know the robot (`RobotUnknown`), while this device holds a trade record of that robot (#352, seen in a real trial of 2026-12-03): the coordinator deletes at its nightly cleaning a robot with no active trade, no contract and no reward, a take whose bond was never locked included, and putting it there again would serve nothing. « Does not know this robot » in grey, with no button: never a first contact.
+///
+/// A robot without a trade record keeps the [RobotFailed] of a `RobotUnknown`, with « Retry »; a binding bound again from the note of the words keeps its [RobotUnknownToNoteCoordinator].
+final class RobotUnknownWithTradeRecord extends RobotActivity {
+  const RobotUnknownWithTradeRecord();
 }
 
 /// A coordinator the note of the words names for a robot in conflict answered that it does not know the robot (`RobotUnknown`, #349): an answer, not a failure; no button, but « Retry » ([retry]) where the note says the robot's trade is in progress there, which reads it there again, never a first contact (security review of PR 353, C1).

@@ -494,6 +494,14 @@ class _OnCoordinator extends StatelessWidget {
               ),
             ],
           ],
+          // The coordinator of a robot this device holds a trade record of does not know it any more (#352): said in grey, with no button, since a first contact there would serve nothing.
+          RobotUnknownWithTradeRecord() => [
+            _Line(
+              l10n.p2pRobotUnknownTitle,
+              color: colors.textMuted,
+              live: true,
+            ),
+          ],
           // A binding bound again from the note of the words whose coordinator does not know the robot (#345): « Retry » only while the note says its trade is in progress, and it reads the robot there again, never a first contact.
           RobotUnknownToNoteCoordinator(:final inProgress) => [
             _NoteAlert(
@@ -939,8 +947,8 @@ class _LookupRow extends StatelessWidget {
         false,
         problem.wayOut != RobotWayOut.none,
       ),
-      // Not a line of a lookup: said as the panel says them elsewhere.
-      RobotUnknownToNoteCoordinator() => (
+      // Not lines of a lookup: said as the panel says them elsewhere.
+      RobotUnknownToNoteCoordinator() || RobotUnknownWithTradeRecord() => (
         l10n.p2pRobotUnknownTitle,
         colors.textMuted,
         false,
