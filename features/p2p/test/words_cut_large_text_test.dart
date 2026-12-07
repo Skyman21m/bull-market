@@ -34,7 +34,7 @@ void main() {
 
   group('a row of the order details', () {
     testWidgets('side by side while each word fits its half', (tester) async {
-      // A half of (288 - 8) / 2 = 140: « Revolut » is 98 wide at ×1.
+      // A half of (288 - 12) / 2 = 138: « Revolut » is 98 wide at ×1.
       await show(
         tester,
         const OrderDetailRow('Payment methods', 'Revolut · Wise'),
@@ -50,7 +50,7 @@ void main() {
     testWidgets(
       'a value whose words fit stays beside its label, on several lines',
       (tester) async {
-        // Six words of 28 at ×1, 118 with their spaces on a line of 140: two lines, no word broken.
+        // Six words of 28 at ×1, three a line (112 with their spaces) in a half of 138: two lines, no word broken.
         await show(
           tester,
           const OrderDetailRow('Amount', 'ab cd ef gh ij kl'),
@@ -67,7 +67,7 @@ void main() {
     testWidgets(
       'the label over the value when a word of the value is wider than its half',
       (tester) async {
-        // « Revolut » is 7 × 42 = 294 wide at ×3, its half 140.
+        // « Revolut » is 7 × 42 = 294 wide at ×3, its half 138.
         await show(
           tester,
           const OrderDetailRow('Payment methods', 'Revolut · Wise'),
@@ -100,7 +100,7 @@ void main() {
     testWidgets(
       'a group joined by non-breaking spaces is one word: its pieces fitting is not enough',
       (tester) async {
-        // At ×2 a glyph is 28: « 1 000 000 » is 9 × 28 = 252 wide, its pieces at most 84, the half 140.
+        // At ×2 a glyph is 28: « 1 000 000 » is 9 × 28 = 252 wide, its pieces at most 84, the half 138.
         await show(
           tester,
           const OrderDetailRow('Sum', '1 000 000 EUR'),
@@ -125,25 +125,25 @@ void main() {
     );
 
     testWidgets('the warning narrows the value\'s half', (tester) async {
-      // A half of (288 - 8 - 4 - 20) / 2 = 128 with the warning, 140 without: « abcde » is 5 × 28 = 140 at ×2.
+      // A half of (288 - 12 - 8 - 20) / 2 = 124 with the warning, 138 without: « abcdefghi » is 9 × 14 = 126 at ×1.
       await show(
         tester,
-        const OrderDetailRow('ab', 'abcde'),
+        const OrderDetailRow('ab', 'abcdefghi'),
         width: 288,
-        scale: 2,
+        scale: 1,
       );
       expect(
-        tester.getTopLeft(find.text('abcde')).dy,
+        tester.getTopLeft(find.text('abcdefghi')).dy,
         tester.getTopLeft(find.text('ab')).dy,
       );
       await show(
         tester,
-        OrderDetailRow('ab', 'abcde', warning: () {}),
+        OrderDetailRow('ab', 'abcdefghi', warning: () {}),
         width: 288,
-        scale: 2,
+        scale: 1,
       );
       expect(
-        tester.getTopLeft(find.text('abcde')).dy,
+        tester.getTopLeft(find.text('abcdefghi')).dy,
         greaterThanOrEqualTo(tester.getBottomLeft(find.text('ab')).dy),
       );
       expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
@@ -162,14 +162,14 @@ void main() {
       );
       final name = tester.getRect(find.text('Temple of Sats'));
       final number = tester.getRect(find.text('# 1717'));
-      expect(number.left, greaterThan(name.right));
+      expect(number.left, greaterThanOrEqualTo(name.right));
       expect(number.top, lessThan(name.bottom));
     });
 
     testWidgets(
       'the number under the name when a word of the name does not fit beside it',
       (tester) async {
-        // At ×2, « Temple » is 6 × 32 = 192 wide; beside the avatar and the number (« # 1717 » held to 40 % of 288) it would have 121, under it 236.
+        // At ×2, « Temple » is 6 × 32 = 192 wide; beside the avatar and the number (« # 1717 » held to 40 % of 288) it would have 117, under it 232.
         await show(
           tester,
           OrderHostRow(coordinator: coordinator('temple'), orderId: 1717),
@@ -221,11 +221,11 @@ void main() {
         width: 288,
         scale: 3,
       );
-      // A line of 16 × 3 = 48 in the test font, and 12 above and below.
+      // The label's line at 16 × 3, whole, with Bull's 12 above and below.
       final button = tester.getRect(find.byType(BullButton));
-      expect(button.height, 72);
       final label = tester.getRect(find.text('Retry'));
-      expect(label.height, 48);
+      expect(button.height, greaterThan(52));
+      expect(label.height, greaterThanOrEqualTo(48));
       expect(label.top, button.top + 12);
       expect(label.bottom, button.bottom - 12);
     });

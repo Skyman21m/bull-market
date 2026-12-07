@@ -69,11 +69,7 @@ class OrderHostRow extends StatelessWidget {
           _TextWidths.of(context, number, numberStyle).whole,
           box.maxWidth * 0.4,
         );
-        final room =
-            box.maxWidth -
-            _avatarSize -
-            BullSpacing.sm -
-            numberWidth;
+        final room = box.maxWidth - _avatarSize - BullSpacing.sm - numberWidth;
         final widest = max(
           _TextWidths.of(context, name, nameStyle).widestWord,
           _TextWidths.of(context, l10n.p2pOrderHost, hostStyle).widestWord,
@@ -86,7 +82,10 @@ class OrderHostRow extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  CoordinatorAvatar(coordinator: coordinator, size: _avatarSize),
+                  CoordinatorAvatar(
+                    coordinator: coordinator,
+                    size: _avatarSize,
+                  ),
                   const Gap(BullSpacing.sm),
                   names,
                 ],
@@ -183,8 +182,7 @@ class OrderDetailRow extends StatelessWidget {
                   (warning == null ? 0 : BullSpacing.xs + _warningSize)) /
               2;
           final side =
-              _TextWidths.of(context, label, labelStyle).widestWord <=
-                  column &&
+              _TextWidths.of(context, label, labelStyle).widestWord <= column &&
               _TextWidths.of(context, value, valueStyle).widestWord <= column;
           if (!side) {
             // A word of the label or of the value wider than its half of the row, as at three times the text size on a phone of 320 points (#357): the label over the value, each on the whole width, rather than a word broken in its middle.
