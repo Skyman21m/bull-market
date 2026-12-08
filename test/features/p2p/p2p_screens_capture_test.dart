@@ -2138,7 +2138,7 @@ void main() {
     );
   }
 
-  // The robot panel after a restore from the note of the words (#345, decided on 2026-12-02), on testnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), the note's relays quiet until the end and links recorded as a reading records them (test values): robot 0 while the note is read, then a robot the note places at two coordinators that both know it, each with its order (#349), a coordinator changed without and with a trade in progress, a coordinator that does not know the robot without and with a trade in progress, each detail open, and a robot the note places at two coordinators that neither knows (#349). In each language, on a phone of 360 × 640 points, then of 320 × 568 points with the text twice as large. Nothing is read of a real relay or coordinator; the coordinators of the test answer that they do not know any robot but robot 1, which temple and lake keep with its own pair, made in the test.
+  // The robot panel after a restore from the note of the words (#345, decided on 2026-12-02), on testnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), the note's relays quiet until the end and links recorded as a reading records them (test values): robot 0 while the note is read, then a robot the note places at two coordinators that both know it, each with an order in progress (#349, #378), a coordinator changed without and with a trade in progress, a coordinator that does not know the robot without and with a trade in progress, each detail open, and a robot the note places at two coordinators that neither knows (#349). In each language, on a phone of 360 × 640 points, then of 320 × 568 points with the text twice as large. Nothing is read of a real relay or coordinator; the coordinators of the test answer that they do not know any robot but robot 1, which temple and lake keep with its own pair, made in the test.
   for (final locale in const [Locale('fr'), Locale('en')]) {
     for (final (size, scale, label) in const [
       (Size(720, 1280), 1.0, '360x640'),
@@ -2342,7 +2342,7 @@ void main() {
           );
           await settle();
 
-          // Robot 1 kept by temple, with an order in progress, and by lake, with its last order, each with the robot's own pair (#349).
+          // Robot 1 kept by temple and by lake, each with an order in progress (since #378 one alone in progress would bind the robot there), each with the robot's own pair (#349).
           final identity1 = switch (key0.deriveIdentity(1)) {
             Ok(:final value) => value,
             Err() => throw StateError('no robot 1'),
@@ -2355,7 +2355,7 @@ void main() {
           };
           for (final (alias, fields) in [
             ('temple', {'active_order_id': 4242}),
-            ('lake', {'last_order_id': 1717}),
+            ('lake', {'active_order_id': 1717}),
           ]) {
             robots.kept[(alias, identity1.sessionKey)] = {
               'public_key': pair1.publicKey.armored,
@@ -2414,7 +2414,7 @@ void main() {
           // 2: robot 1, at two coordinators that both know it, each read without a binding (#349).
           await nextRobot();
           await shownAfterReads(
-            find.text(l10n.p2pRobotLastOrder('1717')),
+            find.text(l10n.p2pRobotActiveOrder('1717')),
             'conflict, both read',
           );
           needed(find.text(l10n.p2pRobotActiveOrder('4242')), 'temple order');
@@ -2422,7 +2422,7 @@ void main() {
             needed(find.text(l10n.p2pRobotCoordinatorsTitle), 'conflict'),
           );
           await capture('2-conflit-les-deux');
-          final lakeOrder = find.text(l10n.p2pRobotLastOrder('1717'));
+          final lakeOrder = find.text(l10n.p2pRobotActiveOrder('1717'));
           if (tester.getBottomLeft(lakeOrder).dy >
               tester.view.physicalSize.height / 2 - 80) {
             await show(lakeOrder, alignment: 0.8);

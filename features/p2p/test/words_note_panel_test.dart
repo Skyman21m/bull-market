@@ -633,7 +633,8 @@ void main() {
     '320 × 568, text ×3: a robot read at the two coordinators the note names (#349)',
     () {
       for (final (name, robot, lake, expected) in [
-        ('both know it', 2, RobotReply.keep, 'Last order #1717'),
+        // An order in progress at each: since #378 one alone in progress binds the robot there.
+        ('both know it', 2, RobotReply.keep, 'Active order #1717'),
         ('neither knows it', 1, RobotReply.keep, null),
         ('one silent, with « Retry »', 2, RobotReply.unreachable, null),
       ]) {
@@ -651,7 +652,7 @@ void main() {
                   FakeRobotCoordinators.hostOf('lake', network),
                   robotAt(2).identity.sessionKey,
                 )]
-                ?.addAll({'last_order_id': 1717});
+                ?.addAll({'active_order_id': 1717});
             // The order of each answer as each coordinator keeps it.
             coordinators.fields.remove(robotAt(2).identity.sessionKey);
             coordinators
