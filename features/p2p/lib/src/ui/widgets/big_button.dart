@@ -6,7 +6,7 @@ import 'word_fit_text.dart';
 
 /// Bull's big button whose label wraps onto several lines rather than ending with « … » (#381), for the feature's dialogs, the wait for Tor, the robot panel and the found order.
 ///
-/// `BullButton` keeps its label on one line: too wide, the label is drawn smaller, down to 12 points times the text scale, then cut with « … » (« I have a Garage Key » at three times the text size on a phone of 320 points). While Bull's button would not cut it, as at every usual text size, this is `BullButton.big` itself, unchanged, taller only when the label's line needs it (`bigButtonHeight`, #379). When it would, this draws the same button, the same colours, border, icon, tooltip and dimming, with the label at its size, wrapped at word boundaries (`WordFitText`), centred, 16 points from the sides, and the button as tall as its lines. `BullButton` is Bull's and stays untouched; `TradeButton`, which wraps too, is not Bull's tree (spacing, screen reader), so the two drawings of one button would differ.
+/// `BullButton` keeps its label on one line: too wide, the label is drawn smaller, down to 12 points times the text scale, then cut with « … » (« I have a Garage Key » at three times the text size on a phone of 320 points). While Bull's button would not cut it (the label's line at Bull's smallest size measured in the room Bull leaves it, beside the icon and inside the border), as at every usual text size, this is `BullButton.big` itself, unchanged, taller only when the label's line needs it (`bigButtonHeight`, #379). When it would, this draws the same button, the same colours, border, icon, tooltip and dimming, with the label at its size, wrapped at word boundaries (`WordFitText`), centred, 16 points from the sides, and the button as tall as its lines. `BullButton` is Bull's and stays untouched; `TradeButton`, which wraps too, is not Bull's tree (spacing, screen reader), so the two drawings of one button would differ.
 class BigButton extends StatelessWidget {
   final String label;
   final VoidCallback onPressed;
@@ -35,11 +35,19 @@ class BigButton extends StatelessWidget {
   static const _iconSize = 20.0;
   static const _iconGap = 10.0;
 
+  /// `BullButton`'s border, as it draws it: its `Container` pads the label by the border's width, one point on each side of an outlined button.
+  BoxBorder? get _border =>
+      outlined ? Border.all(color: borderColor ?? textColor) : null;
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final withIcon = iconData != null && label.isNotEmpty;
-      final room = constraints.maxWidth - (withIcon ? _iconSize + _iconGap : 0);
+      // The label's room in Bull's button: its width less the icon and its gap, and less the border (#381).
+      final room =
+          constraints.maxWidth -
+          (withIcon ? _iconSize + _iconGap : 0) -
+          (_border?.dimensions.horizontal ?? 0);
       if (!bigButtonLabelCut(context, label, room)) {
         return BullButton.big(
           label: label,
@@ -87,9 +95,7 @@ class BigButton extends StatelessWidget {
             ),
             decoration: BoxDecoration(
               color: bgColor,
-              border: outlined
-                  ? Border.all(color: borderColor ?? textColor)
-                  : null,
+              border: _border,
               borderRadius: radius,
             ),
             child: Row(
