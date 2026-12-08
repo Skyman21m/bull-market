@@ -92,7 +92,11 @@ void main() {
   }
 
   final cases = <(String, int, Widget Function())>[
-    ('« You do not have a Garage Key »', 2, () => NoRobotDialog(onOpenGarage: () {})),
+    (
+      '« You do not have a Garage Key »',
+      2,
+      () => NoRobotDialog(onOpenGarage: () {}),
+    ),
     (
       '« Send {nickname} to {coordinator}? »',
       2,

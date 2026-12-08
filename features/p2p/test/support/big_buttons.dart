@@ -29,11 +29,7 @@ int expectBigButtonsWhole(
     expect(line, findsOneWidget, reason: label);
     final drawn = tester.getRect(line);
     expect(drawn.top, greaterThanOrEqualTo(frame.top - 0.01), reason: label);
-    expect(
-      drawn.bottom,
-      lessThanOrEqualTo(frame.bottom + 0.01),
-      reason: label,
-    );
+    expect(drawn.bottom, lessThanOrEqualTo(frame.bottom + 0.01), reason: label);
   }
   return found.length;
 }

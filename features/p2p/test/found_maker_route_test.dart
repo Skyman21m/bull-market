@@ -1238,7 +1238,10 @@ void main() {
           // Contract 0: no contract confirmed, then a contract of another take.
           final first = invoiceOf(scene, 6);
           final quote0 = quoteOf(first);
-          expect(await pay(quote0, null), refusedWith<BondPayContractNotConfirmed>());
+          expect(
+            await pay(quote0, null),
+            refusedWith<BondPayContractNotConfirmed>(),
+          );
           final contract0 = await contractOf(quote0);
           expect(contract0.take, 0);
           expect(
@@ -1285,7 +1288,10 @@ void main() {
           expect(contract1.take, 1);
           expect(contract1.notBack.single.take, 0);
           expect(contract1.kept, isEmpty);
-          expect(await pay(quote1, null), refusedWith<BondPayContractNotConfirmed>());
+          expect(
+            await pay(quote1, null),
+            refusedWith<BondPayContractNotConfirmed>(),
+          );
           // The service's failure was provisional: the collateral of contract 0 is now settled, the coordinator kept it.
           scene.wallet.setFound(
             first.facts.paymentHash,
@@ -1380,7 +1386,7 @@ void main() {
             await tester.ensureVisible(pay);
             await tester.pump();
             expect(pay.hitTestable(), findsOneWidget);
-            scene.expectNothingPaid();
+            expect(scene.wallet.paid, isEmpty);
             await scene.close();
           },
         );

@@ -236,31 +236,26 @@ void main() {
   });
 
   group('the maker\'s row', () {
-    /// A robot whose nickname is [length] characters long, found among fixed hash ids: never a real robot's.
-    RobotHashId makerOf(int length) {
-      for (var i = 1; i < 100000; i++) {
-        final hex = i.toRadixString(16).padLeft(64, '0');
-        if (RobotHashId.parse(hex) case Ok(:final value)
-            when value.nickname.length == length &&
-                !value.nickname.contains(' ')) {
-          return value;
-        }
-      }
-      throw StateError('no nickname of $length characters');
-    }
+    /// The robot of a fixed hash id, never a real robot's: its nickname, one word of [glyphs] glyphs.
+    final maker = switch (RobotHashId.parse('${'0' * 63}1')) {
+      Ok(:final value) => value,
+      Err(:final failure) => throw StateError('$failure'),
+    };
+    final glyphs = maker.nickname.length;
 
     Rect avatar(WidgetTester tester) =>
         tester.getRect(find.byType(RobotAvatar));
 
+    // At ×2 a glyph of `headlineLarge` is 32 wide: the nickname is 32 × [glyphs]; the avatar and its gap take 36 + 12.
     testWidgets('the nickname beside the avatar while its word fits there', (
       tester,
     ) async {
-      // At ×1 a glyph of `headlineLarge` is 16: 9 glyphs are 144 wide, beside the avatar 288 - 36 - 12 = 240.
-      final maker = makerOf(9);
+      expect(maker.nickname, isNot(contains(' ')));
+      // At ×1, 16 × [glyphs], within the row's width less 48.
       await show(
         tester,
         OrderMakerRow(maker: maker, activity: MakerActivity.active),
-        width: 288,
+        width: 32.0 * glyphs + 10,
         scale: 1,
       );
       final name = tester.getRect(find.text(maker.nickname));
@@ -271,36 +266,31 @@ void main() {
     testWidgets(
       'the avatar over the nickname when it does not fit beside it but fits the row',
       (tester) async {
-        // At ×2 a glyph is 32: 9 glyphs are 288, wider than the 240 beside the avatar, as wide as the row.
-        for (final length in [8, 9]) {
-          final maker = makerOf(length);
-          await show(
-            tester,
-            OrderMakerRow(maker: maker, activity: MakerActivity.active),
-            width: 288,
-            scale: 2,
-          );
-          final name = tester.getRect(find.text(maker.nickname));
-          expect(
-            name.top,
-            greaterThanOrEqualTo(avatar(tester).bottom),
-            reason: maker.nickname,
-          );
-          expect(name.left, 0, reason: maker.nickname);
-          expect(name.width, greaterThanOrEqualTo(length * 32.0));
-        }
+        // 10 points wider than the nickname: less than the 48 the avatar takes.
+        final width = 32.0 * glyphs + 10;
+        await show(
+          tester,
+          OrderMakerRow(maker: maker, activity: MakerActivity.active),
+          width: width,
+          scale: 2,
+        );
+        final name = tester.getRect(find.text(maker.nickname));
+        expect(name.top, greaterThanOrEqualTo(avatar(tester).bottom));
+        expect(name.left, 0);
+        // On one line, whole.
+        expect(name.width, 32.0 * glyphs);
+        expect(name.height, lessThan(2 * 32));
       },
     );
 
     testWidgets(
       'a nickname wider than the row breaks either way: beside the avatar, as before',
       (tester) async {
-        // At ×2, 10 glyphs are 320, wider than the row of 288.
-        final maker = makerOf(10);
+        // 10 points narrower than the nickname.
         await show(
           tester,
           OrderMakerRow(maker: maker, activity: null),
-          width: 288,
+          width: 32.0 * glyphs - 10,
           scale: 2,
         );
         final name = tester.getRect(find.text(maker.nickname));
