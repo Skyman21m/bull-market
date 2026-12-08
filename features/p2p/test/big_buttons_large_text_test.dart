@@ -286,10 +286,7 @@ void main() {
         );
         // Wrapped, not Bull's button: the tap goes through the wrapped drawing.
         expect(
-          find.descendant(
-            of: button,
-            matching: find.byType(BullButton),
-          ),
+          find.descendant(of: button, matching: find.byType(BullButton)),
           findsNothing,
         );
         await tester.tap(button, warnIfMissed: false);
