@@ -295,9 +295,7 @@ final class LookUpRobotUsecase {
           : knowing.length == 1
           ? (ordered.every(_asked) ? knowing.single : null)
           : inProgress.length == 1 &&
-                ordered.every(
-                  (answer) => answer.knows || answer.doesNotKnow,
-                ) &&
+                ordered.every((answer) => answer.knows || answer.doesNotKnow) &&
                 ordered.every((answer) => fresh.contains(answer.alias))
           ? inProgress.single
           : null;

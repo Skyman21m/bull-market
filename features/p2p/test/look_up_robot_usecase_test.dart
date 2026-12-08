@@ -751,7 +751,10 @@ void main() {
               (0, inProgressAt, 'acknowledged'),
             ]);
             // No link names the robot: nothing set aside, nothing written beside the binding.
-            expect(await phone.noteLinksOf(robotAt(0)), isA<RobotWithoutLink>());
+            expect(
+              await phone.noteLinksOf(robotAt(0)),
+              isA<RobotWithoutLink>(),
+            );
             expect(await phone.inUse(fingerprintOf(internalKey)), {0});
             expect(
               await phone.reserved(robotAt(0), identityOf(idleAt)),
@@ -775,15 +778,22 @@ void main() {
               stillShown: () => true,
             );
             expect(coordinators.orderReads, hasLength(1));
-            expect(coordinators.orderReads.single.url.host, hostOf(inProgressAt));
+            expect(
+              coordinators.orderReads.single.url.host,
+              hostOf(inProgressAt),
+            );
             expect(received()[inProgressAt], everyElement('short'));
-            expect({
-              for (final MapEntry(:key, :value) in received().entries)
-                if (key != inProgressAt) key: value,
-            }, {
-              for (final MapEntry(:key, :value) in everyone().entries)
-                if (key != inProgressAt) key: value,
-            }, reason: 'nothing more to $idleAt or to any other');
+            expect(
+              {
+                for (final MapEntry(:key, :value) in received().entries)
+                  if (key != inProgressAt) key: value,
+              },
+              {
+                for (final MapEntry(:key, :value) in everyone().entries)
+                  if (key != inProgressAt) key: value,
+              },
+              reason: 'nothing more to $idleAt or to any other',
+            );
             expect(coordinators.firstContacts, isEmpty);
           },
         );
@@ -861,7 +871,10 @@ void main() {
             expect((first as RobotLookupAnswered).knowing, 2);
             expect(await phone.bindingRows(), isEmpty);
             if (ended) {
-              coordinators.kept[(hostOf('temple'), robotAt(0).identity.sessionKey)]
+              coordinators.kept[(
+                  hostOf('temple'),
+                  robotAt(0).identity.sessionKey,
+                )]
                 ?..remove('active_order_id')
                 ..['last_order_id'] = 4242;
             }
@@ -911,7 +924,10 @@ void main() {
           final memory = RobotLookupMemory();
           final hold = Completer<void>();
           coordinators.hold = hold;
-          final first = lookUpOf(phone, memory).execute(internalKey, robotAt(0));
+          final first = lookUpOf(
+            phone,
+            memory,
+          ).execute(internalKey, robotAt(0));
           await pumpEventQueue(times: 200);
           final second = lookUpOf(
             phone,

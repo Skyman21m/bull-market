@@ -644,6 +644,60 @@ void main() {
       );
 
       testWidgets(
+        'both know it, temple alone with an order in progress, lake failing at first: nothing bound; « Retry » reads lake, then temple again, and the robot is bound at temple, with no other robot shown between (#383); nothing more to lake afterwards',
+        (tester) async {
+          final lakeHost = FakeRobotCoordinators.hostOf('lake', _net);
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            coordinators: () => [_tagOf('temple'), _tagOf('lake')],
+            links: () => [
+              WordsNoteLink.internal(0, 0, _tagOf('temple')),
+              WordsNoteLink.internal(0, 0, _tagOf('lake')),
+            ],
+            known: [
+              (0, 'temple', {'active_order_id': 4242}, 0),
+              (0, 'lake', {'last_order_id': 1717}, 0),
+            ],
+            // lake offline at the first display only.
+            before: (robots) =>
+                robots.scriptByHost[lakeHost] = [RobotReply.unreachable],
+          );
+          final l10n = scene.l10n;
+          await scene.pumpFor(const Duration(seconds: 2));
+          scene.expectTitle(plural: true);
+          final retry = find.text(l10n.p2pCommonRetry);
+          expect(retry, findsOneWidget);
+          scene.expectBelow(l10n.p2pCommonRetry, lake);
+          expect(await scene.bindings(), isEmpty);
+          expect(scene.received(), {
+            'temple': ['short'],
+            'lake': ['short'],
+          });
+          await tester.ensureVisible(retry);
+          await tester.tap(retry);
+          await scene.pumpFor(const Duration(seconds: 3));
+          expect(scene.received(), {
+            'temple': ['short', 'short'],
+            'lake': ['short', 'short'],
+          });
+          scene.expectTitle(plural: false);
+          expect(scene.inPanel(lake), findsNothing);
+          expect(
+            find.byKey(RobotCoordinatorPanel.activeOrderLink),
+            findsOneWidget,
+          );
+          expect(await scene.bindings(), [(0, 'temple')]);
+          // A minute: lake never read again.
+          await scene.pumpFor(const Duration(seconds: 65));
+          expect(scene.received()['lake'], ['short', 'short']);
+          expect(scene.received()['temple'], everyElement('short'));
+          scene.expectNoFirstContact();
+          await scene.close();
+        },
+      );
+
+      testWidgets(
         'a coordinator that says it knows the robot with a pair its token does not prove: an error under it, no « Retry », nothing bound',
         (tester) async {
           final scene = await _Scene.open(
