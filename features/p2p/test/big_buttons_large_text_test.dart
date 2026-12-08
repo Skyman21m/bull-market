@@ -36,7 +36,7 @@ import 'support/garage_words.dart';
 import 'support/harness.dart';
 import 'support/lean_confirmation.dart' show loadAppFont;
 
-/// The big buttons of the feature's dialogs and of the wait for Tor at a large text (#379, #381), in English and in French: on a phone of 320 × 568 points with the text three times as large, each label is drawn whole inside its button, neither cut at the bottom nor ended with « … » (`BigButton`: Bull's button as tall as the label's line needs while the line fits, the label wrapped when it does not); with the text at its usual size each is Bull's own `BullButton.big` of 52 points. The buttons of the Garage's robot panel are in `garage_screens_test.dart`, the found order's « Retry » in `found_order_route_test.dart`.
+/// The big buttons of the feature's dialogs and of the wait for Tor at a large text (#379, #381), in English and in French: on a phone of 320 × 568 points with the text three times as large, each label is drawn whole inside its button, neither cut at the bottom nor ended with « … » (`BigButton`: Bull's button, as tall as the label's line needs, while Bull would not cut the label; the label wrapped when it would), the dialogs in Bull's own card and margins (`BullDialog`); with the text at its usual size each is Bull's own `BullButton.big` of 52 points. The buttons of the Garage's robot panel are in `garage_screens_test.dart`, the found order's « Retry » in `found_order_route_test.dart`.
 void main() {
   /// A cubit the recovery dialog only watches: « Recover » is never tapped here.
   GarageCubit garage() {
