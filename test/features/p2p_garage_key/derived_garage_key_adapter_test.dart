@@ -291,7 +291,7 @@ final class _Wallets implements WalletRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// A wallet of [network] whose secret has the fingerprint [fingerprint], of id [origin].
+/// A wallet of [network] whose secret has the fingerprint [fingerprint], of id [origin], named as every default Bitcoin wallet is (« Secure Bitcoin »), so that only its id tells it from another (security review of PR 385, R-2).
 Wallet _wallet(
   String origin,
   String fingerprint,
@@ -299,7 +299,7 @@ Wallet _wallet(
   bool isDefault = true,
 }) => Wallet(
   origin: origin,
-  label: origin,
+  label: 'Secure Bitcoin',
   network: network,
   isDefault: isDefault,
   masterFingerprint: fingerprint,
