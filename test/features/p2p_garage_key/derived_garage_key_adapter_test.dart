@@ -167,6 +167,72 @@ void main() {
   });
 
   test(
+    'the default wallet is found by its marks, whatever the order of the list: never a wallet that is not default, of Liquid or of the other environment (review of #292, R-6)',
+    () async {
+      final secret = await stored();
+      final listed = _Listed([
+        _wallet('a', 'deadbeef', Network.bitcoinMainnet, isDefault: false),
+        _wallet('b', 'deadbeef', Network.liquidMainnet),
+        _wallet('c', 'deadbeef', Network.bitcoinTestnet),
+        _wallet('z', secret.id.hex, Network.bitcoinMainnet),
+      ]);
+      final adapter = DerivedGarageKeyAdapter(secrets, () => listed);
+      expect(
+        hexOf(await adapter.garageKey(RobosatsNetwork.mainnet, index: 0)),
+        mainnet0,
+      );
+      expect(switch (await adapter.wordsNoteKey(RobosatsNetwork.mainnet)) {
+        Ok(:final value) => hex.encode(value.bytes),
+        Err(:final failure) => throw StateError('${failure.reason}'),
+      }, '727734121e7914c7ed554b37e15e4f6bb0887c9a7a61f0b01756b066a3e958cd');
+      expect(listed.asked, [Environment.mainnet, Environment.mainnet]);
+    },
+  );
+
+  test(
+    'several wallets marked default: the one of the smallest id, in either order of the list, at every call (review of #292, R-6)',
+    () async {
+      final secret = await stored();
+      final mine = _wallet('a', secret.id.hex, Network.bitcoinMainnet);
+      final other = _wallet('b', 'deadbeef', Network.bitcoinMainnet);
+      for (final wallets in [
+        [mine, other],
+        [other, mine],
+      ]) {
+        final adapter = DerivedGarageKeyAdapter(
+          secrets,
+          () => _Listed(wallets),
+        );
+        expect(
+          hexOf(await adapter.garageKey(RobosatsNetwork.mainnet, index: 1)),
+          mainnet1,
+        );
+      }
+    },
+  );
+
+  test(
+    'no wallet marked default: refused as no default wallet, as before (review of #292, R-6)',
+    () async {
+      final secret = await stored();
+      final adapter = DerivedGarageKeyAdapter(
+        secrets,
+        () => _Listed([
+          _wallet('a', secret.id.hex, Network.bitcoinMainnet, isDefault: false),
+        ]),
+      );
+      expect(
+        await adapter.garageKey(RobosatsNetwork.mainnet, index: 0),
+        isA<Err<GarageKeyMaterial, P2pGarageKeyRefusal>>().having(
+          (err) => err.failure.reason,
+          'reason',
+          P2pGarageKeyRefusalReason.noDefaultWallet,
+        ),
+      );
+    },
+  );
+
+  test(
     'an index outside 0 … 2^31−1 is a bug, before any wallet is read',
     () async {
       final wallets = _Wallets(const {});
@@ -219,6 +285,51 @@ final class _Wallets implements WalletRepository {
           balanceSat: BigInt.zero,
         ),
     ]);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A wallet of [network] whose secret has the fingerprint [fingerprint], of id [origin].
+Wallet _wallet(
+  String origin,
+  String fingerprint,
+  Network network, {
+  bool isDefault = true,
+}) => Wallet(
+  origin: origin,
+  label: origin,
+  network: network,
+  isDefault: isDefault,
+  masterFingerprint: fingerprint,
+  xpubFingerprint: fingerprint,
+  scriptType: ScriptType.bip84,
+  xpub: 'xpub',
+  externalPublicDescriptor: 'desc',
+  internalPublicDescriptor: 'desc',
+  signer: SignerEntity.local,
+  signerDevice: null,
+  balanceSat: BigInt.zero,
+);
+
+/// The wallets [wallets], given as they are whatever is asked, in their order: a list the adapter must not take the first of (review of #292, R-6); it records the environments asked.
+final class _Listed implements WalletRepository {
+  final List<Wallet> wallets;
+  final List<Environment?> asked = [];
+
+  _Listed(this.wallets);
+
+  @override
+  Future<Result<List<Wallet>, WalletFailure>> getWallets({
+    Environment? environment,
+    bool? onlyDefaults,
+    bool? onlyBitcoin,
+    bool? onlyLiquid,
+    bool sync = false,
+  }) async {
+    asked.add(environment);
+    return Ok(List.of(wallets));
   }
 
   @override
