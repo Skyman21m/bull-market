@@ -145,7 +145,7 @@ final class RobotConflictAnswered extends RobotConflictRead {
 /// - **How**: one read each, with the short header (no key sent, nothing created, never a first contact), all at once, each through the places of its coordinator in [RobotRequestLimiter] (a busy answer sent again as for every robot read), so that a silent coordinator never holds the other back; each answer is handed to [execute]'s `onAnswer` as it comes.
 /// - **What « knows » means**: the coordinator answered with the robot whose hash id and nickname its token gives, and with a key pair its token proves (the private key unlocks with the token, whose S2K is iterated and salted over the token itself): a coordinator that received only the token hash cannot make that pair. A pair not proven is a [RobotPgpKeyNotProven], an answer that never counts as knowing the robot.
 /// - **What follows**: one coordinator knows it and every other one the links name, each verified, answered [RobotUnknown], none of them one where the note says the robot's trade is in progress: the robot is bound at the one that knows it, with the provenance `acknowledged`, by the writer of the bindings written again from the note (`WordsNoteRepository.restoreBinding`), the other links set aside, in one transaction ([RobotConflictBound]).
-/// - **Since #378** (decided on 2026-12-08, as the official client takes up the active order of the coordinator that announces one): under the same conditions but for several coordinators that know the robot, the robot is bound at the one of them that alone announces an order in progress (its `active_order_id`, read in this very answer, whose key pair the token proves), by the same writer, once every coordinator the note names has answered; only the links of those that answered [RobotUnknown] are set aside, never the link of a coordinator that knows the robot, which stays written and is never read again. Its order is then taken over from the Garage as for any bound robot (`RecoverTradeUsecase`).
+/// - **Since #378** (decided on 2026-12-08, as the official client takes up the active order of the coordinator that announces one): under the same conditions but for several coordinators that know the robot, the robot is bound at the one of them that alone announces an order in progress (its `active_order_id`, read in this very answer, whose key pair the token proves), by the same writer, once every coordinator the note names has answered, every answer read in that same call (an answer kept from an earlier call of the display never binds in that case: review of PR 382, R1); only the links of those that answered [RobotUnknown] are set aside, never the link of a coordinator that knows the robot, which stays written and is never read again. Its order is then taken over from the Garage as for any bound robot (`RecoverTradeUsecase`).
 /// - Anything else binds nothing ([RobotConflictAnswered]): two that know it with no order in progress, or with an order in progress at two of them or more, none that knows it, a coordinator that did not answer (a failure, a refusal, a pair not proven), a coordinator the note names that cannot be asked, or a handle without a valid tag.
 /// - It writes nothing else, and reads no binding it would then use: a robot bound meanwhile is read at its own coordinator, as every binding.
 ///
@@ -235,6 +235,8 @@ final class ReadRobotAtNamedCoordinatorsUsecase {
                   answer.coordinator.shortAlias)
             answer.alias: answer,
       };
+      // The coordinators read in this very call: kept answers are not among them.
+      final fresh = <String>{};
       await Future.wait([
         for (final MapEntry(key: alias, value: (coordinator, _))
             in asked.entries)
@@ -247,6 +249,7 @@ final class ReadRobotAtNamedCoordinatorsUsecase {
               inProgress: inProgressAt.contains(alias),
             ).then((answer) {
               answers[alias] = answer;
+              fresh.add(alias);
               onAnswer?.call(answer);
             }),
       ]);
@@ -271,7 +274,7 @@ final class ReadRobotAtNamedCoordinatorsUsecase {
       final allAnswered =
           ordered.length == asked.length &&
           ordered.every((answer) => answer.knows || answer.doesNotKnow);
-      // The coordinator to bind the robot at: the one that alone knows it; or, since #378, among several that know it, the one that alone announces an order in progress (two or more announcing one, or none, bind nothing: a binding is for good, and the official client's race is not copied).
+      // The coordinator to bind the robot at: the one that alone knows it; or, since #378, among several that know it, the one that alone announces an order in progress (two or more announcing one, or none, bind nothing: a binding is for good, and the official client's race is not copied), and only from answers of this very call (review of PR 382, R1: an order in progress is a fact that changes, and an answer kept from an earlier call of the same display, never read again, may say an order that has ended since; the next display reads every coordinator again).
       final inProgress = [
         for (final each in knowing)
           if (each.$4.activeOrderId != null) each,
@@ -281,7 +284,8 @@ final class ReadRobotAtNamedCoordinatorsUsecase {
           ? null
           : knowing.length == 1
           ? knowing.single
-          : inProgress.length == 1
+          : inProgress.length == 1 &&
+                ordered.every((answer) => fresh.contains(answer.alias))
           ? inProgress.single
           : null;
       // Bound only when no coordinator that does not know the robot is one where the note says its trade is in progress (security review of PR 353, C1): such a link is never set aside by one answer.

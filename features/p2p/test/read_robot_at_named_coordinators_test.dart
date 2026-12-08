@@ -386,42 +386,102 @@ void main() {
         },
       );
 
+      for (final ended in [true, false]) {
+        test(
+          'temple with an order in progress, lake silent and then failing; « Retry » reads lake alone, which knows the robot without one: never bound on temple\'s answer kept from the first call (review of PR 382, R1); the next display reads both again and binds at temple only if its order is ${ended ? 'still in progress (here it ended: nothing bound)' : 'still in progress (here it is: bound)'}',
+          () async {
+            keptBy('temple', {'active_order_id': 4242});
+            final phone = await conflict([tag('temple'), tag('lake')]);
+            final silent = Completer<void>();
+            coordinators.holdByHost[hostOf('lake')] = silent;
+            coordinators.scriptByHost[hostOf('lake')] = [
+              RobotReply.unreachable,
+            ];
+            final seen = <String>[];
+            final reading = phone.readAtNamed.execute(
+              robotAt(0),
+              onAnswer: (answer) => seen.add(answer.alias),
+            );
+            await pumpEventQueue(times: 200);
+            expect(seen, ['temple']);
+            expect(await phone.bindingRows(), isEmpty, reason: 'lake silent');
+            silent.complete();
+            final read = await reading;
+            expect(read, isA<RobotConflictAnswered>());
+            expect(await phone.bindingRows(), isEmpty, reason: 'lake failed');
+            if (ended) {
+              // temple's order ended since its answer, which the panel keeps.
+              final kept =
+                  coordinators.kept[(
+                    hostOf('temple'),
+                    robotAt(0).identity.sessionKey,
+                  )] ??
+                  (throw StateError('temple keeps no robot 0'));
+              kept
+                ..remove('active_order_id')
+                ..['last_order_id'] = 4242;
+            }
+            // lake now knows the robot, without an order in progress.
+            keptBy('lake', {'last_order_id': 1717});
+            final answers = (read as RobotConflictAnswered).answers;
+            final again = await phone.readAtNamed.execute(
+              robotAt(0),
+              kept: answers,
+            );
+            expect(again, isA<RobotConflictAnswered>());
+            expect(
+              await phone.bindingRows(),
+              isEmpty,
+              reason: 'temple\'s answer is kept, not read in this call',
+            );
+            expect(received(), {
+              'temple': ['short'],
+              'lake': ['short', 'short'],
+            });
+            expect([
+              for (final link in await linksOf(phone)) link.setAside,
+            ], everyElement(isFalse));
+            // The next display: no answer kept, both read again.
+            final next = await phone.readAtNamed.execute(robotAt(0));
+            expect(received(), {
+              'temple': ['short', 'short'],
+              'lake': ['short', 'short', 'short'],
+            });
+            if (ended) {
+              expect(next, isA<RobotConflictAnswered>());
+              expect(await phone.bindingRows(), isEmpty);
+            } else {
+              expect(next, isA<RobotConflictBound>());
+              expect(
+                (next as RobotConflictBound).coordinator.shortAlias,
+                'temple',
+              );
+              expect(await phone.bindingRows(), [
+                (0, 'temple', 'acknowledged'),
+              ]);
+            }
+          },
+        );
+      }
+
       test(
-        'temple with an order in progress, lake silent and then failing: nothing bound until lake answered, whatever temple said; « Retry » reads lake alone, and binds at temple once lake says it knows the robot',
+        'one coordinator alone knows the robot: its answer kept from an earlier call still binds it on « Retry », as before #378',
         () async {
           keptBy('temple', {'active_order_id': 4242});
           final phone = await conflict([tag('temple'), tag('lake')]);
-          final silent = Completer<void>();
-          coordinators.holdByHost[hostOf('lake')] = silent;
           coordinators.scriptByHost[hostOf('lake')] = [RobotReply.unreachable];
-          final seen = <String>[];
-          final reading = phone.readAtNamed.execute(
-            robotAt(0),
-            onAnswer: (answer) => seen.add(answer.alias),
-          );
-          await pumpEventQueue(times: 200);
-          expect(seen, ['temple']);
-          expect(await phone.bindingRows(), isEmpty, reason: 'lake silent');
-          silent.complete();
-          final read = await reading;
+          final read = await phone.readAtNamed.execute(robotAt(0));
           expect(read, isA<RobotConflictAnswered>());
-          expect(await phone.bindingRows(), isEmpty, reason: 'lake failed');
-          // lake now knows the robot, without an order in progress.
-          keptBy('lake', {'last_order_id': 1717});
           final again = await phone.readAtNamed.execute(
             robotAt(0),
             kept: (read as RobotConflictAnswered).answers,
           );
           expect(again, isA<RobotConflictBound>());
-          expect(
-            (again as RobotConflictBound).coordinator.shortAlias,
-            'temple',
-          );
+          expect(await phone.bindingRows(), [(0, 'temple', 'acknowledged')]);
           expect(received(), {
             'temple': ['short'],
             'lake': ['short', 'short'],
           });
-          expect(await phone.bindingRows(), [(0, 'temple', 'acknowledged')]);
         },
       );
 
