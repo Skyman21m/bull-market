@@ -116,7 +116,7 @@ final class RobotConflictNotRead extends RobotConflictRead {
   const RobotConflictNotRead(this.failure);
 }
 
-/// One coordinator knew the robot and every other one it names answered that it does not: the robot is bound there, as a binding written again from the note, the other links set aside, in one transaction; [face] is what [coordinator] said of it.
+/// The robot is bound at [coordinator], as a binding written again from the note, in one transaction, [face] being what it said of it: it alone knew the robot and every other one the note names answered that it does not, their links set aside; or, since #378, several knew it and it alone announced an order in progress, the links of those that answered that they do not know it set aside, never the link of one that knows it.
 final class RobotConflictBound extends RobotConflictRead {
   final Coordinator coordinator;
   final RobotOnCoordinatorFace face;
@@ -144,7 +144,9 @@ final class RobotConflictAnswered extends RobotConflictRead {
 /// - **Which coordinators**: those the links' identity tags name, each only when the embedded federation list gives its alias, on the robot's network, the very identity of the tag, compared by its full SHA-256 (`RobotNamedIdentity.verified`); an alias the list no longer has, an identity changed or written wrong, gets no request. [FetchRobotUsecase.readWithoutBinding] checks it again, with the binding and the links read in one statement, before each request.
 /// - **How**: one read each, with the short header (no key sent, nothing created, never a first contact), all at once, each through the places of its coordinator in [RobotRequestLimiter] (a busy answer sent again as for every robot read), so that a silent coordinator never holds the other back; each answer is handed to [execute]'s `onAnswer` as it comes.
 /// - **What « knows » means**: the coordinator answered with the robot whose hash id and nickname its token gives, and with a key pair its token proves (the private key unlocks with the token, whose S2K is iterated and salted over the token itself): a coordinator that received only the token hash cannot make that pair. A pair not proven is a [RobotPgpKeyNotProven], an answer that never counts as knowing the robot.
-/// - **What follows**: one coordinator knows it and every other one the links name, each verified, answered [RobotUnknown], none of them one where the note says the robot's trade is in progress: the robot is bound at the one that knows it, with the provenance `acknowledged`, by the writer of the bindings written again from the note (`WordsNoteRepository.restoreBinding`), the other links set aside, in one transaction ([RobotConflictBound]). Anything else binds nothing ([RobotConflictAnswered]): two that know it, none that knows it, a coordinator that did not answer (a failure, a refusal, a pair not proven), a coordinator the note names that cannot be asked, or a handle without a valid tag.
+/// - **What follows**: one coordinator knows it and every other one the links name, each verified, answered [RobotUnknown], none of them one where the note says the robot's trade is in progress: the robot is bound at the one that knows it, with the provenance `acknowledged`, by the writer of the bindings written again from the note (`WordsNoteRepository.restoreBinding`), the other links set aside, in one transaction ([RobotConflictBound]).
+/// - **Since #378** (decided on 2026-12-08, as the official client takes up the active order of the coordinator that announces one): under the same conditions but for several coordinators that know the robot, the robot is bound at the one of them that alone announces an order in progress (its `active_order_id`, read in this very answer, whose key pair the token proves), by the same writer, once every coordinator the note names has answered; only the links of those that answered [RobotUnknown] are set aside, never the link of a coordinator that knows the robot, which stays written and is never read again. Its order is then taken over from the Garage as for any bound robot (`RecoverTradeUsecase`).
+/// - Anything else binds nothing ([RobotConflictAnswered]): two that know it with no order in progress, or with an order in progress at two of them or more, none that knows it, a coordinator that did not answer (a failure, a refusal, a pair not proven), a coordinator the note names that cannot be asked, or a handle without a valid tag.
 /// - It writes nothing else, and reads no binding it would then use: a robot bound meanwhile is read at its own coordinator, as every binding.
 ///
 /// Only the Garage's robot panel calls it, for the robot it shows, once per display and on « Retry »: `robot_bindings_architecture_test.dart` pins its one caller.
@@ -269,13 +271,25 @@ final class ReadRobotAtNamedCoordinatorsUsecase {
       final allAnswered =
           ordered.length == asked.length &&
           ordered.every((answer) => answer.knows || answer.doesNotKnow);
+      // The coordinator to bind the robot at: the one that alone knows it; or, since #378, among several that know it, the one that alone announces an order in progress (two or more announcing one, or none, bind nothing: a binding is for good, and the official client's race is not copied).
+      final inProgress = [
+        for (final each in knowing)
+          if (each.$4.activeOrderId != null) each,
+      ];
+      final chosen =
+          knowing.length != ordered.where((answer) => answer.knows).length
+          ? null
+          : knowing.length == 1
+          ? knowing.single
+          : inProgress.length == 1
+          ? inProgress.single
+          : null;
       // Bound only when no coordinator that does not know the robot is one where the note says its trade is in progress (security review of PR 353, C1): such a link is never set aside by one answer.
       if (whole &&
           allAnswered &&
           !ordered.any((answer) => answer.inProgressThere) &&
-          knowing.length == 1 &&
-          ordered.where((answer) => answer.knows).length == 1) {
-        final (coordinator, identity, tag, face) = knowing.single;
+          chosen != null) {
+        final (coordinator, identity, tag, face) = chosen;
         switch (await _notes.restoreBinding(
           robot.slot,
           identity,
