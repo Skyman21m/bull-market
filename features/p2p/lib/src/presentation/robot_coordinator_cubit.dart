@@ -80,7 +80,7 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   /// The read of a robot the note of the words places at several coordinators, at each of them, without a binding (#349); `null` where nothing reads the note, and such a robot is only listed.
   final ReadRobotAtNamedCoordinatorsUsecase? _readAtNamed;
 
-  /// What each coordinator of such a robot answered in this display of the panel, by alias: « Retry » reads again only those whose answer is not settled.
+  /// What each coordinator of such a robot answered in this display of the panel, by alias: « Retry » reads again only those whose answer is not settled, and then, when several know the robot, those that know it (#383, `ReadRobotAtNamedCoordinatorsUsecase`).
   final Map<String, RobotNamedAnswer> _namedAnswers = {};
 
   /// What the panel showed once such a robot was read in this display: shown again, with no request, after a pass of the links; read again only on « Retry » (#349, once per display).
@@ -232,7 +232,7 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   /// « Retry » after a failure: the database read again, or the robot read back from the coordinator of its binding, or the robot put on that same coordinator again when it said it does not know the robot or refused its key as too recent (`PutRobotOnCoordinatorUsecase` reads a bound robot back first, and makes a first contact only when the coordinator does not know it).
   ///
   /// For a binding bound again from the note of the words whose coordinator does not know the robot (#345), only when the note says its trade is in progress: the put, which reads it back there and never makes a first contact for such a binding, shown as a read; ignored otherwise.
-  /// For a robot the note places at several coordinators (#349): the coordinators whose read failed with « Retry » shown are read again, without a binding, the others' answers kept; pressed while the other coordinator is still being read, it is kept and done once that read is over (functional review of PR 353, C1).
+  /// For a robot the note places at several coordinators (#349): the coordinators whose read failed with « Retry » shown are read again, without a binding, the others' answers kept, but those of coordinators that know the robot when several then do, read again after them (#383); pressed while the other coordinator is still being read, it is kept and done once that read is over (functional review of PR 353, C1).
   /// For a robot looked up at every coordinator (#360): likewise, the coordinators whose request failed with « Retry » shown are asked again.
   Future<void> retry() async {
     if (isClosed) return;

@@ -62,7 +62,7 @@ final class RobotLookupNotRead extends RobotLookupRead {
   const RobotLookupNotRead(this.failure);
 }
 
-/// One coordinator alone knows the robot, every request of the lookup settled: the robot is bound there (`RobotBindingRepository.bindFound`, provenance `acknowledged`); [face] is what [coordinator] said of it.
+/// One coordinator alone knows the robot, every request of the lookup settled; or, since #383, several know it and [coordinator] alone announces an order in progress, every coordinator having answered in this run of the lookup: the robot is bound there (`RobotBindingRepository.bindFound`, provenance `acknowledged`); [face] is what [coordinator] said of it.
 final class RobotLookupBound extends RobotLookupRead {
   final Coordinator coordinator;
   final RobotOnCoordinatorFace face;
@@ -70,14 +70,14 @@ final class RobotLookupBound extends RobotLookupRead {
   const RobotLookupBound(this.coordinator, this.face);
 }
 
-/// One coordinator alone knows the robot, but its binding could not be written ([P2pStorageFailure]): nothing is bound, and the requests were sent; a later call decides again from the answers kept, with no request.
+/// The robot was to be bound at [coordinator] (as [RobotLookupBound] says), but its binding could not be written ([P2pStorageFailure]): nothing is bound, and the requests were sent; a later call decides again from the answers kept, with no request (which binds again where one coordinator alone knew the robot, never where several did: those answers are no longer of that call, #383).
 final class RobotLookupUnrecorded extends RobotLookupRead {
   final Coordinator coordinator;
 
   const RobotLookupUnrecorded(this.coordinator);
 }
 
-/// Nothing is bound: what each coordinator answered, in the order of the federation list, and how many of them know the robot ([knowing]: none, or several; one only when another line failed before its request could leave, a database that could not be read).
+/// Nothing is bound: what each coordinator answered, in the order of the federation list, and how many of them know the robot ([knowing]: none, or several, none of them alone with an order in progress or not every answer settled in this run of the lookup; one only when another line failed before its request could leave, a database that could not be read).
 final class RobotLookupAnswered extends RobotLookupRead {
   final List<RobotNamedAnswer> answers;
   final int knowing;
@@ -93,8 +93,8 @@ final class RobotLookupAnswered extends RobotLookupRead {
 /// - **Which robot**: the one the Garage's panel shows, when it has no binding, on either network, and no link of the note of the words names it (`RobotBindingRepository.unboundAndUnnamed`), and is not the robot the next trade of its key would take while the device knows something of that key (a robot bound, recorded or named by a link, or the floor of the key's recovery note): that robot is never shown to every coordinator, as this app shows a fresh robot only to the coordinator of its trade (decided on 2026-12-03). Any key, the external one included.
 /// - **How**: one read each, at every coordinator of the robot's network in the embedded list, all at once, each through the places of its coordinator in [RobotRequestLimiter], with the short header (`FetchRobotUsecase.lookUp`: no key sent, nothing created, never a first contact), whose guard reads the binding and the links again, in one statement, before each request; each answer is handed to `onAnswer` as it comes, and kept for the run ([RobotLookupMemory]) when it is settled, so that a coordinator that answered is not asked again in this run.
 /// - **What « knows » means**: as for the read of a robot in conflict, the robot whose hash id and nickname its token gives, with a key pair its token proves ([RobotNamedAnswer.classify]).
-/// - **What follows**, once every request of the lookup has settled (an answer, or a failure of the coordinator or of its transport, its timeout included; never before, so that two coordinators that know the robot never give a binding to the first that answers; a silent coordinator never waited for beyond its timeout): exactly one coordinator knows the robot and every other one was asked: the robot is bound there, provenance `acknowledged`, by `RobotBindingRepository.bindFound` in one statement that refuses a robot bound or named meanwhile ([RobotLookupBound]); anything else binds nothing ([RobotLookupAnswered]): several know it, none does.
-/// - It writes nothing else: nothing is recorded of a robot no coordinator knows, nor of one several know.
+/// - **What follows**, once every request of the lookup has settled (an answer, or a failure of the coordinator or of its transport, its timeout included; never before, so that two coordinators that know the robot never give a binding to the first that answers; a silent coordinator never waited for beyond its timeout): exactly one coordinator knows the robot and every other one was asked: the robot is bound there, provenance `acknowledged`, by `RobotBindingRepository.bindFound` in one statement that refuses a robot bound or named meanwhile ([RobotLookupBound]); since #383 (decided on 2026-12-08), several know it, every coordinator answered that it knows the robot or that it does not, each answer settled in this very run of the lookup (never one kept from an earlier lookup of the app's run), and one of them alone announces an order in progress: bound there, by the same statement; anything else binds nothing ([RobotLookupAnswered]): several know it with an order in progress at none or at two or more, or with a coordinator silent, failing or answering with another robot, or with an answer kept from an earlier lookup; none knows it.
+/// - It writes nothing else: nothing is recorded of a robot no coordinator knows, nor of one several know that it does not bind.
 ///
 /// Only the Garage's robot panel calls it, for the robot it shows, two seconds after it showed it, and on « Retry »: `robot_bindings_architecture_test.dart` pins its one caller.
 final class LookUpRobotUsecase {
@@ -212,6 +212,8 @@ final class LookUpRobotUsecase {
     final requests = _limiter.open(robot.identity.sessionKey, owner: owner);
     try {
       final answers = <String, RobotNamedAnswer>{...plan.kept};
+      // The coordinators whose answer settled during this run of the lookup (a request of its own, asked again on « Retry » while it runs, or one of another lookup of the robot still in flight when it started): the answers kept from an earlier lookup of the run are not among them (#383).
+      final fresh = <String>{};
       final inFlight = <String>{};
       final pending = <Future<void>>{};
       void ask(Coordinator coordinator) {
@@ -226,6 +228,7 @@ final class LookUpRobotUsecase {
             .then((answer) {
               _memory.keep(robot.slot, answer);
               answers[alias] = answer;
+              fresh.add(alias);
               onAnswer?.call(answer);
             })
             .whenComplete(() {
@@ -279,11 +282,27 @@ final class LookUpRobotUsecase {
                 case final identity?)
               (answer.coordinator, identity, face),
       ];
-      // Bound only when one coordinator alone knows the robot and every other one was asked: an answer, or a failure of the coordinator or of its transport, its timeout included.
-      if (knowing.length == 1 &&
-          ordered.where((answer) => answer.knows).length == 1 &&
-          ordered.every(_asked)) {
-        final (coordinator, identity, face) = knowing.single;
+      final knows = ordered.where((answer) => answer.knows).length;
+      // The coordinator that alone announces an order in progress, among several that know the robot (#383).
+      final inProgress = [
+        for (final each in knowing)
+          if (each.$3.activeOrderId != null) each,
+      ];
+      // Bound when one coordinator alone knows the robot and every other one was asked: an answer, or a failure of the coordinator or of its transport, its timeout included (#360).
+      // Since #383 (decided on 2026-12-08, as #378 for the note's conflict, as the official client takes up the active order of the coordinator that announces one): when several know it, at the one of them that alone announces an order in progress (its `active_order_id`, in that very answer, whose key pair the token proves), only once every coordinator answered that it knows the robot or that it does not (a silent one, a failure, another robot or a pair not proven bind nothing), and only on answers of this run of the lookup: an order in progress is a fact that changes, and this run's memory keeps answers for hours; two announcing one, or none, bind nothing.
+      final chosen = knowing.length != knows
+          ? null
+          : knowing.length == 1
+          ? (ordered.every(_asked) ? knowing.single : null)
+          : inProgress.length == 1 &&
+                ordered.every(
+                  (answer) => answer.knows || answer.doesNotKnow,
+                ) &&
+                ordered.every((answer) => fresh.contains(answer.alias))
+          ? inProgress.single
+          : null;
+      if (chosen != null) {
+        final (coordinator, identity, face) = chosen;
         switch (await _bindings.bindFound(robot.slot, identity, at: _clock())) {
           case Ok(value: true):
             return RobotLookupBound(coordinator, face);
@@ -294,10 +313,7 @@ final class LookUpRobotUsecase {
             return RobotLookupUnrecorded(coordinator);
         }
       }
-      return RobotLookupAnswered(
-        ordered,
-        knowing: ordered.where((answer) => answer.knows).length,
-      );
+      return RobotLookupAnswered(ordered, knowing: knows);
     } finally {
       requests.close();
     }
