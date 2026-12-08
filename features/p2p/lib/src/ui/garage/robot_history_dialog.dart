@@ -2,6 +2,7 @@ import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../../../generated/l10n/p2p_localizations.dart';
+import '../widgets/big_button_height.dart';
 import 'closes_with_panel.dart';
 
 /// « Robots from elsewhere »: what « Select Host » asks first for a robot of a Garage Key of unknown history, pasted in or whose draw this device could not record, once per key and network.
@@ -53,6 +54,8 @@ class RobotHistoryDialog extends StatelessWidget {
           const Gap(BullSpacing.lg),
           BullButton.big(
             label: l10n.p2pRobotHistoryConfirm,
+            // Its label whole at a large text (#379).
+            height: bigButtonHeight(context, l10n.p2pRobotHistoryConfirm),
             onPressed: () => Navigator.of(context).pop(true),
             bgColor: colors.primary,
             textColor: colors.onPrimary,
@@ -60,6 +63,8 @@ class RobotHistoryDialog extends StatelessWidget {
           const Gap(BullSpacing.sm),
           BullButton.big(
             label: l10n.p2pCommonCancel,
+            // Its label whole at a large text (#379).
+            height: bigButtonHeight(context, l10n.p2pCommonCancel),
             onPressed: () => Navigator.of(context).pop(false),
             outlined: true,
             bgColor: colors.transparent,

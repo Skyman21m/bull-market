@@ -1,0 +1,163 @@
+import 'package:bull_ui/bull_ui.dart';
+import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:p2p/generated/l10n/p2p_localizations.dart';
+import 'package:p2p/src/data/garage_key_book_repository_impl.dart';
+import 'package:p2p/src/data/garage_key_repository_impl.dart';
+import 'package:p2p/src/data/p2p_database.dart';
+import 'package:p2p/src/data/robot_binding_repository_impl.dart';
+import 'package:p2p/src/domain/order_search.dart';
+import 'package:p2p/src/domain/p2p_shuffle.dart';
+import 'package:p2p/src/domain/tor_wait.dart';
+import 'package:p2p/src/domain/usecases/delete_garage_key_usecase.dart';
+import 'package:p2p/src/domain/usecases/import_garage_key_usecase.dart';
+import 'package:p2p/src/domain/usecases/needs_pin_to_delete_garage_key_usecase.dart';
+import 'package:p2p/src/domain/usecases/new_garage_key_usecase.dart';
+import 'package:p2p/src/domain/usecases/read_garage_key_usecase.dart';
+import 'package:p2p/src/presentation/garage_cubit.dart';
+import 'package:p2p/src/ui/garage/recovery_dialog.dart';
+import 'package:p2p/src/ui/garage/robot_history_dialog.dart';
+import 'package:p2p/src/ui/garage/send_robot_dialog.dart';
+import 'package:p2p/src/ui/tor_wait_view.dart';
+import 'package:p2p/src/ui/widgets/no_robot_dialog.dart';
+import 'package:p2p/src/ui/widgets/order_search_miss_dialog.dart';
+import 'package:p2p/src/ui/widgets/reversible_payments_dialog.dart';
+import 'package:robosats/robosats.dart';
+import 'package:secrets/secrets.dart' show Secrets;
+import 'package:secrets/testing.dart';
+
+import 'support/big_buttons.dart';
+import 'support/fakes.dart' show coordinator;
+import 'support/garage_words.dart';
+import 'support/harness.dart';
+
+/// Bull's big buttons of the feature's dialogs and of the wait for Tor at a large text (#379): on a phone of 320 × 568 points with the text three times as large, each takes the height its label's line needs (`bigButtonHeight`, through the `height` Bull's button has), so that the label is no longer cut at the bottom; with the text at its usual size each keeps Bull's own 52 points. The buttons of the Garage's robot panel are in `garage_screens_test.dart`, the found order's « Retry » in `found_order_route_test.dart`.
+void main() {
+  /// A cubit the recovery dialog only watches: « Recover » is never tapped here.
+  GarageCubit garage() {
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    FakeSecureStoragePlatform().install();
+    final vault = Secrets(scratchDirectory: () async => '.').garageKeys();
+    final database = P2pDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(database.close);
+    final recorded = RobotBindingRepositoryImpl(database, clock: DateTime.now);
+    final repository = GarageKeyRepositoryImpl(
+      vault,
+      TestWordsPort(),
+      GarageKeyBookRepositoryImpl(database, clock: DateTime.now),
+    );
+    final cubit = GarageCubit(
+      RobosatsNetwork.testnet,
+      ReadGarageKeyUsecase(repository),
+      NewGarageKeyUsecase(repository),
+      ImportGarageKeyUsecase(repository, recorded),
+      DeleteGarageKeyUsecase(repository),
+      NeedsPinToDeleteGarageKeyUsecase(recorded),
+    );
+    addTearDown(cubit.close);
+    return cubit;
+  }
+
+  /// [child] on a phone of 320 × 568 points at [scale], in the room a dialog's card leaves it.
+  Future<void> show(
+    WidgetTester tester,
+    Widget child, {
+    required double scale,
+  }) async {
+    tester.view
+      ..physicalSize = const Size(320, 568) * 3
+      ..devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: testTheme,
+        localizationsDelegates: P2pLocalizations.localizationsDelegates,
+        supportedLocales: P2pLocalizations.supportedLocales,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            disableAnimations: true,
+            textScaler: TextScaler.linear(scale),
+          ),
+          child: child ?? const SizedBox.shrink(),
+        ),
+        home: Scaffold(
+          body: Padding(padding: const EdgeInsets.all(16), child: child),
+        ),
+      ),
+    );
+    await settle(tester);
+  }
+
+  final cases = <(String, int, Widget Function())>[
+    ('« You do not have a Garage Key »', 2, () => NoRobotDialog(onOpenGarage: () {})),
+    (
+      '« Send {nickname} to {coordinator}? »',
+      2,
+      () => SendRobotDialog(
+        nickname: 'TestRobot',
+        coordinator: coordinator('temple'),
+      ),
+    ),
+    ('« Robots from elsewhere »', 2, () => const RobotHistoryDialog()),
+    (
+      '« Reversible payments »',
+      1,
+      () => ReversiblePaymentsDialog(methods: PaymentMethods.parse('Revolut')),
+    ),
+    (
+      '« Coordinator offline » of « Search order »',
+      1,
+      () => OrderSearchMissDialog(
+        settle: (_) async => const OrderSearchMissOffline(),
+      ),
+    ),
+    (
+      'the wait for Tor, failed',
+      1,
+      () => TorWaitView(
+        tor: TorWait.failed,
+        shuffle: P2pShuffle.unshuffled,
+        onRetry: () {},
+      ),
+    ),
+  ];
+
+  for (final scale in const [1.0, 3.0]) {
+    for (final (name, count, build) in cases) {
+      testWidgets(
+        '$name at text ×${scale.toInt()}: ${scale == 1 ? 'Bull\'s 52 points' : 'each label drawn whole inside its button'}',
+        (tester) async {
+          await show(tester, build(), scale: scale);
+          expect(
+            expectBigButtonsWhole(
+              tester,
+              find.byType(BullButton),
+              scale: scale,
+            ),
+            count,
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets(
+      '« Robot recovery » at text ×${scale.toInt()}: « Recover » ${scale == 1 ? 'of Bull\'s 52 points' : 'drawn whole inside its button'}',
+      (tester) async {
+        await show(
+          tester,
+          BlocProvider.value(value: garage(), child: const RecoveryDialog()),
+          scale: scale,
+        );
+        final recover = find.byType(BullButton);
+        await tester.ensureVisible(recover);
+        await tester.pump();
+        expect(expectBigButtonsWhole(tester, recover, scale: scale), 1);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+}

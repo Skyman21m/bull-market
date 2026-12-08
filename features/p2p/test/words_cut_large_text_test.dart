@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:p2p/src/ui/widgets/big_button_height.dart';
 import 'package:p2p/src/ui/widgets/order_detail_row.dart';
+import 'package:p2p/src/ui/widgets/robot_avatar.dart';
+import 'package:primitives/primitives.dart';
+import 'package:robosats/robosats.dart';
 
 import 'support/fakes.dart' show coordinator;
 import 'support/harness.dart';
@@ -211,6 +214,98 @@ void main() {
         expect(number.top, greaterThanOrEqualTo(name.bottom));
         expect(number.right, 288);
         expect(name.width, greaterThanOrEqualTo(192));
+      },
+    );
+
+    testWidgets(
+      'a word wider than the row beside the avatar alone breaks either way: the number stays beside the name, as before (review of PR 376, R2)',
+      (tester) async {
+        // At ×3, « Temple » is 6 × 48 = 288 wide; beside the avatar alone it would have 288 - 44 - 12 = 232: broken under the number as beside it.
+        await show(
+          tester,
+          OrderHostRow(coordinator: coordinator('temple'), orderId: 1717),
+          width: 288,
+          scale: 3,
+        );
+        final name = tester.getRect(find.text('Temple of Sats'));
+        final number = tester.getRect(find.text('# 1717'));
+        expect(number.left, greaterThanOrEqualTo(name.right));
+        expect(number.top, lessThan(name.bottom));
+      },
+    );
+  });
+
+  group('the maker\'s row', () {
+    /// A robot whose nickname is [length] characters long, found among fixed hash ids: never a real robot's.
+    RobotHashId makerOf(int length) {
+      for (var i = 1; i < 100000; i++) {
+        final hex = i.toRadixString(16).padLeft(64, '0');
+        if (RobotHashId.parse(hex) case Ok(:final value)
+            when value.nickname.length == length &&
+                !value.nickname.contains(' ')) {
+          return value;
+        }
+      }
+      throw StateError('no nickname of $length characters');
+    }
+
+    Rect avatar(WidgetTester tester) =>
+        tester.getRect(find.byType(RobotAvatar));
+
+    testWidgets('the nickname beside the avatar while its word fits there', (
+      tester,
+    ) async {
+      // At ×1 a glyph of `headlineLarge` is 16: 9 glyphs are 144 wide, beside the avatar 288 - 36 - 12 = 240.
+      final maker = makerOf(9);
+      await show(
+        tester,
+        OrderMakerRow(maker: maker, activity: MakerActivity.active),
+        width: 288,
+        scale: 1,
+      );
+      final name = tester.getRect(find.text(maker.nickname));
+      expect(name.left, greaterThanOrEqualTo(avatar(tester).right));
+      expect(name.top, lessThan(avatar(tester).bottom));
+    });
+
+    testWidgets(
+      'the avatar over the nickname when it does not fit beside it but fits the row',
+      (tester) async {
+        // At ×2 a glyph is 32: 9 glyphs are 288, wider than the 240 beside the avatar, as wide as the row.
+        for (final length in [8, 9]) {
+          final maker = makerOf(length);
+          await show(
+            tester,
+            OrderMakerRow(maker: maker, activity: MakerActivity.active),
+            width: 288,
+            scale: 2,
+          );
+          final name = tester.getRect(find.text(maker.nickname));
+          expect(
+            name.top,
+            greaterThanOrEqualTo(avatar(tester).bottom),
+            reason: maker.nickname,
+          );
+          expect(name.left, 0, reason: maker.nickname);
+          expect(name.width, greaterThanOrEqualTo(length * 32.0));
+        }
+      },
+    );
+
+    testWidgets(
+      'a nickname wider than the row breaks either way: beside the avatar, as before',
+      (tester) async {
+        // At ×2, 10 glyphs are 320, wider than the row of 288.
+        final maker = makerOf(10);
+        await show(
+          tester,
+          OrderMakerRow(maker: maker, activity: null),
+          width: 288,
+          scale: 2,
+        );
+        final name = tester.getRect(find.text(maker.nickname));
+        expect(name.left, greaterThanOrEqualTo(avatar(tester).right));
+        expect(name.top, lessThan(avatar(tester).bottom));
       },
     );
   });

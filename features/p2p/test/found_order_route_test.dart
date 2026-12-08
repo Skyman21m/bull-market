@@ -41,6 +41,7 @@ import 'package:robosats/robosats.dart';
 import 'package:secrets/secrets.dart' show Secrets;
 import 'package:secrets/testing.dart';
 
+import 'support/big_buttons.dart';
 import 'support/fakes.dart' show FakeTransport;
 import 'support/garage_words.dart';
 import 'support/harness.dart';
@@ -2252,6 +2253,34 @@ void main() {
           ),
           findsWidgets,
         );
+        await scene.close();
+      },
+    );
+
+    testWidgets(
+      '320 × 568 at text ×3: « Retry » of a failed read drawn whole inside its button, taller than Bull\'s 52 points; it reads again (review of PR 376, R1)',
+      (tester) async {
+        final scene = await _Scene.open(
+          tester,
+          locale: const Locale('fr'),
+          size: const Size(320, 568),
+          textScale: 3,
+        );
+        final l10n = scene.l10n;
+        scene.answer(1717, {'detail': 'boom'}, status: 500);
+        await scene.openFromPanel();
+        final retry = find.ancestor(
+          of: find.text(l10n.p2pCommonRetry),
+          matching: find.byType(BullButton),
+        );
+        expect(retry, findsOneWidget);
+        await tester.ensureVisible(retry);
+        await tester.pump();
+        expect(expectBigButtonsWhole(tester, retry, scale: 3), 1);
+        final before = scene.transport.orderReads.length;
+        await tester.tap(retry);
+        await scene.pumpFor(const Duration(seconds: 2));
+        scene.expectReads(before + 1);
         await scene.close();
       },
     );

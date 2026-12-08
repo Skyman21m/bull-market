@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../../generated/l10n/p2p_localizations.dart';
 import '../../domain/order_search.dart';
+import 'big_button_height.dart';
 import 'no_robot_dialog.dart';
 
 /// What « Search order » shows for an order URL that the books received do not hold, where the official client opens the page of the order, which asks its coordinator for it with the user's robot (`components/Dialogs/GoToOrder.tsx` at commit ff1998c).
@@ -120,6 +121,8 @@ class _OrderSearchMissDialogState extends State<OrderSearchMissDialog> {
           const Gap(BullSpacing.lg),
           BullButton.big(
             label: P2pLocalizations.of(context).p2pCommonAcknowledged,
+            // Its label whole at a large text (#379).
+            height: bigButtonHeight(context, P2pLocalizations.of(context).p2pCommonAcknowledged),
             onPressed: () => Navigator.of(context).pop(),
             bgColor: colors.primary,
             textColor: colors.onPrimary,

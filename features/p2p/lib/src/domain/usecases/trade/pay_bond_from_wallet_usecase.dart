@@ -112,7 +112,7 @@ final class PayBondFromWalletUsecase {
           return Err(BondPayWalletRefused(failure));
       }
     }
-    // A maker seller's escrow (#187), made here or found again (#359): never for a payment hash the trade, or another trade, saw before; earlier escrows not back are the confirmation's alert, never a refusal (the owner's decision of 2026-11-19). For a trade found again, what this device knows since the take-over: its trail's earlier escrows and the payments it recorded.
+    // A maker seller's escrow (#187), made here or found again (#359): never for a payment hash the trade, or another trade, saw before; earlier escrows not back are the confirmation's alert, never a refusal (decided on 2026-11-19). For a trade found again, what this device knows since the take-over: its trail's earlier escrows and the payments it recorded.
     if (_isMakerEscrow(terms)) {
       switch (await _contractOf(
         record,

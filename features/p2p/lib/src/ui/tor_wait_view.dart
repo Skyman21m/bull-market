@@ -5,6 +5,7 @@ import '../../generated/l10n/p2p_localizations.dart';
 import '../domain/p2p_shuffle.dart';
 import '../domain/tor_wait.dart';
 import '../presentation/p2p_formats.dart';
+import 'widgets/big_button_height.dart';
 import 'widgets/tor_wait_phrases.dart';
 
 /// The wait for Tor inside the P2P tab, in the three steps of the official Android client: initializing, connecting, connected.
@@ -146,6 +147,8 @@ class TorWaitView extends StatelessWidget {
               const Gap(BullSpacing.lg),
               BullButton.big(
                 label: l10n.p2pCommonRetry,
+                // Its label whole at a large text (#379).
+                height: bigButtonHeight(context, l10n.p2pCommonRetry),
                 onPressed: onRetry,
                 bgColor: colors.primary,
                 textColor: colors.onPrimary,
