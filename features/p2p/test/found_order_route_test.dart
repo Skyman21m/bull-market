@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:bull_ui/bull_ui.dart';
+import 'package:drift/drift.dart' as drift;
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart'
     show DebugSemanticsDumpOrder, SemanticsNode;
@@ -353,7 +355,7 @@ final class _Scene {
     int lastOrder = 1717,
     Map<String, Object?>? robotFields,
     bool conflict = false,
-    bool placedElsewhere = false,
+    bool takeOverRefused = false,
     Size size = const Size(390, 2600),
     double textScale = 1,
     Map<int, Map<String, Object?>> others = const {},
@@ -386,14 +388,10 @@ final class _Scene {
         WordsNoteKeys.fromNoteKey(material.bytes),
         WordsNoteContent(
           index: 0,
-          coordinators: [
-            _tagOf('temple'),
-            if (conflict || placedElsewhere) _tagOf('lake'),
-          ],
+          coordinators: [_tagOf('temple'), if (conflict) _tagOf('lake')],
           links: [
             WordsNoteLink.internal(0, 0, _tagOf('temple')),
-            if (conflict || placedElsewhere)
-              WordsNoteLink.internal(0, 0, _tagOf('lake')),
+            if (conflict) WordsNoteLink.internal(0, 0, _tagOf('lake')),
             // The other robots the note binds again to temple (#365), not marked in progress.
             for (final index in others.keys)
               WordsNoteLink.internal(0, index, _tagOf('temple')),
@@ -421,6 +419,9 @@ final class _Scene {
       robotKeys: PairsByRobot(pairs),
       noteRelays: relays,
       noteCompute: InlineNoteCompute(),
+      databaseOpener: takeOverRefused
+          ? () => NativeDatabase.memory().interceptWith(_TakeOverRefused())
+          : null,
     );
     expect(
       await _wait(tester, () => locator<GarageKeyRepository>().keyring(_net)),
@@ -452,8 +453,8 @@ final class _Scene {
         robots.fields[other.identity.sessionKey] = fields;
       }
     });
-    if (placedElsewhere) {
-      // Bound to temple before the note is read, which names lake too: the binding stays, and a link places the robot elsewhere (#349); its order is never taken over, its sheet stays read-only (#359).
+    if (takeOverRefused) {
+      // Bound to temple before the note is read: the binding stays, not produced by the note, so the robot is never read in the background; and the database refuses the take-over's write, so that an order in progress keeps its read-only sheet, as for any take-over that cannot be recorded (since #378 a link that places the robot elsewhere no longer keeps the sheet read-only).
       final temples =
           CoordinatorIdentity.of(_coordinator('temple'), _net) ??
           (throw StateError('no temple'));
@@ -1054,11 +1055,11 @@ void main() {
         testWidgets(
           '$status for the robot that made the order: the reference\'s label of its status, the alert « View only » (its detail folded), the summary and the details, and nothing recorded (a taker\'s is taken over since #354\'s PR A: `take_over_route_test.dart`)',
           (tester) async {
-            // Placed at lake too by a link of the note: since #359's third pull request a maker's order in progress is taken over, as a taker's; the sheet stays for a robot placed elsewhere.
+            // Its take-over refused by the database: since #359's third pull request a maker's order in progress is taken over, as a taker's, and since #378 whatever links place the robot elsewhere; the sheet stays when the take-over cannot be recorded.
             final scene = await _Scene.open(
               tester,
               locale: locale,
-              placedElsewhere: true,
+              takeOverRefused: true,
             );
             final l10n = scene.l10n;
             scene.answer(
@@ -1237,11 +1238,11 @@ void main() {
     testWidgets(
       'a « Last order » the coordinator shows at 7, with an escrow invoice: the reference\'s label, the alert, the details, nothing of the invoice, nothing recorded',
       (tester) async {
-        // Placed at lake too: the sheet stays read-only (#359).
+        // Its take-over refused by the database: the sheet stays read-only.
         final scene = await _Scene.open(
           tester,
           locale: locale,
-          placedElsewhere: true,
+          takeOverRefused: true,
         );
         final l10n = scene.l10n;
         final invoice = Bolt11TestInvoice(
@@ -1449,8 +1450,8 @@ void main() {
           tester,
           locale: locale,
           robotFields: {'active_order_id': 4242},
-          // Placed at lake too: the sheet stays read-only (#359).
-          placedElsewhere: true,
+          // Its take-over refused by the database: the sheet stays read-only.
+          takeOverRefused: true,
         );
         final l10n = scene.l10n;
         scene.answer(
@@ -1501,8 +1502,8 @@ void main() {
           tester,
           locale: locale,
           robotFields: {'active_order_id': 4242},
-          // Placed at lake too: the sheet stays read-only (#359).
-          placedElsewhere: true,
+          // Its take-over refused by the database: the sheet stays read-only.
+          takeOverRefused: true,
         );
         final l10n = scene.l10n;
         scene.answer(
@@ -1538,8 +1539,8 @@ void main() {
           tester,
           locale: locale,
           robotFields: {'active_order_id': 4242},
-          // Placed at lake too: the sheet stays read-only (#359).
-          placedElsewhere: true,
+          // Its take-over refused by the database: the sheet stays read-only.
+          takeOverRefused: true,
         );
         final l10n = scene.l10n;
         final formats = P2pFormats(l10n);
@@ -1595,8 +1596,8 @@ void main() {
           tester,
           locale: locale,
           robotFields: {'active_order_id': 4242},
-          // Placed at lake too: the sheet stays read-only (#359).
-          placedElsewhere: true,
+          // Its take-over refused by the database: the sheet stays read-only.
+          takeOverRefused: true,
           size: const Size(320, 568),
           textScale: 3,
         );
@@ -1730,7 +1731,7 @@ void main() {
     );
 
     testWidgets(
-      'the robot that made an order in progress: taken over as its maker since #359\'s third pull request (found terms of the side `maker`, one record, recovered and open); a second read writes nothing more; placed at lake too by a link, its read is shown and nothing is even tried',
+      'the robot that made an order in progress: taken over as its maker since #359\'s third pull request (found terms of the side `maker`, one record, recovered and open); a second read writes nothing more; its take-over refused by the database, its read is shown and nothing is left written',
       (tester) async {
         final scene = await _Scene.open(
           tester,
@@ -1794,12 +1795,12 @@ void main() {
         // The trail of the take-over only: no terms of a take or a make, no payment, no payout.
         expect(await scene.elsewhere(), 1);
         await scene.close();
-        // Placed at lake too: read-only, nothing tried.
+        // Its take-over refused by the database: read-only, nothing more tried.
         final placed = await _Scene.open(
           tester,
           locale: locale,
           robotFields: {'active_order_id': 4242},
-          placedElsewhere: true,
+          takeOverRefused: true,
         );
         for (final buyOrder in [true, false]) {
           placed.answer(
@@ -1831,11 +1832,17 @@ void main() {
                   isA<FoundOrderInProgress>(),
                 )
                 .having((shown) => shown.recorded, 'recorded', isNull)
-                .having((shown) => shown.recordProblem, 'problem', isNull),
+                .having(
+                  (shown) => shown.recordProblem,
+                  'problem',
+                  isA<P2pStorageFailure>(),
+                ),
             reason: buyOrder ? 'buy order' : 'sell order',
           );
         }
+        // Rolled back whole: no record, no terms, no trail.
         expect(await placed.trades(), isEmpty);
+        expect(await placed.elsewhere(), 0);
         await placed.close();
       },
     );
@@ -1934,8 +1941,8 @@ void main() {
           tester,
           locale: locale,
           robotFields: {'active_order_id': 4242},
-          // Placed at lake too by a link of the note: since #359's third pull request a maker's order in progress is taken over too; the sheet stays for a robot placed elsewhere.
-          placedElsewhere: true,
+          // Its take-over refused by the database: since #359's third pull request a maker's order in progress is taken over too; the sheet stays when the take-over cannot be recorded.
+          takeOverRefused: true,
         );
         final l10n = scene.l10n;
         final database = scene.locator<P2pDatabase>();
@@ -2301,8 +2308,8 @@ void main() {
             tester,
             locale: locale,
             robotFields: {'active_order_id': 4242},
-            // Placed at lake too: the sheet stays read-only (#359).
-            placedElsewhere: true,
+            // Its take-over refused by the database: the sheet stays read-only.
+            takeOverRefused: true,
             size: size,
             textScale: scale,
           );
@@ -2420,4 +2427,34 @@ List<String> readingOrder(WidgetTester tester) {
 
   visit(root);
   return labels;
+}
+
+/// Refuses the write of a take-over (`TradeRecordRepository.recordTakeOver`, its record of origin `recovered` left open), as a database that cannot write: the take-over is rolled back and the order's sheet stays read-only, as for any take-over that cannot be recorded; every other statement runs.
+final class _TakeOverRefused extends drift.QueryInterceptor {
+  void _check(String statement) {
+    if (statement.startsWith('INSERT INTO trades') &&
+        statement.contains("'recovered', ?, ?, NULL")) {
+      throw Exception('the take-over refused for the test');
+    }
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    drift.QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _check(statement);
+    return super.runSelect(executor, statement, args);
+  }
+
+  @override
+  Future<int> runInsert(
+    drift.QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _check(statement);
+    return super.runInsert(executor, statement, args);
+  }
 }

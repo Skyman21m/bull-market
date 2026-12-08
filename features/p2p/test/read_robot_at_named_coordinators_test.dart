@@ -8,6 +8,7 @@ import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/p2p_failure.dart';
 import 'package:p2p/src/domain/repositories/words_note_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
+import 'package:p2p/src/domain/robot_request_limiter.dart';
 import 'package:p2p/src/domain/usecases/read_robot_at_named_coordinators_usecase.dart';
 import 'package:p2p/src/domain/words_note_links.dart';
 import 'package:primitives/primitives.dart';
@@ -18,7 +19,7 @@ import 'support/note_relays.dart';
 import 'support/robot_coordinators.dart';
 import 'support/words_note_device.dart';
 
-/// The read of a robot the note of the words places at two coordinators, at each of them, without a binding (#349, decided on 2026-12-02), on the feature's real database, repositories and use cases, against coordinators played in memory (never real ones) whose requests are counted per coordinator and header: one read with the short header per coordinator the list gives with the very identity of the note, none with the long header, none to any other coordinator, none for an identity the list does not give; the four outcomes (one knows it, both, neither, one silent), a pair not proven, a coordinator that does not know the robot where the note says its trade is in progress (that answer read, or kept from before a pass of the note marked its link open), a bound robot, and a crash between the links set aside and the binding.
+/// The read of a robot the note of the words places at two coordinators, at each of them, without a binding (#349, decided on 2026-12-02), on the feature's real database, repositories and use cases, against coordinators played in memory (never real ones) whose requests are counted per coordinator and header: one read with the short header per coordinator the list gives with the very identity of the note, none with the long header, none to any other coordinator, none for an identity the list does not give; the four outcomes (one knows it, both, neither, one silent), several that know it with one order in progress among them, or two, or none (#378), a pair not proven, a coordinator that does not know the robot where the note says its trade is in progress (that answer read, or kept from before a pass of the note marked its link open), a bound robot, and a crash between the links set aside and the binding.
 ///
 /// Keys: fixed test bytes standing for internal Garage Key 0 of the words, never a wallet's.
 void main() {
@@ -128,7 +129,10 @@ void main() {
     );
   }
 
-  Future<WordsNoteDevice> device({P2pDatabase? database}) async {
+  Future<WordsNoteDevice> device({
+    P2pDatabase? database,
+    bool backgroundReads = false,
+  }) async {
     final phone = await WordsNoteDevice(
       database ?? P2pDatabase.forTesting(NativeDatabase.memory()),
       coordinators,
@@ -138,8 +142,10 @@ void main() {
       now: () => now,
       internalKey: internalKey,
       externalKey: externalKey,
-      // No background read: the reads of these tests alone.
-      delay: (_) => Completer<void>().future,
+      // No background read but where a test asks for one: the reads of these tests alone.
+      delay: backgroundReads
+          ? (_) => Future<void>.value()
+          : (_) => Completer<void>().future,
     ).withInternalKey();
     devices.add(phone);
     return phone;
@@ -150,8 +156,12 @@ void main() {
     List<WordsNoteCoordinator> tags, {
     P2pDatabase? database,
     Set<String> open = const {},
+    bool backgroundReads = false,
   }) async {
-    final phone = await device(database: database);
+    final phone = await device(
+      database: database,
+      backgroundReads: backgroundReads,
+    );
     await phone.recordLinks([
       for (final each in tags)
         linkRead(0, each, open: open.contains(each.alias)),
@@ -222,42 +232,367 @@ void main() {
     },
   );
 
-  test(
-    'both know the robot: no binding, both answers with their orders, never taken by a new trade',
-    () async {
-      keptBy('temple', {'active_order_id': 4242});
-      keptBy('lake', {'last_order_id': 1717});
-      final phone = await conflict([tag('temple'), tag('lake')]);
-      final read = await phone.readAtNamed.execute(robotAt(0));
-      expect(read, isA<RobotConflictAnswered>());
-      final answered = read as RobotConflictAnswered;
-      expect(answered.knownNowhere, isFalse);
-      expect(
-        [
-          for (final answer in answered.answers)
-            (
-              answer.alias,
-              answer.knows,
-              switch (answer.shown) {
-                Ok(value: Ok(value: final face)) => (
-                  face.activeOrderId,
-                  face.lastOrderId,
-                ),
-                _ => null,
-              },
+  group(
+    'several coordinators know the robot (#378, decided on 2026-12-08: its trade taken up where a coordinator announces one)',
+    () {
+      test(
+        'both know it, temple alone with an order in progress: bound at temple once both answered, lake\'s link kept and never set aside, the robot then bound with a link elsewhere; nothing more ever sent to lake, the next pass of the links and its background read included',
+        () async {
+          keptBy('temple', {'active_order_id': 4242});
+          keptBy('lake', {'last_order_id': 1717});
+          final phone = await conflict([
+            tag('temple'),
+            tag('lake'),
+          ], backgroundReads: true);
+          final read = await phone.readAtNamed.execute(robotAt(0));
+          expect(read, isA<RobotConflictBound>());
+          final bound = read as RobotConflictBound;
+          expect(bound.coordinator.shortAlias, 'temple');
+          expect(bound.face.activeOrderId, 4242);
+          expect(received(), {
+            'temple': ['short'],
+            'lake': ['short'],
+          });
+          expect(await phone.bindingRows(), [(0, 'temple', 'acknowledged')]);
+          // temple's link produced the binding; lake's, of a coordinator that knows the robot, is never set aside.
+          expect(
+            {
+              for (final link in await linksOf(phone))
+                link.coordinator?.alias: (link.restored, link.setAside),
+            },
+            {'temple': (true, false), 'lake': (false, false)},
+          );
+          expect(
+            await phone.noteLinksOf(robotAt(0)),
+            const RobotLinkBound(
+              restored: true,
+              setAside: false,
+              open: false,
+              seenClosed: false,
+              others: true,
             ),
-        ],
-        [('temple', true, (4242, null)), ('lake', true, (null, 1717))],
+          );
+          // Still never taken by a new trade, never put elsewhere.
+          expect(await phone.inUse(fingerprintOf(internalKey)), contains(0));
+          expect(
+            await phone.put.execute(robotAt(0), coordinator('lake')),
+            isA<Err<Object?, P2pFailure>>(),
+          );
+          // A second display finds it bound: nothing sent.
+          expect(
+            await phone.readAtNamed.execute(robotAt(0)),
+            isA<RobotConflictNotRead>(),
+          );
+          // The next pass of the links keeps the binding, and its background read goes to temple alone: an order in progress, nothing recorded, never seen closed.
+          await phone.bindings.linksRead(network);
+          await phone.bindings.backgroundReads();
+          expect(await phone.bindingRows(), [(0, 'temple', 'acknowledged')]);
+          expect(received(), {
+            'temple': ['short', 'short'],
+            'lake': ['short'],
+          });
+          expect(coordinators.orderReads, isEmpty);
+          expect([
+            for (final link in await linksOf(phone)) link.seenClosed,
+          ], everyElement(isFalse));
+          // The read of its order, as « Active order #4242 » makes it: at temple alone, with the short header.
+          await phone.recover.read(
+            robotAt(0).slot,
+            4242,
+            owner: RobotCallOwner(),
+            stillShown: () => true,
+          );
+          expect(coordinators.orderReads, hasLength(1));
+          expect(coordinators.orderReads.single.url.host, hostOf('temple'));
+          expect(received()['lake'], ['short'], reason: 'nothing more to lake');
+          expect(coordinators.firstContacts, isEmpty);
+        },
       );
-      expect(received(), {
-        'temple': ['short'],
-        'lake': ['short'],
-      });
-      expect(await phone.bindingRows(), isEmpty);
-      expect(await phone.inUse(fingerprintOf(internalKey)), contains(0));
-      expect(
-        [for (final link in await linksOf(phone)) link.setAside],
-        [false, false],
+
+      test(
+        'both know it, lake alone with an order in progress: bound at lake, never at temple',
+        () async {
+          keptBy('temple', {'last_order_id': 1717});
+          keptBy('lake', {'active_order_id': 4242});
+          final phone = await conflict([tag('temple'), tag('lake')]);
+          final read = await phone.readAtNamed.execute(robotAt(0));
+          expect(read, isA<RobotConflictBound>());
+          expect((read as RobotConflictBound).coordinator.shortAlias, 'lake');
+          expect(await phone.bindingRows(), [(0, 'lake', 'acknowledged')]);
+          expect([
+            for (final link in await linksOf(phone)) link.setAside,
+          ], everyElement(isFalse));
+        },
+      );
+
+      test(
+        'both know it, each with an order in progress: no binding, both answers with their orders, nothing set aside, never taken by a new trade',
+        () async {
+          keptBy('temple', {'active_order_id': 4242});
+          keptBy('lake', {'active_order_id': 1717});
+          final phone = await conflict([tag('temple'), tag('lake')]);
+          final read = await phone.readAtNamed.execute(robotAt(0));
+          expect(read, isA<RobotConflictAnswered>());
+          final answered = read as RobotConflictAnswered;
+          expect(answered.knownNowhere, isFalse);
+          expect(
+            [
+              for (final answer in answered.answers)
+                (
+                  answer.alias,
+                  answer.knows,
+                  switch (answer.shown) {
+                    Ok(value: Ok(value: final face)) => (
+                      face.activeOrderId,
+                      face.lastOrderId,
+                    ),
+                    _ => null,
+                  },
+                ),
+            ],
+            [('temple', true, (4242, null)), ('lake', true, (1717, null))],
+          );
+          expect(received(), {
+            'temple': ['short'],
+            'lake': ['short'],
+          });
+          expect(await phone.bindingRows(), isEmpty);
+          expect(await phone.inUse(fingerprintOf(internalKey)), contains(0));
+          expect(
+            [for (final link in await linksOf(phone)) link.setAside],
+            [false, false],
+          );
+          // « Retry » with what was kept: nothing read again, still nothing bound.
+          expect(
+            await phone.readAtNamed.execute(robotAt(0), kept: answered.answers),
+            isA<RobotConflictAnswered>(),
+          );
+          expect(await phone.bindingRows(), isEmpty);
+          expect(received().values.expand((each) => each), hasLength(2));
+        },
+      );
+
+      test(
+        'both know it, neither with an order in progress: no binding',
+        () async {
+          keptBy('temple', {'last_order_id': 4242});
+          keptBy('lake', {'last_order_id': 1717});
+          final phone = await conflict([tag('temple'), tag('lake')]);
+          expect(
+            await phone.readAtNamed.execute(robotAt(0)),
+            isA<RobotConflictAnswered>(),
+          );
+          expect(await phone.bindingRows(), isEmpty);
+        },
+      );
+
+      for (final ended in [true, false]) {
+        test(
+          'temple with an order in progress, lake silent and then failing; « Retry » reads lake alone, which knows the robot without one: never bound on temple\'s answer kept from the first call (review of PR 382, R1); the next display reads both again and binds at temple only if its order is ${ended ? 'still in progress (here it ended: nothing bound)' : 'still in progress (here it is: bound)'}',
+          () async {
+            keptBy('temple', {'active_order_id': 4242});
+            final phone = await conflict([tag('temple'), tag('lake')]);
+            final silent = Completer<void>();
+            coordinators.holdByHost[hostOf('lake')] = silent;
+            coordinators.scriptByHost[hostOf('lake')] = [
+              RobotReply.unreachable,
+            ];
+            final seen = <String>[];
+            final reading = phone.readAtNamed.execute(
+              robotAt(0),
+              onAnswer: (answer) => seen.add(answer.alias),
+            );
+            await pumpEventQueue(times: 200);
+            expect(seen, ['temple']);
+            expect(await phone.bindingRows(), isEmpty, reason: 'lake silent');
+            silent.complete();
+            final read = await reading;
+            expect(read, isA<RobotConflictAnswered>());
+            expect(await phone.bindingRows(), isEmpty, reason: 'lake failed');
+            if (ended) {
+              // temple's order ended since its answer, which the panel keeps.
+              final kept =
+                  coordinators.kept[(
+                    hostOf('temple'),
+                    robotAt(0).identity.sessionKey,
+                  )] ??
+                  (throw StateError('temple keeps no robot 0'));
+              kept
+                ..remove('active_order_id')
+                ..['last_order_id'] = 4242;
+            }
+            // lake now knows the robot, without an order in progress.
+            keptBy('lake', {'last_order_id': 1717});
+            final answers = (read as RobotConflictAnswered).answers;
+            final again = await phone.readAtNamed.execute(
+              robotAt(0),
+              kept: answers,
+            );
+            expect(again, isA<RobotConflictAnswered>());
+            expect(
+              await phone.bindingRows(),
+              isEmpty,
+              reason: 'temple\'s answer is kept, not read in this call',
+            );
+            expect(received(), {
+              'temple': ['short'],
+              'lake': ['short', 'short'],
+            });
+            expect([
+              for (final link in await linksOf(phone)) link.setAside,
+            ], everyElement(isFalse));
+            // The next display: no answer kept, both read again.
+            final next = await phone.readAtNamed.execute(robotAt(0));
+            expect(received(), {
+              'temple': ['short', 'short'],
+              'lake': ['short', 'short', 'short'],
+            });
+            if (ended) {
+              expect(next, isA<RobotConflictAnswered>());
+              expect(await phone.bindingRows(), isEmpty);
+            } else {
+              expect(next, isA<RobotConflictBound>());
+              expect(
+                (next as RobotConflictBound).coordinator.shortAlias,
+                'temple',
+              );
+              expect(await phone.bindingRows(), [
+                (0, 'temple', 'acknowledged'),
+              ]);
+            }
+          },
+        );
+      }
+
+      test(
+        'one coordinator alone knows the robot: its answer kept from an earlier call still binds it on « Retry », as before #378',
+        () async {
+          keptBy('temple', {'active_order_id': 4242});
+          final phone = await conflict([tag('temple'), tag('lake')]);
+          coordinators.scriptByHost[hostOf('lake')] = [RobotReply.unreachable];
+          final read = await phone.readAtNamed.execute(robotAt(0));
+          expect(read, isA<RobotConflictAnswered>());
+          final again = await phone.readAtNamed.execute(
+            robotAt(0),
+            kept: (read as RobotConflictAnswered).answers,
+          );
+          expect(again, isA<RobotConflictBound>());
+          expect(await phone.bindingRows(), [(0, 'temple', 'acknowledged')]);
+          expect(received(), {
+            'temple': ['short'],
+            'lake': ['short', 'short'],
+          });
+        },
+      );
+
+      test(
+        'temple and lake know it, temple with an order in progress, a third coordinator that does not know it where the note says its trade is in progress: nothing bound, nothing set aside',
+        () async {
+          keptBy('temple', {'active_order_id': 4242});
+          keptBy('lake', {'last_order_id': 1717});
+          final phone = await conflict(
+            [tag('temple'), tag('lake'), tag('bazaar')],
+            open: {'bazaar'},
+          );
+          expect(
+            await phone.readAtNamed.execute(robotAt(0)),
+            isA<RobotConflictAnswered>(),
+          );
+          expect(await phone.bindingRows(), isEmpty);
+          expect([
+            for (final link in await linksOf(phone)) link.setAside,
+          ], everyElement(isFalse));
+        },
+      );
+
+      test(
+        'three coordinators: temple with an order in progress, lake knows it without one, bazaar does not know it: bound at temple, bazaar\'s link alone set aside, one short read each',
+        () async {
+          keptBy('temple', {'active_order_id': 4242});
+          keptBy('lake', {'last_order_id': 1717});
+          final phone = await conflict([
+            tag('temple'),
+            tag('lake'),
+            tag('bazaar'),
+          ]);
+          final read = await phone.readAtNamed.execute(robotAt(0));
+          expect(read, isA<RobotConflictBound>());
+          expect((read as RobotConflictBound).coordinator.shortAlias, 'temple');
+          expect(await phone.bindingRows(), [(0, 'temple', 'acknowledged')]);
+          expect(
+            {
+              for (final link in await linksOf(phone))
+                link.coordinator?.alias: (link.restored, link.setAside),
+            },
+            {
+              'temple': (true, false),
+              'lake': (false, false),
+              'bazaar': (false, true),
+            },
+          );
+          expect(received(), {
+            'temple': ['short'],
+            'lake': ['short'],
+            'bazaar': ['short'],
+          });
+          expect(
+            await phone.noteLinksOf(robotAt(0)),
+            isA<RobotLinkBound>().having((l) => l.others, 'others', isTrue),
+          );
+        },
+      );
+
+      test(
+        'three coordinators: temple and lake each with an order in progress, bazaar does not know it: nothing bound, nothing set aside',
+        () async {
+          keptBy('temple', {'active_order_id': 4242});
+          keptBy('lake', {'active_order_id': 1717});
+          final phone = await conflict([
+            tag('temple'),
+            tag('lake'),
+            tag('bazaar'),
+          ]);
+          expect(
+            await phone.readAtNamed.execute(robotAt(0)),
+            isA<RobotConflictAnswered>(),
+          );
+          expect(await phone.bindingRows(), isEmpty);
+          expect([
+            for (final link in await linksOf(phone)) link.setAside,
+          ], everyElement(isFalse));
+        },
+      );
+
+      test(
+        'bound meanwhile, at lake, while temple and lake were read: the binding that won stays, nothing set aside, nothing said bound',
+        () async {
+          keptBy('temple', {'active_order_id': 4242});
+          keptBy('lake', {'last_order_id': 1717});
+          final phone = await conflict([tag('temple'), tag('lake')]);
+          final held = Completer<void>();
+          coordinators.hold = held;
+          final reading = phone.readAtNamed.execute(robotAt(0));
+          await pumpEventQueue(times: 200);
+          expect(
+            await phone.notes.restoreBinding(
+              robotAt(0).slot,
+              identityOf('lake'),
+              tag('lake'),
+              at: now,
+            ),
+            isA<Ok<bool, P2pFailure>>().having((ok) => ok.value, 'value', true),
+          );
+          held.complete();
+          expect(await reading, isA<RobotConflictNotRead>());
+          expect(await phone.bindingRows(), [(0, 'lake', 'acknowledged')]);
+          expect(
+            {
+              for (final link in await linksOf(phone))
+                link.coordinator?.alias: (link.restored, link.setAside),
+            },
+            {'temple': (false, false), 'lake': (true, false)},
+          );
+        },
       );
     },
   );

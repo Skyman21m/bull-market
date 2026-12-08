@@ -17,6 +17,7 @@ import 'package:bb_mobile/core/wallet/domain/wallet_failure.dart';
 import 'package:bb_mobile/features/p2p_garage_key/derived_garage_key_adapter.dart';
 import 'package:bb_mobile/generated/l10n/localization.dart';
 import 'package:crypto/crypto.dart';
+import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart' show NativeDatabase;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -2138,7 +2139,7 @@ void main() {
     );
   }
 
-  // The robot panel after a restore from the note of the words (#345, decided on 2026-12-02), on testnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), the note's relays quiet until the end and links recorded as a reading records them (test values): robot 0 while the note is read, then a robot the note places at two coordinators that both know it, each with its order (#349), a coordinator changed without and with a trade in progress, a coordinator that does not know the robot without and with a trade in progress, each detail open, and a robot the note places at two coordinators that neither knows (#349). In each language, on a phone of 360 × 640 points, then of 320 × 568 points with the text twice as large. Nothing is read of a real relay or coordinator; the coordinators of the test answer that they do not know any robot but robot 1, which temple and lake keep with its own pair, made in the test.
+  // The robot panel after a restore from the note of the words (#345, decided on 2026-12-02), on testnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), the note's relays quiet until the end and links recorded as a reading records them (test values): robot 0 while the note is read, then a robot the note places at two coordinators that both know it, each with an order in progress (#349, #378), a coordinator changed without and with a trade in progress, a coordinator that does not know the robot without and with a trade in progress, each detail open, and a robot the note places at two coordinators that neither knows (#349). In each language, on a phone of 360 × 640 points, then of 320 × 568 points with the text twice as large. Nothing is read of a real relay or coordinator; the coordinators of the test answer that they do not know any robot but robot 1, which temple and lake keep with its own pair, made in the test.
   for (final locale in const [Locale('fr'), Locale('en')]) {
     for (final (size, scale, label) in const [
       (Size(720, 1280), 1.0, '360x640'),
@@ -2342,7 +2343,7 @@ void main() {
           );
           await settle();
 
-          // Robot 1 kept by temple, with an order in progress, and by lake, with its last order, each with the robot's own pair (#349).
+          // Robot 1 kept by temple and by lake, each with an order in progress (since #378 one alone in progress would bind the robot there), each with the robot's own pair (#349).
           final identity1 = switch (key0.deriveIdentity(1)) {
             Ok(:final value) => value,
             Err() => throw StateError('no robot 1'),
@@ -2355,7 +2356,7 @@ void main() {
           };
           for (final (alias, fields) in [
             ('temple', {'active_order_id': 4242}),
-            ('lake', {'last_order_id': 1717}),
+            ('lake', {'active_order_id': 1717}),
           ]) {
             robots.kept[(alias, identity1.sessionKey)] = {
               'public_key': pair1.publicKey.armored,
@@ -2414,7 +2415,7 @@ void main() {
           // 2: robot 1, at two coordinators that both know it, each read without a binding (#349).
           await nextRobot();
           await shownAfterReads(
-            find.text(l10n.p2pRobotLastOrder('1717')),
+            find.text(l10n.p2pRobotActiveOrder('1717')),
             'conflict, both read',
           );
           needed(find.text(l10n.p2pRobotActiveOrder('4242')), 'temple order');
@@ -2422,7 +2423,7 @@ void main() {
             needed(find.text(l10n.p2pRobotCoordinatorsTitle), 'conflict'),
           );
           await capture('2-conflit-les-deux');
-          final lakeOrder = find.text(l10n.p2pRobotLastOrder('1717'));
+          final lakeOrder = find.text(l10n.p2pRobotActiveOrder('1717'));
           if (tester.getBottomLeft(lakeOrder).dy >
               tester.view.physicalSize.height / 2 - 80) {
             await show(lakeOrder, alignment: 0.8);
@@ -2744,7 +2745,7 @@ void main() {
     }
   }
 
-  // The order of a robot found again still in progress (#354), on testnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), the links of the note recorded as a reading records them (test values): robots 1 to 4 bound again to temple, which names their active orders 4242 (robot 1 its taker, who buys, the taker bond awaited), 4243 (robot 2 its taker, who buys, the chat open), 4244 (robot 3 its taker, who sells, the collateral awaited) and 4245 (robot 4 its maker, the chat open). Since #354's PR A (decided on 2026-12-03, as the official client), « Active order » of a taker takes the trade over and opens the trade screen: at 3 and at 6 the invoice, its QR code and its copy (this scene gives no wallet: « Pay with this wallet » of a trade taken over, #359's PR B, has its own captures below); the maker's stays the read-only sheet « View only », its detail opened. In each language, on a phone of 360 × 640 points, then of 320 × 568 points with the text twice, then three times as large, where the « Order » tab of the first trade is shown too (#357). Nothing is read of a real relay or coordinator, and no money moves: the wallet is never asked.
+  // The order of a robot found again still in progress (#354), on testnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), the links of the note recorded as a reading records them (test values): robots 1 to 5 bound again to temple, which names their active orders 4242 (robot 1 its taker, who buys, the taker bond awaited), 4243 (robot 2 its taker, who buys, the chat open), 4244 (robot 3 its taker, who sells, the collateral awaited) and 4245 (robot 4 its maker, the chat open). Since #354's PR A (decided on 2026-12-03, as the official client), « Active order » of a taker takes the trade over and opens the trade screen: at 3 and at 6 the invoice, its QR code and its copy (this scene gives no wallet: « Pay with this wallet » of a trade taken over, #359's PR B, has its own captures below); the maker's, which a later reading places at lake too, is taken over at temple too since #378 (until then it kept the read-only sheet « View only »). Robot 5, bound again to temple too, made order 4246 (the chat open) and its take-over is refused by the database for this scene only (`_TakeOverRefusedFor`): its sheet « View only », folded and with the alert's detail opened, the screen of any take-over that cannot be done, whatever the cause. In each language, on a phone of 360 × 640 points, then of 320 × 568 points with the text twice, then three times as large, where the « Order » tab of the first trade is shown too (#357). Nothing is read of a real relay or coordinator, and no money moves: the wallet is never asked.
   for (final locale in const [Locale('fr'), Locale('en')]) {
     for (final (size, scale, label) in const [
       (Size(720, 1280), 1.0, '360x640'),
@@ -2871,6 +2872,9 @@ void main() {
               _foundBondInvoice,
               _foundEscrowInvoice,
             ]),
+            // Robot 5's take-over refused by the database, for the read-only sheet of an order in progress (scene 6).
+            databaseOpener: () =>
+                NativeDatabase.memory().interceptWith(_TakeOverRefusedFor(5)),
           );
           await tester.pumpWidget(
             _App(
@@ -2894,7 +2898,7 @@ void main() {
               locator,
               RobosatsNetwork.testnet,
               [
-                for (final robot in const [1, 2, 3, 4])
+                for (final robot in const [1, 2, 3, 4, 5])
                   (
                     key: 0,
                     robot: robot,
@@ -2906,7 +2910,7 @@ void main() {
             ),
           );
           await settle();
-          // Robot 4 placed at lake too by a later reading, its binding to temple kept: since #359's third pull request a maker's order in progress is taken over as a taker's, and only a robot placed elsewhere keeps the read-only sheet.
+          // Robot 4 placed at lake too by a later reading, its binding to temple kept: since #378 (decided on 2026-12-08) its order in progress is taken over at temple as any found trade, lake receiving nothing.
           await tester.runAsync(
             () => recordWordsNoteLinksForTesting(
               locator,
@@ -2930,6 +2934,7 @@ void main() {
             (2, 4243, _inProgressFoundOrder),
             (3, 4244, _takenOverSellerOrder),
             (4, 4245, _madeFoundOrder),
+            (5, 4246, _madeFoundOrder),
           ]) {
             final identity = identityOf(index);
             final pair = switch (await tester.runAsync(
@@ -3089,7 +3094,7 @@ void main() {
             await settle();
           }
 
-          // 2: robot 1, the taker bond awaited, its invoice and QR code; 3: robot 2, the chat open; 4: robot 3, the collateral of a seller; 5: robot 4, which made its order, read-only, the alert's detail opened.
+          // 2: robot 1, the taker bond awaited, its invoice and QR code; 3: robot 2, the chat open; 4: robot 3, the collateral of a seller; 5: robot 4, which made its order and a link places at lake too, taken over at temple since #378 (its chat open, a seller's « Confirm … received »).
           await takenOver(
             '2-repris-caution',
             find.byType(QrImageView),
@@ -3106,8 +3111,14 @@ void main() {
             find.byType(QrImageView),
           );
           await nextRobot();
+          await takenOver(
+            '5-repris-createur-lien-ailleurs',
+            find.text(l10n.p2pEndConfirmReceived('100', 'EUR')),
+          );
+          // 6: robot 5, which made its order, its take-over refused by the database (`_TakeOverRefusedFor`): the read-only sheet « View only », folded, then with the alert's detail opened. Since #378 no link keeps an order in progress read-only any more; the sheet stays for a take-over that cannot be done (a write refused, as here, terms the read cannot give, a robot already recorded, an order of both sides), and it shows the same whatever the cause, which it never says.
+          await nextRobot();
           await sheet(
-            '5-fiche-createur',
+            '6-fiche-createur',
             l10n.p2pOrderStatusSendingFiat,
             detail: true,
           );
@@ -7113,3 +7124,40 @@ Map<String, Object?> _madeFoundOrder(
   'is_buyer': false,
   'is_seller': true,
 };
+
+/// Refuses the write of the take-over of robot [robotIndex] (`TradeRecordRepository.recordTakeOver`, its record of origin `recovered` left open), as a database that cannot write: that take-over is rolled back and its order's sheet stays read-only, as for any take-over that cannot be done; every other statement, the other robots' take-overs included, runs.
+final class _TakeOverRefusedFor extends drift.QueryInterceptor {
+  final int robotIndex;
+
+  _TakeOverRefusedFor(this.robotIndex);
+
+  void _check(String statement, List<Object?> args) {
+    // The statement's sixth value is the robot's index (after the order, the role, two times and the key's fingerprint).
+    if (statement.startsWith('INSERT INTO trades') &&
+        statement.contains("'recovered', ?, ?, NULL") &&
+        args.length > 5 &&
+        args[5] == robotIndex) {
+      throw Exception('the take-over refused for the captures');
+    }
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    drift.QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _check(statement, args);
+    return super.runSelect(executor, statement, args);
+  }
+
+  @override
+  Future<int> runInsert(
+    drift.QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _check(statement, args);
+    return super.runInsert(executor, statement, args);
+  }
+}

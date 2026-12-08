@@ -398,7 +398,7 @@ void main() {
       );
 
       testWidgets(
-        'both know it: both under the plural title, each with its order and its compensations, the sentence on a robot used in a trade once under both, no binding, no button, never taken by a new trade',
+        'both know it, neither with an order in progress: both under the plural title, each with its order and its compensations, the sentence on a robot used in a trade once under both, no binding, no button, never taken by a new trade (#378 binds only where one alone announces an order in progress)',
         (tester) async {
           final scene = await _Scene.open(
             tester,
@@ -409,12 +409,7 @@ void main() {
               WordsNoteLink.internal(0, 0, _tagOf('lake')),
             ],
             known: [
-              (
-                0,
-                'temple',
-                {'active_order_id': 4242, 'earned_rewards': 700},
-                0,
-              ),
+              (0, 'temple', {'last_order_id': 4243, 'earned_rewards': 700}, 0),
               (0, 'lake', {'last_order_id': 1717, 'earned_rewards': 1500}, 0),
             ],
           );
@@ -422,9 +417,11 @@ void main() {
           await scene.pumpFor(const Duration(seconds: 2));
           scene.expectTitle(plural: true);
           scene.expectBelow(lake, temple);
-          scene.expectBelow(l10n.p2pRobotActiveOrder('4242'), temple);
-          scene.expectBelow(lake, l10n.p2pRobotActiveOrder('4242'));
+          scene.expectBelow(l10n.p2pRobotLastOrder('4243'), temple);
+          scene.expectBelow(lake, l10n.p2pRobotLastOrder('4243'));
           scene.expectBelow(l10n.p2pRobotLastOrder('1717'), lake);
+          // Text under each, never a link: no binding to read an order with.
+          expect(find.byKey(RobotCoordinatorPanel.lastOrderLink), findsNothing);
           // Each coordinator's compensations under it; the sentence on a robot used in a trade once, under both (functional review of PR 353, R4).
           double top(Finder finder) => tester.getTopLeft(finder).dy;
           final rewards = [
@@ -471,6 +468,71 @@ void main() {
           });
           scene.expectNoFirstContact();
           expect(await scene.bindings(), isEmpty);
+          expect(await scene.inUse(), contains(0));
+          await scene.close();
+        },
+      );
+
+      testWidgets(
+        'both know it, temple alone with an order in progress (#378, decided on 2026-12-08): bound at temple once both answered, the panel of a robot bound with « Active order #4242 » a link, lake\'s link kept; one short read each and none to lake after, a minute of the Garage included',
+        (tester) async {
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            coordinators: () => [_tagOf('temple'), _tagOf('lake')],
+            links: () => [
+              WordsNoteLink.internal(0, 0, _tagOf('temple')),
+              WordsNoteLink.internal(0, 0, _tagOf('lake')),
+            ],
+            known: [
+              (0, 'temple', {'active_order_id': 4242}, 0),
+              (0, 'lake', {'last_order_id': 1717}, 0),
+            ],
+          );
+          final l10n = scene.l10n;
+          await scene.pumpFor(const Duration(seconds: 2));
+          scene.expectTitle(plural: false);
+          expect(scene.inPanel(temple), findsOneWidget);
+          expect(scene.inPanel(lake), findsNothing);
+          expect(
+            scene.inPanel(l10n.p2pRobotActiveOrder('4242')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(RobotCoordinatorPanel.activeOrderLink),
+            findsOneWidget,
+          );
+          expect(await scene.bindings(), [(0, 'temple')]);
+          final links = switch (await _wait(
+            tester,
+            () => scene.locator<WordsNoteRepository>().linksNaming(
+              _Scene._robotOf(scene.key0, 0).slot,
+            ),
+          )) {
+            Ok(:final value) => value,
+            Err(:final failure) => throw StateError('$failure'),
+          };
+          expect(
+            {
+              for (final link in links)
+                link.coordinator?.alias: (link.restored, link.setAside),
+            },
+            {'temple': (true, false), 'lake': (false, false)},
+          );
+          expect(scene.received(), {
+            'temple': ['short'],
+            'lake': ['short'],
+          });
+          // The Garage over a minute: temple alone.
+          await scene.pumpFor(const Duration(seconds: 65));
+          expect(scene.received()['lake'], ['short'], reason: 'once');
+          expect(
+            scene.received()['temple'],
+            everyElement('short'),
+            reason: 'temple alone, the short header',
+          );
+          scene.expectNoFirstContact();
+          expect(await scene.bindings(), [(0, 'temple')]);
           expect(await scene.inUse(), contains(0));
           await scene.close();
         },
