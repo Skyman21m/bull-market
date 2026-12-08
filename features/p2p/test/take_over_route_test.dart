@@ -1109,7 +1109,7 @@ void main() {
       }
 
       testWidgets(
-        'temple alone with an order in progress, lake knows it without one, freeport failing: nothing bound; « Retry » asks freeport, which does not know the robot, then temple and lake again, lake\'s line saying « Looking for orders! » meanwhile, and the robot is bound at temple, the panel going straight to the view of a bound robot (functional review of PR 384, C1, C2, R2); the three others never asked again, nothing more to lake afterwards',
+        'temple alone with an order in progress, lake knows it without one, freeport failing: nothing bound; « Retry » asks freeport, which does not know the robot, then temple and lake again, their lines saying « Looking for orders! » meanwhile, and the robot is bound at temple, the panel going straight to the view of a bound robot (functional review of PR 384, C1, C2, R2); the three others never asked again, nothing more to lake afterwards',
         (tester) async {
           final scene = await _Scene.open(
             tester,
@@ -1129,37 +1129,56 @@ void main() {
           lakes.scriptByHost.remove(
             FakeRobotCoordinators.hostOf('freeport', _net),
           );
-          // lake slow to answer its request again.
-          final slow = Completer<void>();
-          lakes.holdByHost[FakeRobotCoordinators.hostOf('lake', _net)] = slow;
           final cubit = tester
               .element(find.byType(RobotCoordinatorPanel))
               .read<RobotCoordinatorCubit>();
+          // What the panel shows from « Retry » on, state by state.
+          final shown = <RobotCoordinatorState>[];
+          final watching = cubit.stream.listen(shown.add);
           await tester.ensureVisible(retry);
           await tester.tap(retry);
-          await scene.pumpFor(const Duration(seconds: 2));
+          await scene.pumpFor(const Duration(seconds: 3));
+          // Never awaited: a subscription's cancel gives a future of the root zone, whose await would leave the fake clock of the test.
+          unawaited(watching.cancel());
           expect(scene.transport.robotRequestsByAlias(), {
             ...first,
             for (final alias in ['freeport', 'temple', 'lake'])
               alias: (first[alias] ?? 0) + 1,
           });
-          expect(find.text(l10n.p2pRobotCoordinatorsTitle), findsOneWidget);
-          expect(find.text(l10n.p2pRobotLookingForOrders), findsOneWidget);
-          expect(find.text(l10n.p2pRobotLastOrder('1717')), findsNothing);
-          expect(find.text(l10n.p2pRobotActiveOrder('4242')), findsOneWidget);
-          expect(scene.activeLink, findsNothing);
-          expect(await scene.rows('SELECT * FROM robot_bindings'), isEmpty);
-          // From lake's answer on: the view of a bound robot, with no other view between.
-          final shown = <RobotCoordinatorState>[];
-          final watching = cubit.stream.listen(shown.add);
-          slow.complete();
-          await scene.pumpFor(const Duration(seconds: 2));
-          await watching.cancel();
+          RobotActivity? lineOf(RobotCoordinatorState state, String alias) =>
+              switch (state) {
+                RobotLookingUp(:final coordinators) =>
+                  coordinators
+                      .where((line) => line.alias == alias)
+                      .firstOrNull
+                      ?.activity,
+                _ => null,
+              };
+          // Once freeport answered, temple and lake asked again: their lines say « Looking for orders! » again, under the bar (functional review of PR 384, C2).
+          expect(
+            shown.any(
+              (state) =>
+                  state is RobotLookingUp &&
+                  state.running &&
+                  lineOf(state, 'freeport') is RobotUnknownAtNamed &&
+                  lineOf(state, 'temple') is RobotContacting &&
+                  lineOf(state, 'lake') is RobotContacting,
+            ),
+            isTrue,
+            reason: '$shown',
+          );
+          // Then the view of a bound robot, with no other view between (functional review of PR 384, R2).
           final settled = shown.indexWhere(
             (state) => state is! RobotLookingUp || !state.running,
           );
-          expect(settled, isNot(-1));
-          expect(shown[settled], isA<RobotOnCoordinator>());
+          expect(settled, isNot(-1), reason: '$shown');
+          expect(shown[settled], isA<RobotOnCoordinator>(), reason: '$shown');
+          expect(find.text(l10n.p2pRobotCoordinatorsTitle), findsNothing);
+          expect(find.text(l10n.p2pRobotCoordinatorTitle), findsOneWidget);
+          expect(scene.activeLink, findsOneWidget);
+          // A minute and more: nothing more to any coordinator but temple.
+          final bound = scene.transport.robotRequestsByAlias();
+          await scene.pumpFor(const Duration(seconds: 65));
           expect(
             await scene.rows(
               'SELECT robot_index, coordinator_alias, provenance '
@@ -1173,12 +1192,6 @@ void main() {
               },
             ],
           );
-          expect(find.text(l10n.p2pRobotCoordinatorsTitle), findsNothing);
-          expect(find.text(l10n.p2pRobotCoordinatorTitle), findsOneWidget);
-          expect(scene.activeLink, findsOneWidget);
-          // A minute and more: nothing more to any coordinator but temple.
-          final bound = scene.transport.robotRequestsByAlias();
-          await scene.pumpFor(const Duration(seconds: 65));
           final after = scene.transport.robotRequestsByAlias();
           expect(
             {
