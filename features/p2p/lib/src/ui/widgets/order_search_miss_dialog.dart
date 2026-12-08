@@ -122,7 +122,10 @@ class _OrderSearchMissDialogState extends State<OrderSearchMissDialog> {
           BullButton.big(
             label: P2pLocalizations.of(context).p2pCommonAcknowledged,
             // Its label whole at a large text (#379).
-            height: bigButtonHeight(context, P2pLocalizations.of(context).p2pCommonAcknowledged),
+            height: bigButtonHeight(
+              context,
+              P2pLocalizations.of(context).p2pCommonAcknowledged,
+            ),
             onPressed: () => Navigator.of(context).pop(),
             bgColor: colors.primary,
             textColor: colors.onPrimary,

@@ -1156,7 +1156,10 @@ class _RetryButton extends StatelessWidget {
     return BullButton.big(
       label: P2pLocalizations.of(context).p2pCommonRetry,
       // Its label whole at a large text (#379).
-      height: bigButtonHeight(context, P2pLocalizations.of(context).p2pCommonRetry),
+      height: bigButtonHeight(
+        context,
+        P2pLocalizations.of(context).p2pCommonRetry,
+      ),
       iconData: Icons.refresh,
       iconFirst: true,
       onPressed: onRetry,

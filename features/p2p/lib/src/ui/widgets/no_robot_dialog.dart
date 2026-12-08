@@ -54,7 +54,10 @@ class NoRobotDialog extends StatelessWidget {
           BullButton.big(
             label: l10n.p2pGarageOnboardingGenerateKey,
             // Its label whole at a large text (#379).
-            height: bigButtonHeight(context, l10n.p2pGarageOnboardingGenerateKey),
+            height: bigButtonHeight(
+              context,
+              l10n.p2pGarageOnboardingGenerateKey,
+            ),
             iconData: Icons.add,
             iconFirst: true,
             onPressed: () {},
