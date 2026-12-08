@@ -17,6 +17,7 @@ import 'package:bb_mobile/core/wallet/domain/wallet_failure.dart';
 import 'package:bb_mobile/features/p2p_garage_key/derived_garage_key_adapter.dart';
 import 'package:bb_mobile/generated/l10n/localization.dart';
 import 'package:crypto/crypto.dart';
+import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart' show NativeDatabase;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -2744,7 +2745,7 @@ void main() {
     }
   }
 
-  // The order of a robot found again still in progress (#354), on testnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), the links of the note recorded as a reading records them (test values): robots 1 to 4 bound again to temple, which names their active orders 4242 (robot 1 its taker, who buys, the taker bond awaited), 4243 (robot 2 its taker, who buys, the chat open), 4244 (robot 3 its taker, who sells, the collateral awaited) and 4245 (robot 4 its maker, the chat open). Since #354's PR A (decided on 2026-12-03, as the official client), « Active order » of a taker takes the trade over and opens the trade screen: at 3 and at 6 the invoice, its QR code and its copy (this scene gives no wallet: « Pay with this wallet » of a trade taken over, #359's PR B, has its own captures below); the maker's, which a later reading places at lake too, is taken over at temple too since #378 (until then it kept the read-only sheet « View only »). In each language, on a phone of 360 × 640 points, then of 320 × 568 points with the text twice, then three times as large, where the « Order » tab of the first trade is shown too (#357). Nothing is read of a real relay or coordinator, and no money moves: the wallet is never asked.
+  // The order of a robot found again still in progress (#354), on testnet, over the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), the links of the note recorded as a reading records them (test values): robots 1 to 5 bound again to temple, which names their active orders 4242 (robot 1 its taker, who buys, the taker bond awaited), 4243 (robot 2 its taker, who buys, the chat open), 4244 (robot 3 its taker, who sells, the collateral awaited) and 4245 (robot 4 its maker, the chat open). Since #354's PR A (decided on 2026-12-03, as the official client), « Active order » of a taker takes the trade over and opens the trade screen: at 3 and at 6 the invoice, its QR code and its copy (this scene gives no wallet: « Pay with this wallet » of a trade taken over, #359's PR B, has its own captures below); the maker's, which a later reading places at lake too, is taken over at temple too since #378 (until then it kept the read-only sheet « View only »). Robot 5, bound again to temple too, made order 4246 (the chat open) and its take-over is refused by the database for this scene only (`_TakeOverRefusedFor`): its sheet « View only », folded and with the alert's detail opened, the screen of any take-over that cannot be done, whatever the cause. In each language, on a phone of 360 × 640 points, then of 320 × 568 points with the text twice, then three times as large, where the « Order » tab of the first trade is shown too (#357). Nothing is read of a real relay or coordinator, and no money moves: the wallet is never asked.
   for (final locale in const [Locale('fr'), Locale('en')]) {
     for (final (size, scale, label) in const [
       (Size(720, 1280), 1.0, '360x640'),
@@ -2871,6 +2872,9 @@ void main() {
               _foundBondInvoice,
               _foundEscrowInvoice,
             ]),
+            // Robot 5's take-over refused by the database, for the read-only sheet of an order in progress (scene 6).
+            databaseOpener: () =>
+                NativeDatabase.memory().interceptWith(_TakeOverRefusedFor(5)),
           );
           await tester.pumpWidget(
             _App(
@@ -2894,7 +2898,7 @@ void main() {
               locator,
               RobosatsNetwork.testnet,
               [
-                for (final robot in const [1, 2, 3, 4])
+                for (final robot in const [1, 2, 3, 4, 5])
                   (
                     key: 0,
                     robot: robot,
@@ -2930,6 +2934,7 @@ void main() {
             (2, 4243, _inProgressFoundOrder),
             (3, 4244, _takenOverSellerOrder),
             (4, 4245, _madeFoundOrder),
+            (5, 4246, _madeFoundOrder),
           ]) {
             final identity = identityOf(index);
             final pair = switch (await tester.runAsync(
@@ -2967,6 +2972,72 @@ void main() {
             await settle();
             tor.add(P2pTorState.ready);
             await settle();
+            await settle();
+          }
+
+          /// The sheet of the robot shown, opened from its link, captured as [name], then scrolled to its end when it goes past the screen, then left.
+          Future<void> sheet(
+            String name,
+            String head, {
+            bool active = true,
+            bool detail = false,
+          }) async {
+            final link = find.byKey(
+              ValueKey(
+                active ? 'robot-active-order-link' : 'robot-last-order-link',
+              ),
+            );
+            // The link comes with the robot's read, whose proofs run away from the UI isolate, in real time: waited for, as for the first robot (a slow runner missed it, PR 358).
+            await shownAfterReads(link, 'the link of $name');
+            await tester.ensureVisible(link);
+            await settle();
+            await tester.tap(link);
+            await shownAfterReads(find.text(head), name);
+            await capture(name);
+            if (detail) {
+              final toggle = find.descendant(
+                of: find.byKey(const ValueKey('found-order-view-only-toggle')),
+                matching: find.byType(TextButton),
+              );
+              // At three times the text size the alert lies beyond what the lazy list has built: reached by scrolling (#357).
+              if (toggle.evaluate().isEmpty) {
+                await tester.dragUntilVisible(
+                  toggle,
+                  find.byKey(const ValueKey('found-order-list')),
+                  Offset(0, -size.height / 4),
+                );
+                await settle();
+              }
+              await tester.ensureVisible(toggle);
+              await settle();
+              await tester.tap(toggle);
+              await settle();
+              // Back to the top, the alert and its explanation under the state.
+              await tester.drag(
+                find.byKey(const ValueKey('found-order-list')),
+                Offset(0, size.height),
+              );
+              await settle();
+              await capture('$name-detail');
+            }
+            final list = find.byKey(const ValueKey('found-order-list'));
+            final scrollable = find.descendant(
+              of: list,
+              matching: find.byType(Scrollable),
+            );
+            var page = 1;
+            while (page < 6 &&
+                tester
+                        .state<ScrollableState>(scrollable.first)
+                        .position
+                        .extentAfter >
+                    0) {
+              await tester.drag(list, Offset(0, -size.height / 2 * 0.7));
+              await settle();
+              page++;
+              await capture('$name-suite-$page');
+            }
+            await tester.tap(find.byIcon(Icons.arrow_back).first);
             await settle();
           }
 
@@ -3043,6 +3114,13 @@ void main() {
           await takenOver(
             '5-repris-createur-lien-ailleurs',
             find.text(l10n.p2pEndConfirmReceived('100', 'EUR')),
+          );
+          // 6: robot 5, which made its order, its take-over refused by the database (`_TakeOverRefusedFor`): the read-only sheet « View only », folded, then with the alert's detail opened. Since #378 no link keeps an order in progress read-only any more; the sheet stays for a take-over that cannot be done (a write refused, as here, terms the read cannot give, a robot already recorded, an order of both sides), and it shows the same whatever the cause, which it never says.
+          await nextRobot();
+          await sheet(
+            '6-fiche-createur',
+            l10n.p2pOrderStatusSendingFiat,
+            detail: true,
           );
 
           relays.answer();
@@ -7046,3 +7124,40 @@ Map<String, Object?> _madeFoundOrder(
   'is_buyer': false,
   'is_seller': true,
 };
+
+/// Refuses the write of the take-over of robot [robotIndex] (`TradeRecordRepository.recordTakeOver`, its record of origin `recovered` left open), as a database that cannot write: that take-over is rolled back and its order's sheet stays read-only, as for any take-over that cannot be done; every other statement, the other robots' take-overs included, runs.
+final class _TakeOverRefusedFor extends drift.QueryInterceptor {
+  final int robotIndex;
+
+  _TakeOverRefusedFor(this.robotIndex);
+
+  void _check(String statement, List<Object?> args) {
+    // The statement's sixth value is the robot's index (after the order, the role, two times and the key's fingerprint).
+    if (statement.startsWith('INSERT INTO trades') &&
+        statement.contains("'recovered', ?, ?, NULL") &&
+        args.length > 5 &&
+        args[5] == robotIndex) {
+      throw Exception('the take-over refused for the captures');
+    }
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    drift.QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _check(statement, args);
+    return super.runSelect(executor, statement, args);
+  }
+
+  @override
+  Future<int> runInsert(
+    drift.QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _check(statement, args);
+    return super.runInsert(executor, statement, args);
+  }
+}
