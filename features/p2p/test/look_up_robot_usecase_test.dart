@@ -1086,6 +1086,66 @@ void main() {
       );
 
       test(
+        'temple alone with an order in progress, lake knows it without one, the binding at temple cannot be written: unrecorded; « Retry » decides on the answers kept of coordinators that know the robot only: nothing bound, nothing sent (security review of PR 384, re-verification, RV-C1)',
+        () async {
+          keptBy('temple', {'active_order_id': 4242});
+          keptBy('lake', {'last_order_id': 1717});
+          final phone = await device();
+          final memory = RobotLookupMemory();
+          final failing = _BindFailingOnce(phone.bindingsRepository);
+          final first = await lookUpOf(
+            phone,
+            memory,
+            bindings: failing,
+          ).execute(internalKey, robotAt(0));
+          expect(first, isA<RobotLookupUnrecorded>());
+          final askedAgain = <String>[];
+          final again = await lookUpOf(phone, memory, bindings: failing)
+              .execute(
+                internalKey,
+                robotAt(0),
+                retry: true,
+                onAskAgain: askedAgain.add,
+              );
+          expect(again, isA<RobotLookupAnswered>());
+          expect(askedAgain, isEmpty);
+          expect(await phone.bindingRows(), isEmpty);
+          expect(failing.binds, 1);
+          expect(received(), everyone());
+          expect(coordinators.firstContacts, isEmpty);
+        },
+      );
+
+      test(
+        'known limit: on « Retry », a kept « unknown » counts: bazaar said « unknown », then got the robot from another device holding the same key, with an order in progress; « Retry » after freeport failed never asks bazaar again and binds at temple, although two coordinators now have an order in progress',
+        () async {
+          keptBy('temple', {'active_order_id': 4242});
+          keptBy('lake', {'last_order_id': 1717});
+          final phone = await device();
+          coordinators.scriptByHost[hostOf('freeport')] = [
+            RobotReply.unreachable,
+          ];
+          final memory = RobotLookupMemory();
+          final first = await lookUpOf(
+            phone,
+            memory,
+          ).execute(internalKey, robotAt(0));
+          expect((first as RobotLookupAnswered).knowing, 2);
+          // The robot created at bazaar since, with an order in progress there.
+          keptBy('bazaar', {'active_order_id': 777});
+          final again = await lookUpOf(
+            phone,
+            memory,
+          ).execute(internalKey, robotAt(0), retry: true);
+          expect(again, isA<RobotLookupBound>());
+          expect((again as RobotLookupBound).coordinator.shortAlias, 'temple');
+          expect(received()['bazaar'], ['short']);
+          expect(received()['temple'], ['short', 'short']);
+          expect(coordinators.firstContacts, isEmpty);
+        },
+      );
+
+      test(
         'two lookups of the robot at once, temple alone with an order in progress: one request per coordinator, the answers awaited by the second count as of its run; bound once, at temple',
         () async {
           keptBy('temple', {'active_order_id': 4242});
@@ -1185,6 +1245,25 @@ void main() {
 }
 
 /// Bindings whose guard of the lookup fails (records that cannot be read) at its [at]-th read only.
+/// Bindings whose first `bindFound` fails (records that cannot be written), the later ones written.
+final class _BindFailingOnce extends _ReservingAfter {
+  int binds = 0;
+
+  _BindFailingOnce(RobotBindingRepository bindings)
+    : super(bindings, 1 << 30, () async {});
+
+  @override
+  Future<Result<bool, P2pFailure>> bindFound(
+    RobotSlot robot,
+    CoordinatorIdentity coordinator, {
+    required DateTime at,
+  }) async {
+    binds++;
+    if (binds == 1) return const Err(P2pStorageFailure());
+    return super.bindFound(robot, coordinator, at: at);
+  }
+}
+
 final class _GuardFailingAt extends _ReservingAfter {
   final int at;
   int _guards = 0;
