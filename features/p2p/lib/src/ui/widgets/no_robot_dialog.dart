@@ -2,7 +2,7 @@ import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../../../generated/l10n/p2p_localizations.dart';
-import 'big_button_height.dart';
+import 'big_button.dart';
 
 /// « You do not have a Garage Key », what the official client shows when a page needs a robot the user does not have (`components/Dialogs/NoRobot.tsx` at commit ff1998c), the content of a dialog: `OrderSearchMissDialog` shows it when no Garage Key is stored.
 ///
@@ -34,10 +34,8 @@ class NoRobotDialog extends StatelessWidget {
             style: text.bodyMedium?.copyWith(color: colors.textMuted),
           ),
           const Gap(BullSpacing.lg),
-          BullButton.big(
+          BigButton(
             label: l10n.p2pNoRobotHaveKey,
-            // Its label whole at a large text (#379).
-            height: bigButtonHeight(context, l10n.p2pNoRobotHaveKey),
             iconData: Icons.key,
             iconFirst: true,
             onPressed: () {
@@ -51,13 +49,8 @@ class NoRobotDialog extends StatelessWidget {
             borderColor: colors.primary,
           ),
           const Gap(BullSpacing.sm),
-          BullButton.big(
+          BigButton(
             label: l10n.p2pGarageOnboardingGenerateKey,
-            // Its label whole at a large text (#379).
-            height: bigButtonHeight(
-              context,
-              l10n.p2pGarageOnboardingGenerateKey,
-            ),
             iconData: Icons.add,
             iconFirst: true,
             onPressed: () {},

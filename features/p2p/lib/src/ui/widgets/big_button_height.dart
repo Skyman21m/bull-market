@@ -6,22 +6,60 @@ import 'package:flutter/material.dart';
 double? bigButtonHeight(BuildContext context, String label) {
   const height = 52.0;
   const padding = 12.0;
+  final painter = _labelLine(context, label)..layout();
+  final needed = painter.height + 2 * padding;
+  painter.dispose();
+  return needed > height ? needed : null;
+}
+
+/// Whether a `BullButton.big` [width] wide ends [label] with « … » (#381).
+///
+/// Its label is an `AutoSizeText` of one line (`BullText`, auto_size_text 3.0.0): too wide for the button, it is drawn smaller, down to 12 points times the user's text scale, and cut with « … » only when even that line is wider than the room. So: the line of [label] at that smallest size wider than [width] (a button with an icon has 30 points less). Measured bold when the platform asks for it, as the label is drawn, which `AutoSizeText` does not measure: the more cautious of the two.
+bool bigButtonLabelCut(BuildContext context, String label, double width) {
+  if (!width.isFinite) return false;
+  final painter = _labelLine(context, label, smallest: true)
+    ..layout(maxWidth: width);
+  final cut = painter.didExceedMaxLines || painter.width > width;
+  painter.dispose();
+  return cut;
+}
+
+/// `AutoSizeText`'s smallest size, before the user's text scale.
+const _smallestFontSize = 12.0;
+
+/// The label's line as `BullButton` draws it: its theme's `headlineLarge` over the default text style, bold when the platform asks for it, at the user's text scale, on one line; [smallest], at the size `AutoSizeText` shrinks it down to.
+TextPainter _labelLine(
+  BuildContext context,
+  String label, {
+  bool smallest = false,
+}) {
   final defaults = DefaultTextStyle.of(context);
   var style = defaults.style.merge(Theme.of(context).textTheme.headlineLarge);
   if (MediaQuery.boldTextOf(context)) {
     style = style.merge(const TextStyle(fontWeight: FontWeight.bold));
   }
-  final painter = TextPainter(
+  var scaler = MediaQuery.textScalerOf(context);
+  if (smallest) {
+    final size = style.fontSize ?? 14;
+    if (size > _smallestFontSize) {
+      // `AutoSizeText` scales its sizes by one factor, the scale of the label's own size; a scale that enlarges small sizes more (Android's) gives the smaller size more: the larger of the two, so that a label is never kept on a line that would be cut.
+      final factor = scaler.scale(size) / size;
+      final scaled = scaler.scale(_smallestFontSize);
+      final linear = _smallestFontSize * factor;
+      style = style.copyWith(fontSize: _smallestFontSize);
+      scaler = TextScaler.linear(
+        (scaled > linear ? scaled : linear) / _smallestFontSize,
+      );
+    }
+  }
+  return TextPainter(
     text: TextSpan(text: label, style: style),
     textDirection: Directionality.of(context),
-    textScaler: MediaQuery.textScalerOf(context),
+    textScaler: scaler,
     maxLines: 1,
     locale: Localizations.maybeLocaleOf(context),
     textHeightBehavior:
         defaults.textHeightBehavior ??
         DefaultTextHeightBehavior.maybeOf(context),
-  )..layout();
-  final needed = painter.height + 2 * padding;
-  painter.dispose();
-  return needed > height ? needed : null;
+  );
 }

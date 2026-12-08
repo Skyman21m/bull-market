@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bull_logger/bull_logger.dart';
-import 'package:bull_ui/bull_ui.dart' show BullButton;
 import 'package:drift/drift.dart' show QueryExecutor;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -49,6 +48,7 @@ import 'package:p2p/src/ui/garage/select_host_sheet.dart';
 import 'package:p2p/src/ui/garage/send_robot_dialog.dart';
 import 'package:p2p/src/ui/order_details_screen.dart';
 import 'package:p2p/src/ui/search_order_dialog.dart';
+import 'package:p2p/src/ui/widgets/big_button.dart';
 import 'package:p2p/src/ui/widgets/garage_key_clipboard.dart';
 import 'package:p2p/src/ui/widgets/garage_key_field.dart';
 import 'package:p2p/src/ui/widgets/garage_key_view.dart';
@@ -1884,7 +1884,7 @@ void main() {
             );
             final selectHost = find.ancestor(
               of: find.text(_text(tester).p2pRobotSelectHost),
-              matching: find.byType(BullButton),
+              matching: find.byType(BigButton),
             );
             await tester.ensureVisible(selectHost);
             await settle(tester);
@@ -1904,7 +1904,7 @@ void main() {
             await settle(tester);
             final retry = find.ancestor(
               of: find.text(_text(tester).p2pCommonRetry),
-              matching: find.byType(BullButton),
+              matching: find.byType(BigButton),
             );
             await tester.ensureVisible(retry);
             await settle(tester);
@@ -3616,10 +3616,10 @@ bool _isInside<T extends Widget>(WidgetTester tester, Widget widget) => find
     .isNotEmpty;
 
 /// The « Select Host » button of the robot panel.
-BullButton _selectHost(WidgetTester tester) => tester.widget<BullButton>(
+BigButton _selectHost(WidgetTester tester) => tester.widget<BigButton>(
   find.ancestor(
     of: find.text(_text(tester).p2pRobotSelectHost),
-    matching: find.byType(BullButton),
+    matching: find.byType(BigButton),
   ),
 );
 

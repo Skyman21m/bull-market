@@ -1,4 +1,3 @@
-import 'package:bull_ui/bull_ui.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -22,6 +21,7 @@ import 'package:p2p/src/ui/garage/recovery_dialog.dart';
 import 'package:p2p/src/ui/garage/robot_history_dialog.dart';
 import 'package:p2p/src/ui/garage/send_robot_dialog.dart';
 import 'package:p2p/src/ui/tor_wait_view.dart';
+import 'package:p2p/src/ui/widgets/big_button.dart';
 import 'package:p2p/src/ui/widgets/no_robot_dialog.dart';
 import 'package:p2p/src/ui/widgets/order_search_miss_dialog.dart';
 import 'package:p2p/src/ui/widgets/reversible_payments_dialog.dart';
@@ -33,8 +33,9 @@ import 'support/big_buttons.dart';
 import 'support/fakes.dart' show coordinator;
 import 'support/garage_words.dart';
 import 'support/harness.dart';
+import 'support/lean_confirmation.dart' show loadAppFont;
 
-/// Bull's big buttons of the feature's dialogs and of the wait for Tor at a large text (#379): on a phone of 320 × 568 points with the text three times as large, each takes the height its label's line needs (`bigButtonHeight`, through the `height` Bull's button has), so that the label is no longer cut at the bottom; with the text at its usual size each keeps Bull's own 52 points. The buttons of the Garage's robot panel are in `garage_screens_test.dart`, the found order's « Retry » in `found_order_route_test.dart`.
+/// The big buttons of the feature's dialogs and of the wait for Tor at a large text (#379, #381), in English and in French: on a phone of 320 × 568 points with the text three times as large, each label is drawn whole inside its button, neither cut at the bottom nor ended with « … » (`BigButton`: Bull's button as tall as the label's line needs while the line fits, the label wrapped when it does not); with the text at its usual size each is Bull's own `BullButton.big` of 52 points. The buttons of the Garage's robot panel are in `garage_screens_test.dart`, the found order's « Retry » in `found_order_route_test.dart`.
 void main() {
   /// A cubit the recovery dialog only watches: « Recover » is never tapped here.
   GarageCubit garage() {
@@ -61,12 +62,15 @@ void main() {
     return cubit;
   }
 
-  /// [child] on a phone of 320 × 568 points at [scale], in the room a dialog's card leaves it.
+  /// [child] on a phone of 320 × 568 points at [scale], in [locale] and in the app's font, in the room a dialog's card leaves it.
   Future<void> show(
     WidgetTester tester,
     Widget child, {
     required double scale,
+    required Locale locale,
   }) async {
+    // In the app's font: in the tests' own, every glyph a square of the text's size, the labels are about twice as wide as the app draws them.
+    await loadAppFont();
     tester.view
       ..physicalSize = const Size(320, 568) * 3
       ..devicePixelRatio = 3;
@@ -74,6 +78,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: testTheme,
+        locale: locale,
         localizationsDelegates: P2pLocalizations.localizationsDelegates,
         supportedLocales: P2pLocalizations.supportedLocales,
         builder: (context, child) => MediaQuery(
@@ -129,39 +134,43 @@ void main() {
     ),
   ];
 
-  for (final scale in const [1.0, 3.0]) {
-    for (final (name, count, build) in cases) {
+  for (final locale in const [Locale('en'), Locale('fr')]) {
+    final code = locale.languageCode;
+    for (final scale in const [1.0, 3.0]) {
+      for (final (name, count, build) in cases) {
+        testWidgets(
+          '$name at text ×${scale.toInt()}, in $code: ${scale == 1 ? 'Bull\'s 52 points' : 'each label drawn whole inside its button, never ended with « … »'}',
+          (tester) async {
+            await show(tester, build(), scale: scale, locale: locale);
+            expect(
+              expectBigButtonsWhole(
+                tester,
+                find.byType(BigButton),
+                scale: scale,
+              ),
+              count,
+            );
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+
       testWidgets(
-        '$name at text ×${scale.toInt()}: ${scale == 1 ? 'Bull\'s 52 points' : 'each label drawn whole inside its button'}',
+        '« Robot recovery » at text ×${scale.toInt()}, in $code: « Recover » ${scale == 1 ? 'of Bull\'s 52 points' : 'drawn whole inside its button'}',
         (tester) async {
-          await show(tester, build(), scale: scale);
-          expect(
-            expectBigButtonsWhole(
-              tester,
-              find.byType(BullButton),
-              scale: scale,
-            ),
-            count,
+          await show(
+            tester,
+            BlocProvider.value(value: garage(), child: const RecoveryDialog()),
+            scale: scale,
+            locale: locale,
           );
+          final recover = find.byType(BigButton);
+          await tester.ensureVisible(recover);
+          await tester.pump();
+          expect(expectBigButtonsWhole(tester, recover, scale: scale), 1);
           expect(tester.takeException(), isNull);
         },
       );
     }
-
-    testWidgets(
-      '« Robot recovery » at text ×${scale.toInt()}: « Recover » ${scale == 1 ? 'of Bull\'s 52 points' : 'drawn whole inside its button'}',
-      (tester) async {
-        await show(
-          tester,
-          BlocProvider.value(value: garage(), child: const RecoveryDialog()),
-          scale: scale,
-        );
-        final recover = find.byType(BullButton);
-        await tester.ensureVisible(recover);
-        await tester.pump();
-        expect(expectBigButtonsWhole(tester, recover, scale: scale), 1);
-        expect(tester.takeException(), isNull);
-      },
-    );
   }
 }
