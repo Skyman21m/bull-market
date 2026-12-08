@@ -55,10 +55,13 @@ const _privacyChannel = MethodChannel('com.flutterplaza.no_screenshot_methods');
 /// What the framework reported while a scene with a large text opened, for the test of a small phone.
 final List<String> _shown = [];
 
-/// temple's requests to the scripted coordinator; the other coordinators' books empty.
+/// temple's requests to the scripted coordinator; lake's robot requests to [lake] where a test plays it (#378); the other coordinators' books empty.
 final class _Coordinators implements CoordinatorTransport {
   /// Set once the test's robots are derived, before anything is sent to temple.
   ScriptedCoordinator? temple;
+
+  /// lake, knowing robot 0 or not, where the note places the robot there too and the robot has no binding (#378).
+  FakeRobotCoordinators? lake;
   final List<CoordinatorRequest> all = [];
 
   @override
@@ -71,6 +74,10 @@ final class _Coordinators implements CoordinatorTransport {
     if (request.url.host == host) {
       final scripted = temple ?? (throw StateError('temple not ready'));
       return scripted.send(request);
+    }
+    if (request.url.host == FakeRobotCoordinators.hostOf('lake', _net) &&
+        request.robot != null) {
+      if (lake case final lake?) return lake.send(request);
     }
     return Ok(
       CoordinatorResponse(
@@ -86,6 +93,28 @@ final class _Coordinators implements CoordinatorTransport {
     for (final request in all)
       if (request.robot != null) request,
   ];
+
+  /// The robot requests to [alias].
+  List<CoordinatorRequest> robotRequestsTo(String alias) => [
+    for (final request in robotRequests)
+      if (request.url.host == FakeRobotCoordinators.hostOf(alias, _net))
+        request,
+  ];
+}
+
+/// What lake does with robot 0, where the note places the robot at lake too and it has no binding (#378).
+enum _Lake {
+  /// The note does not name lake.
+  none,
+
+  /// lake knows robot 0, with a last order and no order in progress.
+  knowsIdle,
+
+  /// lake knows robot 0, with an order in progress of its own.
+  knowsInProgress,
+
+  /// lake cannot be reached.
+  unreachable,
 }
 
 /// The invoices temple makes, read by its own decoder once it exists.
@@ -165,6 +194,7 @@ final class _Scene {
     required int status,
     bool seller = false,
     bool placedElsewhere = false,
+    _Lake lake = _Lake.none,
     Map<String, Object?>? robotFields,
     Size size = const Size(390, 2600),
     double textScale = 1,
@@ -197,10 +227,14 @@ final class _Scene {
         WordsNoteKeys.fromNoteKey(material.bytes),
         WordsNoteContent(
           index: 0,
-          coordinators: [_tagOf('temple'), if (placedElsewhere) _tagOf('lake')],
+          coordinators: [
+            _tagOf('temple'),
+            if (placedElsewhere || lake != _Lake.none) _tagOf('lake'),
+          ],
           links: [
             WordsNoteLink.internal(0, 0, _tagOf('temple')),
-            if (placedElsewhere) WordsNoteLink.internal(0, 0, _tagOf('lake')),
+            if (placedElsewhere || lake != _Lake.none)
+              WordsNoteLink.internal(0, 0, _tagOf('lake')),
           ],
         ),
         now: now.subtract(const Duration(days: 2)),
@@ -261,6 +295,28 @@ final class _Scene {
         status: status,
       );
       if (robotFields != null) temple.robotAnswerHas(robot, robotFields);
+      if (lake != _Lake.none) {
+        final lakes = FakeRobotCoordinators(identities);
+        switch (lake) {
+          case _Lake.knowsIdle || _Lake.knowsInProgress:
+            lakes.keepFor(robot, 'lake', _net, pair);
+            lakes
+                .kept[(
+                  FakeRobotCoordinators.hostOf('lake', _net),
+                  robot.sessionKey,
+                )]
+                ?.addAll(
+                  lake == _Lake.knowsIdle
+                      ? {'last_order_id': 1717}
+                      : {'active_order_id': 1717},
+                );
+          case _Lake.unreachable:
+            lakes.script.addAll(List.filled(20, RobotReply.unreachable));
+          case _Lake.none:
+            break;
+        }
+        transport.lake = lakes;
+      }
     });
     if (placedElsewhere) {
       // Bound to temple before the note is read, which names lake too: the binding stays, and a link places the robot elsewhere (#349).
@@ -758,29 +814,144 @@ void main() {
     },
   );
 
-  group('what stays read-only, in en', () {
-    const locale = Locale('en');
-    testWidgets(
-      'a bound robot a link of the note places at lake too: the sheet « View only », nothing recorded',
-      (tester) async {
-        final scene = await _Scene.open(
-          tester,
-          locale: locale,
-          status: 9,
-          placedElsewhere: true,
+  group(
+    'a robot the note places at two coordinators (#378, decided on 2026-12-08: its trade taken over where a coordinator announces it in progress), in en',
+    () {
+      const locale = Locale('en');
+      testWidgets(
+        'a bound robot a link of the note places at lake too: taken over at temple, the coordinator of its binding, as any trade found again (the record, the found terms, the trade screen, its warning of an unknown history, « Pay with this wallet » at the steps that pay, nothing paid without a tap); every robot request to temple with the short header, nothing to lake',
+        (tester) async {
+          for (final (seller, status) in [(false, 3), (true, 7)]) {
+            final side = seller ? 'seller' : 'buyer';
+            final reason = 'status $status, $side';
+            final scene = await _Scene.open(
+              tester,
+              locale: locale,
+              status: status,
+              seller: seller,
+              placedElsewhere: true,
+            );
+            final l10n = scene.l10n;
+            expect(scene.activeLink, findsOneWidget, reason: reason);
+            await scene.tapActive();
+            expect(find.byType(TradeScreen), findsOneWidget, reason: reason);
+            expect(
+              find.byType(FoundOrderScreen, skipOffstage: false),
+              findsNothing,
+              reason: reason,
+            );
+            expect(await scene.trades(), [
+              (0, 4242, side, 'recovered', true, null),
+            ], reason: reason);
+            expect(
+              await scene.rows('SELECT role, side FROM found_terms'),
+              [
+                {'role': side, 'side': 'taker'},
+              ],
+              reason: reason,
+            );
+            expect(
+              find.text(l10n.p2pTradeWarnHistoryUnknown),
+              findsOneWidget,
+              reason: reason,
+            );
+            expect(
+              find.text(l10n.p2pPayWithThisWallet),
+              findsOneWidget,
+              reason: reason,
+            );
+            scene.expectNoWalletPayment();
+            scene.expectShortHeadersAtTemple();
+            expect(scene.transport.robotRequestsTo('lake'), isEmpty);
+            expect(scene.count('/api/order/'), greaterThan(0));
+            await scene.close();
+          }
+        },
+      );
+
+      testWidgets(
+        'a robot without a binding that temple and lake both know, temple alone with an order in progress: the panel binds it at temple once both answered, « Active order #4242 » then takes the trade over at temple; lake read once, with the short header, and never again',
+        (tester) async {
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            status: 3,
+            lake: _Lake.knowsIdle,
+          );
+          final l10n = scene.l10n;
+          expect(
+            await scene.rows(
+              'SELECT robot_index, coordinator_alias, provenance '
+              'FROM robot_bindings',
+            ),
+            [
+              {
+                'robot_index': 0,
+                'coordinator_alias': 'temple',
+                'provenance': 'acknowledged',
+              },
+            ],
+          );
+          expect(find.text(l10n.p2pRobotCoordinatorsTitle), findsNothing);
+          expect(scene.activeLink, findsOneWidget);
+          expect(scene.transport.robotRequestsTo('lake'), hasLength(1));
+          await scene.tapActive();
+          expect(find.byType(TradeScreen), findsOneWidget);
+          expect(await scene.trades(), [
+            (0, 4242, 'buyer', 'recovered', true, null),
+          ]);
+          expect(await scene.rows('SELECT role, side FROM found_terms'), [
+            {'role': 'buyer', 'side': 'taker'},
+          ]);
+          expect(find.text(l10n.p2pTradeWarnHistoryUnknown), findsOneWidget);
+          expect(find.text(l10n.p2pPayWithThisWallet), findsOneWidget);
+          scene.expectNoWalletPayment();
+          // The trade screen's reads over a minute and more: temple alone.
+          await scene.pumpFor(const Duration(seconds: 70));
+          final lake = scene.transport.robotRequestsTo('lake');
+          expect(lake, hasLength(1), reason: 'nothing more to lake');
+          for (final request in scene.transport.robotRequests) {
+            expect(
+              request.headers['Authorization']?.split(' | '),
+              hasLength(1),
+              reason: 'never a first contact: ${request.url}',
+            );
+          }
+          expect(scene.transport.lake?.firstContacts, isEmpty);
+          await scene.close();
+        },
+      );
+
+      for (final (lake, what) in [
+        (_Lake.knowsInProgress, 'lake knows it with an order in progress too'),
+        (_Lake.unreachable, 'lake cannot be reached'),
+      ]) {
+        testWidgets(
+          'a robot without a binding that temple knows with an order in progress, $what: nothing bound, the coordinators under the plural title, « Active order #4242 » a text, nothing recorded, nothing paid',
+          (tester) async {
+            final scene = await _Scene.open(
+              tester,
+              locale: locale,
+              status: 9,
+              lake: lake,
+            );
+            final l10n = scene.l10n;
+            await scene.pumpFor(const Duration(seconds: 2));
+            expect(await scene.rows('SELECT * FROM robot_bindings'), isEmpty);
+            expect(find.text(l10n.p2pRobotCoordinatorsTitle), findsOneWidget);
+            expect(find.text(l10n.p2pRobotActiveOrder('4242')), findsOneWidget);
+            expect(scene.activeLink, findsNothing);
+            expect(find.byType(TradeScreen), findsNothing);
+            expect(await scene.trades(), isEmpty);
+            expect(await scene.rows('SELECT * FROM found_terms'), isEmpty);
+            expect(scene.count('/api/order/'), 0);
+            scene.expectNoWalletPayment();
+            await scene.close();
+          },
         );
-        expect(scene.activeLink, findsOneWidget);
-        await scene.tapActive();
-        expect(find.byType(FoundOrderScreen), findsOneWidget);
-        expect(find.byType(TradeScreen), findsNothing);
-        expect(find.byKey(FoundOrderScreen.viewOnlyAlert), findsOneWidget);
-        expect(await scene.trades(), isEmpty);
-        expect(await scene.rows('SELECT * FROM found_terms'), isEmpty);
-        scene.expectNoWalletPayment();
-        await scene.close();
-      },
-    );
-  });
+      }
+    },
+  );
 
   testWidgets(
     'a buyer taken over at 9: where the payout came from is unknown, never « not given from Bull Market »',

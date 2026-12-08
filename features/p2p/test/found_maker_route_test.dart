@@ -878,23 +878,49 @@ void main() {
   );
 
   testWidgets(
-    'a robot that made its order and that a link of the note places at lake too: the sheet « View only », nothing recorded, no trade screen',
+    'a robot that made its order and that a link of the note places at lake too (#378, decided on 2026-12-08): taken over at temple, the coordinator of its binding, as any maker\'s order found again: the trade screen of a maker, found terms of the side `maker`, « Pay with this wallet » at the maker bond and at a seller\'s collateral, nothing paid without a tap; every robot request to temple with the short header, nothing to lake',
     (tester) async {
-      final scene = await _Scene.open(
-        tester,
-        locale: const Locale('en'),
-        status: 9,
-        placedElsewhere: true,
-      );
-      expect(scene.activeLink, findsOneWidget);
-      await scene.tapActive();
-      expect(find.byType(FoundOrderScreen), findsOneWidget);
-      expect(find.byType(TradeScreen), findsNothing);
-      expect(find.byKey(FoundOrderScreen.viewOnlyAlert), findsOneWidget);
-      expect(await scene.trades(), isEmpty);
-      expect(await scene.rows('SELECT * FROM found_terms'), isEmpty);
-      scene.expectWalletClosed();
-      await scene.close();
+      for (final (seller, status) in [(false, 0), (true, 7)]) {
+        final side = seller ? 'seller' : 'buyer';
+        final reason = 'status $status, $side';
+        final scene = await _Scene.open(
+          tester,
+          locale: const Locale('en'),
+          status: status,
+          seller: seller,
+          placedElsewhere: true,
+        );
+        final l10n = scene.l10n;
+        expect(scene.activeLink, findsOneWidget, reason: reason);
+        await scene.tapActive();
+        expect(find.byType(TradeScreen), findsOneWidget, reason: reason);
+        expect(
+          find.byType(FoundOrderScreen, skipOffstage: false),
+          findsNothing,
+          reason: reason,
+        );
+        expect(find.byKey(FoundOrderScreen.viewOnlyAlert), findsNothing);
+        expect(await scene.trades(), [
+          (0, scene.orderId, side, 'recovered', true),
+        ], reason: reason);
+        expect(await scene.rows('SELECT role, side FROM found_terms'), [
+          {'role': side, 'side': 'maker'},
+        ], reason: reason);
+        expect(
+          find.text(l10n.p2pTradeWarnHistoryUnknown),
+          findsOneWidget,
+          reason: reason,
+        );
+        expect(
+          find.text(l10n.p2pPayWithThisWallet, skipOffstage: false),
+          findsOneWidget,
+          reason: reason,
+        );
+        scene.expectNothingPaid(reason: reason);
+        scene.expectShortHeadersAtTemple();
+        expect(scene.transport.robotRequests, isNotEmpty, reason: reason);
+        await scene.close();
+      }
     },
   );
 
