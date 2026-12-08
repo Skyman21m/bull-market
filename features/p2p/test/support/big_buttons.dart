@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:bull_ui/bull_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:p2p/src/ui/widgets/big_button.dart';
 
@@ -75,3 +78,22 @@ int expectBigButtonsWhole(
   }
   return found.length;
 }
+
+/// Loads the app's font (`assets/fonts/GolosText.ttf`) under its own family, « Golos Text », once, leaving the tests' default font (« Roboto », every glyph a square) as it is: for a test that wants its buttons as the phone draws them ([inAppFont]) without changing the font of the tests that follow it in its file, as `loadAppFont` does.
+Future<void> loadAppFontFamily() async {
+  if (_appFontFamilyLoaded) return;
+  _appFontFamilyLoaded = true;
+  final bytes = File('../../assets/fonts/GolosText.ttf').readAsBytesSync();
+  final loader = FontLoader(_appFontFamily)
+    ..addFont(Future.value(ByteData.sublistView(bytes)));
+  await loader.load();
+}
+
+var _appFontFamilyLoaded = false;
+
+const _appFontFamily = 'Golos Text';
+
+/// [theme] with its text styles in the app's font, loaded by [loadAppFontFamily].
+ThemeData inAppFont(ThemeData theme) => theme.copyWith(
+  textTheme: theme.textTheme.apply(fontFamily: _appFontFamily),
+);

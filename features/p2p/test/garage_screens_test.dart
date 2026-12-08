@@ -1108,6 +1108,7 @@ void main() {
       bool bookSettled = true,
       Set<(String, int)> lastOrdersShown = const {},
       Set<(String, int)> ordersNotServed = const {},
+      ThemeData? theme,
     }) async {
       // A panel shown before is gone first, with its cubit.
       await tester.pumpWidget(const SizedBox.shrink());
@@ -1163,7 +1164,7 @@ void main() {
       addTearDown(book.close);
       await tester.pumpWidget(
         MaterialApp(
-          theme: testTheme,
+          theme: theme ?? testTheme,
           locale: locale,
           localizationsDelegates: P2pLocalizations.localizationsDelegates,
           supportedLocales: P2pLocalizations.supportedLocales,
@@ -1874,8 +1875,9 @@ void main() {
         testWidgets(
           '320 points at text ×${textScale.toInt()}, in ${locale.languageCode}: « Select Host » and the « Retry » of a failed read ${textScale == 1 ? 'of Bull\'s 52 points' : 'drawn whole inside their buttons'} (#379, #381)',
           (tester) async {
-            // In the app's font, as the phone draws them: in the tests' own, every glyph a square, « Sélectionner l'hôte » is wider than the button at ×1 already (#381).
-            await loadAppFont();
+            // The buttons in the app's font, as the phone draws them: in the tests' own, every glyph a square, « Sélectionner l'hôte » is wider than the button at ×1 already (#381). Under its own family, so that the tests after this one keep the tests' font.
+            await loadAppFontFamily();
+            final theme = inAppFont(testTheme);
             // Robot 1 not sent yet: « Select Host ».
             await showPanel(
               tester,
@@ -1883,6 +1885,7 @@ void main() {
               locale: locale,
               width: 320,
               textScale: textScale,
+              theme: theme,
             );
             final selectHost = find.ancestor(
               of: find.text(_text(tester).p2pRobotSelectHost),
@@ -1902,6 +1905,7 @@ void main() {
               locale: locale,
               width: 320,
               textScale: textScale,
+              theme: theme,
             );
             await settle(tester);
             final retry = find.ancestor(
