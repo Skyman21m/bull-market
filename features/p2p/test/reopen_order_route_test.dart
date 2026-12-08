@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:drift/drift.dart' as drift;
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -21,6 +23,7 @@ import 'package:p2p/src/domain/usecases/trade/make_order_usecase.dart';
 import 'package:p2p/src/p2p_router.dart';
 import 'package:p2p/src/presentation/garage_cubit.dart';
 import 'package:p2p/src/presentation/garage_state.dart';
+import 'package:p2p/src/presentation/make_order_cubit.dart';
 import 'package:p2p/src/presentation/trade_cubit.dart';
 import 'package:p2p/src/ui/create_order_screen.dart';
 import 'package:p2p/src/ui/garage/garage_profile.dart';
@@ -203,9 +206,13 @@ final class _App {
   /// The order made, its bond locked and its time run out at the coordinator, its trade screen opened as « Active trades » opens it, which reads it expired and closes its record, then left: the tab is shown again.
   ///
   /// With [torKnown], each new listener of Tor hears at once that it is ready, as the embedded Tor tells its current state (`WatchP2pTorStateUsecase`), so that a robot panel shown later reads its coordinator; otherwise only the listeners there when Tor became ready hear it.
+  ///
+  /// With [succeeded], the order is taken by another robot once its bond is seen locked and ends at 14, its trade screen reading that end, in place of its expiry (#221). With [interceptor], the records are a database in memory whose statements it sees first (#221).
   static Future<_App> start(
     WidgetTester tester, {
     bool torKnown = false,
+    bool succeeded = false,
+    drift.QueryInterceptor? interceptor,
   }) async {
     tester.view
       ..physicalSize = const Size(390 * 3, 2600 * 3)
@@ -246,6 +253,9 @@ final class _App {
         ..rate = P2pWalletRateRead(91711.15),
       robotKeys: HarnessKeys(),
       bolt11Decoder: coordinator.decoder,
+      databaseOpener: interceptor == null
+          ? null
+          : () => NativeDatabase.memory().interceptWith(interceptor),
     );
     final router = GoRouter(
       initialLocation: P2pFeature.path,
@@ -280,9 +290,9 @@ final class _App {
       Ok(value: MakeStarted(:final record)) => record,
       final other => throw StateError('$other'),
     };
-    coordinator
-      ..lockMakerBond(app.first.orderId)
-      ..expire(app.first.orderId);
+    final id = app.first.orderId;
+    coordinator.lockMakerBond(id);
+    if (!succeeded) coordinator.expire(id);
     unawaited(
       router.pushNamed(
         P2pRouter.tradeName,
@@ -290,12 +300,37 @@ final class _App {
       ),
     );
     await app.settle(12);
-    expect(find.text('The order has expired'), findsOneWidget);
+    if (succeeded) {
+      // Seen public, then taken and traded: the trade screen reads the end at its next read.
+      await app.until('public');
+      coordinator.take(id, TradeHarness.robotsOf(_net)[5]);
+      coordinator.order(id).status = 14;
+      await app.until('succeeded');
+    } else {
+      expect(find.text('The order has expired'), findsOneWidget);
+    }
     await app.back();
     expect(find.byType(TradeScreen, skipOffstage: false), findsNothing);
     // The record is closed: the order is in no list of trades any more.
     expect(await app.active(), isEmpty);
     return app;
+  }
+
+  /// Where the trail this device stored of [first] stands.
+  Future<String?> firstStored() async => switch (await wait(
+    () => locator<TradeTrailRepository>().historyOf(first),
+  )) {
+    Ok(:final value) => value.trail?.position,
+    Err(:final failure) => throw StateError('$failure'),
+  };
+
+  /// The fake clock run by five seconds at a time, the trade screen reading [first] at its pace, until its trail stands at [position] (a minute at most).
+  Future<void> until(String position) async {
+    for (var i = 0; i < 12 && await firstStored() != position; i++) {
+      await tester.pump(const Duration(seconds: 5));
+      await settle(2);
+    }
+    expect(await firstStored(), position);
   }
 
   Future<void> close() async {
@@ -1411,6 +1446,256 @@ void main() {
       },
     );
   });
+
+  group(
+    '#221: the reviews of the reopened order and its renewal, on the real composition',
+    () {
+      /// The cubit of the renewal's page shown.
+      MakeOrderCubit pageOf(WidgetTester tester) =>
+          BlocProvider.of<MakeOrderCubit>(
+            tester.element(find.byType(CreateOrderScreen)),
+          );
+
+      /// The ended order's page opened as from the records, then « Renew Order »: the renewal's page, at once.
+      Future<void> openRenewal(WidgetTester tester, _App app) async {
+        unawaited(
+          app.router.pushNamed(
+            P2pRouter.tradeName,
+            extra: P2pTradeRouteArgs(app.first),
+          ),
+        );
+        await app.settle(12);
+        await _tap(tester, _renewOrder);
+        await app.settle(20);
+        expect(find.byType(CreateOrderScreen), findsOneWidget);
+      }
+
+      /// The line of the page whose own make's outcome is unknown.
+      final ownPending = find.text(
+        'Bull Market does not know yet whether Temple of Sats made your order. Check it again below, or set it aside.',
+      );
+
+      testWidgets(
+        'a make unrelated to the renewal\'s page, closed as not made, leaves the page locked while its own make is still uncertain; its own make closed as not made frees it, one order made (the guard of `MakeOrderCubit.pendingEnded`, security review of #220, N1)',
+        (tester) async {
+          final app = await _App.start(tester);
+          await openRenewal(tester, app);
+          // The renewal's make timing out: never made at the coordinator, its outcome unknown here.
+          app.coordinator.failNext(
+            ScriptedMakerRequest.make,
+            ScriptedFault.timedOut,
+          );
+          await _tap(tester, _create);
+          await app.settle(16);
+          expect(app.makes, hasLength(2));
+          expect(ownPending, findsOneWidget);
+          expect(
+            pageOf(tester).state.progress,
+            isA<MakeUncertain>().having(
+              (p) => p.unverified,
+              'unverified',
+              false,
+            ),
+          );
+          // Another make, sent meanwhile as « Create order » sends it, its outcome unknown too, never made either.
+          app.coordinator.failNext(
+            ScriptedMakerRequest.make,
+            ScriptedFault.timedOut,
+          );
+          final other = await app.make(
+            MakeHarness.request(amount: 250, premium: 4),
+          );
+          expect(switch (other) {
+            Ok(:final value) => value,
+            Err() => null,
+          }, isA<MakePending>());
+          await app.settle(12);
+          expect(app.makes, hasLength(3));
+          // Both listed above the form, the oldest first: « Retry » on the other one's line reads it not made and closes it.
+          expect(find.text('Retry'), findsNWidgets(2));
+          await _tap(tester, find.text('Retry').last);
+          await app.settle(16);
+          expect(find.text('Retry'), findsOneWidget);
+          // The page still locked by its own make: nothing more is sent from it.
+          expect(ownPending, findsOneWidget);
+          expect(
+            pageOf(tester).state.progress,
+            isA<MakeUncertain>().having(
+              (p) => p.unverified,
+              'unverified',
+              false,
+            ),
+          );
+          await tester.tap(_create, warnIfMissed: false);
+          await app.settle(16);
+          expect(app.makes, hasLength(3));
+          // Its own make read not made: the page free again, « Create order » sends once.
+          await _tap(tester, find.text('Retry'));
+          await app.settle(16);
+          expect(find.text('Retry'), findsNothing);
+          expect(ownPending, findsNothing);
+          expect(pageOf(tester).state.progress, isA<MakeIdle>());
+          await _tap(tester, _create);
+          await app.settle(16);
+          expect(app.makes, hasLength(4));
+          // The order renewed and the renewal's: the two makes that timed out made nothing.
+          expect(app.coordinator.orders, hasLength(2));
+          expect(
+            find.byType(CreateOrderScreen, skipOffstage: false),
+            findsNothing,
+          );
+          await app.close();
+        },
+      );
+
+      testWidgets(
+        'a make unrelated to the renewal confirmed when the page opens, its terms unreadable when the page checks it: the page says it could not check, sends nothing more, and stays over the order renewed (`MakeUncertain.unverified`, security review of #220, R1)',
+        (tester) async {
+          final records = _TermsUnreadableOnceConfirmed();
+          final app = await _App.start(tester, interceptor: records);
+          final id = app.first.orderId;
+          // Made at the coordinator, its answer lost: pending here.
+          app.coordinator.failNext(
+            ScriptedMakerRequest.make,
+            ScriptedFault.answerLost,
+          );
+          records.robotIndex = switch (await app.make(
+            MakeHarness.request(amount: 250, premium: 4),
+          )) {
+            Ok(value: MakePending(:final make)) => make.robot.accountIndex,
+            final other => throw StateError('$other'),
+          };
+          // The page resolves it as it opens: confirmed, then its terms refused to the page's check.
+          await openRenewal(tester, app);
+          expect(await app.active(), hasLength(1));
+          expect(records.refused, isPositive);
+          expect(
+            find.text(
+              'Bull Market could not check whether this renewal made an order: nothing more can be sent from this page. Go back, then open the order again from the Garage or « Order ».',
+            ),
+            findsOneWidget,
+          );
+          expect(
+            pageOf(tester).state.progress,
+            isA<MakeUncertain>().having(
+              (p) => p.unverified,
+              'unverified',
+              true,
+            ),
+          );
+          await tester.tap(_create, warnIfMissed: false);
+          await app.settle(16);
+          expect(app.makes, hasLength(2));
+          // Neither closed nor replaced by the order confirmed: back, the order renewed.
+          expect(find.byType(CreateOrderScreen), findsOneWidget);
+          await app.back();
+          expect(app.tradePages(), [id]);
+          await app.close();
+        },
+      );
+
+      /// The advice given an order made here when its coordinator shows it otherwise.
+      const advice =
+          'To follow this order safely, open it in the official RoboSats app with your Garage Key, and contact Temple of Sats if something looks wrong.';
+      const otherwise =
+          'Temple of Sats now shows this order otherwise than this device kept it when it ended, on ';
+      const alive =
+          'Temple of Sats now shows this order as still running: it may still be taken or need an action from you, and sats may still be locked in it. Check it in the official RoboSats app with your Garage Key before you create another.';
+      for (final (name, change, shownAlive)
+          in <
+            (String, void Function(ScriptedMakerCoordinator c, int id), bool)
+          >[
+            ('expired (5)', (c, id) => c.order(id).status = 5, false),
+            ('cancelled (1043)', (c, id) => c.order(id).status = 4, false),
+            (
+              'a dispute the maker lost (17)',
+              (c, id) => c.order(id).status = 17,
+              false,
+            ),
+            (
+              'at 14 with other terms',
+              (c, id) => c.orderChanges[id] = {'premium': '-20.00'},
+              false,
+            ),
+            ('still running (13)', (c, id) => c.order(id).status = 13, true),
+          ]) {
+        testWidgets(
+          'an order ended at 14, opened again from the Garage, the coordinator now showing it $name: said so, its record still at 14 and closed; « Renew » through « Renew this order? », then one order made',
+          (tester) async {
+            final app = await _App.start(tester, succeeded: true);
+            final id = app.first.orderId;
+            expect(await app.active(), isEmpty);
+            change(app.coordinator, id);
+            await app.openGarage();
+            final reads = app.orderReads.length;
+            await _tap(tester, _lastOrder(id));
+            await app.settle(12);
+            expect(app.tradePages(), [id]);
+            expect(app.orderReads.length - reads, 1);
+            if (shownAlive) {
+              expect(find.text(alive), findsOneWidget);
+              expect(
+                find.textContaining('This device kept this order as ended on '),
+                findsOneWidget,
+              );
+              expect(find.textContaining(otherwise), findsNothing);
+            } else {
+              expect(find.textContaining(otherwise), findsOneWidget);
+              expect(find.text(advice), findsOneWidget);
+              expect(find.textContaining('still running'), findsNothing);
+            }
+            if (name.contains('other terms')) {
+              expect(
+                find.text(
+                  'The terms of the order are not those of the order taken.',
+                ),
+                findsWidgets,
+              );
+            }
+            expect(
+              find.textContaining('could not be read again'),
+              findsNothing,
+            );
+            expect(find.textContaining(_keptLine), findsOneWidget);
+            // Nothing written: the end kept here stays the end of the records.
+            expect(await app.firstStored(), 'succeeded');
+            expect(await app.active(), isEmpty);
+            // « Renew » asks first, saying why; « Renew anyway », then « Create order »: the kept request, made once.
+            await _tap(tester, find.widgetWithText(TradeButton, 'Renew'));
+            await app.settle();
+            expect(find.byType(RenewCheckDialog), findsOneWidget);
+            expect(
+              find.textContaining(
+                shownAlive
+                    ? 'Temple of Sats shows this order still running: it may still be taken or need an action from you, and sats may still be locked in it.'
+                    : 'Temple of Sats shows this order otherwise than this device kept it.',
+              ),
+              findsOneWidget,
+            );
+            await tester.tap(find.text('Renew anyway'));
+            await app.settle(12);
+            expect(find.byType(CreateOrderScreen), findsOneWidget);
+            expect(
+              find.text('Buy BTC for 100 EUR at a 2% premium'),
+              findsOneWidget,
+            );
+            expect(app.makes, hasLength(1));
+            await _tap(tester, _create);
+            await app.settle(16);
+            expect(app.makes, hasLength(2));
+            expect(_body(app.makes.last), _body(app.makes.first));
+            expect(
+              find.byType(CreateOrderScreen, skipOffstage: false),
+              findsNothing,
+            );
+            expect(app.tradePages().single, isNot(id));
+            expect(await app.firstStored(), 'succeeded');
+            await app.close();
+          },
+        );
+      }
+    },
+  );
 }
 
 /// « New key » of the Garage of [app]'s network, after key 0 (#81).
@@ -1450,5 +1735,49 @@ final class _TwoKeys implements P2pGarageKeyPort {
         P2pGarageKeyRefusal(P2pGarageKeyRefusalReason.unreadable),
       ),
     };
+  }
+}
+
+/// Records whose terms of one robot ([robotIndex]) cannot be read once its make is confirmed (#221): every read of its `maker_terms` row after the statement that confirms it fails, as a database that cannot be read; every other statement runs.
+final class _TermsUnreadableOnceConfirmed extends drift.QueryInterceptor {
+  /// The robot of the make, set once it is pending.
+  int? robotIndex;
+
+  /// Whether its make was confirmed.
+  bool _confirmed = false;
+
+  /// How many reads of its terms failed.
+  int refused = 0;
+
+  @override
+  Future<int> runUpdate(
+    drift.QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    final changed = await super.runUpdate(executor, statement, args);
+    if (statement.startsWith('UPDATE trades SET order_id = ?, confirmed_at') &&
+        args.length > 3 &&
+        args[3] == robotIndex &&
+        changed > 0) {
+      _confirmed = true;
+    }
+    return changed;
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    drift.QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    if (_confirmed &&
+        statement.contains('FROM maker_terms WHERE key_fingerprint = ?') &&
+        args.length > 1 &&
+        args[1] == robotIndex) {
+      refused++;
+      throw Exception('the terms unreadable for the test');
+    }
+    return super.runSelect(executor, statement, args);
   }
 }

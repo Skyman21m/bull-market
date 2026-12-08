@@ -124,6 +124,8 @@ final class MakeMade extends MakeProgress {
 /// Whether the make made an order is not known: it stays pending in the records, resolved from its line of « Active trades » (#182). The form makes nothing more, so that no second order is made beside one that may exist.
 final class MakeUncertain extends MakeProgress {
   /// Whether, on a renewal's page, whether the renewal made an order cannot be told: an order of the network confirmed meanwhile whose terms could not be read, or the page's own make no longer pending, confirmed or closed since (security review of #220, R1, N1): the page sends nothing more, and says to go back.
+  ///
+  /// Only the first can happen on the app's composition (#221): `MakeOrderUsecase.execute` never answers a make with `MakeNoLongerPending`, which only its resolution of a listed make gives; the second is kept because the outcome is sealed, and held by `renew_order_screen_test.dart`.
   final bool unverified;
 
   const MakeUncertain({this.unverified = false});
