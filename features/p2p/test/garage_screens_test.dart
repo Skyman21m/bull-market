@@ -61,6 +61,7 @@ import 'package:secrets/secrets.dart' show GarageKeySlot, Secrets;
 import 'package:secrets/testing.dart';
 
 import 'migrations_test/p2p_database/generated/schema_v9.dart' as v9;
+import 'support/big_buttons.dart';
 import 'support/book_attempts.dart';
 import 'support/fakes.dart';
 import 'support/garage_words.dart';
@@ -1865,6 +1866,50 @@ void main() {
             await tester.tap(cancel);
             await afterRoute(tester);
             expect(find.byType(SendRobotDialog), findsNothing);
+          },
+        );
+      }
+
+      for (final textScale in [1.0, 3.0]) {
+        testWidgets(
+          '320 points at text ×${textScale.toInt()}, in ${locale.languageCode}: « Select Host » and the « Retry » of a failed read ${textScale == 1 ? 'of Bull\'s 52 points' : 'drawn whole inside their buttons'} (#379)',
+          (tester) async {
+            // Robot 1 not sent yet: « Select Host ».
+            await showPanel(
+              tester,
+              index: 1,
+              locale: locale,
+              width: 320,
+              textScale: textScale,
+            );
+            final selectHost = find.ancestor(
+              of: find.text(_text(tester).p2pRobotSelectHost),
+              matching: find.byType(BullButton),
+            );
+            await tester.ensureVisible(selectHost);
+            await settle(tester);
+            expect(
+              expectBigButtonsWhole(tester, selectHost, scale: textScale),
+              1,
+            );
+            // Robot 0 bound to temple, whose answer cannot be read: « Retry ».
+            await boundTo(0, 'temple');
+            robotCoordinators.script.add(RobotReply.notJson);
+            await showPanel(
+              tester,
+              locale: locale,
+              width: 320,
+              textScale: textScale,
+            );
+            await settle(tester);
+            final retry = find.ancestor(
+              of: find.text(_text(tester).p2pCommonRetry),
+              matching: find.byType(BullButton),
+            );
+            await tester.ensureVisible(retry);
+            await settle(tester);
+            expect(expectBigButtonsWhole(tester, retry, scale: textScale), 1);
+            expect(tester.takeException(), isNull);
           },
         );
       }

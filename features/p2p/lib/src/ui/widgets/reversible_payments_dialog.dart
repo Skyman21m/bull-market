@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:robosats/robosats.dart';
 
 import '../../../generated/l10n/p2p_localizations.dart';
+import 'big_button_height.dart';
 
 /// « Reversible payments »: the warning the official client shows for an order whose payment methods the community reports as reverting their transactions (`components/OrderDetails/index.tsx`).
 ///
@@ -79,6 +80,8 @@ class ReversiblePaymentsDialog extends StatelessWidget {
           const Gap(BullSpacing.md),
           BullButton.big(
             label: l10n.p2pCommonAcknowledged,
+            // Its label whole at a large text (#379).
+            height: bigButtonHeight(context, l10n.p2pCommonAcknowledged),
             onPressed: () => Navigator.of(context).pop(),
             bgColor: colors.primary,
             textColor: colors.onPrimary,

@@ -7,6 +7,7 @@ import '../../domain/p2p_failure.dart';
 import '../../presentation/garage_cubit.dart';
 import '../../presentation/garage_state.dart';
 import '../../presentation/p2p_failure_l10n.dart';
+import '../widgets/big_button_height.dart';
 import '../widgets/garage_key_field.dart';
 
 /// « Robot recovery » in Garage Key mode (`components/Dialogs/Recovery.tsx` at commit ff1998c), opened by the link of the Garage Key card when the vault keeps no external key (#81): the user pastes a Garage Key and « Recover » stores it as the external key, then the Garage shows it.
@@ -118,6 +119,8 @@ class _RecoveryDialogState extends State<RecoveryDialog> {
               valueListenable: _key,
               builder: (context, value, _) => BullButton.big(
                 label: l10n.p2pRecoveryRecover,
+                // Its label whole at a large text (#379).
+                height: bigButtonHeight(context, l10n.p2pRecoveryRecover),
                 iconData: Icons.key,
                 iconFirst: true,
                 disabled:
