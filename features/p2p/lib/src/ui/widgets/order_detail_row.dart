@@ -12,7 +12,7 @@ import 'robot_avatar.dart';
 
 /// The coordinator that hosts an order, and the number of the order on it, as the official client's order details open (`components/OrderDetails/index.tsx:300-328`); a tap does [onTap].
 ///
-/// When a word of the name does not fit beside the avatar and the number, at a large text on a narrow phone, the number goes under the name rather than the word being broken in its middle (#357).
+/// When a word of the name does not fit beside the avatar and the number, at a large text on a narrow phone, the number goes under the name rather than the word being broken in its middle (#357); only when the word then fits beside the avatar alone, since a word wider than that breaks either way (#379).
 class OrderHostRow extends StatelessWidget {
   static const double _avatarSize = 44;
 
@@ -74,8 +74,10 @@ class OrderHostRow extends StatelessWidget {
           _TextWidths.of(context, name, nameStyle).widestWord,
           _TextWidths.of(context, l10n.p2pOrderHost, hostStyle).widestWord,
         );
-        if (widest > room) {
-          // A word of the name or of « Order host » wider than the room the number leaves it, as « Temple » on a phone of 320 points with the text three times as large (#357): the number goes under them, on the side it stands, and the name takes the row's width beside the avatar.
+        // The width the name has beside the avatar alone, the number under it.
+        final whole = box.maxWidth - _avatarSize - BullSpacing.sm;
+        if (widest > room && widest <= whole) {
+          // A word of the name or of « Order host » wider than the room the number leaves it, as « Temple » on a phone of 320 points with the text three times as large (#357): the number goes under them, on the side it stands, and the name takes the row's width beside the avatar. A word wider than that breaks either way, and its row stays as it was, as the rows of the details do (#379).
           return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -398,7 +400,11 @@ class OrderFeeRow extends StatelessWidget {
 }
 
 /// The maker of an order, with how recently its coordinator saw it (`components/OrderDetails/index.tsx:357-364`).
+///
+/// When a word of the robot's nickname, or of the line under it, does not fit beside the avatar but fits the whole width, at a large text on a narrow phone, the avatar goes over them rather than the word being broken in its middle (#379), as the rows of the details do (#357). A word wider than the whole width breaks either way: its row stays as it was.
 class OrderMakerRow extends StatelessWidget {
+  static const double _avatarSize = 36;
+
   final RobotHashId maker;
   final MakerActivity? activity;
 
@@ -415,26 +421,42 @@ class OrderMakerRow extends StatelessWidget {
       MakerActivity.inactive => l10n.p2pBookMakerStatusInactive,
       null => null,
     };
-    return Row(
+    final nameStyle = text.headlineLarge?.copyWith(color: colors.text);
+    final line = [l10n.p2pOrderMaker, ?activity].join(' · ');
+    final lineStyle = text.labelMedium?.copyWith(color: colors.textMuted);
+    final names = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        RobotAvatar(seed: maker.hex, size: 36),
-        const Gap(BullSpacing.sm),
-        Expanded(
-          child: Column(
+        Text(maker.nickname, style: nameStyle),
+        Text(line, style: lineStyle),
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final widest = max(
+          _TextWidths.of(context, maker.nickname, nameStyle).widestWord,
+          _TextWidths.of(context, line, lineStyle).widestWord,
+        );
+        final beside = box.maxWidth - _avatarSize - BullSpacing.sm;
+        if (widest > beside && widest <= box.maxWidth) {
+          // A word of the nickname or of its line wider than the room the avatar leaves it, but not than the row, as a short nickname on a phone of 320 points with the text three times as large (#379): the avatar over them, and they take the row's width.
+          return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                maker.nickname,
-                style: text.headlineLarge?.copyWith(color: colors.text),
-              ),
-              Text(
-                [l10n.p2pOrderMaker, ?activity].join(' · '),
-                style: text.labelMedium?.copyWith(color: colors.textMuted),
-              ),
+              RobotAvatar(seed: maker.hex, size: _avatarSize),
+              const Gap(BullSpacing.xxs),
+              names,
             ],
-          ),
-        ),
-      ],
+          );
+        }
+        return Row(
+          children: [
+            RobotAvatar(seed: maker.hex, size: _avatarSize),
+            const Gap(BullSpacing.sm),
+            Expanded(child: names),
+          ],
+        );
+      },
     );
   }
 }

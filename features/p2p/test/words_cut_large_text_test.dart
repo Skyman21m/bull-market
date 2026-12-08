@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:p2p/src/ui/widgets/big_button_height.dart';
 import 'package:p2p/src/ui/widgets/order_detail_row.dart';
+import 'package:p2p/src/ui/widgets/robot_avatar.dart';
+import 'package:primitives/primitives.dart';
+import 'package:robosats/robosats.dart';
 
 import 'support/fakes.dart' show coordinator;
 import 'support/harness.dart';
@@ -211,6 +214,88 @@ void main() {
         expect(number.top, greaterThanOrEqualTo(name.bottom));
         expect(number.right, 288);
         expect(name.width, greaterThanOrEqualTo(192));
+      },
+    );
+
+    testWidgets(
+      'a word wider than the row beside the avatar alone breaks either way: the number stays beside the name, as before (review of PR 376, R2)',
+      (tester) async {
+        // At ×3, « Temple » is 6 × 48 = 288 wide; beside the avatar alone it would have 288 - 44 - 12 = 232: broken under the number as beside it.
+        await show(
+          tester,
+          OrderHostRow(coordinator: coordinator('temple'), orderId: 1717),
+          width: 288,
+          scale: 3,
+        );
+        final name = tester.getRect(find.text('Temple of Sats'));
+        final number = tester.getRect(find.text('# 1717'));
+        expect(number.left, greaterThanOrEqualTo(name.right));
+        expect(number.top, lessThan(name.bottom));
+      },
+    );
+  });
+
+  group('the maker\'s row', () {
+    /// The robot of a fixed hash id, never a real robot's: its nickname, one word of [glyphs] glyphs.
+    final maker = switch (RobotHashId.parse('${'0' * 63}1')) {
+      Ok(:final value) => value,
+      Err(:final failure) => throw StateError('$failure'),
+    };
+    final glyphs = maker.nickname.length;
+
+    Rect avatar(WidgetTester tester) =>
+        tester.getRect(find.byType(RobotAvatar));
+
+    // At ×2 a glyph of `headlineLarge` is 32 wide: the nickname is 32 × [glyphs]; the avatar and its gap take 36 + 12.
+    testWidgets('the nickname beside the avatar while its word fits there', (
+      tester,
+    ) async {
+      expect(maker.nickname, isNot(contains(' ')));
+      // At ×1, 16 × [glyphs], within the row's width less 48.
+      await show(
+        tester,
+        OrderMakerRow(maker: maker, activity: MakerActivity.active),
+        width: 32.0 * glyphs + 10,
+        scale: 1,
+      );
+      final name = tester.getRect(find.text(maker.nickname));
+      expect(name.left, greaterThanOrEqualTo(avatar(tester).right));
+      expect(name.top, lessThan(avatar(tester).bottom));
+    });
+
+    testWidgets(
+      'the avatar over the nickname when it does not fit beside it but fits the row',
+      (tester) async {
+        // 10 points wider than the nickname: less than the 48 the avatar takes.
+        final width = 32.0 * glyphs + 10;
+        await show(
+          tester,
+          OrderMakerRow(maker: maker, activity: MakerActivity.active),
+          width: width,
+          scale: 2,
+        );
+        final name = tester.getRect(find.text(maker.nickname));
+        expect(name.top, greaterThanOrEqualTo(avatar(tester).bottom));
+        expect(name.left, 0);
+        // On one line, whole.
+        expect(name.width, 32.0 * glyphs);
+        expect(name.height, lessThan(2 * 32));
+      },
+    );
+
+    testWidgets(
+      'a nickname wider than the row breaks either way: beside the avatar, as before',
+      (tester) async {
+        // 10 points narrower than the nickname.
+        await show(
+          tester,
+          OrderMakerRow(maker: maker, activity: null),
+          width: 32.0 * glyphs - 10,
+          scale: 2,
+        );
+        final name = tester.getRect(find.text(maker.nickname));
+        expect(name.left, greaterThanOrEqualTo(avatar(tester).right));
+        expect(name.top, lessThan(avatar(tester).bottom));
       },
     );
   });
