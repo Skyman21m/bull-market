@@ -409,12 +409,7 @@ void main() {
               WordsNoteLink.internal(0, 0, _tagOf('lake')),
             ],
             known: [
-              (
-                0,
-                'temple',
-                {'last_order_id': 4243, 'earned_rewards': 700},
-                0,
-              ),
+              (0, 'temple', {'last_order_id': 4243, 'earned_rewards': 700}, 0),
               (0, 'lake', {'last_order_id': 1717, 'earned_rewards': 1500}, 0),
             ],
           );
@@ -426,10 +421,7 @@ void main() {
           scene.expectBelow(lake, l10n.p2pRobotLastOrder('4243'));
           scene.expectBelow(l10n.p2pRobotLastOrder('1717'), lake);
           // Text under each, never a link: no binding to read an order with.
-          expect(
-            find.byKey(RobotCoordinatorPanel.lastOrderLink),
-            findsNothing,
-          );
+          expect(find.byKey(RobotCoordinatorPanel.lastOrderLink), findsNothing);
           // Each coordinator's compensations under it; the sentence on a robot used in a trade once, under both (functional review of PR 353, R4).
           double top(Finder finder) => tester.getTopLeft(finder).dy;
           final rewards = [
