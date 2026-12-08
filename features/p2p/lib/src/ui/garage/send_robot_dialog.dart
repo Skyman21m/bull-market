@@ -4,7 +4,7 @@ import 'package:robosats/robosats.dart';
 
 import '../../../generated/l10n/p2p_localizations.dart';
 import '../../presentation/coordinator_text.dart';
-import '../widgets/big_button_height.dart';
+import '../widgets/big_button.dart';
 import 'closes_with_panel.dart';
 
 /// « Send {nickname} to {coordinator}? »: the confirmation before a robot's first contact, the only way a robot reaches a coordinator from the Garage.
@@ -72,19 +72,15 @@ class SendRobotDialog extends StatelessWidget {
             style: text.bodyMedium?.copyWith(color: colors.textMuted),
           ),
           const Gap(BullSpacing.lg),
-          BullButton.big(
+          BigButton(
             label: l10n.p2pCommonContinue,
-            // Its label whole at a large text (#379).
-            height: bigButtonHeight(context, l10n.p2pCommonContinue),
             onPressed: () => Navigator.of(context).pop(true),
             bgColor: colors.primary,
             textColor: colors.onPrimary,
           ),
           const Gap(BullSpacing.sm),
-          BullButton.big(
+          BigButton(
             label: l10n.p2pCommonCancel,
-            // Its label whole at a large text (#379).
-            height: bigButtonHeight(context, l10n.p2pCommonCancel),
             onPressed: () => Navigator.of(context).pop(false),
             outlined: true,
             bgColor: colors.transparent,

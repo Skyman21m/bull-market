@@ -1245,13 +1245,32 @@ void main() {
               .request
               .record;
           expect(record.origin, TradeOrigin.recovered);
+          // A wallet asked to pay where nothing is scripted throws « No payment scripted », which does not say why the test failed: the use case asked the wallet where it should have refused before it.
           Future<Result<P2pWalletPayment, BondPayRefusal>> pay(
             P2pWalletQuote quote,
             EscrowContract? contract,
-          ) => during(
-            scene,
-            () => usecase.payBond(record, accepted: quote, contract: contract),
-          );
+          ) async {
+            final asked = scene.wallet.paid.length;
+            try {
+              return await during(
+                scene,
+                () => usecase.payBond(
+                  record,
+                  accepted: quote,
+                  contract: contract,
+                ),
+              );
+            } on StateError catch (error) {
+              expect(
+                scene.wallet.paid,
+                hasLength(asked),
+                reason:
+                    'the wallet was asked to pay ($error): the use case should have refused before asking it',
+              );
+              rethrow;
+            }
+          }
+
           Future<EscrowContract> contractOf(P2pWalletQuote quote) async =>
               switch (await during(
                 scene,

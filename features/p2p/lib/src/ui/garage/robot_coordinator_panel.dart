@@ -18,7 +18,7 @@ import '../../presentation/p2p_formats.dart';
 import '../../presentation/robot_coordinator_cubit.dart';
 import '../../presentation/robot_coordinator_state.dart';
 import '../coordinator_details_dialog.dart';
-import '../widgets/big_button_height.dart';
+import '../widgets/big_button.dart';
 import '../widgets/coordinator_avatar.dart';
 import '../widgets/trade_button.dart';
 import '../widgets/two_line_alert.dart';
@@ -371,10 +371,8 @@ class _WithoutCoordinator extends StatelessWidget {
           ),
         ],
         const Gap(BullSpacing.sm),
-        BullButton.big(
+        BigButton(
           label: l10n.p2pRobotSelectHost,
-          // Its label whole at a large text (#379).
-          height: bigButtonHeight(context, l10n.p2pRobotSelectHost),
           iconData: Icons.dns_outlined,
           iconFirst: true,
           // Disabled until Tor is ready; for a key whose history must be acknowledged, it asks that first.
@@ -1153,13 +1151,8 @@ class _RetryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.bull;
-    return BullButton.big(
+    return BigButton(
       label: P2pLocalizations.of(context).p2pCommonRetry,
-      // Its label whole at a large text (#379).
-      height: bigButtonHeight(
-        context,
-        P2pLocalizations.of(context).p2pCommonRetry,
-      ),
       iconData: Icons.refresh,
       iconFirst: true,
       onPressed: onRetry,

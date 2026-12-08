@@ -36,6 +36,7 @@ import 'package:p2p/src/ui/trade/successful_panel.dart';
 import 'package:p2p/src/ui/trade/trade_order_details.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/src/ui/widgets/amount_row.dart';
+import 'package:p2p/src/ui/widgets/big_button.dart';
 import 'package:p2p/testing.dart';
 import 'package:primitives/primitives.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -2278,7 +2279,7 @@ void main() {
         await scene.openFromPanel();
         final retry = find.ancestor(
           of: find.text(l10n.p2pCommonRetry),
-          matching: find.byType(BullButton),
+          matching: find.byType(BigButton),
         );
         expect(retry, findsOneWidget);
         await tester.ensureVisible(retry);

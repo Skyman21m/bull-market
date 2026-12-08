@@ -17,7 +17,7 @@ import '../presentation/trade_l10n.dart';
 import 'trade/successful_panel.dart';
 import 'trade/trade_first_read_wait.dart';
 import 'trade/trade_order_details.dart';
-import 'widgets/big_button_height.dart';
+import 'widgets/big_button.dart';
 import 'widgets/order_detail_row.dart';
 import 'widgets/testnet_banner.dart';
 import 'widgets/two_line_alert.dart';
@@ -420,13 +420,8 @@ class _Failure extends StatelessWidget {
           ),
           if (mayRetry) ...[
             const Gap(BullSpacing.sm),
-            BullButton.big(
+            BigButton(
               label: P2pLocalizations.of(context).p2pCommonRetry,
-              // Its label whole at a large text (#357).
-              height: bigButtonHeight(
-                context,
-                P2pLocalizations.of(context).p2pCommonRetry,
-              ),
               iconData: Icons.refresh,
               iconFirst: true,
               onPressed: context.read<FoundOrderCubit>().retry,

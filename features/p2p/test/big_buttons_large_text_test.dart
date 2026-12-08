@@ -1,4 +1,4 @@
-import 'package:bull_ui/bull_ui.dart';
+import 'package:bull_ui/bull_ui.dart' show BullButton, BullDialog, BullThemeX;
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -22,6 +22,8 @@ import 'package:p2p/src/ui/garage/recovery_dialog.dart';
 import 'package:p2p/src/ui/garage/robot_history_dialog.dart';
 import 'package:p2p/src/ui/garage/send_robot_dialog.dart';
 import 'package:p2p/src/ui/tor_wait_view.dart';
+import 'package:p2p/src/ui/widgets/big_button.dart';
+import 'package:p2p/src/ui/widgets/big_button_height.dart';
 import 'package:p2p/src/ui/widgets/no_robot_dialog.dart';
 import 'package:p2p/src/ui/widgets/order_search_miss_dialog.dart';
 import 'package:p2p/src/ui/widgets/reversible_payments_dialog.dart';
@@ -33,8 +35,9 @@ import 'support/big_buttons.dart';
 import 'support/fakes.dart' show coordinator;
 import 'support/garage_words.dart';
 import 'support/harness.dart';
+import 'support/lean_confirmation.dart' show loadAppFont;
 
-/// Bull's big buttons of the feature's dialogs and of the wait for Tor at a large text (#379): on a phone of 320 × 568 points with the text three times as large, each takes the height its label's line needs (`bigButtonHeight`, through the `height` Bull's button has), so that the label is no longer cut at the bottom; with the text at its usual size each keeps Bull's own 52 points. The buttons of the Garage's robot panel are in `garage_screens_test.dart`, the found order's « Retry » in `found_order_route_test.dart`.
+/// The big buttons of the feature's dialogs and of the wait for Tor at a large text (#379, #381), in English and in French: on a phone of 320 × 568 points with the text two and three times as large, each label is drawn whole inside its button, neither cut at the bottom nor ended with « … » (`BigButton`: Bull's button, as tall as the label's line needs, while Bull would not cut the label; the label wrapped when it would), the dialogs in Bull's own card and margins (`BullDialog`); with the text at its usual size each is Bull's own `BullButton.big` of 52 points. Then an outlined button at the limit its border makes, and « Récupérer » wrapped, tapped dimmed and not. The buttons of the Garage's robot panel are in `garage_screens_test.dart`, the found order's « Retry » in `found_order_route_test.dart`.
 void main() {
   /// A cubit the recovery dialog only watches: « Recover » is never tapped here.
   GarageCubit garage() {
@@ -61,12 +64,15 @@ void main() {
     return cubit;
   }
 
-  /// [child] on a phone of 320 × 568 points at [scale], in the room a dialog's card leaves it.
+  /// [child] on a phone of 320 × 568 points at [scale], in [locale] and in the app's font: a dialog ([BullDialog]) in the room it has when it is opened, Bull's card and margins round its content; anything else 16 points from the edges.
   Future<void> show(
     WidgetTester tester,
     Widget child, {
     required double scale,
+    required Locale locale,
   }) async {
+    // In the app's font: in the tests' own, every glyph a square of the text's size, the labels are about twice as wide as the app draws them.
+    await loadAppFont();
     tester.view
       ..physicalSize = const Size(320, 568) * 3
       ..devicePixelRatio = 3;
@@ -74,6 +80,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: testTheme,
+        locale: locale,
         localizationsDelegates: P2pLocalizations.localizationsDelegates,
         supportedLocales: P2pLocalizations.supportedLocales,
         builder: (context, child) => MediaQuery(
@@ -84,7 +91,9 @@ void main() {
           child: child ?? const SizedBox.shrink(),
         ),
         home: Scaffold(
-          body: Padding(padding: const EdgeInsets.all(16), child: child),
+          body: child is BullDialog
+              ? child
+              : Padding(padding: const EdgeInsets.all(16), child: child),
         ),
       ),
     );
@@ -95,27 +104,39 @@ void main() {
     (
       '« You do not have a Garage Key »',
       2,
-      () => NoRobotDialog(onOpenGarage: () {}),
+      () => BullDialog(child: NoRobotDialog(onOpenGarage: () {})),
     ),
     (
       '« Send {nickname} to {coordinator}? »',
       2,
-      () => SendRobotDialog(
-        nickname: 'TestRobot',
-        coordinator: coordinator('temple'),
+      () => BullDialog(
+        child: SendRobotDialog(
+          nickname: 'TestRobot',
+          coordinator: coordinator('temple'),
+        ),
       ),
     ),
-    ('« Robots from elsewhere »', 2, () => const RobotHistoryDialog()),
+    (
+      '« Robots from elsewhere »',
+      2,
+      () => const BullDialog(child: RobotHistoryDialog()),
+    ),
     (
       '« Reversible payments »',
       1,
-      () => ReversiblePaymentsDialog(methods: PaymentMethods.parse('Revolut')),
+      () => BullDialog(
+        child: ReversiblePaymentsDialog(
+          methods: PaymentMethods.parse('Revolut'),
+        ),
+      ),
     ),
     (
       '« Coordinator offline » of « Search order »',
       1,
-      () => OrderSearchMissDialog(
-        settle: (_) async => const OrderSearchMissOffline(),
+      () => BullDialog(
+        child: OrderSearchMissDialog(
+          settle: (_) async => const OrderSearchMissOffline(),
+        ),
       ),
     ),
     (
@@ -129,37 +150,148 @@ void main() {
     ),
   ];
 
-  for (final scale in const [1.0, 3.0]) {
-    for (final (name, count, build) in cases) {
+  for (final locale in const [Locale('en'), Locale('fr')]) {
+    final code = locale.languageCode;
+    for (final scale in const [1.0, 2.0, 3.0]) {
+      for (final (name, count, build) in cases) {
+        testWidgets(
+          '$name at text ×${scale.toInt()}, in $code: ${scale == 1 ? 'Bull\'s 52 points' : 'each label drawn whole inside its button, never ended with « … »'}',
+          (tester) async {
+            await show(tester, build(), scale: scale, locale: locale);
+            expect(
+              expectBigButtonsWhole(
+                tester,
+                find.byType(BigButton),
+                scale: scale,
+              ),
+              count,
+            );
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+
       testWidgets(
-        '$name at text ×${scale.toInt()}: ${scale == 1 ? 'Bull\'s 52 points' : 'each label drawn whole inside its button'}',
+        '« Robot recovery » at text ×${scale.toInt()}, in $code: « Recover » ${scale == 1 ? 'of Bull\'s 52 points' : 'drawn whole inside its button'}',
         (tester) async {
-          await show(tester, build(), scale: scale);
-          expect(
-            expectBigButtonsWhole(
-              tester,
-              find.byType(BullButton),
-              scale: scale,
+          await show(
+            tester,
+            BullDialog(
+              child: BlocProvider.value(
+                value: garage(),
+                child: const RecoveryDialog(),
+              ),
             ),
-            count,
+            scale: scale,
+            locale: locale,
           );
+          final recover = find.byType(BigButton);
+          await tester.ensureVisible(recover);
+          await tester.pump();
+          expect(expectBigButtonsWhole(tester, recover, scale: scale), 1);
           expect(tester.takeException(), isNull);
         },
       );
     }
+  }
 
+  testWidgets(
+    'an outlined button with room for its label\'s line at Bull\'s smallest size but not for its border too: the label wrapped, never ended with « … » (#381)',
+    (tester) async {
+      const scale = 2.0;
+      const english = Locale('en');
+      late BuildContext measured;
+      await show(
+        tester,
+        Builder(
+          builder: (context) {
+            measured = context;
+            return const SizedBox.shrink();
+          },
+        ),
+        scale: scale,
+        locale: english,
+      );
+      final label = P2pLocalizations.of(measured).p2pNoRobotHaveKey;
+      // The narrowest whole width that holds the label's line at Bull's smallest size.
+      var width = 1.0;
+      while (bigButtonLabelCut(measured, label, width)) {
+        width++;
+      }
+      // One point wider: room for that line, not for that line and the border's point on each side, which Bull's button takes from its label.
+      await show(
+        tester,
+        Builder(
+          builder: (context) => Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              width: width + 1,
+              child: BigButton(
+                label: label,
+                onPressed: () {},
+                outlined: true,
+                bgColor: context.bull.surface,
+                textColor: context.bull.primary,
+              ),
+            ),
+          ),
+        ),
+        scale: scale,
+        locale: english,
+      );
+      expect(
+        expectBigButtonsWhole(tester, find.byType(BigButton), scale: scale),
+        1,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final disabled in const [true, false]) {
     testWidgets(
-      '« Robot recovery » at text ×${scale.toInt()}: « Recover » ${scale == 1 ? 'of Bull\'s 52 points' : 'drawn whole inside its button'}',
+      '« Récupérer » wrapped at text ×3, in fr: ${disabled ? 'dimmed, a tap does nothing' : 'a tap calls it once'}, as Bull\'s button (#381)',
       (tester) async {
+        const scale = 3.0;
+        var taps = 0;
         await show(
           tester,
-          BlocProvider.value(value: garage(), child: const RecoveryDialog()),
+          BullDialog(
+            child: Builder(
+              builder: (context) => Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // As in « Robot recovery », dimmed there while the field holds no Garage Key.
+                  BigButton(
+                    label: P2pLocalizations.of(context).p2pRecoveryRecover,
+                    iconData: Icons.key,
+                    iconFirst: true,
+                    disabled: disabled,
+                    onPressed: () => taps++,
+                    bgColor: context.bull.primary,
+                    textColor: context.bull.onPrimary,
+                  ),
+                ],
+              ),
+            ),
+          ),
           scale: scale,
+          locale: const Locale('fr'),
         );
-        final recover = find.byType(BullButton);
-        await tester.ensureVisible(recover);
-        await tester.pump();
-        expect(expectBigButtonsWhole(tester, recover, scale: scale), 1);
+        final button = find.byType(BigButton);
+        expect(expectBigButtonsWhole(tester, button, scale: scale), 1);
+        expect(
+          find.descendant(of: button, matching: find.byType(InkWell)),
+          findsOneWidget,
+        );
+        // Wrapped, not Bull's button: the tap goes through the wrapped drawing.
+        expect(
+          find.descendant(of: button, matching: find.byType(BullButton)),
+          findsNothing,
+        );
+        await tester.tap(button, warnIfMissed: false);
+        await settle(tester);
+        expect(taps, disabled ? 0 : 1);
         expect(tester.takeException(), isNull);
       },
     );

@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bull_logger/bull_logger.dart';
-import 'package:bull_ui/bull_ui.dart' show BullButton;
 import 'package:drift/drift.dart' show QueryExecutor;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -49,6 +48,7 @@ import 'package:p2p/src/ui/garage/select_host_sheet.dart';
 import 'package:p2p/src/ui/garage/send_robot_dialog.dart';
 import 'package:p2p/src/ui/order_details_screen.dart';
 import 'package:p2p/src/ui/search_order_dialog.dart';
+import 'package:p2p/src/ui/widgets/big_button.dart';
 import 'package:p2p/src/ui/widgets/garage_key_clipboard.dart';
 import 'package:p2p/src/ui/widgets/garage_key_field.dart';
 import 'package:p2p/src/ui/widgets/garage_key_view.dart';
@@ -1108,6 +1108,7 @@ void main() {
       bool bookSettled = true,
       Set<(String, int)> lastOrdersShown = const {},
       Set<(String, int)> ordersNotServed = const {},
+      ThemeData? theme,
     }) async {
       // A panel shown before is gone first, with its cubit.
       await tester.pumpWidget(const SizedBox.shrink());
@@ -1163,7 +1164,7 @@ void main() {
       addTearDown(book.close);
       await tester.pumpWidget(
         MaterialApp(
-          theme: testTheme,
+          theme: theme ?? testTheme,
           locale: locale,
           localizationsDelegates: P2pLocalizations.localizationsDelegates,
           supportedLocales: P2pLocalizations.supportedLocales,
@@ -1872,8 +1873,11 @@ void main() {
 
       for (final textScale in [1.0, 3.0]) {
         testWidgets(
-          '320 points at text ×${textScale.toInt()}, in ${locale.languageCode}: « Select Host » and the « Retry » of a failed read ${textScale == 1 ? 'of Bull\'s 52 points' : 'drawn whole inside their buttons'} (#379)',
+          '320 points at text ×${textScale.toInt()}, in ${locale.languageCode}: « Select Host » and the « Retry » of a failed read ${textScale == 1 ? 'of Bull\'s 52 points' : 'drawn whole inside their buttons'} (#379, #381)',
           (tester) async {
+            // The buttons in the app's font, as the phone draws them: in the tests' own, every glyph a square, « Sélectionner l'hôte » is wider than the button at ×1 already (#381). Under its own family, so that the tests after this one keep the tests' font.
+            await loadAppFontFamily();
+            final theme = inAppFont(testTheme);
             // Robot 1 not sent yet: « Select Host ».
             await showPanel(
               tester,
@@ -1881,10 +1885,11 @@ void main() {
               locale: locale,
               width: 320,
               textScale: textScale,
+              theme: theme,
             );
             final selectHost = find.ancestor(
               of: find.text(_text(tester).p2pRobotSelectHost),
-              matching: find.byType(BullButton),
+              matching: find.byType(BigButton),
             );
             await tester.ensureVisible(selectHost);
             await settle(tester);
@@ -1900,11 +1905,12 @@ void main() {
               locale: locale,
               width: 320,
               textScale: textScale,
+              theme: theme,
             );
             await settle(tester);
             final retry = find.ancestor(
               of: find.text(_text(tester).p2pCommonRetry),
-              matching: find.byType(BullButton),
+              matching: find.byType(BigButton),
             );
             await tester.ensureVisible(retry);
             await settle(tester);
@@ -3616,10 +3622,10 @@ bool _isInside<T extends Widget>(WidgetTester tester, Widget widget) => find
     .isNotEmpty;
 
 /// The « Select Host » button of the robot panel.
-BullButton _selectHost(WidgetTester tester) => tester.widget<BullButton>(
+BigButton _selectHost(WidgetTester tester) => tester.widget<BigButton>(
   find.ancestor(
     of: find.text(_text(tester).p2pRobotSelectHost),
-    matching: find.byType(BullButton),
+    matching: find.byType(BigButton),
   ),
 );
 

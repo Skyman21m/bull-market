@@ -15,6 +15,7 @@ import 'package:p2p/src/ui/book_view.dart';
 import 'package:p2p/src/ui/coordinator_details_dialog.dart';
 import 'package:p2p/src/ui/order_details_screen.dart';
 import 'package:p2p/src/ui/search_order_dialog.dart';
+import 'package:p2p/src/ui/widgets/big_button.dart';
 import 'package:p2p/src/ui/widgets/coordinator_avatar.dart';
 import 'package:p2p/src/ui/widgets/coordinator_mark.dart';
 import 'package:p2p/src/ui/widgets/coordinators_row.dart';
@@ -1181,10 +1182,10 @@ void main() {
           ),
           findsOneWidget,
         );
-        final buttons = tester.widgetList<BullButton>(
+        final buttons = tester.widgetList<BigButton>(
           find.descendant(
             of: find.byType(NoRobotDialog),
-            matching: find.byType(BullButton),
+            matching: find.byType(BigButton),
           ),
         );
         expect(
