@@ -39,8 +39,7 @@ class BigButton extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final withIcon = iconData != null && label.isNotEmpty;
-      final room =
-          constraints.maxWidth - (withIcon ? _iconSize + _iconGap : 0);
+      final room = constraints.maxWidth - (withIcon ? _iconSize + _iconGap : 0);
       if (!bigButtonLabelCut(context, label, room)) {
         return BullButton.big(
           label: label,

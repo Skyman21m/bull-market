@@ -1244,6 +1244,7 @@ void main() {
               rethrow;
             }
           }
+
           Future<EscrowContract> contractOf(P2pWalletQuote quote) async =>
               switch (await during(
                 scene,

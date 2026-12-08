@@ -54,17 +54,18 @@ int expectBigButtonsWhole(
       lessThanOrEqualTo(paragraph.size.height + 0.01),
       reason: '$label: its lines taller than the room they have',
     );
-    // Its lines broken at spaces only, never inside a word.
-    var offset = 0;
-    while (true) {
-      final bounds = paragraph.getLineBoundary(TextPosition(offset: offset));
-      if (bounds.end >= label.length || bounds.end <= offset) break;
-      expect(
-        label[bounds.end] == ' ' || label[bounds.end - 1] == ' ',
-        isTrue,
-        reason: '$label: broken inside a word at ${bounds.end}',
+    // Its lines broken at spaces only, never inside a word: each word on one line.
+    var start = 0;
+    for (final word in label.split(' ')) {
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: start, extentOffset: start + word.length),
       );
-      offset = bounds.end + 1;
+      expect(
+        {for (final box in boxes) box.top.round()},
+        hasLength(lessThanOrEqualTo(1)),
+        reason: '$label: « $word » broken across lines',
+      );
+      start += word.length + 1;
     }
     final drawn = tester.getRect(line);
     expect(drawn.top, greaterThanOrEqualTo(frame.top - 0.01), reason: label);
