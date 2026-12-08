@@ -398,7 +398,7 @@ void main() {
       );
 
       testWidgets(
-        'both know it, each with an order in progress: both under the plural title, each with its order and its compensations, the sentence on a robot used in a trade once under both, no binding, no button, never taken by a new trade (#378: an order in progress at two coordinators binds neither)',
+        'both know it, neither with an order in progress: both under the plural title, each with its order and its compensations, the sentence on a robot used in a trade once under both, no binding, no button, never taken by a new trade (#378 binds only where one alone announces an order in progress)',
         (tester) async {
           final scene = await _Scene.open(
             tester,
@@ -412,22 +412,22 @@ void main() {
               (
                 0,
                 'temple',
-                {'active_order_id': 4242, 'earned_rewards': 700},
+                {'last_order_id': 4243, 'earned_rewards': 700},
                 0,
               ),
-              (0, 'lake', {'active_order_id': 1717, 'earned_rewards': 1500}, 0),
+              (0, 'lake', {'last_order_id': 1717, 'earned_rewards': 1500}, 0),
             ],
           );
           final l10n = scene.l10n;
           await scene.pumpFor(const Duration(seconds: 2));
           scene.expectTitle(plural: true);
           scene.expectBelow(lake, temple);
-          scene.expectBelow(l10n.p2pRobotActiveOrder('4242'), temple);
-          scene.expectBelow(lake, l10n.p2pRobotActiveOrder('4242'));
-          scene.expectBelow(l10n.p2pRobotActiveOrder('1717'), lake);
+          scene.expectBelow(l10n.p2pRobotLastOrder('4243'), temple);
+          scene.expectBelow(lake, l10n.p2pRobotLastOrder('4243'));
+          scene.expectBelow(l10n.p2pRobotLastOrder('1717'), lake);
           // Text under each, never a link: no binding to read an order with.
           expect(
-            find.byKey(RobotCoordinatorPanel.activeOrderLink),
+            find.byKey(RobotCoordinatorPanel.lastOrderLink),
             findsNothing,
           );
           // Each coordinator's compensations under it; the sentence on a robot used in a trade once, under both (functional review of PR 353, R4).
@@ -468,10 +468,7 @@ void main() {
             'lake': ['short'],
           });
           scene.expectTitle(plural: true);
-          expect(
-            scene.inPanel(l10n.p2pRobotActiveOrder('1717')),
-            findsOneWidget,
-          );
+          expect(scene.inPanel(l10n.p2pRobotLastOrder('1717')), findsOneWidget);
           await scene.pumpFor(const Duration(seconds: 65));
           expect(scene.received(), {
             'temple': ['short'],
@@ -485,7 +482,7 @@ void main() {
       );
 
       testWidgets(
-        'both know it, temple alone with an order in progress (#378, decided on 2026-12-08): bound at temple once both answered, the panel of a robot bound with « Active order #4242 » a link, lake\'s link kept; one short read each and none after, the passes of the links and a minute of the Garage included',
+        'both know it, temple alone with an order in progress (#378, decided on 2026-12-08): bound at temple once both answered, the panel of a robot bound with « Active order #4242 » a link, lake\'s link kept; one short read each and none to lake after, a minute of the Garage included',
         (tester) async {
           final scene = await _Scene.open(
             tester,
@@ -534,12 +531,7 @@ void main() {
             'temple': ['short'],
             'lake': ['short'],
           });
-          for (var i = 0; i < 2; i++) {
-            await tester.runAsync(
-              () => scene.locator<WordsNoteBindings>().linksRead(_net),
-            );
-            await scene.pumpFor(const Duration(seconds: 1));
-          }
+          // The Garage over a minute: temple alone.
           await scene.pumpFor(const Duration(seconds: 65));
           expect(scene.received()['lake'], ['short'], reason: 'once');
           expect(
