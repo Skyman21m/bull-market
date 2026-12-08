@@ -1872,8 +1872,10 @@ void main() {
 
       for (final textScale in [1.0, 3.0]) {
         testWidgets(
-          '320 points at text ×${textScale.toInt()}, in ${locale.languageCode}: « Select Host » and the « Retry » of a failed read ${textScale == 1 ? 'of Bull\'s 52 points' : 'drawn whole inside their buttons'} (#379)',
+          '320 points at text ×${textScale.toInt()}, in ${locale.languageCode}: « Select Host » and the « Retry » of a failed read ${textScale == 1 ? 'of Bull\'s 52 points' : 'drawn whole inside their buttons'} (#379, #381)',
           (tester) async {
+            // In the app's font, as the phone draws them: in the tests' own, every glyph a square, « Sélectionner l'hôte » is wider than the button at ×1 already (#381).
+            await loadAppFont();
             // Robot 1 not sent yet: « Select Host ».
             await showPanel(
               tester,

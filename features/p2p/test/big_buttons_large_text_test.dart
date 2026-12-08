@@ -1,3 +1,4 @@
+import 'package:bull_ui/bull_ui.dart' show BullDialog;
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -62,7 +63,7 @@ void main() {
     return cubit;
   }
 
-  /// [child] on a phone of 320 × 568 points at [scale], in [locale] and in the app's font, in the room a dialog's card leaves it.
+  /// [child] on a phone of 320 × 568 points at [scale], in [locale] and in the app's font: a dialog ([BullDialog]) in the room it has when it is opened, Bull's card and margins round its content; anything else 16 points from the edges.
   Future<void> show(
     WidgetTester tester,
     Widget child, {
@@ -89,7 +90,9 @@ void main() {
           child: child ?? const SizedBox.shrink(),
         ),
         home: Scaffold(
-          body: Padding(padding: const EdgeInsets.all(16), child: child),
+          body: child is BullDialog
+              ? child
+              : Padding(padding: const EdgeInsets.all(16), child: child),
         ),
       ),
     );
@@ -100,27 +103,39 @@ void main() {
     (
       '« You do not have a Garage Key »',
       2,
-      () => NoRobotDialog(onOpenGarage: () {}),
+      () => BullDialog(child: NoRobotDialog(onOpenGarage: () {})),
     ),
     (
       '« Send {nickname} to {coordinator}? »',
       2,
-      () => SendRobotDialog(
-        nickname: 'TestRobot',
-        coordinator: coordinator('temple'),
+      () => BullDialog(
+        child: SendRobotDialog(
+          nickname: 'TestRobot',
+          coordinator: coordinator('temple'),
+        ),
       ),
     ),
-    ('« Robots from elsewhere »', 2, () => const RobotHistoryDialog()),
+    (
+      '« Robots from elsewhere »',
+      2,
+      () => const BullDialog(child: RobotHistoryDialog()),
+    ),
     (
       '« Reversible payments »',
       1,
-      () => ReversiblePaymentsDialog(methods: PaymentMethods.parse('Revolut')),
+      () => BullDialog(
+        child: ReversiblePaymentsDialog(
+          methods: PaymentMethods.parse('Revolut'),
+        ),
+      ),
     ),
     (
       '« Coordinator offline » of « Search order »',
       1,
-      () => OrderSearchMissDialog(
-        settle: (_) async => const OrderSearchMissOffline(),
+      () => BullDialog(
+        child: OrderSearchMissDialog(
+          settle: (_) async => const OrderSearchMissOffline(),
+        ),
       ),
     ),
     (
@@ -160,7 +175,12 @@ void main() {
         (tester) async {
           await show(
             tester,
-            BlocProvider.value(value: garage(), child: const RecoveryDialog()),
+            BullDialog(
+              child: BlocProvider.value(
+                value: garage(),
+                child: const RecoveryDialog(),
+              ),
+            ),
             scale: scale,
             locale: locale,
           );
