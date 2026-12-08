@@ -10,6 +10,7 @@ import 'package:p2p/src/domain/repositories/robot_binding_repository.dart';
 import 'package:p2p/src/domain/repositories/words_note_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/robot_lookup_memory.dart';
+import 'package:p2p/src/domain/robot_request_limiter.dart';
 import 'package:p2p/src/domain/trade_record.dart';
 import 'package:p2p/src/domain/usecases/look_up_robot_usecase.dart';
 import 'package:p2p/src/domain/usecases/fetch_robot_usecase.dart';
@@ -296,10 +297,10 @@ void main() {
     );
 
     test(
-      'two coordinators know it: nothing bound, both answers with their orders; the same run asks nobody again',
+      'two coordinators know it, each with an order in progress: nothing bound, both answers with their orders; the same run asks nobody again',
       () async {
         keptBy('temple', {'active_order_id': 4242});
-        keptBy('lake', {'last_order_id': 1717});
+        keptBy('lake', {'active_order_id': 1717});
         final phone = await device();
         final memory = RobotLookupMemory();
         final read = await lookUpOf(
@@ -321,7 +322,7 @@ void main() {
                   _ => null,
                 },
           ],
-          [('temple', 4242, null), ('lake', null, 1717)],
+          [('temple', 4242, null), ('lake', 1717, null)],
         );
         expect(await phone.bindingRows(), isEmpty);
         // Kept for the run only: not out of new trades beyond it (the decision of 2026-12-03, a known limit).
@@ -641,7 +642,7 @@ void main() {
       'two lookups of the same robot at once (the robot shown again while its requests are in flight): one request per coordinator, both get the answers (reviews, R1)',
       () async {
         keptBy('temple', {'active_order_id': 4242});
-        keptBy('lake', {'last_order_id': 1717});
+        keptBy('lake', {'active_order_id': 1717});
         final phone = await device();
         final memory = RobotLookupMemory();
         final hold = Completer<void>();
@@ -664,7 +665,10 @@ void main() {
     '« Retry » while the lookup runs (security re-verification of PR 362, C5)',
     () {
       for (final (name, lakeKnows) in [
-        ('lake asked again knows the robot too: nothing bound', true),
+        (
+          'lake asked again knows the robot too, without an order in progress: bound to temple, every answer of this run of the lookup (#383)',
+          true,
+        ),
         (
           'lake asked again does not know the robot: bound to temple, only then',
           false,
@@ -709,25 +713,469 @@ void main() {
             expect(await phone.bindingRows(), isEmpty);
             lakeHeld.complete();
             final read = await reading;
-            if (lakeKnows) {
-              expect(read, isA<RobotLookupAnswered>());
-              expect((read as RobotLookupAnswered).knowing, 2);
-              expect(await phone.bindingRows(), isEmpty);
-            } else {
-              expect(read, isA<RobotLookupBound>());
-              expect(
-                (read as RobotLookupBound).coordinator.shortAlias,
-                'temple',
-              );
-              expect(await phone.bindingRows(), [
-                (0, 'temple', 'acknowledged'),
-              ]);
-            }
+            expect(read, isA<RobotLookupBound>());
+            expect((read as RobotLookupBound).coordinator.shortAlias, 'temple');
+            expect(await phone.bindingRows(), [(0, 'temple', 'acknowledged')]);
             expect(retries.ask('lake'), isFalse, reason: 'the lookup is over');
             expect(coordinators.firstContacts, isEmpty);
           },
         );
       }
+    },
+  );
+
+  group(
+    'several coordinators know the robot (#383, decided on 2026-12-08: bound where one alone announces an order in progress, on answers of the same run of the lookup)',
+    () {
+      for (final (inProgressAt, idleAt) in [
+        ('temple', 'lake'),
+        ('lake', 'temple'),
+      ]) {
+        test(
+          'temple and lake know it, $inProgressAt alone with an order in progress, every coordinator answered in this run: bound at $inProgressAt, acknowledged, by the lookup\'s own writer; nothing more ever sent to $idleAt, one short request each, never a long one',
+          () async {
+            keptBy(inProgressAt, {'active_order_id': 4242});
+            keptBy(idleAt, {'last_order_id': 1717});
+            final phone = await device();
+            final memory = RobotLookupMemory();
+            final read = await lookUpOf(
+              phone,
+              memory,
+            ).execute(internalKey, robotAt(0));
+            expect(read, isA<RobotLookupBound>());
+            final bound = read as RobotLookupBound;
+            expect(bound.coordinator.shortAlias, inProgressAt);
+            expect(bound.face.activeOrderId, 4242);
+            expect(received(), everyone());
+            expect(await phone.bindingRows(), [
+              (0, inProgressAt, 'acknowledged'),
+            ]);
+            // No link names the robot: nothing set aside, nothing written beside the binding.
+            expect(
+              await phone.noteLinksOf(robotAt(0)),
+              isA<RobotWithoutLink>(),
+            );
+            expect(await phone.inUse(fingerprintOf(internalKey)), {0});
+            expect(
+              await phone.reserved(robotAt(0), identityOf(idleAt)),
+              isFalse,
+            );
+            // Bound: never looked up again, in this run or the next; read at its coordinator only, its order too.
+            for (final again in [memory, RobotLookupMemory()]) {
+              expect(
+                await lookUpOf(phone, again).execute(internalKey, robotAt(0)),
+                isA<RobotLookupNotRead>(),
+              );
+            }
+            expect(
+              await phone.read.execute(robotAt(0)),
+              isA<Ok<Object?, P2pFailure>>(),
+            );
+            await phone.recover.read(
+              robotAt(0).slot,
+              4242,
+              owner: RobotCallOwner(),
+              stillShown: () => true,
+            );
+            expect(coordinators.orderReads, hasLength(1));
+            expect(
+              coordinators.orderReads.single.url.host,
+              hostOf(inProgressAt),
+            );
+            expect(received()[inProgressAt], everyElement('short'));
+            expect(
+              {
+                for (final MapEntry(:key, :value) in received().entries)
+                  if (key != inProgressAt) key: value,
+              },
+              {
+                for (final MapEntry(:key, :value) in everyone().entries)
+                  if (key != inProgressAt) key: value,
+              },
+              reason: 'nothing more to $idleAt or to any other',
+            );
+            expect(coordinators.firstContacts, isEmpty);
+          },
+        );
+      }
+
+      test(
+        'temple and lake know it, neither with an order in progress: nothing bound',
+        () async {
+          keptBy('temple', {'last_order_id': 4242});
+          keptBy('lake', {'last_order_id': 1717});
+          final phone = await device();
+          final read = await lookUpOf(
+            phone,
+            RobotLookupMemory(),
+          ).execute(internalKey, robotAt(0));
+          expect((read as RobotLookupAnswered).knowing, 2);
+          expect(await phone.bindingRows(), isEmpty);
+          expect(received(), everyone());
+        },
+      );
+
+      for (final (name, reply) in [
+        ('cannot be reached', RobotReply.unreachable),
+        ('answers a page that is not JSON', RobotReply.notJson),
+      ]) {
+        test(
+          'temple alone with an order in progress, lake knows it without one, freeport $name: nothing bound, nothing written',
+          () async {
+            keptBy('temple', {'active_order_id': 4242});
+            keptBy('lake', {'last_order_id': 1717});
+            final phone = await device();
+            coordinators.scriptByHost[hostOf('freeport')] = [reply];
+            final read = await lookUpOf(
+              phone,
+              RobotLookupMemory(),
+            ).execute(internalKey, robotAt(0));
+            expect((read as RobotLookupAnswered).knowing, 2);
+            expect(await phone.bindingRows(), isEmpty);
+            expect(received(), everyone());
+          },
+        );
+      }
+
+      test(
+        'temple alone with an order in progress, lake knows it without one, bazaar describes it with a pair its token does not prove: nothing bound',
+        () async {
+          keptBy('temple', {'active_order_id': 4242});
+          keptBy('lake', {'last_order_id': 1717});
+          keptBy('bazaar', {'active_order_id': 99}, pairFrom: 1);
+          final phone = await device();
+          final read = await lookUpOf(
+            phone,
+            RobotLookupMemory(),
+          ).execute(internalKey, robotAt(0));
+          expect((read as RobotLookupAnswered).knowing, 2);
+          expect(await phone.bindingRows(), isEmpty);
+        },
+      );
+
+      for (final ended in [true, false]) {
+        test(
+          'temple alone with an order in progress, lake knows it without one, freeport failing: nothing bound; the robot shown again in the run asks freeport alone, which does not know it: still nothing bound on temple\'s and lake\'s kept answers (${ended ? 'temple\'s order ended since' : 'temple\'s order still in progress'}); the next run asks all six again and binds ${ended ? 'nothing' : 'at temple'}',
+          () async {
+            keptBy('temple', {'active_order_id': 4242});
+            keptBy('lake', {'last_order_id': 1717});
+            final phone = await device();
+            coordinators.scriptByHost[hostOf('freeport')] = [
+              RobotReply.unreachable,
+            ];
+            final memory = RobotLookupMemory();
+            final first = await lookUpOf(
+              phone,
+              memory,
+            ).execute(internalKey, robotAt(0));
+            expect((first as RobotLookupAnswered).knowing, 2);
+            expect(await phone.bindingRows(), isEmpty);
+            if (ended) {
+              coordinators.kept[(
+                  hostOf('temple'),
+                  robotAt(0).identity.sessionKey,
+                )]
+                ?..remove('active_order_id')
+                ..['last_order_id'] = 4242;
+            }
+            final again = await lookUpOf(
+              phone,
+              memory,
+            ).execute(internalKey, robotAt(0));
+            expect((again as RobotLookupAnswered).knowing, 2);
+            expect(
+              await phone.bindingRows(),
+              isEmpty,
+              reason: 'temple\'s and lake\'s answers kept from the first run',
+            );
+            expect(received(), {
+              ...everyone(),
+              'freeport': ['short', 'short'],
+            });
+            // A new run of the app: every coordinator asked again, the choice made on those answers alone.
+            final next = await lookUpOf(
+              phone,
+              RobotLookupMemory(),
+            ).execute(internalKey, robotAt(0));
+            expect(received(), {
+              ...everyone(times: 2),
+              'freeport': ['short', 'short', 'short'],
+            });
+            if (ended) {
+              expect(next, isA<RobotLookupAnswered>());
+              expect(await phone.bindingRows(), isEmpty);
+            } else {
+              expect(next, isA<RobotLookupBound>());
+              expect(await phone.bindingRows(), [
+                (0, 'temple', 'acknowledged'),
+              ]);
+            }
+            expect(coordinators.firstContacts, isEmpty);
+          },
+        );
+      }
+
+      test(
+        'temple and lake failing at the first lookup, the four others answering « unknown »; the robot shown again in the run asks temple and lake alone, temple alone with an order in progress: nothing bound on the four « unknown » kept from the first lookup (security review of PR 384, C1)',
+        () async {
+          keptBy('temple', {'active_order_id': 4242});
+          keptBy('lake', {'last_order_id': 1717});
+          final phone = await device();
+          coordinators.scriptByHost[hostOf('temple')] = [
+            RobotReply.unreachable,
+          ];
+          coordinators.scriptByHost[hostOf('lake')] = [RobotReply.unreachable];
+          final memory = RobotLookupMemory();
+          final first = await lookUpOf(
+            phone,
+            memory,
+          ).execute(internalKey, robotAt(0));
+          expect((first as RobotLookupAnswered).knowing, 0);
+          final again = await lookUpOf(
+            phone,
+            memory,
+          ).execute(internalKey, robotAt(0));
+          expect((again as RobotLookupAnswered).knowing, 2);
+          expect(await phone.bindingRows(), isEmpty);
+          expect(received(), {
+            ...everyone(),
+            'temple': ['short', 'short'],
+            'lake': ['short', 'short'],
+          });
+          expect(coordinators.firstContacts, isEmpty);
+        },
+      );
+
+      for (final ended in [false, true]) {
+        test(
+          '« Retry » once the lookup ended (functional review of PR 384, C1): temple alone with an order in progress, lake knows it without one, freeport failing; « Retry » asks freeport, which does not know it, then temple and lake again, once, the three others never: ${ended ? 'temple\'s order ended since: nothing bound' : 'bound at temple'}',
+          () async {
+            keptBy('temple', {'active_order_id': 4242});
+            keptBy('lake', {'last_order_id': 1717});
+            final phone = await device();
+            coordinators.scriptByHost[hostOf('freeport')] = [
+              RobotReply.unreachable,
+            ];
+            final memory = RobotLookupMemory();
+            final first = await lookUpOf(
+              phone,
+              memory,
+            ).execute(internalKey, robotAt(0));
+            expect((first as RobotLookupAnswered).knowing, 2);
+            expect(received(), everyone());
+            if (ended) {
+              coordinators.kept[(
+                  hostOf('temple'),
+                  robotAt(0).identity.sessionKey,
+                )]
+                ?..remove('active_order_id')
+                ..['last_order_id'] = 4242;
+            }
+            final askedAgain = <String>[];
+            final answered = <String>[];
+            final again = await lookUpOf(phone, memory).execute(
+              internalKey,
+              robotAt(0),
+              retry: true,
+              onAskAgain: askedAgain.add,
+              onAnswer: (answer) => answered.add(answer.alias),
+            );
+            expect(askedAgain.toSet(), {'temple', 'lake'});
+            expect(askedAgain, hasLength(2));
+            expect(answered.first, 'freeport', reason: 'the others after it');
+            expect(answered.skip(1).toSet(), {'temple', 'lake'});
+            expect(answered, hasLength(3));
+            expect(received(), {
+              ...everyone(),
+              'temple': ['short', 'short'],
+              'lake': ['short', 'short'],
+              'freeport': ['short', 'short'],
+            });
+            if (ended) {
+              expect((again as RobotLookupAnswered).knowing, 2);
+              expect(await phone.bindingRows(), isEmpty);
+            } else {
+              expect(again, isA<RobotLookupBound>());
+              expect(
+                (again as RobotLookupBound).coordinator.shortAlias,
+                'temple',
+              );
+              expect(again.face.activeOrderId, 4242);
+              expect(await phone.bindingRows(), [
+                (0, 'temple', 'acknowledged'),
+              ]);
+            }
+            expect(coordinators.firstContacts, isEmpty);
+          },
+        );
+      }
+
+      test(
+        '« Retry » once the lookup ended, freeport and bazaar failing, bazaar still failing: temple and lake not asked again, nothing bound; the robot shown again with no « Retry » asks freeport and bazaar, which do not know it: nothing asked again, nothing bound',
+        () async {
+          keptBy('temple', {'active_order_id': 4242});
+          keptBy('lake', {'last_order_id': 1717});
+          final phone = await device();
+          coordinators.scriptByHost[hostOf('freeport')] = [
+            RobotReply.unreachable,
+          ];
+          coordinators.scriptByHost[hostOf('bazaar')] = [
+            RobotReply.unreachable,
+            RobotReply.unreachable,
+          ];
+          final memory = RobotLookupMemory();
+          await lookUpOf(phone, memory).execute(internalKey, robotAt(0));
+          coordinators.scriptByHost[hostOf('freeport')] = [
+            RobotReply.unreachable,
+          ];
+          final askedAgain = <String>[];
+          final again = await lookUpOf(phone, memory).execute(
+            internalKey,
+            robotAt(0),
+            retry: true,
+            onAskAgain: askedAgain.add,
+          );
+          expect((again as RobotLookupAnswered).knowing, 2);
+          expect(askedAgain, isEmpty);
+          expect(received(), {
+            ...everyone(),
+            'freeport': ['short', 'short'],
+            'bazaar': ['short', 'short'],
+          });
+          // The robot shown again, no « Retry »: freeport and bazaar answer « unknown » in this call, the others' answers kept.
+          final elsewhere = await lookUpOf(
+            phone,
+            memory,
+          ).execute(internalKey, robotAt(0), onAskAgain: askedAgain.add);
+          expect((elsewhere as RobotLookupAnswered).knowing, 2);
+          expect(askedAgain, isEmpty);
+          expect(await phone.bindingRows(), isEmpty);
+          expect(received(), {
+            ...everyone(),
+            'freeport': ['short', 'short', 'short'],
+            'bazaar': ['short', 'short', 'short'],
+          });
+          expect(coordinators.firstContacts, isEmpty);
+        },
+      );
+
+      test(
+        '« Retry » once the lookup ended, temple and lake both with an order in progress, freeport failing: freeport asked, then temple and lake again, once; still two orders in progress: nothing bound',
+        () async {
+          keptBy('temple', {'active_order_id': 4242});
+          keptBy('lake', {'active_order_id': 1717});
+          final phone = await device();
+          coordinators.scriptByHost[hostOf('freeport')] = [
+            RobotReply.unreachable,
+          ];
+          final memory = RobotLookupMemory();
+          await lookUpOf(phone, memory).execute(internalKey, robotAt(0));
+          final again = await lookUpOf(
+            phone,
+            memory,
+          ).execute(internalKey, robotAt(0), retry: true);
+          expect((again as RobotLookupAnswered).knowing, 2);
+          expect(await phone.bindingRows(), isEmpty);
+          expect(received(), {
+            ...everyone(),
+            'temple': ['short', 'short'],
+            'lake': ['short', 'short'],
+            'freeport': ['short', 'short'],
+          });
+        },
+      );
+
+      test(
+        'temple alone with an order in progress, lake knows it without one, the binding at temple cannot be written: unrecorded; « Retry » decides on the answers kept of coordinators that know the robot only: nothing bound, nothing sent (security review of PR 384, re-verification, RV-C1)',
+        () async {
+          keptBy('temple', {'active_order_id': 4242});
+          keptBy('lake', {'last_order_id': 1717});
+          final phone = await device();
+          final memory = RobotLookupMemory();
+          final failing = _BindFailingOnce(phone.bindingsRepository);
+          final first = await lookUpOf(
+            phone,
+            memory,
+            bindings: failing,
+          ).execute(internalKey, robotAt(0));
+          expect(first, isA<RobotLookupUnrecorded>());
+          final askedAgain = <String>[];
+          final again = await lookUpOf(phone, memory, bindings: failing)
+              .execute(
+                internalKey,
+                robotAt(0),
+                retry: true,
+                onAskAgain: askedAgain.add,
+              );
+          expect(again, isA<RobotLookupAnswered>());
+          expect(askedAgain, isEmpty);
+          expect(await phone.bindingRows(), isEmpty);
+          expect(failing.binds, 1);
+          expect(received(), everyone());
+          expect(coordinators.firstContacts, isEmpty);
+        },
+      );
+
+      test(
+        'known limit: on « Retry », a kept « unknown » counts: bazaar said « unknown », then got the robot from another device holding the same key, with an order in progress; « Retry » after freeport failed never asks bazaar again and binds at temple, although two coordinators now have an order in progress',
+        () async {
+          keptBy('temple', {'active_order_id': 4242});
+          keptBy('lake', {'last_order_id': 1717});
+          final phone = await device();
+          coordinators.scriptByHost[hostOf('freeport')] = [
+            RobotReply.unreachable,
+          ];
+          final memory = RobotLookupMemory();
+          final first = await lookUpOf(
+            phone,
+            memory,
+          ).execute(internalKey, robotAt(0));
+          expect((first as RobotLookupAnswered).knowing, 2);
+          // The robot created at bazaar since, with an order in progress there.
+          keptBy('bazaar', {'active_order_id': 777});
+          final again = await lookUpOf(
+            phone,
+            memory,
+          ).execute(internalKey, robotAt(0), retry: true);
+          expect(again, isA<RobotLookupBound>());
+          expect((again as RobotLookupBound).coordinator.shortAlias, 'temple');
+          expect(received()['bazaar'], ['short']);
+          expect(received()['temple'], ['short', 'short']);
+          expect(coordinators.firstContacts, isEmpty);
+        },
+      );
+
+      test(
+        'two lookups of the robot at once, temple alone with an order in progress: one request per coordinator, the answers awaited by the second count as of its run; bound once, at temple',
+        () async {
+          keptBy('temple', {'active_order_id': 4242});
+          keptBy('lake', {'last_order_id': 1717});
+          final phone = await device();
+          final memory = RobotLookupMemory();
+          final hold = Completer<void>();
+          coordinators.hold = hold;
+          final first = lookUpOf(
+            phone,
+            memory,
+          ).execute(internalKey, robotAt(0));
+          await pumpEventQueue(times: 200);
+          final second = lookUpOf(
+            phone,
+            memory,
+          ).execute(internalKey, robotAt(0));
+          await pumpEventQueue(times: 200);
+          hold.complete();
+          final reads = await Future.wait([first, second]);
+          expect(reads.whereType<RobotLookupBound>(), hasLength(1));
+          expect(
+            reads.whereType<RobotLookupBound>().single.coordinator.shortAlias,
+            'temple',
+          );
+          expect(reads.whereType<RobotLookupNotRead>(), hasLength(1));
+          expect(await phone.bindingRows(), [(0, 'temple', 'acknowledged')]);
+          expect(received(), everyone());
+        },
+      );
     },
   );
 
@@ -797,6 +1245,25 @@ void main() {
 }
 
 /// Bindings whose guard of the lookup fails (records that cannot be read) at its [at]-th read only.
+/// Bindings whose first `bindFound` fails (records that cannot be written), the later ones written.
+final class _BindFailingOnce extends _ReservingAfter {
+  int binds = 0;
+
+  _BindFailingOnce(RobotBindingRepository bindings)
+    : super(bindings, 1 << 30, () async {});
+
+  @override
+  Future<Result<bool, P2pFailure>> bindFound(
+    RobotSlot robot,
+    CoordinatorIdentity coordinator, {
+    required DateTime at,
+  }) async {
+    binds++;
+    if (binds == 1) return const Err(P2pStorageFailure());
+    return super.bindFound(robot, coordinator, at: at);
+  }
+}
+
 final class _GuardFailingAt extends _ReservingAfter {
   final int at;
   int _guards = 0;

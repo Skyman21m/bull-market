@@ -459,13 +459,13 @@ void main() {
       );
 
       testWidgets(
-        'two coordinators know it: their lines with their orders, nothing bound; robot 1 looked up in turn; back to robot 0, nothing more sent for it in the run',
+        'two coordinators know it, neither with an order in progress (#383: one alone with an order in progress would bind it): their lines with their orders, nothing bound; robot 1 looked up in turn; back to robot 0, nothing more sent for it in the run',
         (tester) async {
           final scene = await _Scene.open(
             tester,
             locale: locale,
             known: [
-              (0, 'temple', {'active_order_id': 4242}, 0),
+              (0, 'temple', {'last_order_id': 4241}, 0),
               (0, 'lake', {'last_order_id': 1717}, 0),
             ],
           );
@@ -473,7 +473,7 @@ void main() {
           await scene.lookupShown();
           await scene.pumpFor(const Duration(seconds: 4));
           scene.expectTitle(plural: true);
-          scene.expectBelow(l10n.p2pRobotActiveOrder('4242'), nameOf('temple'));
+          scene.expectBelow(l10n.p2pRobotLastOrder('4241'), nameOf('temple'));
           scene.expectBelow(l10n.p2pRobotLastOrder('1717'), nameOf('lake'));
           expect(scene.inPanel(l10n.p2pRobotUsedInTrade), findsOneWidget);
           expect(scene.inPanel(l10n.p2pRobotSelectHost), findsNothing);
