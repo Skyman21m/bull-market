@@ -7,12 +7,12 @@ import 'package:p2p/p2p.dart'
         P2pGarageKeyRefusal,
         P2pGarageKeyRefusalReason,
         RobosatsNetwork;
-import 'package:primitives/primitives.dart';
+import 'package:primitives/primitives.dart' hide Network;
 import 'package:secrets/secrets.dart';
 
 /// The P2P feature's Garage Key, derived from the words of the default Bitcoin wallet (#81, design note `docs/design/garage-key-from-the-words.md` § 1, § 2), and the key of its note of the words (§ 4): the one place of the app that calls `secret.derive.garageKey` and `secret.derive.wordsNoteKey`, each exactly once, as the custody gate checks (file, class, method and shape of the call).
 ///
-/// It finds the default wallet as the BIP85 use cases do (`DeriveNextBip85HexFromDefaultWalletUsecase`: the default Bitcoin wallets of an environment, the first one, its secret fetched by its fingerprint), the environment being the one of the network asked, which the P2P tab takes from the wallet's own setting: so a testnet key comes from the testnet wallet's words, and never from the mainnet one's.
+/// It finds the default wallet as the BIP85 use cases do (`DeriveNextBip85HexFromDefaultWalletUsecase`: the default Bitcoin wallet of an environment, its secret fetched by its fingerprint), by the wallet's marks rather than the first of the list, and the same one should several be marked default ([_defaultOf]), the environment being the one of the network asked, which the P2P tab takes from the wallet's own setting: so a testnet key comes from the testnet wallet's words, and never from the mainnet one's.
 /// It never calls `secret.derive.bip85`, whose `hex` gives 32 bytes of the same shape from another path, and never draws a key: every case where the words cannot give it is a [P2pGarageKeyRefusal].
 /// It holds no key and logs nothing; `AppLocator.setupP2p` builds it under the same flag as the vault's Garage Key handle, so never in the WorkManager isolate, and hands it to `P2pFeature.setup` alone, never to a container.
 final class DerivedGarageKeyAdapter implements P2pGarageKeyPort {
@@ -88,12 +88,13 @@ final class DerivedGarageKeyAdapter implements P2pGarageKeyPort {
           P2pGarageKeyRefusal(P2pGarageKeyRefusalReason.unreadable),
         );
     }
-    if (wallets.isEmpty) {
+    final wallet = _defaultOf(wallets, network);
+    if (wallet == null) {
       return const Err(
         P2pGarageKeyRefusal(P2pGarageKeyRefusalReason.noDefaultWallet),
       );
     }
-    final id = Fingerprint.tryParse(wallets.first.masterFingerprint);
+    final id = Fingerprint.tryParse(wallet.masterFingerprint);
     if (id == null) {
       return const Err(
         P2pGarageKeyRefusal(P2pGarageKeyRefusalReason.unreadable),
@@ -103,6 +104,19 @@ final class DerivedGarageKeyAdapter implements P2pGarageKeyPort {
       Ok(:final value) => Ok(value),
       Err(:final failure) => Err(_refusalOf(failure)),
     };
+  }
+
+  /// The default Bitcoin wallet of the environment of [network] among [wallets], by the wallet's own marks (`isDefault`, a Bitcoin network of that environment), whatever the order of the list (review of #292, R-6): the mark the rest of the app means by default, which `WalletRepository.createWallet` allows once per network, so that with one such wallet it is the very wallet the BIP85 use cases take. Should several ever be marked so, a state that write refuses today, the one of the smallest id (`Wallet.origin`), so that the same wallet answers at every call: it may then differ from the one the BIP85 use cases take (the first of their list), and the keys already recorded from another wallet's words are then refused by the fingerprint check (`GarageKeyMismatchFailure`), never replaced (security review of PR 385, R-1). `null` when none is marked so, which the adapter refuses as before (no default wallet).
+  static Wallet? _defaultOf(List<Wallet> wallets, RobosatsNetwork network) {
+    final bitcoin = switch (network) {
+      RobosatsNetwork.mainnet => Network.bitcoinMainnet,
+      RobosatsNetwork.testnet => Network.bitcoinTestnet,
+    };
+    final defaults = [
+      for (final wallet in wallets)
+        if (wallet.isDefault && wallet.network == bitcoin) wallet,
+    ]..sort((a, b) => a.origin.compareTo(b.origin));
+    return defaults.firstOrNull;
   }
 
   /// The environment of the wallet whose words give the key of [network].
