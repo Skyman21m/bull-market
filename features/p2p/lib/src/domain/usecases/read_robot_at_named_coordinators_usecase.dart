@@ -91,7 +91,7 @@ final class RobotNamedAnswer {
   /// The coordinator answered that it does not know the robot while the note says the robot's trade is in progress there (a link of its tag `open`, the robot never seen without an active order on this device; security review of PR 353, C1): an answer that may pass, as for a binding the note restored (#345), so nothing is bound and « Retry » reads it again.
   bool get inProgressThere => _reply == _Reply.unknownInProgress;
 
-  /// Whether another read would tell nothing more: the coordinator knows the robot, does not know it (but where the note says a trade is in progress), or answered with another robot or with keys the token does not prove ([RobotMismatchFailure]). « Retry » reads again only the coordinators whose answer is not settled.
+  /// Whether another read would tell nothing more: the coordinator knows the robot, does not know it (but where the note says a trade is in progress), or answered with another robot or with keys the token does not prove ([RobotMismatchFailure]). « Retry » reads again only the coordinators whose answer is not settled; but for a robot the note places at several coordinators, several of which know it, it reads those again too (#383), as an order in progress is a fact that changes.
   bool get settled =>
       _reply != _Reply.unsettled && _reply != _Reply.unknownInProgress;
 
@@ -124,7 +124,7 @@ final class RobotConflictBound extends RobotConflictRead {
   const RobotConflictBound(this.coordinator, this.face);
 }
 
-/// One coordinator alone knew the robot, but the binding could not be written ([P2pStorageFailure]): nothing is bound, and the requests were sent.
+/// The robot was to be bound at [coordinator] (as [RobotConflictBound] says: it alone knew the robot, or, since #378, it alone announced an order in progress among several that knew it), but the binding could not be written ([P2pStorageFailure]): nothing is bound, and the requests were sent; « Retry » then decides again from the answers kept, with no request, which binds again where one coordinator alone knew the robot, never where several did (those answers are no longer of that call, review of PR 382, R1).
 final class RobotConflictUnrecorded extends RobotConflictRead {
   final Coordinator coordinator;
 
@@ -145,7 +145,7 @@ final class RobotConflictAnswered extends RobotConflictRead {
 /// - **How**: one read each, with the short header (no key sent, nothing created, never a first contact), all at once, each through the places of its coordinator in [RobotRequestLimiter] (a busy answer sent again as for every robot read), so that a silent coordinator never holds the other back; each answer is handed to [execute]'s `onAnswer` as it comes.
 /// - **What « knows » means**: the coordinator answered with the robot whose hash id and nickname its token gives, and with a key pair its token proves (the private key unlocks with the token, whose S2K is iterated and salted over the token itself): a coordinator that received only the token hash cannot make that pair. A pair not proven is a [RobotPgpKeyNotProven], an answer that never counts as knowing the robot.
 /// - **What follows**: one coordinator knows it and every other one the links name, each verified, answered [RobotUnknown], none of them one where the note says the robot's trade is in progress: the robot is bound at the one that knows it, with the provenance `acknowledged`, by the writer of the bindings written again from the note (`WordsNoteRepository.restoreBinding`), the other links set aside, in one transaction ([RobotConflictBound]).
-/// - **Since #378** (decided on 2026-12-08, as the official client takes up the active order of the coordinator that announces one): under the same conditions but for several coordinators that know the robot, the robot is bound at the one of them that alone announces an order in progress (its `active_order_id`, read in this very answer, whose key pair the token proves), by the same writer, once every coordinator the note names has answered, every answer read in that same call (an answer kept from an earlier call of the display never binds in that case: review of PR 382, R1); only the links of those that answered [RobotUnknown] are set aside, never the link of a coordinator that knows the robot, which stays written and is never read again. Its order is then taken over from the Garage as for any bound robot (`RecoverTradeUsecase`).
+/// - **Since #378** (decided on 2026-12-08, as the official client takes up the active order of the coordinator that announces one): under the same conditions but for several coordinators that know the robot, the robot is bound at the one of them that alone announces an order in progress (its `active_order_id`, read in this very answer, whose key pair the token proves), by the same writer, once every coordinator the note names has answered, every answer read in that same call (an answer kept from an earlier call of the display never binds in that case: review of PR 382, R1; since #383, « Retry » reads again the coordinators that know the robot when that is all the choice lacks); only the links of those that answered [RobotUnknown] are set aside, never the link of a coordinator that knows the robot, which stays written and is never read again. Its order is then taken over from the Garage as for any bound robot (`RecoverTradeUsecase`).
 /// - Anything else binds nothing ([RobotConflictAnswered]): two that know it with no order in progress, or with an order in progress at two of them or more, none that knows it, a coordinator that did not answer (a failure, a refusal, a pair not proven), a coordinator the note names that cannot be asked, or a handle without a valid tag.
 /// - It writes nothing else, and reads no binding it would then use: a robot bound meanwhile is read at its own coordinator, as every binding.
 ///
@@ -167,7 +167,7 @@ final class ReadRobotAtNamedCoordinatorsUsecase {
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
-  /// [robot] read at each coordinator the note names for it, with the short header, as the type says; [kept] are the answers an earlier call gave in the same display of the panel, of which the settled ones are not read again (« Retry » reads only the others), but for an « unknown » of a coordinator where the note says, now, that the robot's trade is in progress: that one is read again.
+  /// [robot] read at each coordinator the note names for it, with the short header, as the type says; [kept] are the answers an earlier call gave in the same display of the panel, of which the settled ones are not read again (« Retry » reads only the others), but for an « unknown » of a coordinator where the note says, now, that the robot's trade is in progress: that one is read again; and, since #383, once the others are read, the coordinators that know the robot, when several do and their kept answers are all the choice of the coordinator with an order in progress lacks, each told to [onAskAgain] as its read starts (functional review of PR 384, C2).
   ///
   /// Where the robot stands is read first: a robot with a binding, or one its links no longer place at two coordinators or more, is read nowhere ([RobotConflictNotRead]).
   /// A release of the robot by [owner] drops the requests still waiting; one in flight runs to its end.
@@ -176,6 +176,7 @@ final class ReadRobotAtNamedCoordinatorsUsecase {
     RobotCallOwner? owner,
     Iterable<RobotNamedAnswer> kept = const [],
     void Function(RobotNamedAnswer answer)? onAnswer,
+    void Function(String alias)? onAskAgain,
   }) async {
     final requests = _limiter.open(robot.identity.sessionKey, owner: owner);
     try {
@@ -237,10 +238,9 @@ final class ReadRobotAtNamedCoordinatorsUsecase {
       };
       // The coordinators read in this very call: kept answers are not among them.
       final fresh = <String>{};
-      await Future.wait([
-        for (final MapEntry(key: alias, value: (coordinator, _))
-            in asked.entries)
-          if (!answers.containsKey(alias))
+      Future<void> readAt(Iterable<String> aliases) => Future.wait([
+        for (final alias in aliases)
+          if (asked[alias] case (final coordinator, _)?)
             _read(
               requests,
               robot,
@@ -253,12 +253,38 @@ final class ReadRobotAtNamedCoordinatorsUsecase {
               onAnswer?.call(answer);
             }),
       ]);
-      final ordered = [for (final each in named) ?answers[each.alias]];
+      await readAt([
+        for (final alias in asked.keys)
+          if (!answers.containsKey(alias)) alias,
+      ]);
       // Bound only when every handle names an identity that was asked, every one of them answered, and one alone knows the robot.
       final askedHashes = {for (final (_, tag) in asked.values) tag.hash};
       final whole =
           asked.length == named.length &&
           links.every((link) => askedHashes.contains(link.coordinator?.hash));
+      // « Retry » (#383, decided on 2026-12-08): when it read a coordinator and several now know the robot, the coordinators that know it whose answer was kept from an earlier call are read again, once, after the others, so that the choice below can be made on answers of this very call; only when that is all it lacks (every handle asked, every coordinator answered that it knows the robot or that it does not, none « unknown » where the note says a trade is in progress, and every answer of a coordinator that does not know it of this call), so that no request leaves that could not bind; never one to a coordinator that does not know the robot.
+      final before = [for (final each in named) ?answers[each.alias]];
+      final stale = [
+        for (final answer in before)
+          if (answer.knows && !fresh.contains(answer.alias)) answer.alias,
+      ];
+      if (fresh.isNotEmpty &&
+          stale.isNotEmpty &&
+          before.where((answer) => answer.knows).length > 1 &&
+          whole &&
+          before.length == asked.length &&
+          before.every(
+            (answer) =>
+                (answer.knows || answer.doesNotKnow) &&
+                !answer.inProgressThere &&
+                (answer.knows || fresh.contains(answer.alias)),
+          )) {
+        for (final alias in stale) {
+          onAskAgain?.call(alias);
+        }
+        await readAt(stale);
+      }
+      final ordered = [for (final each in named) ?answers[each.alias]];
       // Each coordinator that knows the robot, with its identity on the robot's network, its tag and what it said.
       final knowing = [
         for (final answer in ordered)

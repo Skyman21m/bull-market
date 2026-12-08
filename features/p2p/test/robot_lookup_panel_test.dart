@@ -358,9 +358,9 @@ void main() {
   );
 
   testWidgets(
-    'two coordinators know the robot: their lines with their orders, the sentence on a robot used in a trade once, nothing bound, no button; shown again in the run, nothing sent',
+    'two coordinators know the robot, neither with an order in progress (#383: one alone with an order in progress would bind it): their lines with their orders, the sentence on a robot used in a trade once, nothing bound, no button; shown again in the run, nothing sent',
     (tester) async {
-      keptBy('temple', {'active_order_id': 4242});
+      keptBy('temple', {'last_order_id': 4241});
       keptBy('lake', {'last_order_id': 1717});
       await book(tester);
       final cubit = await showPanel(tester, 0);
@@ -368,7 +368,7 @@ void main() {
       final texts = l10n(tester);
       expect(cubit.state, isA<RobotLookingUp>());
       expect(inPanel(texts.p2pRobotCoordinatorsTitle), findsOneWidget);
-      expect(inPanel(texts.p2pRobotActiveOrder('4242')), findsOneWidget);
+      expect(inPanel(texts.p2pRobotLastOrder('4241')), findsOneWidget);
       expect(inPanel(texts.p2pRobotLastOrder('1717')), findsOneWidget);
       expect(inPanel(texts.p2pRobotUnknownTitle), findsNWidgets(4));
       expect(inPanel(texts.p2pRobotUsedInTrade), findsOneWidget);

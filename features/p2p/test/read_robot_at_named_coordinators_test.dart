@@ -388,7 +388,7 @@ void main() {
 
       for (final ended in [true, false]) {
         test(
-          'temple with an order in progress, lake silent and then failing; « Retry » reads lake alone, which knows the robot without one: never bound on temple\'s answer kept from the first call (review of PR 382, R1); the next display reads both again and binds at temple only if its order is ${ended ? 'still in progress (here it ended: nothing bound)' : 'still in progress (here it is: bound)'}',
+          'temple with an order in progress, lake silent and then failing; « Retry » reads lake, which knows the robot without one, then temple again (#383): never bound on temple\'s answer kept from the first call (review of PR 382, R1), bound on this call\'s answers ${ended ? '(temple\'s order ended since: nothing bound)' : '(temple\'s order still in progress: bound at temple)'}; nothing to lake afterwards',
           () async {
             keptBy('temple', {'active_order_id': 4242});
             final phone = await conflict([tag('temple'), tag('lake')]);
@@ -424,45 +424,123 @@ void main() {
             // lake now knows the robot, without an order in progress.
             keptBy('lake', {'last_order_id': 1717});
             final answers = (read as RobotConflictAnswered).answers;
+            // temple's re-read waits until lake's answer is in: lake first, then temple, never together.
+            final order = <String>[];
             final again = await phone.readAtNamed.execute(
               robotAt(0),
               kept: answers,
+              onAnswer: (answer) => order.add('answer ${answer.alias}'),
+              onAskAgain: (alias) => order.add('again $alias'),
             );
-            expect(again, isA<RobotConflictAnswered>());
-            expect(
-              await phone.bindingRows(),
-              isEmpty,
-              reason: 'temple\'s answer is kept, not read in this call',
-            );
+            // temple's line told as its read starts (functional review of PR 384, C2).
+            expect(order, ['answer lake', 'again temple', 'answer temple']);
             expect(received(), {
-              'temple': ['short'],
+              'temple': ['short', 'short'],
               'lake': ['short', 'short'],
             });
             expect([
               for (final link in await linksOf(phone)) link.setAside,
             ], everyElement(isFalse));
-            // The next display: no answer kept, both read again.
-            final next = await phone.readAtNamed.execute(robotAt(0));
-            expect(received(), {
-              'temple': ['short', 'short'],
-              'lake': ['short', 'short', 'short'],
-            });
             if (ended) {
-              expect(next, isA<RobotConflictAnswered>());
+              expect(again, isA<RobotConflictAnswered>());
               expect(await phone.bindingRows(), isEmpty);
             } else {
-              expect(next, isA<RobotConflictBound>());
+              expect(again, isA<RobotConflictBound>());
               expect(
-                (next as RobotConflictBound).coordinator.shortAlias,
+                (again as RobotConflictBound).coordinator.shortAlias,
                 'temple',
               );
               expect(await phone.bindingRows(), [
                 (0, 'temple', 'acknowledged'),
               ]);
+              // Bound: the next display sends nothing.
+              expect(
+                await phone.readAtNamed.execute(robotAt(0)),
+                isA<RobotConflictNotRead>(),
+              );
             }
+            // The next display reads both again only when nothing is bound.
+            if (ended) {
+              final next = await phone.readAtNamed.execute(robotAt(0));
+              expect(next, isA<RobotConflictAnswered>());
+              expect(received(), {
+                'temple': ['short', 'short', 'short'],
+                'lake': ['short', 'short', 'short'],
+              });
+            } else {
+              expect(received()['lake'], ['short', 'short']);
+            }
+            expect(coordinators.firstContacts, isEmpty);
           },
         );
       }
+
+      test(
+        'three coordinators, temple with an order in progress, bazaar does not know the robot, lake failing then knowing it without one: « Retry » reads lake alone and binds nothing, as bazaar\'s « unknown » was kept from the first call (#383: temple is read again only when that is all the choice lacks); the next display reads all three and binds at temple',
+        () async {
+          keptBy('temple', {'active_order_id': 4242});
+          final phone = await conflict([
+            tag('temple'),
+            tag('lake'),
+            tag('bazaar'),
+          ]);
+          coordinators.scriptByHost[hostOf('lake')] = [RobotReply.unreachable];
+          final read = await phone.readAtNamed.execute(robotAt(0));
+          expect(read, isA<RobotConflictAnswered>());
+          keptBy('lake', {'last_order_id': 1717});
+          final again = await phone.readAtNamed.execute(
+            robotAt(0),
+            kept: (read as RobotConflictAnswered).answers,
+          );
+          expect(again, isA<RobotConflictAnswered>());
+          expect(await phone.bindingRows(), isEmpty);
+          expect(received(), {
+            'temple': ['short'],
+            'lake': ['short', 'short'],
+            'bazaar': ['short'],
+          });
+          final next = await phone.readAtNamed.execute(robotAt(0));
+          expect(next, isA<RobotConflictBound>());
+          expect((next as RobotConflictBound).coordinator.shortAlias, 'temple');
+          expect(received(), {
+            'temple': ['short', 'short'],
+            'lake': ['short', 'short', 'short'],
+            'bazaar': ['short', 'short'],
+          });
+        },
+      );
+
+      test(
+        'temple and lake know it, each with an order in progress, bazaar failing then not knowing it: « Retry » reads bazaar, then temple and lake again; nothing bound, two orders in progress',
+        () async {
+          keptBy('temple', {'active_order_id': 4242});
+          keptBy('lake', {'active_order_id': 1717});
+          final phone = await conflict([
+            tag('temple'),
+            tag('lake'),
+            tag('bazaar'),
+          ]);
+          coordinators.scriptByHost[hostOf('bazaar')] = [
+            RobotReply.unreachable,
+          ];
+          final read = await phone.readAtNamed.execute(robotAt(0));
+          expect(read, isA<RobotConflictAnswered>());
+          final again = await phone.readAtNamed.execute(
+            robotAt(0),
+            kept: (read as RobotConflictAnswered).answers,
+          );
+          expect(again, isA<RobotConflictAnswered>());
+          expect(await phone.bindingRows(), isEmpty);
+          expect(received(), {
+            'temple': ['short', 'short'],
+            'lake': ['short', 'short'],
+            'bazaar': ['short', 'short'],
+          });
+          expect([
+            for (final link in await linksOf(phone)) link.setAside,
+          ], everyElement(isFalse));
+        },
+      );
 
       test(
         'one coordinator alone knows the robot: its answer kept from an earlier call still binds it on « Retry », as before #378',
@@ -803,6 +881,35 @@ void main() {
           expect(received(), {
             'temple': ['short', 'short'],
             'lake': ['short'],
+          });
+          expect(await phone.bindingRows(), isEmpty);
+          expect(coordinators.firstContacts, isEmpty);
+        },
+      );
+
+      test(
+        'temple with an order in progress and lake know the robot, bazaar does not where the note says its trade is in progress: « Retry » reads bazaar alone, never temple or lake again, as nothing could be bound (security review of PR 384, R1)',
+        () async {
+          keptBy('temple', {'active_order_id': 4242});
+          keptBy('lake', {'last_order_id': 1717});
+          final phone = await conflict(
+            [tag('temple'), tag('lake'), tag('bazaar')],
+            open: {'bazaar'},
+          );
+          final read = await phone.readAtNamed.execute(robotAt(0));
+          expect(read, isA<RobotConflictAnswered>());
+          final askedAgain = <String>[];
+          final again = await phone.readAtNamed.execute(
+            robotAt(0),
+            kept: (read as RobotConflictAnswered).answers,
+            onAskAgain: askedAgain.add,
+          );
+          expect(again, isA<RobotConflictAnswered>());
+          expect(askedAgain, isEmpty);
+          expect(received(), {
+            'temple': ['short'],
+            'lake': ['short'],
+            'bazaar': ['short', 'short'],
           });
           expect(await phone.bindingRows(), isEmpty);
           expect(coordinators.firstContacts, isEmpty);

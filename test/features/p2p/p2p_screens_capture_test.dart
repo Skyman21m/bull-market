@@ -6058,11 +6058,12 @@ void main() {
                 Err() => throw StateError('no robot $index'),
               };
           final robots = _Robots([for (var i = 0; i < 8; i++) identityOf(i)]);
-          // Robot 1 known at temple (order 4242 in progress); robot 2 at temple (4243 in progress) and at lake (last order 1717); each with its own pair.
+          // Robot 1 known at temple (order 4242 in progress); robot 2 at temple (4243 in progress), at lake (1717 in progress too: with one alone in progress, the lookup would bind it since #383) and at bazaar (its last order 1716 and none in progress, so that the sentence of a robot that took part in a trade shows, which a coordinator with an order in progress never brings); each with its own pair.
           for (final (index, alias, fields) in [
             (1, 'temple', {'active_order_id': 4242}),
             (2, 'temple', {'active_order_id': 4243}),
-            (2, 'lake', {'last_order_id': 1717}),
+            (2, 'lake', {'active_order_id': 1717}),
+            (2, 'bazaar', {'last_order_id': 1716}),
           ]) {
             final identity = identityOf(index);
             final pair = switch (await tester.runAsync(
@@ -6182,16 +6183,20 @@ void main() {
           );
           await panel('5-un-seul', pages: 2);
 
-          // 6: robot 2, known by temple and lake: nothing bound.
+          // 6: robot 2, known by temple and lake, each with an order in progress, and by bazaar, its last order there: nothing bound, the sentence of a robot that took part in a trade under them.
           await arrow();
           await tester.pump(const Duration(seconds: 3));
           await shownAfterReads(
-            find.text(l10n.p2pRobotLastOrder('1717')),
+            find.text(l10n.p2pRobotActiveOrder('1717')),
             'robot 2 at lake',
           );
           await shownAfterReads(
             find.text(l10n.p2pRobotActiveOrder('4243')),
             'robot 2 at temple',
+          );
+          await shownAfterReads(
+            find.text(l10n.p2pRobotUsedInTrade),
+            'robot 2 used in a trade',
           );
           await panel('6-plusieurs');
 
