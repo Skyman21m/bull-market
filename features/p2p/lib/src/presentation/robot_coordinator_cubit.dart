@@ -233,7 +233,7 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   ///
   /// For a binding bound again from the note of the words whose coordinator does not know the robot (#345), only when the note says its trade is in progress: the put, which reads it back there and never makes a first contact for such a binding, shown as a read; ignored otherwise.
   /// For a robot the note places at several coordinators (#349): the coordinators whose read failed with « Retry » shown are read again, without a binding, the others' answers kept, but those of coordinators that know the robot when several then do, read again after them (#383); pressed while the other coordinator is still being read, it is kept and done once that read is over (functional review of PR 353, C1).
-  /// For a robot looked up at every coordinator (#360): likewise, the coordinators whose request failed with « Retry » shown are asked again.
+  /// For a robot looked up at every coordinator (#360): likewise, the coordinators whose request failed with « Retry » shown are asked again, and once the lookup ended, those that know the robot when several then do (#383, `LookUpRobotUsecase`).
   Future<void> retry() async {
     if (isClosed) return;
     if (_working) {
@@ -538,25 +538,29 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
     RobotNamedAtSeveral shownNow() => RobotNamedAtSeveral([...lines.values]);
     emit(shownNow());
     if (_tor != TorWait.ready) return;
-    // « Still waiting for {coordinator}. » under each line still read after the same wait as for one coordinator (functional review of PR 353, C2).
-    _stillWaiting?.cancel();
-    _stillWaiting = Timer(_stillWaitingAfter, () {
-      if (isClosed || state is! RobotNamedAtSeveral) return;
-      var changed = false;
-      for (final alias in [...lines.keys]) {
-        final line = lines[alias];
-        if (line == null) continue;
-        if (line.activity case RobotContacting(:final kind, slow: false)) {
-          lines[alias] = RobotNamedCoordinator(
-            line.alias,
-            line.listed,
-            activity: RobotContacting(kind, slow: true),
-          );
-          changed = true;
+    // « Still waiting for {coordinator}. » under each line still read after the same wait as for one coordinator (functional review of PR 353, C2); again from the read of a coordinator asked again (#383).
+    void waitForSlowLines() {
+      _stillWaiting?.cancel();
+      _stillWaiting = Timer(_stillWaitingAfter, () {
+        if (isClosed || state is! RobotNamedAtSeveral) return;
+        var changed = false;
+        for (final alias in [...lines.keys]) {
+          final line = lines[alias];
+          if (line == null) continue;
+          if (line.activity case RobotContacting(:final kind, slow: false)) {
+            lines[alias] = RobotNamedCoordinator(
+              line.alias,
+              line.listed,
+              activity: RobotContacting(kind, slow: true),
+            );
+            changed = true;
+          }
         }
-      }
-      if (changed) emit(shownNow());
-    });
+        if (changed) emit(shownNow());
+      });
+    }
+
+    waitForSlowLines();
     final NetworkRobot robot;
     switch (_robot()) {
       case Ok(:final value):
@@ -580,6 +584,18 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
         );
         emit(shownNow());
       },
+      // A coordinator that knows the robot read again after the others on « Retry » (#383): its line says « Looking for orders! » again meanwhile (functional review of PR 384, C2).
+      onAskAgain: (alias) {
+        final line = lines[alias];
+        if (isClosed || line == null || state is! RobotNamedAtSeveral) return;
+        lines[alias] = RobotNamedCoordinator(
+          line.alias,
+          line.listed,
+          activity: const RobotContacting(RobotContactKind.read),
+        );
+        emit(shownNow());
+        waitForSlowLines();
+      },
     );
     _stillWaiting?.cancel();
     if (isClosed) return;
@@ -601,7 +617,7 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
           }
         }
         emit(_conflictShown = shownNow());
-      // One coordinator alone knew the robot and its binding could not be written: the requests left, so the panel says that the records cannot be read, and « Retry » decides again from the answers kept, with no request.
+      // The robot was to be bound (one coordinator alone knew it, or one alone announced an order in progress among several, #378) and its binding could not be written: the requests left, so the panel says that the records cannot be read, and « Retry » decides again from the answers kept, with no request (binding again only where one alone knew the robot).
       case RobotConflictUnrecorded(:final coordinator):
         emit(
           RobotStandingUnreadable(
@@ -675,6 +691,28 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
     };
     RobotLookingUp shownNow({bool running = true}) =>
         RobotLookingUp(lines.values, running: running, tor: _tor);
+    // « Still waiting for {coordinator}. » under each line still asked after the same wait as for one coordinator; again from the request of a coordinator asked again (#383).
+    void waitForSlowLines() {
+      _stillWaiting?.cancel();
+      _stillWaiting = Timer(_stillWaitingAfter, () {
+        if (isClosed || state is! RobotLookingUp) return;
+        var changed = false;
+        for (final alias in [...lines.keys]) {
+          final line = lines[alias];
+          if (line == null) continue;
+          if (line.activity case RobotContacting(:final kind, slow: false)) {
+            lines[alias] = RobotNamedCoordinator(
+              line.alias,
+              line.listed,
+              activity: RobotContacting(kind, slow: true),
+            );
+            changed = true;
+          }
+        }
+        if (changed) emit(shownNow());
+      });
+    }
+
     final asking = [
       for (final coordinator in plan.coordinators)
         if (!plan.kept.containsKey(coordinator.shortAlias)) coordinator,
@@ -697,25 +735,7 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
         );
       }
       emit(shownNow());
-      // « Still waiting for {coordinator}. » under each line still asked after the same wait as for one coordinator.
-      _stillWaiting?.cancel();
-      _stillWaiting = Timer(_stillWaitingAfter, () {
-        if (isClosed || state is! RobotLookingUp) return;
-        var changed = false;
-        for (final alias in [...lines.keys]) {
-          final line = lines[alias];
-          if (line == null) continue;
-          if (line.activity case RobotContacting(:final kind, slow: false)) {
-            lines[alias] = RobotNamedCoordinator(
-              line.alias,
-              line.listed,
-              activity: RobotContacting(kind, slow: true),
-            );
-            changed = true;
-          }
-        }
-        if (changed) emit(shownNow());
-      });
+      waitForSlowLines();
     }
     final retries = _lookupRetries = RobotLookupRetries();
     _lookupLines = lines;
@@ -726,6 +746,21 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
         robot,
         owner: _calls,
         retries: retries,
+        // « Retry » of a lookup of this display that ended with nothing bound (#383, functional review of PR 384, C1).
+        retry: again && _lookupShown != null,
+        // A coordinator that knows the robot asked again after the others on « Retry » (#383): its line says « Looking for orders! » again meanwhile (functional review of PR 384, C2).
+        onAskAgain: (alias) {
+          final line = lines[alias];
+          if (line == null) return;
+          lines[alias] = RobotNamedCoordinator(
+            line.alias,
+            line.listed,
+            activity: const RobotContacting(RobotContactKind.read),
+          );
+          if (isClosed || state is! RobotLookingUp) return;
+          emit(shownNow());
+          waitForSlowLines();
+        },
         onAnswer: (answer) {
           final line = lines[answer.alias];
           if (line == null) return;
@@ -769,7 +804,7 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
           ),
         );
         emit(_afterLookup(shown, standing));
-      // One coordinator alone knew the robot and its binding could not be written: the requests left, so the panel says that the records cannot be read, and « Retry » decides again from the answers kept, with no request.
+      // The robot was to be bound (one coordinator alone knew it, or one alone announced an order in progress among several, #383) and its binding could not be written: the requests left, so the panel says that the records cannot be read, and « Retry » decides again from the answers kept, with no request (binding again only where one alone knew the robot).
       case RobotLookupUnrecorded(:final coordinator):
         final attempt = _lookupAttempt = RobotAttempt(
           coordinator,

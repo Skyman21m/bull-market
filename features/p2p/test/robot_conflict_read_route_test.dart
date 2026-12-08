@@ -644,9 +644,11 @@ void main() {
       );
 
       testWidgets(
-        'both know it, temple alone with an order in progress, lake failing at first: nothing bound; « Retry » reads lake, then temple again, and the robot is bound at temple, with no other robot shown between (#383); nothing more to lake afterwards',
+        'both know it, temple alone with an order in progress, lake failing at first: nothing bound; « Retry » reads lake, then temple again, its line saying « Looking for orders! » meanwhile (functional review of PR 384, C2), and the robot is bound at temple, with no other robot shown between (#383); nothing more to lake afterwards',
         (tester) async {
           final lakeHost = FakeRobotCoordinators.hostOf('lake', _net);
+          final templeHost = FakeRobotCoordinators.hostOf('temple', _net);
+          FakeRobotCoordinators? played;
           final scene = await _Scene.open(
             tester,
             locale: locale,
@@ -660,8 +662,10 @@ void main() {
               (0, 'lake', {'last_order_id': 1717}, 0),
             ],
             // lake offline at the first display only.
-            before: (robots) =>
-                robots.scriptByHost[lakeHost] = [RobotReply.unreachable],
+            before: (robots) {
+              played = robots;
+              robots.scriptByHost[lakeHost] = [RobotReply.unreachable];
+            },
           );
           final l10n = scene.l10n;
           await scene.pumpFor(const Duration(seconds: 2));
@@ -674,9 +678,35 @@ void main() {
             'temple': ['short'],
             'lake': ['short'],
           });
+          // temple slow to answer its read again.
+          final slow = Completer<void>();
+          played?.holdByHost[templeHost] = slow;
           await tester.ensureVisible(retry);
           await tester.tap(retry);
-          await scene.pumpFor(const Duration(seconds: 3));
+          await scene.pumpFor(const Duration(seconds: 2));
+          expect(scene.received(), {
+            'temple': ['short', 'short'],
+            'lake': ['short', 'short'],
+          });
+          scene.expectTitle(plural: true);
+          expect(scene.inPanel(l10n.p2pRobotLookingForOrders), findsOneWidget);
+          scene.expectBelow(l10n.p2pRobotLookingForOrders, temple);
+          scene.expectBelow(lake, l10n.p2pRobotLookingForOrders);
+          expect(
+            scene.inPanel(l10n.p2pRobotActiveOrder('4242')),
+            findsNothing,
+            reason: 'temple\'s kept answer no longer shown while it is read',
+          );
+          expect(scene.inPanel(l10n.p2pRobotLastOrder('1717')), findsOneWidget);
+          expect(await scene.bindings(), isEmpty);
+          // Thirty seconds on: « Still waiting for temple ».
+          await scene.pumpFor(const Duration(seconds: 31));
+          expect(
+            scene.inPanel(l10n.p2pRobotStillWaiting(temple)),
+            findsOneWidget,
+          );
+          slow.complete();
+          await scene.pumpFor(const Duration(seconds: 1));
           expect(scene.received(), {
             'temple': ['short', 'short'],
             'lake': ['short', 'short'],

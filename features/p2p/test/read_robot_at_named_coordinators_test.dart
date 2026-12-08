@@ -429,9 +429,11 @@ void main() {
             final again = await phone.readAtNamed.execute(
               robotAt(0),
               kept: answers,
-              onAnswer: (answer) => order.add(answer.alias),
+              onAnswer: (answer) => order.add('answer ${answer.alias}'),
+              onAskAgain: (alias) => order.add('again $alias'),
             );
-            expect(order, ['lake', 'temple']);
+            // temple's line told as its read starts (functional review of PR 384, C2).
+            expect(order, ['answer lake', 'again temple', 'answer temple']);
             expect(received(), {
               'temple': ['short', 'short'],
               'lake': ['short', 'short'],
@@ -879,6 +881,35 @@ void main() {
           expect(received(), {
             'temple': ['short', 'short'],
             'lake': ['short'],
+          });
+          expect(await phone.bindingRows(), isEmpty);
+          expect(coordinators.firstContacts, isEmpty);
+        },
+      );
+
+      test(
+        'temple with an order in progress and lake know the robot, bazaar does not where the note says its trade is in progress: « Retry » reads bazaar alone, never temple or lake again, as nothing could be bound (security review of PR 384, R1)',
+        () async {
+          keptBy('temple', {'active_order_id': 4242});
+          keptBy('lake', {'last_order_id': 1717});
+          final phone = await conflict(
+            [tag('temple'), tag('lake'), tag('bazaar')],
+            open: {'bazaar'},
+          );
+          final read = await phone.readAtNamed.execute(robotAt(0));
+          expect(read, isA<RobotConflictAnswered>());
+          final askedAgain = <String>[];
+          final again = await phone.readAtNamed.execute(
+            robotAt(0),
+            kept: (read as RobotConflictAnswered).answers,
+            onAskAgain: askedAgain.add,
+          );
+          expect(again, isA<RobotConflictAnswered>());
+          expect(askedAgain, isEmpty);
+          expect(received(), {
+            'temple': ['short'],
+            'lake': ['short'],
+            'bazaar': ['short', 'short'],
           });
           expect(await phone.bindingRows(), isEmpty);
           expect(coordinators.firstContacts, isEmpty);

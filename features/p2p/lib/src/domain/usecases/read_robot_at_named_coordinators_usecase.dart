@@ -124,7 +124,7 @@ final class RobotConflictBound extends RobotConflictRead {
   const RobotConflictBound(this.coordinator, this.face);
 }
 
-/// One coordinator alone knew the robot, but the binding could not be written ([P2pStorageFailure]): nothing is bound, and the requests were sent.
+/// The robot was to be bound at [coordinator] (as [RobotConflictBound] says: it alone knew the robot, or, since #378, it alone announced an order in progress among several that knew it), but the binding could not be written ([P2pStorageFailure]): nothing is bound, and the requests were sent; « Retry » then decides again from the answers kept, with no request, which binds again where one coordinator alone knew the robot, never where several did (those answers are no longer of that call, review of PR 382, R1).
 final class RobotConflictUnrecorded extends RobotConflictRead {
   final Coordinator coordinator;
 
@@ -167,7 +167,7 @@ final class ReadRobotAtNamedCoordinatorsUsecase {
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
-  /// [robot] read at each coordinator the note names for it, with the short header, as the type says; [kept] are the answers an earlier call gave in the same display of the panel, of which the settled ones are not read again (« Retry » reads only the others), but for an « unknown » of a coordinator where the note says, now, that the robot's trade is in progress: that one is read again; and, since #383, once the others are read, the coordinators that know the robot, when several do and their kept answers are all the choice of the coordinator with an order in progress lacks.
+  /// [robot] read at each coordinator the note names for it, with the short header, as the type says; [kept] are the answers an earlier call gave in the same display of the panel, of which the settled ones are not read again (« Retry » reads only the others), but for an « unknown » of a coordinator where the note says, now, that the robot's trade is in progress: that one is read again; and, since #383, once the others are read, the coordinators that know the robot, when several do and their kept answers are all the choice of the coordinator with an order in progress lacks, each told to [onAskAgain] as its read starts (functional review of PR 384, C2).
   ///
   /// Where the robot stands is read first: a robot with a binding, or one its links no longer place at two coordinators or more, is read nowhere ([RobotConflictNotRead]).
   /// A release of the robot by [owner] drops the requests still waiting; one in flight runs to its end.
@@ -176,6 +176,7 @@ final class ReadRobotAtNamedCoordinatorsUsecase {
     RobotCallOwner? owner,
     Iterable<RobotNamedAnswer> kept = const [],
     void Function(RobotNamedAnswer answer)? onAnswer,
+    void Function(String alias)? onAskAgain,
   }) async {
     final requests = _limiter.open(robot.identity.sessionKey, owner: owner);
     try {
@@ -278,6 +279,9 @@ final class ReadRobotAtNamedCoordinatorsUsecase {
                 !answer.inProgressThere &&
                 (answer.knows || fresh.contains(answer.alias)),
           )) {
+        for (final alias in stale) {
+          onAskAgain?.call(alias);
+        }
         await readAt(stale);
       }
       final ordered = [for (final each in named) ?answers[each.alias]];

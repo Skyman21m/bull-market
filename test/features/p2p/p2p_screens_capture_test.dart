@@ -6058,11 +6058,11 @@ void main() {
                 Err() => throw StateError('no robot $index'),
               };
           final robots = _Robots([for (var i = 0; i < 8; i++) identityOf(i)]);
-          // Robot 1 known at temple (order 4242 in progress); robot 2 at temple (4243 in progress) and at lake (1717 in progress too: with one alone in progress, the lookup would bind it since #383); each with its own pair.
+          // Robot 1 known at temple (order 4242 in progress); robot 2 at temple (4243 in progress) and at lake (1717 in progress too: with one alone in progress, the lookup would bind it since #383; its last order 1716, so that the sentence of a robot that took part in a trade shows); each with its own pair.
           for (final (index, alias, fields) in [
             (1, 'temple', {'active_order_id': 4242}),
             (2, 'temple', {'active_order_id': 4243}),
-            (2, 'lake', {'active_order_id': 1717}),
+            (2, 'lake', {'active_order_id': 1717, 'last_order_id': 1716}),
           ]) {
             final identity = identityOf(index);
             final pair = switch (await tester.runAsync(
