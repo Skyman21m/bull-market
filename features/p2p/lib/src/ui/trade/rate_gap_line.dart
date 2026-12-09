@@ -23,28 +23,6 @@ class RateGapLine extends StatelessWidget {
     required this.text,
   });
 
-  /// The line for [gap], or `null` when the read gives no sats for it: [sats], the order's `satoshis_now` fixed at the take; [amount] and [currency], the contract's amount.
-  static RateGapLine? of(
-    BuildContext context, {
-    required TradeRateGap? gap,
-    required TradeRole role,
-    required String coordinator,
-    required Sats? sats,
-    required FiatAmount? amount,
-    required RobosatsCurrency currency,
-  }) {
-    if (gap == null || sats == null || amount == null) return null;
-    final text = textOf(
-      context,
-      gap: gap,
-      coordinator: coordinator,
-      sats: sats,
-      amount: amount,
-      currency: currency,
-    );
-    return RateGapLine(gap: gap, role: role, text: text);
-  }
-
   /// The words of the line, which « Confirm … sent » repeats.
   static String textOf(
     BuildContext context, {
