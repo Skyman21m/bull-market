@@ -465,11 +465,11 @@ void main() {
       }
 
       testWidgets(
-        'while the price is read again the red alert stays drawn in the breakdown, its two lines, beside « Reading… »; nothing is given meanwhile, the order read again too; the same alert after the read lets the invoice go',
+        'while the price is read again the red alert stays drawn in the breakdown, its two lines, beside « Reading… »; nothing is given meanwhile; the same alert after the read lets the invoice go',
         (tester) async {
           final held = Completer<void>();
           final app = await readAtSubmit(tester, held);
-          for (var i = 0; i < 48; i++) {
+          for (var i = 0; i < 20; i++) {
             expect(app.reading, findsOneWidget, reason: '$i');
             expect(
               app.inBreakdown(PriceCheckLines.alertRow),
@@ -482,7 +482,7 @@ void main() {
               reason: '$i',
             );
             expect(app.order.payoutHash, isNull, reason: '$i');
-            // The coordinator's status read again meanwhile, at the watch's cadence (12 seconds in all, within the read's 15 s bound).
+            // 5 seconds in all, within the read's 15 s bound (a read of the order meanwhile, which checks the invoice anew, is the cubit's test: `payout_rate_test.dart`).
             app.advance(const Duration(milliseconds: 250));
             await tester.pump(const Duration(milliseconds: 250));
           }
