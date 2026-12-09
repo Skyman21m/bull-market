@@ -1,4 +1,4 @@
-// Fork addition (#393): each test waits on hundreds of SQLite commits to disk; the slowest took 13 s and over 30 s on CI, 71 s on a slow disk. Three minutes.
+// Fork addition (#393): each test waits on hundreds of SQLite commits synced to disk; the slowest took 13 s, then over 30 s, on CI runners and up to 101 s on a slower local disk (4.6 s in memory). Three minutes for each test of this file.
 @Timeout(Duration(minutes: 3))
 library;
 
