@@ -163,7 +163,7 @@ final class PayoutCheckTermsUnread extends PayoutCheck {
 ///
 /// On the Lightning tab ([lightning]) with an invoice: « Routing and swap fees » once this wallet made the invoice ([PayoutBreakdown.swap]), « Routing fees » before or for an invoice pasted from another wallet; « You will receive » their difference with the sats paid ([PayoutBreakdown.received]), so the lines add up by construction. On the Onchain tab, the sats paid and the gap only: the reference's table under the tabs says the swap's fees and the final amount.
 ///
-/// Amounts aligned to the right in tabular figures, the total in bold under a rule; a label wraps rather than being cut, and under a large text the amount goes under its label. The project's own: the reference shows no breakdown.
+/// Amounts aligned to the right in tabular figures, the total in bold under a rule; a label wraps rather than being cut, and under a large text the amount goes under its label, and an alert's lines go right under the title (#267). The project's own: the reference shows no breakdown.
 class PayoutBreakdownView extends StatelessWidget {
   final PayoutBreakdown breakdown;
   final PayoutCheck? check;
@@ -229,12 +229,20 @@ class PayoutBreakdownView extends StatelessWidget {
         (drawn?.fewer ?? false);
     final fees = breakdown.fees;
     final received = breakdown.received;
+    final lines = drawn == null
+        ? null
+        : PayoutCheckLines(check: drawn, onRetry: onRetry);
+    // With a large text the amounts go under their labels and take twice the room: an alert's lines go right under the title, where they are read first; measured on 320 × 568 points in the app's font, they fell 300 to 550 points lower under the three rows of figures at ×2 and ×3 (#267). At the usual sizes, the validated mock-up: in the gap's place.
+    final alertFirst =
+        (drawn?.alert ?? false) &&
+        MediaQuery.textScalerOf(context).scale(1) > AmountRow.stackedFrom;
     return AmountCard(
       children: [
         WordFitText(
           l10n.p2pPayoutBreakdownTitle,
           style: text.labelMedium?.copyWith(color: colors.textMuted),
         ),
+        if (alertFirst) ?lines,
         if (notCompared && drawn == null)
           WordFitText(
             l10n.p2pPayoutBreakdownNotCompared,
@@ -269,7 +277,7 @@ class PayoutBreakdownView extends StatelessWidget {
             tone: AmountRowTone.total,
           ),
         ],
-        if (drawn != null) PayoutCheckLines(check: drawn, onRetry: onRetry),
+        if (!alertFirst) ?lines,
         // In the card, under the gap's line (or the alert's two lines, or « not quoted »), as the validated mock-up draws it (the owner's decision of 2026-11-24).
         if (onToggleDetail case final toggle?) ...[
           DetailToggle(key: detailToggle, open: detailOpen, onPressed: toggle),
