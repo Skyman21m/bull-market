@@ -6,6 +6,7 @@ import '../garage/garage_reauthentication.dart';
 import 'garage_key_backup.dart';
 import 'garage_key_view.dart';
 import 'trade_dialog_body.dart';
+import 'word_fit_text.dart';
 
 /// « Store your garage key », the official client's reminder before a take (`components/Dialogs/StoreToken.tsx`, opened by `Dialogs/Confirmation.tsx` from `OrderDetails/TakeButton.tsx:378-390`, at commit ff1998c), and here before a make too: « Done » goes on, « Go back » or a tap outside sends nothing.
 ///
@@ -121,7 +122,7 @@ class _BackItUp extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        WordFitText(
                           l10n.p2pStoreKeyBackItUp,
                           style: text.labelMedium?.copyWith(
                             color: colors.textMuted,
@@ -156,7 +157,7 @@ class _BackItUp extends StatelessWidget {
           Semantics(
             container: true,
             liveRegion: true,
-            child: Text(
+            child: WordFitText(
               l10n.p2pCommonCopied,
               style: text.bodyMedium?.copyWith(color: colors.success),
             ),

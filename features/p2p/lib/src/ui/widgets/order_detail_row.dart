@@ -9,6 +9,7 @@ import '../../presentation/coordinator_text.dart';
 import '../../presentation/p2p_formats.dart';
 import 'coordinator_avatar.dart';
 import 'robot_avatar.dart';
+import 'word_fit_text.dart';
 
 /// The coordinator that hosts an order, and the number of the order on it, as the official client's order details open (`components/OrderDetails/index.tsx:300-328`); a tap does [onTap].
 ///
@@ -265,7 +266,7 @@ class OrderDescriptionRow extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
+              WordFitText(
                 label,
                 style: text.bodyMedium?.copyWith(
                   color: changed ? colors.warning : colors.textMuted,
@@ -401,7 +402,7 @@ class OrderFeeRow extends StatelessWidget {
 
 /// The maker of an order, with how recently its coordinator saw it (`components/OrderDetails/index.tsx:357-364`).
 ///
-/// When a word of the robot's nickname, or of the line under it, does not fit beside the avatar but fits the whole width, at a large text on a narrow phone, the avatar goes over them rather than the word being broken in its middle (#379), as the rows of the details do (#357). A word wider than the whole width breaks either way: its row stays as it was.
+/// When a word of the robot's nickname, or of the line under it, does not fit beside the avatar, at a large text on a narrow phone, the avatar goes over them rather than the word being broken in its middle (#379), as the rows of the details do (#357). A word wider than the whole width, as a nickname of one word at twice the text size on a phone of 320 points, is drawn smaller to fit the line ([WordFitText], #388), never under the usual size.
 class OrderMakerRow extends StatelessWidget {
   static const double _avatarSize = 36;
 
@@ -427,8 +428,8 @@ class OrderMakerRow extends StatelessWidget {
     final names = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(maker.nickname, style: nameStyle),
-        Text(line, style: lineStyle),
+        WordFitText(maker.nickname, style: nameStyle),
+        WordFitText(line, style: lineStyle),
       ],
     );
     return LayoutBuilder(
@@ -438,8 +439,8 @@ class OrderMakerRow extends StatelessWidget {
           _TextWidths.of(context, line, lineStyle).widestWord,
         );
         final beside = box.maxWidth - _avatarSize - BullSpacing.sm;
-        if (widest > beside && widest <= box.maxWidth) {
-          // A word of the nickname or of its line wider than the room the avatar leaves it, but not than the row, as a short nickname on a phone of 320 points with the text three times as large (#379): the avatar over them, and they take the row's width.
+        if (widest > beside) {
+          // A word of the nickname or of its line wider than the room the avatar leaves it, as a short nickname on a phone of 320 points with the text three times as large (#379): the avatar over them, and they take the row's width, a word wider than the row drawn smaller to fit it (#388).
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

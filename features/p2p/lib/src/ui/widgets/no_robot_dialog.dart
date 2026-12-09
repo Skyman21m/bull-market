@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../../generated/l10n/p2p_localizations.dart';
 import 'big_button.dart';
+import 'word_fit_text.dart';
 
 /// « You do not have a Garage Key », what the official client shows when a page needs a robot the user does not have (`components/Dialogs/NoRobot.tsx` at commit ff1998c), the content of a dialog: `OrderSearchMissDialog` shows it when no Garage Key is stored.
 ///
@@ -24,12 +25,12 @@ class NoRobotDialog extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
+          WordFitText(
             l10n.p2pNoRobotTitle,
             style: text.headlineLarge?.copyWith(color: colors.text),
           ),
           const Gap(BullSpacing.md),
-          Text(
+          WordFitText(
             l10n.p2pNoRobotText,
             style: text.bodyMedium?.copyWith(color: colors.textMuted),
           ),
