@@ -18,7 +18,7 @@ import 'support/make_harness.dart';
 
 /// The chat step of a sell order made here (#235, follow-ups of the reviews of #232, #188): the chat's messages and its export, « Open Dispute », the collaborative cancel and the refusal 1028 of « Confirm … received », for a maker seller, over the real records, reader and use cases, the coordinator played by `ScriptedMakerCoordinator` with its chat step on (`playsChatStep`): never a real coordinator, key, token or message, nothing paid.
 void main() {
-  // The real clock: the robots' keys are dated by it, a day back.
+  // The real clock: the robots' keys are dated by it, a day back, and the coordinator checks the signatures by it.
   final realNow = DateTime.now().toUtc();
 
   /// The key the official client would make for [identity], the buyer who takes the order.
@@ -56,7 +56,9 @@ void main() {
     void Function(MakeHarness app, int orderId)? move,
   }) async {
     final app = await MakeHarness.start();
-    if (realNow.isAfter(app.now)) app.setClockOnly(realNow.difference(app.now));
+    // Within the day the robots' keys are back-dated by (`RobotPgpKey.generate`), and never after the real clock, which checks every signature: half a day back, so that the chat's messages and the signed actions both hold, the dispute's six hours included.
+    final start = realNow.subtract(const Duration(hours: 12));
+    if (start.isAfter(app.now)) app.setClockOnly(start.difference(app.now));
     app.coordinator.playsChatStep = true;
     final record = switch (await app.makeOrder(
       MakeHarness.request(sell: true),

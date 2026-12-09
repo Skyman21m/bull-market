@@ -1079,7 +1079,10 @@ final class ScriptedMakerCoordinator implements CoordinatorTransport {
     if (made == null) return (null, _json(500, {'detail': 'DoesNotExist'}));
     final key = robot.sessionKey;
     if (made.maker.sessionKey != key && made.taker?.sessionKey != key) {
-      return (null, _json(400, {'error_code': 6001, 'bad_request': 'not yours'}));
+      return (
+        null,
+        _json(400, {'error_code': 6001, 'bad_request': 'not yours'}),
+      );
     }
     return (made, null);
   }
@@ -1157,7 +1160,10 @@ final class ScriptedMakerCoordinator implements CoordinatorTransport {
   };
 
   /// The maker's « Open Dispute » (`Logics.open_dispute`, `api/logics.py:485-533`), #235: 1047 to a robot that is not the maker, 1013 at a status other than 9 or 10, 1054 before the last 18 hours of the chat's time, else 11, answered with the maker's read of the order.
-  CoordinatorResponse _dispute(RobotIdentity robot, CoordinatorRequest request) {
+  CoordinatorResponse _dispute(
+    RobotIdentity robot,
+    CoordinatorRequest request,
+  ) {
     final made = _ownOrder(robot, request);
     if (made == null) {
       return _json(403, {'error_code': 1047, 'bad_request': 'not yours'});

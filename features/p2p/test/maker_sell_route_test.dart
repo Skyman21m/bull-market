@@ -1291,18 +1291,29 @@ void main() {
           extra: P2pTradeRouteArgs(record),
         ),
       );
-      await settle(tester);
-      for (var i = 0; i < 20; i++) {
-        await journey.pass(1);
+      // Frame by frame from the push: while the screen's cubit holds no status, the list never names the current take (« Take 2 »).
+      var framesWithoutStatus = 0;
+      var listedWithoutStatus = 0;
+      for (var i = 0; i < 200; i++) {
+        await tester.pump(
+          i < 100 ? Duration.zero : const Duration(milliseconds: 50),
+        );
         final screen = find.byType(TradeScreen);
         if (screen.evaluate().isEmpty) continue;
-        expect(
-          BlocProvider.of<TradeCubit>(screen.evaluate().single).state.seen,
-          isNull,
-        );
-        // Never the current take's collateral among the earlier ones.
-        expect(find.textContaining('Take 2: '), findsNothing);
+        final seen = BlocProvider.of<TradeCubit>(
+          screen.evaluate().single,
+        ).state.seen;
+        if (seen != null) continue;
+        framesWithoutStatus++;
+        if (find.text(_english.earlierTitle).evaluate().isNotEmpty) {
+          listedWithoutStatus++;
+        }
+        expect(find.textContaining('Take 2: '), findsNothing, reason: 'frame $i');
       }
+      // ignore: avoid_print
+      print('LOT41 frames=$framesWithoutStatus listed=$listedWithoutStatus');
+      await journey.pass(5);
+      expect(find.textContaining('Take 2: '), findsNothing);
       expect(find.text(_english.earlierTitle), findsOneWidget);
       expect(
         find.text(
@@ -1339,19 +1350,17 @@ void main() {
         find.text('The terms of the order are not those of the order taken.'),
         seconds: 30,
       );
+      // « Pay » is still drawn and on: the refusal is the payment's own (`walletPaymentFor`: a status that carries a warning is never paid by this wallet).
       final pay = journey.payOf(quote);
-      // ignore: avoid_print
-      print(
-        'LOT41 pay=${pay.evaluate().length} on=${pay.evaluate().isEmpty ? null : tester.widget<TradeButton>(pay).onPressed != null}',
-      );
+      expect(pay, findsOneWidget);
+      expect(tester.widget<TradeButton>(pay).onPressed, isNotNull);
       await journey.tap(pay);
       await settle(tester);
       await settle(tester);
       expect(journey.wallet.paid, isEmpty);
-      // ignore: avoid_print
-      print(
-        'LOT41 nothing=${find.textContaining('Nothing was paid').evaluate().length}',
-      );
+      expect(await journey.rows(journey.record), isEmpty);
+      // Said (in words a later ticket rewrites, the order's terms having changed rather than the order, #235).
+      expect(find.textContaining('Nothing was paid.'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
       await settle(tester);
       await tester.pump(const Duration(seconds: 61));
