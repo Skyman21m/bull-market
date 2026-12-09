@@ -11,6 +11,7 @@ import '../presentation/p2p_formats.dart';
 import 'garage/closes_with_panel.dart';
 import 'widgets/coordinator_link_sheet.dart';
 import 'widgets/coordinator_avatar.dart';
+import 'widgets/word_fit_text.dart';
 
 /// The details of a coordinator, in the order of the official client's dialog (`components/Dialogs/Coordinator.tsx` at commit ff1998c): name, avatar, motto, contacts, notice, badges, description, date, web app, then its policies, summary and statistics once it answers.
 ///
@@ -75,7 +76,7 @@ class _CoordinatorDetailsDialogState extends State<CoordinatorDetailsDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
+          WordFitText(
             CoordinatorText.of(
               coordinator.longAlias,
               maxCodePoints: CoordinatorText.name,
@@ -86,7 +87,7 @@ class _CoordinatorDetailsDialogState extends State<CoordinatorDetailsDialog> {
           const Gap(BullSpacing.sm),
           Center(child: CoordinatorAvatar(coordinator: coordinator, size: 96)),
           const Gap(BullSpacing.xs),
-          Text(
+          WordFitText(
             CoordinatorText.of(
               coordinator.motto,
               maxCodePoints: CoordinatorText.line,
@@ -169,7 +170,7 @@ class _CoordinatorDetailsDialogState extends State<CoordinatorDetailsDialog> {
               ),
             ],
             CoordinatorInfoFailed() => [
-              Text(
+              WordFitText(
                 l10n.p2pCoordinatorOffline,
                 textAlign: TextAlign.center,
                 style: text.headlineMedium?.copyWith(color: colors.error),
@@ -178,7 +179,7 @@ class _CoordinatorDetailsDialogState extends State<CoordinatorDetailsDialog> {
               Center(
                 child: TextButton(
                   onPressed: context.read<CoordinatorDetailsCubit>().retry,
-                  child: Text(
+                  child: WordFitText(
                     l10n.p2pCommonRetry,
                     style: text.labelLarge?.copyWith(color: colors.primary),
                   ),
@@ -237,7 +238,7 @@ class CoordinatorSection extends StatelessWidget {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(
+                    child: WordFitText(
                       title,
                       style: text.bodyLarge?.copyWith(color: colors.text),
                     ),
@@ -320,7 +321,7 @@ class CoordinatorDetailRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 valueWidget ??
-                    Text(
+                    WordFitText(
                       value,
                       style: text.bodyLarge?.copyWith(
                         color:
@@ -329,7 +330,7 @@ class CoordinatorDetailRow extends StatelessWidget {
                       ),
                     ),
                 if (caption != null)
-                  Text(
+                  WordFitText(
                     caption,
                     style: text.labelMedium?.copyWith(color: colors.textMuted),
                   ),
@@ -447,13 +448,13 @@ class CoordinatorNotice extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          WordFitText(
             l10n.p2pCoordinatorNotice,
             style: text.bodyLarge?.copyWith(color: accent),
           ),
           if (info.noticeMessage.isNotEmpty) ...[
             const Gap(BullSpacing.xxs),
-            Text(
+            WordFitText(
               CoordinatorText.of(
                 info.noticeMessage,
                 maxCodePoints: CoordinatorText.notice,
@@ -587,14 +588,14 @@ class CoordinatorPolicies extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      WordFitText(
                         CoordinatorText.of(
                           key,
                           maxCodePoints: CoordinatorText.line,
                         ),
                         style: text.bodyLarge?.copyWith(color: colors.text),
                       ),
-                      Text(
+                      WordFitText(
                         CoordinatorText.of(
                           value,
                           maxCodePoints: CoordinatorText.paragraph,
@@ -638,8 +639,11 @@ class CoordinatorSummary extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(value, style: text.bodyLarge?.copyWith(color: colors.text)),
-          Text(
+          WordFitText(
+            value,
+            style: text.bodyLarge?.copyWith(color: colors.text),
+          ),
+          WordFitText(
             caption,
             style: text.labelMedium?.copyWith(color: colors.textMuted),
           ),
@@ -785,7 +789,7 @@ class CoordinatorStats extends StatelessWidget {
     Widget volume(double btc) => Row(
       children: [
         Flexible(
-          child: Text(
+          child: WordFitText(
             formats.btc(btc),
             style: text.bodyLarge?.copyWith(color: colors.text),
           ),

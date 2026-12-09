@@ -12,11 +12,15 @@ class WordFitText extends StatelessWidget {
   final TextStyle? style;
   final TextAlign textAlign;
 
+  /// What a screen reader says in place of [text], as [Text.semanticsLabel].
+  final String? semanticsLabel;
+
   const WordFitText(
     this.text, {
     super.key,
     this.style,
     this.textAlign = TextAlign.start,
+    this.semanticsLabel,
   });
 
   /// How [text] in [style] is laid out in [maxWidth] as a [WordFitText] lays it out there: its size and its number of lines, the scale lowered as [build] lowers it. For a widget that must hold the room of another text than the one it shows (« Show details » and « Hide details », `DetailToggle`).
@@ -97,6 +101,7 @@ class WordFitText extends StatelessWidget {
         text,
         textAlign: textAlign,
         style: style,
+        semanticsLabel: semanticsLabel,
         textScaler: _fitted(
           text,
           merged,

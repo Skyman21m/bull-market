@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../../generated/l10n/p2p_localizations.dart';
 import '../widgets/big_button.dart';
 import 'closes_with_panel.dart';
+import '../widgets/word_fit_text.dart';
 
 /// « Robots from elsewhere »: what « Select Host » asks first for a robot of a Garage Key of unknown history, pasted in or whose draw this device could not record, once per key and network.
 ///
@@ -41,13 +42,13 @@ class RobotHistoryDialog extends StatelessWidget {
         children: [
           Semantics(
             header: true,
-            child: Text(
+            child: WordFitText(
               l10n.p2pRobotHistoryTitle,
               style: text.headlineLarge?.copyWith(color: colors.text),
             ),
           ),
           const Gap(BullSpacing.md),
-          Text(
+          WordFitText(
             l10n.p2pRobotHistoryBody,
             style: text.bodyLarge?.copyWith(color: colors.text),
           ),

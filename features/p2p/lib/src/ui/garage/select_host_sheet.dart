@@ -9,6 +9,7 @@ import '../../presentation/coordinator_text.dart';
 import '../coordinator_details_dialog.dart';
 import '../widgets/coordinator_avatar.dart';
 import 'closes_with_panel.dart';
+import '../widgets/word_fit_text.dart';
 
 /// « Select Host »: the coordinators a robot may be put on, with the label of the official client's coordinator choice (`components/BookTable/BookControl.tsx` and `components/MakerForm/SelectCoordinator.tsx` at commit ff1998c), as a sheet of the wallet's design.
 ///
@@ -81,7 +82,7 @@ class SelectHostSheet extends StatelessWidget {
               Expanded(
                 child: Semantics(
                   header: true,
-                  child: Text(
+                  child: WordFitText(
                     l10n.p2pRobotSelectHost,
                     textAlign: TextAlign.center,
                     style: text.headlineMedium?.copyWith(
@@ -161,7 +162,7 @@ class _HostTile extends StatelessWidget {
         opacity: enabled ? 1 : 0.5,
         child: CoordinatorAvatar(coordinator: coordinator, size: 40),
       ),
-      title: Text(
+      title: WordFitText(
         name,
         style: text.headlineSmall?.copyWith(
           color: enabled ? colors.onSurface : colors.textMuted,
@@ -169,7 +170,7 @@ class _HostTile extends StatelessWidget {
       ),
       subtitle: notes.isEmpty
           ? null
-          : Text(
+          : WordFitText(
               notes.join('\n'),
               style: text.labelMedium?.copyWith(color: colors.textMuted),
             ),

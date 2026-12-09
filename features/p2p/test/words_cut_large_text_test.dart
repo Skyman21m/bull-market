@@ -284,18 +284,23 @@ void main() {
     );
 
     testWidgets(
-      'a nickname wider than the row breaks either way: beside the avatar, as before',
+      'a nickname wider than the row: the avatar over it, the nickname drawn smaller on one line of the row, never broken (#388)',
       (tester) async {
         // 10 points narrower than the nickname.
+        final width = 32.0 * glyphs - 10;
         await show(
           tester,
           OrderMakerRow(maker: maker, activity: null),
-          width: 32.0 * glyphs - 10,
+          width: width,
           scale: 2,
         );
         final name = tester.getRect(find.text(maker.nickname));
-        expect(name.left, greaterThanOrEqualTo(avatar(tester).right));
-        expect(name.top, lessThan(avatar(tester).bottom));
+        expect(name.top, greaterThanOrEqualTo(avatar(tester).bottom));
+        expect(name.left, 0);
+        expect(name.right, lessThanOrEqualTo(width));
+        // One line of glyphs a little smaller than 32 (about 38 high in the tests' font): broken, it would take two.
+        expect(name.height, lessThan(1.5 * 32));
+        expect(name.height, greaterThan(16));
       },
     );
   });

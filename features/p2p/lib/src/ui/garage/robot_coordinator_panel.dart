@@ -829,7 +829,7 @@ class _AliasRow extends StatelessWidget {
   const _AliasRow({required this.alias});
 
   @override
-  Widget build(BuildContext context) => Text(
+  Widget build(BuildContext context) => WordFitText(
     CoordinatorText.of(alias, maxCodePoints: CoordinatorText.name),
     style: Theme.of(
       context,
@@ -1112,7 +1112,7 @@ class _CoordinatorRow extends StatelessWidget {
         CoordinatorAvatar(coordinator: coordinator, size: 40),
         const Gap(BullSpacing.sm),
         Expanded(
-          child: Text(
+          child: WordFitText(
             _nameOf(coordinator),
             style: text.headlineLarge?.copyWith(color: colors.text),
           ),
@@ -1249,7 +1249,7 @@ class _Line extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     liveRegion: live,
-    child: Text(
+    child: WordFitText(
       text,
       style: Theme.of(
         context,
