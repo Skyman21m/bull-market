@@ -46,7 +46,7 @@ import 'support/harness.dart';
 import 'support/lean_confirmation.dart' show loadAppFont;
 import 'support/words_whole.dart';
 
-/// The titles and texts of the feature's dialogs and sheets at a large text (#388): on a phone of 320 × 568 points with the text two and three times as large, in English and in French and in the app's font, each opened as the app opens it, no word is broken in its middle (« Coordin / ator »), a word too wide for its line drawn smaller rather than cut (`WordFitText`), and nothing overflows. A value no line can hold even at the usual size (an onion address) still breaks, as before. The big buttons of the dialogs are in `big_buttons_large_text_test.dart`.
+/// The titles and texts of the feature's dialogs and sheets at a large text (#388): on a phone of 320 × 568 points with the text two and three times as large, in English and in French and in the app's font, each opened as the app opens it (its own `show`), no word is broken in its middle (« Coordin / ator »), a word too wide for its line drawn smaller rather than cut (`WordFitText`), and nothing overflows; « Description » of an order's details too, on a page 208 points wide. A value no line can hold even at the usual size (an onion address) still breaks, as before. The big buttons of the dialogs are in `big_buttons_large_text_test.dart`.
 void main() {
   /// A cubit « Robot recovery » only watches: « Recover » is never tapped here.
   GarageCubit garage() {
@@ -182,12 +182,12 @@ void main() {
       ),
     ),
     (
-      '« Description » of an order\'s details, on a page 240 points wide',
+      '« Description » of an order\'s details, on a page 208 points wide',
       (context) => Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => const Scaffold(
             body: Padding(
-              padding: EdgeInsets.symmetric(horizontal: 40, vertical: 16),
+              padding: EdgeInsets.symmetric(horizontal: 56, vertical: 16),
               child: OrderDescriptionRow('Revolut or SEPA, quickly.'),
             ),
           ),
