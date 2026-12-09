@@ -79,7 +79,7 @@ final class BondPaymentState {
   /// For a maker seller's escrow (#188), where every escrow this wallet was asked to pay for the order stands, contract by contract (`followEscrows`); `null` until read, and for every other payment.
   final EscrowPaymentsWatch? escrows;
 
-  /// The contract whose escrow [step] follows (`TradeTrail.take` when the follow started): the escrows of the other contracts are said apart ([escrows]).
+  /// For a maker seller's escrow, the contract the payment panel last showed: `TradeTrail.take` of the last status [BondPaymentCubit.offerFor] was given, 0 until then, and for every other payment. A confirmation whose contract is not this one is said stale; the payment [step] follows is the contract of the trail when its follow started (`followBond`), and the list of the earlier escrows takes the contract from the screen's status, never from here (#389).
   final int followedTake;
 
   /// The escrows whose refund was pending and which a later state of the wallet's records shows held again or kept (security review of #187, C2): by contract, with the state that followed; an alert for the page's life.
