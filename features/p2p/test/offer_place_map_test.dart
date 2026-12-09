@@ -113,6 +113,9 @@ void main() {
   Future<void> back(WidgetTester tester) async {
     await tester.tap(find.byIcon(Icons.arrow_back));
     await settle(tester);
+    // Lets the page's transition end.
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
     expect(find.byType(OrderDetailsScreen), findsNothing);
   }
 

@@ -884,7 +884,7 @@ void main() {
   }
 
   // The « Map » view, over books the test makes: of the recorded orders one only has a position, 0° and 0°, so these orders, their places and their robots are the test's own.
-  // The map as it opens, an order under the finger, a group zoomed in on, the list of a group zooming cannot part, the same orders without their positions, the recorded books, and a small phone with the text three times as large.
+  // The map as it opens, an order under the finger, a group zoomed in on, the list of a group zooming cannot part, the page of an order chosen there with its place and its map read-only (#395), the same orders without their positions, the recorded books, and a small phone with the text three times as large.
   for (final locale in const [Locale('fr'), Locale('en')]) {
     testWidgets(
       'captures of the map in ${locale.languageCode}',
@@ -1002,7 +1002,18 @@ void main() {
           await settle();
         }
         await capture('carte-liste');
-        await tester.tap(find.byIcon(Icons.close).last);
+        // The seller of 100 EUR in Lisbon, chosen in the list: the page of its order shows its place and the map button (#395), which opens its map, read-only, the tiles off.
+        await tester.tap(find.text('100 EUR', findRichText: true).last);
+        await settle();
+        await tester.pump(const Duration(seconds: 1));
+        await settle();
+        await capture('carte-offre-lieu');
+        await tester.tap(find.byTooltip(l10n.p2pTradeMeetingPoint));
+        await settle();
+        await capture('carte-offre-carte');
+        await tester.tap(find.text(l10n.p2pMapTilesClose).last);
+        await settle();
+        await tester.tap(find.byIcon(Icons.arrow_back));
         await settle();
 
         // The same orders without their positions: the map says so.
