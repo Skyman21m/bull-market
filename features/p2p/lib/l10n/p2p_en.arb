@@ -6212,7 +6212,7 @@
   },
   "p2pMapTilesClose": "Close",
   "@p2pMapTilesClose": {
-    "description": "The official client's text (`frontend/static/locales/en.json` at commit babf62e, line 204), with its French (`fr.json`, line 204). The button of the dialog of « Show tiles » that leaves the tiles off (`F2fMap.tsx:87`, `MapChart/index.tsx:73`), #246."
+    "description": "The official client's text (`frontend/static/locales/en.json` at commit babf62e, line 204), with its French (`fr.json`, line 204). The button of the dialog of « Show tiles » that leaves the tiles off (`F2fMap.tsx:87`, `MapChart/index.tsx:73`), #246; also the button that closes the read-only map of an order's place (`F2fMap.tsx`, `interactive` false, opened from `OrderDetails/index.tsx:286-298`), #262."
   },
   "p2pMapTilesAcknowledged": "Acknowledged",
   "@p2pMapTilesAcknowledged": {

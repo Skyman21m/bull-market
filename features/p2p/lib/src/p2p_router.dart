@@ -298,31 +298,35 @@ final class P2pRouter {
   ///
   /// A read that took the trade over (#354, PR A) closes the sheet with the record it wrote, which the Garage then opens as any trade of this device: the trade screen, with nothing of the sheet's.
   @visibleForTesting
-  static Widget foundOrderPage(GetIt locator, P2pFoundOrderRouteArgs args) =>
-      BlocProvider(
-        create: (_) =>
-            locator<FoundOrderCubit>(param1: args.robot, param2: args.orderId)
-              ..start(),
-        child: BlocListener<FoundOrderCubit, FoundOrderState>(
-          listenWhen: (_, state) => switch (state) {
-            FoundOrderReadDone(read: FoundOrderTakenOver()) => true,
-            _ => false,
-          },
-          listener: (context, state) {
-            if (state case FoundOrderReadDone(
-              read: FoundOrderTakenOver(:final record),
-            ) when context.canPop()) {
-              context.pop(record);
-            }
-          },
-          child: FoundOrderScreen(
-            coordinator: args.coordinator,
-            orderId: args.orderId,
-            network: args.robot.network,
-            now: locator<P2pClock>().now,
-          ),
-        ),
-      );
+  static Widget foundOrderPage(
+    GetIt locator,
+    P2pFoundOrderRouteArgs args,
+  ) => BlocProvider(
+    create: (_) =>
+        locator<FoundOrderCubit>(param1: args.robot, param2: args.orderId)
+          ..start(),
+    child: BlocListener<FoundOrderCubit, FoundOrderState>(
+      listenWhen: (_, state) => switch (state) {
+        FoundOrderReadDone(read: FoundOrderTakenOver()) => true,
+        _ => false,
+      },
+      listener: (context, state) {
+        if (state case FoundOrderReadDone(
+          read: FoundOrderTakenOver(:final record),
+        ) when context.canPop()) {
+          context.pop(record);
+        }
+      },
+      child: FoundOrderScreen(
+        coordinator: args.coordinator,
+        orderId: args.orderId,
+        network: args.robot.network,
+        now: locator<P2pClock>().now,
+        // The tiles of the read-only map of the order's place (#262), opened only once its « Show tiles » is on and acknowledged; the use case is looked up only then, so that the sheet never needs it to be shown.
+        openTiles: () => locator<OpenMapTilesUsecase>().execute(),
+      ),
+    ),
+  );
 
   /// The page of a trade: its watch, its order's page, and, when the feature holds robots, its payout panel's cubit, each one per shown trade and closed with the page (which lets the robot's key go).
   @visibleForTesting
@@ -398,6 +402,8 @@ final class P2pRouter {
           context,
           TradeScreen(
             now: locator<P2pClock>().now,
+            // The tiles of the read-only map of the order's place (#262), opened only once its « Show tiles » is on and acknowledged; the use case is looked up only then, so that the trade page never needs it to be shown.
+            openTiles: () => locator<OpenMapTilesUsecase>().execute(),
             walletPayment: P2pLocator.paysBondFromWallet(locator)
                 ? BondPaymentPanel.slotFor
                 : null,

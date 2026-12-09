@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:robosats/robosats.dart';
@@ -5,14 +7,16 @@ import 'package:robosats/robosats.dart';
 import '../../../generated/l10n/p2p_localizations.dart';
 import '../../domain/taker_estimate.dart';
 import '../../presentation/p2p_formats.dart';
-import '../location_map_dialog.dart' show meetingPointText;
+import '../location_map_dialog.dart' show OrderPlaceMap, meetingPointText;
 import '../widgets/offer_row.dart';
 import '../widgets/order_detail_row.dart';
 import '../widgets/reversible_payments_dialog.dart';
 
 /// The « Order » tab of the trade screen: the order as its coordinator describes it to the trade's robot, as the official client's order details on the order page (`components/OrderDetails/index.tsx` at commit ff1998c), read from the last read of the trade, nothing asked for it.
 ///
-/// The maker's description and the order's place follow the payment methods, as the reference's order details show them to a participant (`components/OrderDetails/index.tsx:409-433`: the description when it is not empty, the place for an order whose method holds « Cash F2F »), the coordinator giving both to a participant at every read (`api/views.py:280`, `:320-321`), from the take's own answer on (`:248-252`; #245): the description as plain text, cleaned and bounded as on the order's page (`OrderDescriptionRow`), and « F2F location » with the point as numbers and, under the details, the reference's line that it is approximate (`:286-294`, `:411`), where the reference opens its map. For a password-protected order this is where the user first sees them, hidden before the take (`:294-298`).
+/// The maker's description and the order's place follow the payment methods, as the reference's order details show them to a participant (`components/OrderDetails/index.tsx:409-433`: the description when it is not empty, the place for an order whose method holds « Cash F2F »), the coordinator giving both to a participant at every read (`api/views.py:280`, `:320-321`), from the take's own answer on (`:248-252`; #245): the description as plain text, cleaned and bounded as on the order's page (`OrderDescriptionRow`), and « F2F location » with the point as numbers and, under the details, the reference's line that it is approximate (`:286-294`, `:411`). For a password-protected order this is where the user first sees them, hidden before the take (`:294-298`).
+///
+/// The order's place also opens its map, read-only (#262, [placeMap]): the reference's map button in the row of the payment methods, under the tooltip « F2F location », before the warning (`:409-421`), for an order whose method holds « Cash F2F » (`:409`) and that has a place, where the reference shows the button for « Cash F2F » alone and opens an empty map without a place.
 ///
 /// Host and number, the coordinator's fees, then « Order Details »: the amount (the amount taken once there is one), what this robot sends and receives (the sats once the coordinator gives them, `invoice_amount` or `trade_satoshis` for a buyer, `trade_satoshis` or `escrow_satoshis` for a seller, and until then the reference's estimate with the coordinator's fee of this robot's side, the taker's or, for an order made here, the maker's, `TakerEstimate.ofTrade` or `ofTradeAsSeller`), the payment methods, the price and premium, then, while the order's status expires (`:494`: not 4, 5, 12 to 18), « Expires in » with the countdown (orange under a quarter of the time, red under a tenth, bold under a quarter), « Deposit » and the bar of the time left; then the maker with how recently its coordinator saw it, as the order details of the book show them (`OrderFeeRow`, `OrderMakerRow`).
 class TradeOrderDetails extends StatelessWidget {
@@ -28,6 +32,9 @@ class TradeOrderDetails extends StatelessWidget {
   /// Whether the sats this robot sends or receives may be read from an invoice of the answer (the escrow's, when the coordinator gives no `trade_satoshis`); `false` on the read-only sheet of a found order (#354), which never reads anything of an invoice, and falls back on the reference's estimate.
   final bool readsInvoices;
 
+  /// The read-only map of the order's place, held by the page that shows these details (#262); `null`, no map button, the place as numbers only.
+  final OrderPlaceMap? placeMap;
+
   const TradeOrderDetails({
     super.key,
     required this.order,
@@ -35,6 +42,7 @@ class TradeOrderDetails extends StatelessWidget {
     this.info,
     this.onOpenCoordinator,
     this.readsInvoices = true,
+    this.placeMap,
   });
 
   /// The statuses whose order shows no countdown (`components/OrderDetails/index.tsx:494`).
@@ -84,6 +92,7 @@ class TradeOrderDetails extends StatelessWidget {
     final location = order.paymentMethods.text.contains('Cash F2F')
         ? order.location
         : null;
+    final placeMap = this.placeMap;
     final fiat = OrderSentence.split(
       seller
           ? l10n.p2pOrderYouReceiveVia(methods, OrderSentence.mark)
@@ -161,6 +170,11 @@ class TradeOrderDetails extends StatelessWidget {
                   ? () => ReversiblePaymentsDialog.show(
                       context,
                       order.paymentMethods,
+                    )
+                  : null,
+              map: location != null && placeMap != null
+                  ? () => unawaited(
+                      placeMap.show(context, location, type: order.type),
                     )
                   : null,
             ),
