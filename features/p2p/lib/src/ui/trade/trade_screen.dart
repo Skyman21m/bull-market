@@ -1576,7 +1576,7 @@ class _Contract extends StatelessWidget {
     };
   }
 
-  /// The lines « Confirm … sent » says after the reference's text for a maker buyer (#182), from the status the screen shows now, never the press's (#209; security review of #219, C1): the rule's lines for the step of that status only, none when it shows another step or no contract (a wait, a message); and, only where the rule does not run, the gap from the creation's rate, in the warning colour when it is against the buyer (#234: never beside « rate not checked »).
+  /// The lines « Confirm … sent » says after the reference's text for a maker buyer (#182), from the status the screen shows now, never the press's (#209; security review of #219, C1): the rule's lines for the step of that status only, none when it shows another step or no contract (a wait, a message); and, only where the rule is not on the page, the gap from the creation's rate, in the warning colour when it is against the buyer (#234: never beside « rate not checked »).
   List<TradeDialogLine> _dialogLines(
     BuildContext context,
     PayoutRateState? now,

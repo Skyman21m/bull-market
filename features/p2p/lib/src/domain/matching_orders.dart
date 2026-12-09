@@ -80,6 +80,7 @@ final class MatchingOrders {
   static MatchingRange rangeOf(MakerFormCheck check) {
     final min = check.minAmountField.value;
     final max = check.maxAmountField.value;
+    // A bound of zero or less is already refused by the form's checks below ([MakerFormCheck.rangeErrorsOf]: a 0 or a negative bound beside the other is a crossed range), and both at 0 is [noRange] itself; the guard is kept so that the search never multiplies such a bound should those checks change (#235).
     if (min == null || max == null || min <= 0 || max <= 0) return noRange;
     if (check.rangeMinError || check.rangeMaxError) return noRange;
     return (min: min, max: max);
