@@ -120,15 +120,21 @@ class OrderHostRow extends StatelessWidget {
 ///
 /// With [warning], the row shows the orange warning of the official client and opens it when tapped.
 ///
+/// With [map], the row shows the official client's map button before it, under the tooltip « F2F location », which opens the map of the order's place (`components/OrderDetails/index.tsx:409-421`, #262).
+///
 /// With [changed], its value differs from the read the user saw before (#119): the label and the value take the warning colour, the value bold, and a screen reader hears « New value: … ». The label marks a changed row apart from an expiry near its end, whose value only is coloured, as in the official client.
 class OrderDetailRow extends StatelessWidget {
   static const double _warningSize = 20;
+
+  /// The side of the map button, the tap target the platform asks.
+  static const double _mapSize = kMinInteractiveDimension;
 
   final String label;
   final String value;
   final Color? color;
   final bool bold;
   final VoidCallback? warning;
+  final VoidCallback? map;
   final bool changed;
 
   const OrderDetailRow(
@@ -138,6 +144,7 @@ class OrderDetailRow extends StatelessWidget {
     this.color,
     this.bold = false,
     this.warning,
+    this.map,
     this.changed = false,
   });
 
@@ -147,6 +154,7 @@ class OrderDetailRow extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final l10n = P2pLocalizations.of(context);
     final warning = this.warning;
+    final map = this.map;
     final labelStyle = text.bodyMedium?.copyWith(
       color: changed ? colors.warning : colors.textMuted,
     );
@@ -162,6 +170,19 @@ class OrderDetailRow extends StatelessWidget {
       style: valueStyle,
     );
     final icon = [
+      if (map != null) ...[
+        const Gap(BullSpacing.xs),
+        SizedBox.square(
+          dimension: _mapSize,
+          child: IconButton(
+            tooltip: l10n.p2pTradeMeetingPoint,
+            onPressed: map,
+            padding: EdgeInsets.zero,
+            color: colors.text,
+            icon: const Icon(Icons.map),
+          ),
+        ),
+      ],
       if (warning != null) ...[
         const Gap(BullSpacing.xs),
         Tooltip(
@@ -178,10 +199,10 @@ class OrderDetailRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: BullSpacing.xxs),
       child: LayoutBuilder(
         builder: (context, box) {
-          final iconWidth = warning == null
-              ? 0.0
-              : BullSpacing.xs + _warningSize;
-          // Each of the two columns: half of what the gap and the warning leave.
+          final iconWidth =
+              (warning == null ? 0.0 : BullSpacing.xs + _warningSize) +
+              (map == null ? 0.0 : BullSpacing.xs + _mapSize);
+          // Each of the two columns: half of what the gap, the map button and the warning leave.
           final column = (box.maxWidth - BullSpacing.sm - iconWidth) / 2;
           final labelWord = _TextWidths.of(
             context,

@@ -9,11 +9,13 @@ import 'package:robosats/robosats.dart';
 
 import '../../generated/l10n/p2p_localizations.dart';
 import '../domain/found_order.dart';
+import '../domain/map_tiles.dart';
 import '../presentation/coordinator_text.dart';
 import '../presentation/found_order_cubit.dart';
 import '../presentation/p2p_formats.dart';
 import '../presentation/p2p_failure_l10n.dart';
 import '../presentation/trade_l10n.dart';
+import 'location_map_dialog.dart';
 import 'trade/successful_panel.dart';
 import 'trade/trade_first_read_wait.dart';
 import 'trade/trade_order_details.dart';
@@ -28,9 +30,9 @@ import 'widgets/two_line_alert.dart';
 ///
 /// Since #354's PR A (decided on 2026-12-03), a read that took the trade over ([FoundOrderTakenOver]: an order in progress that the robot takes, bound with no other place) closes the sheet at once, which gives the trade back to the Garage to open its trade screen; the sheet itself draws its wait meanwhile.
 ///
-/// It offers no action: no payment, no invoice, no QR code, no cancel, no confirmation, no message, no way to the trade screen; nothing in it is a button but « Retry » after a read that did not show the order, the back arrow, the alert's « Show details », and the copy of the trade summary, as on the trade screen. The order's host is not a link here: its dialog would read the coordinator again.
+/// It offers no action: no payment, no invoice, no QR code, no cancel, no confirmation, no message, no way to the trade screen; nothing in it is a button but « Retry » after a read that did not show the order, the back arrow, the alert's « Show details », the copy of the trade summary, as on the trade screen, and, as there, the map button of a face-to-face order's place, which opens its map read-only (#262). The order's host is not a link here: its dialog would read the coordinator again.
 /// A cancelled order shows the coordinator's message alone, since the coordinator describes it no more.
-class FoundOrderScreen extends StatelessWidget {
+class FoundOrderScreen extends StatefulWidget {
   /// The list of the sheet, for the tests.
   static const list = ValueKey('found-order-list');
 
@@ -50,16 +52,36 @@ class FoundOrderScreen extends StatelessWidget {
   final RobosatsNetwork network;
   final DateTime Function() now;
 
+  /// Opens the tiles of the read-only map of the order's place (#262), once its « Show tiles » is on and acknowledged; `null`, no map button, the place as numbers only.
+  final MapTileSession Function()? openTiles;
+
   const FoundOrderScreen({
     super.key,
     required this.coordinator,
     required this.orderId,
     required this.network,
     required this.now,
+    this.openTiles,
   });
 
   @override
+  State<FoundOrderScreen> createState() => _FoundOrderScreenState();
+}
+
+class _FoundOrderScreenState extends State<FoundOrderScreen> {
+  /// The map of the order's place (#262) and its « Show tiles », for the sheet's life, as on the trade screen: the lazy list may build the details anew.
+  late final OrderPlaceMap? _placeMap = switch (widget.openTiles) {
+    final open? => OrderPlaceMap(open),
+    null => null,
+  };
+
+  Coordinator get coordinator => widget.coordinator;
+  int get orderId => widget.orderId;
+  DateTime Function() get now => widget.now;
+
+  @override
   Widget build(BuildContext context) {
+    final network = widget.network;
     final colors = context.bull;
     final l10n = P2pLocalizations.of(context);
     final name = CoordinatorText.of(
@@ -92,7 +114,7 @@ class FoundOrderScreen extends StatelessWidget {
                     _ => false,
                   },
                   builder: (context) => ListView(
-                    key: list,
+                    key: FoundOrderScreen.list,
                     padding: const EdgeInsets.all(BullSpacing.md),
                     children: switch (state) {
                       FoundOrderReading() => [
@@ -157,9 +179,9 @@ class FoundOrderScreen extends StatelessWidget {
           line: l10n.p2pFoundOrderViewOnlyLine,
           detail: l10n.p2pFoundOrderViewOnlyDetail,
           red: true,
-          alertKey: viewOnlyAlert,
-          toggleKey: viewOnlyToggle,
-          detailKey: viewOnlyDetail,
+          alertKey: FoundOrderScreen.viewOnlyAlert,
+          toggleKey: FoundOrderScreen.viewOnlyToggle,
+          detailKey: FoundOrderScreen.viewOnlyDetail,
           // An opened detail stays open through a scroll of the lazy list (functional review of PR 358, R2).
           keptOpen: true,
         ),
@@ -208,7 +230,12 @@ class FoundOrderScreen extends StatelessWidget {
       ),
       const Gap(BullSpacing.md),
     ],
-    TradeOrderDetails(order: order, now: now(), readsInvoices: false),
+    TradeOrderDetails(
+      order: order,
+      now: now(),
+      readsInvoices: false,
+      placeMap: _placeMap,
+    ),
   ];
 }
 
