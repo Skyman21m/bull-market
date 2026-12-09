@@ -872,6 +872,52 @@ void main() {
     );
 
     test(
+      'while « Submit » reads the price again, the check shown is kept beside « reading » (#267): through the order read again with the same sats; never once the order shows other sats, whose check is the read\'s to make',
+      () async {
+        final (harness, record, six) = await taken();
+        final port = wallet(P2pWalletRateRead(91711.15));
+        final cubit = cubitOf(harness, record, port);
+        await cubit.show(six, appeared: true);
+        final shown = cubit.state as PayoutRateChecked;
+        await harness.elapse(const Duration(minutes: 4));
+        final held = Completer<void>();
+        port.rateHeld = held;
+        final pressed = cubit.beforeAct();
+        await harness.settle();
+        expect(port.ratesAsked, hasLength(2));
+        expect(
+          cubit.state,
+          isA<PayoutRateReading>().having((s) => s.last, 'last', same(shown)),
+        );
+        expect(
+          PayoutRateCubit.verdictOf(cubit.state),
+          PayoutRateVerdict.reading,
+        );
+        // The order read again meanwhile, the same sats: the check kept.
+        await cubit.show(await readOf(harness, record));
+        expect(
+          cubit.state,
+          isA<PayoutRateReading>().having((s) => s.last, 'last', same(shown)),
+        );
+        // Other sats: no check of the sats before is kept beside them.
+        harness.coordinator.order(record.orderId).lastSatoshis = 50000;
+        final halved = await readOf(harness, record);
+        expect(
+          valueOf(PayoutAsk.of(record, halved)).buyerSats,
+          isNot(shown.check.asked),
+        );
+        await cubit.show(halved);
+        expect(
+          cubit.state,
+          isA<PayoutRateReading>().having((s) => s.last, 'last', isNull),
+        );
+        held.complete();
+        expect(await pressed, isFalse);
+        expect(cubit.state, isA<PayoutRateChecked>());
+      },
+    );
+
+    test(
       'the invoice\'s sats asked at 6 or 8 outlive the page (a cubit of another page compares 9 with them), never the app',
       () async {
         final (harness, record, six) = await taken();

@@ -469,7 +469,7 @@ void main() {
         (tester) async {
           final held = Completer<void>();
           final app = await readAtSubmit(tester, held);
-          for (var i = 0; i < 20; i++) {
+          for (var i = 0; i < 48; i++) {
             expect(app.reading, findsOneWidget, reason: '$i');
             expect(
               app.inBreakdown(PriceCheckLines.alertRow),
@@ -482,7 +482,7 @@ void main() {
               reason: '$i',
             );
             expect(app.order.payoutHash, isNull, reason: '$i');
-            // The coordinator's status read again meanwhile, at the watch's cadence (5 seconds in all, within the read's 15 s bound).
+            // The coordinator's status read again meanwhile, at the watch's cadence (12 seconds in all, within the read's 15 s bound).
             app.advance(const Duration(milliseconds: 250));
             await tester.pump(const Duration(milliseconds: 250));
           }
