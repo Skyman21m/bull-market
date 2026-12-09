@@ -164,11 +164,15 @@ void main() {
             child: Center(
               child: SizedBox(
                 width: room,
-                child: Builder(
-                  builder: (context) {
-                    inside = context;
-                    return const WordFitText(word, style: style);
-                  },
+                // Loose, as `DetailToggle` lays out its label: the paragraph as wide as its text.
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Builder(
+                    builder: (context) {
+                      inside = context;
+                      return const WordFitText(word, style: style);
+                    },
+                  ),
                 ),
               ),
             ),
@@ -186,8 +190,7 @@ void main() {
         maxWidth: room,
       );
       expect(measured.lines, 1);
-      // The text as drawn, the paragraph itself taking the whole width of its box.
-      expect(measured.size, paragraph.textSize);
+      expect(measured.size, paragraph.size);
       // Without the bold text, the user's scale: the word fits.
       await tester.pumpWidget(
         MediaQuery(
