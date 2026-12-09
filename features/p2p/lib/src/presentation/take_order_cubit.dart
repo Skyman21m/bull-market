@@ -259,7 +259,7 @@ final class TakeWasNotMade extends TakeProblem {
 /// Nothing changed is confirmed by itself: when the confirmation finds the order changed ([TakeOrderChanged]) the order is prepared again and its new read waits for the user, said changed; when it finds its preparation gone ([TakePreparationGone]) it is prepared again, said changed when the new read shows the order otherwise ([TakeChanges.afterRead]), once per « Take Order »: gone a second time, the take stops, said not made.
 /// Closing the cubit (the page left, a system back) abandons what is prepared, or the order when the last preparation failed, was given up ([back]) or one runs, so that no robot stays kept for it; a confirmation that runs then is left to finish, the user having confirmed it.
 ///
-/// The owner's payment rule before the take (#249, slice 4; design note `docs/design/phase-3-taken-order-price-check.md` § 8, point 4): once the order is read, before [TakeReady] comes, the coordinator's price without the premium from its terms ([TakenPriceCheck.coordinatorPrice]) is compared with the Bull wallet's through `CheckMakePriceUsecase` as it is, the Bull wallet's price read at most once per [staleAfter] per currency by this cubit, and again at each « Retry » ([retryPrice]); never when the page opens, never while the book is browsed. « Take Order » stays busy until its verdict, bounded by the read itself (`ReadWalletRateUsecase.readBound`, a price that cannot be read being « Price not checked »). The verdict is not checked again at the read that [confirm] makes: the take is sent on the very terms compared.
+/// The owner's payment rule before the take (#249, slice 4; design note `docs/design/phase-3-taken-order-price-check.md` § 8, point 4): once the order is read, before [TakeReady] comes, the coordinator's price without the premium from its terms ([TakenPriceCheck.coordinatorPrice]) is compared with the Bull wallet's through `CheckMakePriceUsecase` as it is, the Bull wallet's price read at most once per [staleAfter] per currency for the whole feature ([MakePriceMemory], #270: the order pages and the create form share it), and again at each « Retry » ([retryPrice]); never when the page opens, never while the book is browsed. « Take Order » stays busy until its verdict, bounded by the read itself (`ReadWalletRateUsecase.readBound`, a price that cannot be read being « Price not checked »). The verdict is not checked again at the read that [confirm] makes: the take is sent on the very terms compared.
 class TakeOrderCubit extends Cubit<TakeOrderState> {
   /// After how long a step that runs is said to be still waiting, as the robot panel of the Garage does (`RobotCoordinatorCubit.stillWaitingAfter`).
   static const stillWaitingAfter = Duration(seconds: 30);
@@ -270,8 +270,8 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
   /// The locator's name of the cubit that takes an order no book received, which its robot read ([TakeOrderCubit.unlisted], #245).
   static const unlistedOrder = 'unlistedOrder';
 
-  /// How old the last read of the Bull wallet's price of a currency may be to be compared again without a new read, as the create form keeps it (`MakeOrderCubit.staleAfter`).
-  static const Duration staleAfter = Duration(minutes: 3);
+  /// How old the last read of the Bull wallet's price of a currency may be to be compared again without a new read, as the create form keeps it ([MakePriceMemory.staleAfter]).
+  static const Duration staleAfter = MakePriceMemory.staleAfter;
 
   final PublicOrder order;
 
@@ -302,8 +302,8 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
   final CheckTakePrice? _checkPrice;
   final DateTime Function() _now;
 
-  /// The last read of the Bull wallet's price of each currency (by its RoboSats id): when it came, and the check it gave; a read [staleAfter] old or more is forgotten at the next read.
-  final Map<int, ({DateTime at, MakePriceCheck check})> _lastPrices = {};
+  /// The last read of the Bull wallet's price of each currency, kept for the whole feature (#270): the locator gives every order page, and the create form, the same one; a read [staleAfter] old or more is forgotten at the next read.
+  final MakePriceMemory _prices;
 
   /// Bumped at each « Retry » and when the read shown is left, so that an answer for a read no longer shown is dropped.
   int _priceRead = 0;
@@ -318,7 +318,9 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
     this.unlisted,
     this._checkPrice,
     DateTime Function()? now,
+    MakePriceMemory? prices,
   }) : _now = now ?? DateTime.now,
+       _prices = prices ?? MakePriceMemory(),
        super(const TakeIdle()) {
     if (unlisted != null && _calls.prepareUnlisted == null) {
       throw ArgumentError('An order by its URL without its preparation.');
@@ -333,6 +335,7 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
     Duration stillWaitingAfter = TakeOrderCubit.stillWaitingAfter,
     CheckTakePrice? checkPrice,
     DateTime Function()? now,
+    MakePriceMemory? prices,
   }) : this(
          shown.order,
          shown.network,
@@ -342,7 +345,12 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
          unlisted: shown,
          checkPrice: checkPrice,
          now: now,
+         prices: prices,
        );
+
+  /// The memory of the Bull wallet's price this cubit compares from, for a test of the composition: the locator gives every one the feature's own (#270).
+  @visibleForTesting
+  MakePriceMemory get prices => _prices;
 
   /// Whether a Garage Key is stored for the network, which decides between preparing the take and « You do not have a Garage Key » (`Dialogs/Confirmation.tsx`): `false` only when the vault says there is none; a key that cannot be read goes on, and the take says why it fails.
   Future<bool> hasGarageKey() async => switch (await _hasKey(network)) {
@@ -440,7 +448,7 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
     emit(shown._withPrice(price));
   }
 
-  /// The comparison of [prepared] with the Bull wallet's price, where the wallet's port was lent ([TakePriceNone] otherwise): from the last read for its currency when it is less than [staleAfter] old (nothing is sent then), else read; [again] (« Retry ») always reads. A coordinator's price that gives no figure (a premium of −100 %) is « Price not checked », nothing read.
+  /// The comparison of [prepared] with the Bull wallet's price, where the wallet's port was lent ([TakePriceNone] otherwise): from the last read for its currency when it is less than [staleAfter] old, by this page or another one, or by the create form (nothing is sent then), else read; [again] (« Retry ») always reads. A coordinator's price that gives no figure (a premium of −100 %) is « Price not checked », nothing read.
   Future<TakePrice> _priceOf(
     PreparedTake prepared, {
     bool again = false,
@@ -459,20 +467,19 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
         ),
       );
     }
-    final now = _now();
-    _lastPrices.removeWhere((_, last) => now.difference(last.at) >= staleAfter);
-    final last = _lastPrices[currency.id];
+    final last = _prices.lastOf(network, currency, _now());
     if (!again && last != null) {
       final kept = MakePriceSeen.of(
         currency: currency,
         coordinatorPrice: coordinatorPrice,
-        check: last.check,
+        check: last,
       ).checkAt(coordinatorPrice);
       if (kept != null) return TakePriceChecked(kept);
     }
+    final read = _prices.nextRead();
     final result = await _checked(check, currency, coordinatorPrice);
-    // Kept for the next comparison of the currency even when the read it was for is no longer shown: a read made is never made again within [staleAfter].
-    if (!isClosed) _lastPrices[currency.id] = (at: _now(), check: result);
+    // Kept for the next comparison of the currency even when the read it was for is no longer shown, or its page was left: a read made is never made again within [staleAfter], on any page (#270). A read that started before the one kept, and answers after it, is not kept.
+    _prices.keep(network, currency, result, read: read, at: _now());
     return TakePriceChecked(result);
   }
 

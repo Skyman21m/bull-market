@@ -823,10 +823,13 @@ class _TakePriceLinesState extends State<_TakePriceLines> {
           label: shown == TakenPriceShown.farBelow
               ? l10n.p2pTakePriceFarBelow
               : l10n.p2pTakePriceAgainst,
-          figures: l10n.p2pTakePriceFigures(
-            formats.orderRate(check.walletPrice),
-            widget.currency,
-            formats.orderRate(check.coordinatorPrice),
+          // « USD/BTC » never cut at its slash (follow-ups of #270).
+          figures: P2pFormats.rateUnitWhole(
+            l10n.p2pTakePriceFigures(
+              formats.orderRate(check.walletPrice),
+              widget.currency,
+              formats.orderRate(check.coordinatorPrice),
+            ),
           ),
         ),
         l10n.p2pTakePriceDetail(

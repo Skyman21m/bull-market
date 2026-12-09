@@ -55,6 +55,7 @@ import 'domain/opening_robot_lookup.dart';
 import 'domain/robot_lookup_memory.dart';
 import 'domain/robot_request_limiter.dart';
 import 'domain/trade/bolt11.dart';
+import 'domain/trade/make_price_check.dart' show MakePriceMemory;
 import 'domain/trade/trade_status.dart';
 import 'domain/trade/trade_take.dart';
 import 'domain/trade_record.dart';
@@ -681,6 +682,8 @@ final class P2pLocator {
     locator.registerFactory<CheckMakePriceUsecase>(
       () => CheckMakePriceUsecase(locator<P2pWalletPort>()),
     );
+    // The last read of the Bull wallet's price of each currency, kept 3 minutes for the whole feature, in memory, one for the run: the create form and every order page's take compare from it rather than read again (#270).
+    locator.registerLazySingleton<MakePriceMemory>(MakePriceMemory.new);
     locator.registerFactoryParam<
       MakeOrderCubit,
       RobosatsNetwork,
@@ -700,6 +703,7 @@ final class P2pLocator {
         checkPrice: paysBondFromWallet(locator)
             ? locator<CheckMakePriceUsecase>().execute
             : null,
+        prices: locator<MakePriceMemory>(),
       ),
     );
     // The renewal of an order made here (#185): the same form's cubit, its fields read from the order's kept terms, on its coordinator.
@@ -721,6 +725,7 @@ final class P2pLocator {
         checkPrice: paysBondFromWallet(locator)
             ? locator<CheckMakePriceUsecase>().execute
             : null,
+        prices: locator<MakePriceMemory>(),
       ),
       instanceName: MakeOrderCubit.renewalInstance,
     );
@@ -928,6 +933,7 @@ final class P2pLocator {
         locator<HasGarageKeyUsecase>().execute,
         checkPrice: takePrice(),
         now: clock,
+        prices: locator<MakePriceMemory>(),
       ),
     );
     // The take of an order no book received, reached by its URL and read by its robot (#245): a password-protected one, or a public one the book in memory does not hold yet; and the read itself.
@@ -938,6 +944,7 @@ final class P2pLocator {
         locator<HasGarageKeyUsecase>().execute,
         checkPrice: takePrice(),
         now: clock,
+        prices: locator<MakePriceMemory>(),
       ),
       instanceName: TakeOrderCubit.unlistedOrder,
     );
@@ -967,6 +974,7 @@ final class P2pLocator {
         shownTrade: shown,
         checkPrice: takePrice(),
         now: clock,
+        prices: locator<MakePriceMemory>(),
       ),
       instanceName: TakeOrderCubit.fromTrade,
     );

@@ -310,10 +310,13 @@ final class _Figures {
   ) => price != null
       ? (
           l10n.p2pOrderPriceAndPremium,
-          l10n.p2pOrderPriceAndPremiumValue(
-            formats.price(price),
-            code,
-            formats.premiumNumber(premium),
+          // « USD/BTC » never cut at its slash (follow-ups of #270).
+          P2pFormats.rateUnitWhole(
+            l10n.p2pOrderPriceAndPremiumValue(
+              formats.price(price),
+              code,
+              formats.premiumNumber(premium),
+            ),
           ),
         )
       : explicit != null

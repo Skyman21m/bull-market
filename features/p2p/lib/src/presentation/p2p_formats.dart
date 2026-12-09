@@ -75,6 +75,10 @@ final class P2pFormats {
     maxDecimals: 2,
   );
 
+  /// [text] with its rate's unit (« USD/BTC ») kept on one line: a word joiner (U+2060, drawn as nothing) after its slash, after which the line breaker would otherwise break, leaving « USD/ » at the end of a line and « BTC » on the next on a phone of 320 points: from the usual text size in an order's details, at three times in the price alert's figures (follow-ups of #270). The words are the same; a screen reader says nothing of the joiner.
+  static String rateUnitWhole(String text) =>
+      text.replaceAll('/BTC', '/\u2060BTC');
+
   /// A price of a bitcoin, as the reference writes « Order current rate »: 5 significant digits (`toPrecision(5)`, `components/MakerForm/MakerForm.tsx:168`), then the language's number format, which keeps at most 3 decimals (`new Intl.NumberFormat(settings.language)`, `:515`, `:1349`): `71,657`, `110,000`, `33.457`.
   String orderRate(double price) =>
       (NumberFormat.decimalPattern(_locale)..maximumFractionDigits = 3).format(
