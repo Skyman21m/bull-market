@@ -35,6 +35,7 @@ import 'support/harness.dart';
 import 'support/lean_confirmation.dart' show loadAppFont;
 import 'support/signed_bodies.dart';
 import 'support/trade_harness.dart' show HarnessKeys, TradeHarness, tradeKey;
+import 'support/words_whole.dart' show rateUnitsCut;
 
 /// The owner's payment rule on the order page, before the take (#249, slice 4; design note `docs/design/phase-3-taken-order-price-check.md` § 3, first row, § 8 point 4; option B decided on 2026-11-24, the alert only), on the app's real composition (`P2pFeature().route` over `setUpP2pForTesting`) by the user's gestures, in English and in French, for a taker buyer and a taker seller, from the book and from an order reached by its URL (#245).
 ///
@@ -1071,6 +1072,18 @@ void main() {
             await tester.pump();
             _expectNothingCut(tester, journey.alert, 'red ×$scale');
             _expectNothingCut(tester, journey.dialog, 'dialog ×$scale');
+            // « USD/BTC » of the figures' line never cut at its slash (#270).
+            expect(
+              rateUnitsCut(
+                tester,
+                paragraphs: find.descendant(
+                  of: journey.dialog,
+                  matching: find.byType(RichText),
+                ),
+              ),
+              isEmpty,
+              reason: 'red ×$scale',
+            );
             await _expectDetailReachable(
               journey,
               journey.redDetail,

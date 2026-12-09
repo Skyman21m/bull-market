@@ -66,3 +66,29 @@ bool _fits(RenderParagraph paragraph, Match word) {
   painter.dispose();
   return width <= paragraph.constraints.maxWidth;
 }
+
+/// Every rate's unit (« USD/BTC », « EUR/BTC ») of the paragraphs found by [paragraphs] (every text shown when `null`) drawn on two lines, cut after its slash, as « USD/ » then « BTC » at three times the text size on a phone of 320 points (#270): the line breaker may break after a slash, which [wordsBroken] lets pass.
+List<String> rateUnitsCut(WidgetTester tester, {Finder? paragraphs}) {
+  final cut = <String>[];
+  final unit = RegExp(r'[A-Z]{3}/\u2060?BTC');
+  for (final element in (paragraphs ?? find.byType(RichText)).evaluate()) {
+    final paragraph = element.renderObject;
+    if (paragraph is! RenderParagraph || !paragraph.hasSize) continue;
+    final text = paragraph.text.toPlainText();
+    for (final match in unit.allMatches(text)) {
+      double? top(int offset) {
+        final boxes = paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: offset, extentOffset: offset + 1),
+        );
+        return boxes.isEmpty ? null : boxes.first.top;
+      }
+
+      final first = top(match.start);
+      final last = top(match.end - 1);
+      if (first != null && last != null && (first - last).abs() > 1) {
+        cut.add('« ${match[0]} » of « $text »');
+      }
+    }
+  }
+  return cut;
+}

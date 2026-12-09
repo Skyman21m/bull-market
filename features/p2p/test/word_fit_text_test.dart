@@ -1,4 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:p2p/src/ui/widgets/word_fit_text.dart';
 
@@ -116,6 +120,96 @@ void main() {
       );
       // At ×1 nothing changes: the user's scale.
       expect(await scaleOf(tester, '$long abcdef', width: 100, scale: 1), 1);
+    },
+  );
+
+  testWidgets(
+    'the accessibility bold text is measured as `Text` draws it: a word that fits in regular but not in bold is drawn smaller, on one line, and `measure` gives the size drawn (follow-ups of #270)',
+    (tester) async {
+      // The app's font under a family of this test's own, whose bold is wider than its regular: the tests' font draws both alike.
+      final bytes = File('../../assets/fonts/GolosText.ttf').readAsBytesSync();
+      await (FontLoader(
+        'WordFitBold',
+      )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
+      const style = TextStyle(fontFamily: 'WordFitBold', fontSize: 10);
+      const word = 'Wmwmwmwmwm';
+      double widthOf(FontWeight weight) {
+        final painter = TextPainter(
+          text: TextSpan(
+            text: word,
+            style: style.copyWith(fontWeight: weight),
+          ),
+          textDirection: TextDirection.ltr,
+          textScaler: const TextScaler.linear(3),
+          maxLines: 1,
+        )..layout();
+        final width = painter.width;
+        painter.dispose();
+        return width;
+      }
+
+      final regular = widthOf(FontWeight.normal);
+      final bold = widthOf(FontWeight.bold);
+      expect(bold, greaterThan(regular + 4));
+      final room = (regular + bold) / 2;
+      late BuildContext inside;
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            textScaler: TextScaler.linear(3),
+            boldText: true,
+          ),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Center(
+              child: SizedBox(
+                width: room,
+                child: Builder(
+                  builder: (context) {
+                    inside = context;
+                    return const WordFitText(word, style: style);
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.byType(RichText),
+      );
+      expect(paragraph.textScaler.scale(10) / 10, lessThan(3));
+      final measured = WordFitText.measure(
+        inside,
+        word,
+        style: style,
+        maxWidth: room,
+      );
+      expect(measured.lines, 1);
+      expect(measured.size, paragraph.size);
+      // Without the bold text, the user's scale: the word fits.
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(3)),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Center(
+              child: SizedBox(
+                width: room,
+                child: const WordFitText(word, style: style),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        tester
+                .renderObject<RenderParagraph>(find.byType(RichText))
+                .textScaler
+                .scale(10) /
+            10,
+        3,
+      );
     },
   );
 }

@@ -14,6 +14,7 @@ import 'package:p2p/src/data/p2p_database.dart';
 import 'package:p2p/src/data/robot_binding_repository_impl.dart';
 import 'package:p2p/src/domain/order_search.dart';
 import 'package:p2p/src/domain/robot_host.dart';
+import 'package:p2p/src/domain/taker_estimate.dart';
 import 'package:p2p/src/domain/usecases/delete_garage_key_usecase.dart';
 import 'package:p2p/src/domain/usecases/fetch_coordinator_info_usecase.dart';
 import 'package:p2p/src/domain/usecases/import_garage_key_usecase.dart';
@@ -23,6 +24,8 @@ import 'package:p2p/src/domain/usecases/read_garage_key_usecase.dart';
 import 'package:p2p/src/presentation/coordinator_details_cubit.dart';
 import 'package:p2p/src/presentation/garage_cubit.dart';
 import 'package:p2p/src/ui/coordinator_details_dialog.dart';
+import 'package:p2p/src/ui/order_details_screen.dart'
+    show PublicOrderDetailsCard;
 import 'package:p2p/src/ui/garage/recovery_dialog.dart';
 import 'package:p2p/src/ui/garage/robot_history_dialog.dart';
 import 'package:p2p/src/ui/garage/select_host_sheet.dart';
@@ -353,4 +356,80 @@ void main() {
       }
     }
   }
+
+  // The order's details at a large text (#270, follow-ups of #269): « Price and premium » and its figure, « Amount of Satoshis » of an order priced in sats, « Accepted payment methods », at ×1, ×2 and ×3 on 320 points: no word broken in its middle, and the rate's unit « USD/BTC » never cut at its slash.
+  group('the order\'s details on 320 points', () {
+    late PublicOrder priced;
+    late PublicOrder inSats;
+
+    setUpAll(() async {
+      priced = (await parseOrders([
+        bookOrder(id: 1, currency: 1, price: 60010, premium: 5),
+      ])).single;
+      inSats = (await parseOrders([
+        bookOrder(
+          id: 2,
+          currency: 1,
+          price: null,
+          isExplicit: true,
+          satoshis: 250000,
+          satoshisNow: 250000,
+        ),
+      ])).single;
+    });
+
+    for (final locale in const [Locale('en'), Locale('fr')]) {
+      final code = locale.languageCode;
+      for (final scale in const [1.0, 2.0, 3.0]) {
+        for (final (name, order) in [
+          ('priced at the market', () => priced),
+          ('priced in sats', () => inSats),
+        ]) {
+          testWidgets(
+            'an order $name, at text ×${scale.toInt()}, in $code: no word broken in its middle, « USD/BTC » whole, nothing overflows',
+            (tester) async {
+              final shown = order();
+              await open(
+                tester,
+                (context) => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => Scaffold(
+                      body: ListView(
+                        padding: const EdgeInsets.all(16),
+                        children: [
+                          PublicOrderDetailsCard(
+                            order: shown,
+                            estimate: TakerEstimate.of(
+                              shown,
+                              takerFee: 0.00175,
+                            ),
+                            now: testNow,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                scale: scale,
+                locale: locale,
+              );
+              final l10n = lookupP2pLocalizations(locale);
+              expect(find.text(l10n.p2pOrderAcceptedMethods), findsOneWidget);
+              expect(
+                find.text(
+                  shown.price == null
+                      ? l10n.p2pOrderAmountOfSatoshis
+                      : l10n.p2pOrderPriceAndPremium,
+                ),
+                findsOneWidget,
+              );
+              expect(wordsBroken(tester, fittingOnly: true), isEmpty);
+              expect(rateUnitsCut(tester), isEmpty);
+              expect(tester.takeException(), isNull);
+            },
+          );
+        }
+      }
+    }
+  });
 }
