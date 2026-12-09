@@ -38,6 +38,7 @@ import 'package:p2p/src/ui/trade/trade_order_details.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/src/ui/widgets/amount_row.dart';
 import 'package:p2p/src/ui/widgets/big_button.dart';
+import 'package:p2p/src/ui/widgets/map_tiles_controls.dart';
 import 'package:p2p/src/ui/widgets/trade_button.dart';
 import 'package:p2p/testing.dart';
 import 'package:primitives/primitives.dart';
@@ -1013,7 +1014,7 @@ void main() {
       );
 
       testWidgets(
-        '14 of a face-to-face order: the map button of its place opens the map read-only (#262), and nothing else is offered',
+        '14 of a face-to-face order: the map button of its place opens the map read-only (#262), and nothing else is offered; a new sheet starts with « Show tiles » off and asks its dialog again',
         (tester) async {
           final scene = await _Scene.open(tester, locale: locale);
           final l10n = scene.l10n;
@@ -1046,15 +1047,47 @@ void main() {
             findsOneWidget,
           );
           expect(find.text(l10n.p2pMapSave), findsNothing);
-          await tester.tap(
-            find.descendant(
-              of: map,
-              matching: find.widgetWithText(TradeButton, l10n.p2pMapTilesClose),
-            ),
+          // « Show tiles » turned on, then the map closed: the sheet keeps it, as the reference's page keeps its order details.
+          final toggle = find.descendant(
+            of: find.byType(MapTilesSwitch),
+            matching: find.byType(Switch),
           );
+          await tester.tap(toggle);
           await scene.pumpFor(const Duration(milliseconds: 500));
-          expect(map, findsNothing);
+          await tester.tap(find.text(l10n.p2pMapTilesAcknowledged));
+          await scene.pumpFor(const Duration(milliseconds: 500));
+          expect(tester.widget<Switch>(toggle).value, isTrue);
+          Future<void> closeMap() async {
+            await tester.tap(
+              find.descendant(
+                of: map,
+                matching: find.widgetWithText(
+                  TradeButton,
+                  l10n.p2pMapTilesClose,
+                ),
+              ),
+            );
+            await scene.pumpFor(const Duration(milliseconds: 500));
+            expect(map, findsNothing);
+          }
+
+          await closeMap();
           scene.expectReads(1);
+          // The sheet left and opened again (review C2): a new sheet starts off and asks the reference's dialog again.
+          await scene.back();
+          await scene.openFromPanel();
+          await tester.ensureVisible(button);
+          await tester.tap(button);
+          await scene.pumpFor(const Duration(milliseconds: 500));
+          expect(tester.widget<Switch>(toggle).value, isFalse);
+          await tester.tap(toggle);
+          await scene.pumpFor(const Duration(milliseconds: 500));
+          expect(find.text(l10n.p2pMapTilesTitle), findsOneWidget);
+          await tester.tap(find.text(l10n.p2pMapTilesClose).last);
+          await scene.pumpFor(const Duration(milliseconds: 500));
+          expect(tester.widget<Switch>(toggle).value, isFalse);
+          await closeMap();
+          scene.expectReads(2);
           await scene.close();
         },
       );

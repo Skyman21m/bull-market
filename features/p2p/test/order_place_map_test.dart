@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:p2p/generated/l10n/p2p_localizations.dart';
+import 'package:p2p/src/domain/trade_record.dart' show TradeRole;
 import 'package:p2p/src/domain/web_mercator.dart';
 import 'package:p2p/src/ui/location_map_dialog.dart';
 import 'package:p2p/src/ui/trade/trade_order_details.dart';
@@ -23,16 +24,18 @@ void main() {
   const longitude = 4.83;
   final l10n = lookupP2pLocalizations(const Locale('en'));
 
-  /// The trade's order at 9, paid by [method], with the place unless [located] is `false`.
+  /// The trade's order at 9, a sell order taken by a buyer unless [role] says a seller (a buy order), paid by [method], with the place unless [located] is `false`.
   Future<CoordinatorOrder> orderOf(
     WidgetTester tester, {
     String method = 'Cash F2F',
     bool located = true,
+    TradeRole role = TradeRole.buyer,
   }) async {
     final order = await tester.runAsync(
       () => readOrder(
         orderJson(
           9,
+          role: role,
           changes: {
             'payment_method': method,
             if (located) ...{'latitude': latitude, 'longitude': longitude},
@@ -127,7 +130,7 @@ void main() {
   }
 
   testWidgets(
-    'the map button of the payment methods opens the map read-only: « Map », at zoom 6 on the place, the reference\'s line and « Close »; a tap or a drag moves no pin',
+    'the map button of the payment methods opens the map read-only: « Map », at zoom 6 on the place, the reference\'s line and « Close »; a tap or a drag moves no pin; the pin coloured by the order\'s type',
     (tester) async {
       final tiles = FakeMapTiles();
       await show(tester, await orderOf(tester), OrderPlaceMap(tiles.open));
@@ -147,6 +150,8 @@ void main() {
 
       expect(dialog, findsOneWidget);
       expect(tester.widget<LocationMapDialog>(dialog).readOnly, isTrue);
+      // A sell order's pin in the primary colour, as the reference's `orderType === 1` (review R4).
+      expect(tester.widget<LocationMapDialog>(dialog).primary, isTrue);
       expect(
         find.descendant(of: dialog, matching: find.text(l10n.p2pBookViewMap)),
         findsOneWidget,
@@ -186,6 +191,18 @@ void main() {
       await acknowledge(tester);
       expect(tiles.asked.map((tile) => tile.z).toSet(), {6});
       expect(tiles.asked.toSet(), opening(tester).toSet());
+      await closeMap(tester);
+
+      // A buy order's pin in the secondary colour.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await show(
+        tester,
+        await orderOf(tester, role: TradeRole.seller),
+        OrderPlaceMap(tiles.open),
+      );
+      await tester.tap(mapButton);
+      await settle(tester);
+      expect(tester.widget<LocationMapDialog>(dialog).primary, isFalse);
       await closeMap(tester);
     },
   );

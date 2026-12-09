@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +11,8 @@ import 'package:p2p/p2p.dart';
 import 'package:p2p/src/domain/garage_key_fingerprint.dart';
 import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/repositories/robot_binding_repository.dart';
+import 'package:p2p/src/p2p_router.dart';
+import 'package:p2p/src/presentation/trade_cubit.dart';
 import 'package:p2p/src/ui/location_map_dialog.dart';
 import 'package:p2p/src/ui/unlisted_order_screen.dart';
 import 'package:p2p/src/ui/search_order_dialog.dart';
@@ -383,6 +386,41 @@ void main() {
           await settle(tester);
           expect(map, findsNothing);
           expect(journey.tiles.sessions.single.closed, isTrue);
+
+          // The trade left with the tiles on, then opened again (#262, review C2): a new page starts off and asks the reference's dialog again, nothing asked meanwhile, as a new `OrderPage` mounts a new `OrderDetails`.
+          final trade = find.byType(TradeScreen);
+          final record = tester.element(trade).read<TradeCubit>().record;
+          final router = GoRouter.of(tester.element(trade));
+          await tester.binding.handlePopRoute();
+          await settle(tester);
+          expect(trade, findsNothing);
+          unawaited(
+            router.pushNamed(
+              P2pRouter.tradeName,
+              extra: P2pTradeRouteArgs(record),
+            ),
+          );
+          await journey.waitFor(trade);
+          await settle(tester);
+          await journey.tap(find.text(l10n.p2pNavOrder).last);
+          await settle(tester);
+          await journey.waitFor(find.byTooltip(l10n.p2pTradeMeetingPoint));
+          await journey.tap(find.byTooltip(l10n.p2pTradeMeetingPoint));
+          await settle(tester);
+          final toggle = find.descendant(
+            of: find.byType(MapTilesSwitch),
+            matching: find.byType(Switch),
+          );
+          expect(tester.widget<Switch>(toggle).value, isFalse);
+          expect(journey.tiles.sessions, hasLength(1));
+          await tester.tap(toggle);
+          await settle(tester);
+          expect(find.text(l10n.p2pMapTilesTitle), findsOneWidget);
+          await tester.tap(find.text(l10n.p2pMapTilesClose).last);
+          await settle(tester);
+          expect(find.text(l10n.p2pMapTilesTitle), findsNothing);
+          expect(tester.widget<Switch>(toggle).value, isFalse);
+          expect(journey.tiles.sessions, hasLength(1));
           await journey.close();
         },
       );
