@@ -8,11 +8,13 @@ import 'package:primitives/primitives.dart' show Sats;
 import 'package:robosats/robosats.dart';
 
 import '../../generated/l10n/p2p_localizations.dart';
+import '../domain/map_tiles.dart';
 import '../domain/taker_estimate.dart';
 import '../presentation/coordinator_details_cubit.dart';
 import '../presentation/order_details_cubit.dart';
 import '../presentation/p2p_formats.dart';
 import 'coordinator_details_dialog.dart';
+import 'location_map_dialog.dart' show OrderPlaceMap, meetingPointText;
 import 'take_order_section.dart';
 import 'widgets/offer_row.dart';
 import 'widgets/order_detail_row.dart';
@@ -22,6 +24,7 @@ import 'widgets/testnet_banner.dart';
 /// The details of a public order, in the order of the official client: host and number, fees, then the order details, the maker and « Take Order ».
 ///
 /// The host opens the dialog of its coordinator, as in the official client.
+/// The place of a face-to-face order opens its map, read-only, as the details of a taken order do (#395, [openTiles]): the reference's order details show the same map button before the take (`components/OrderDetails/index.tsx:409-421`, commit babf62e).
 /// « Take Order » is [TakeOrderSection] (#88): with [canTake], a `TakeOrderCubit` above this screen takes the order, and [onTaken] opens its trade; what the robot that takes it read is shown in a dialog over this page when there is something to read (`TakeReadDialog`, #319), the order details staying the book's.
 class OrderDetailsScreen extends StatefulWidget {
   final DateTime Function() now;
@@ -42,6 +45,9 @@ class OrderDetailsScreen extends StatefulWidget {
   /// Opens the trade a take started: always given by the route, which [canTake] needs.
   final OnTaken? onTaken;
 
+  /// Opens the tiles of the read-only map of the order's place (#395), once its « Show tiles » is on and acknowledged; `null`, no map button, the place as numbers only.
+  final MapTileSession Function()? openTiles;
+
   const OrderDetailsScreen({
     super.key,
     required this.now,
@@ -50,6 +56,7 @@ class OrderDetailsScreen extends StatefulWidget {
     this.recordsUnreadable = false,
     this.onOpenGarage,
     this.onTaken,
+    this.openTiles,
   });
 
   @override
@@ -61,6 +68,12 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
 
   /// Moves the countdown on, every second as in the official client.
   Timer? _ticker;
+
+  /// The map of the order's place (#395) and its « Show tiles », for the page's life, as the reference's order details stay mounted in its order page (`basic/OrderPage/index.tsx:263`, `:249-250` once taken): opened again from the same page, on without the dialog; a page newly opened, off and the dialog again.
+  late final OrderPlaceMap? _placeMap = switch (widget.openTiles) {
+    final open? => OrderPlaceMap(open),
+    null => null,
+  };
 
   @override
   void initState() {
@@ -124,6 +137,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                     order: order,
                     estimate: state.estimate,
                     now: _now,
+                    placeMap: _placeMap,
                   ),
                   const Gap(BullSpacing.md),
                   OrderMakerRow(
@@ -167,6 +181,9 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
 /// « Order Details » of an order of the book: the amount, what the taker sends and receives, the payment methods, price and premium, expiry and deposit time; also the trade screen's for an order public again, so that what it shows and what « Take Order » takes are the same order.
 ///
 /// It shows the order as the book listed it, before and during a take: what the robot that takes it reads otherwise, and the maker's description, are shown in a dialog before the take (`TakeReadDialog`, #319).
+///
+/// The place of a face-to-face order is shown as the details of a taken order show it (#262, `TradeOrderDetails`): « F2F location » with the point as numbers under the payment methods, the reference's line that it is approximate under the details, and the reference's map button in the row of the payment methods (`components/OrderDetails/index.tsx:409-421`, commit babf62e), for an order whose method holds « Cash F2F » (`:409`) and that has a place (#395).
+/// The reference shows it before the take from its robot's read of the order (`basic/OrderPage/index.tsx:75-96`), which carries the very place the book lists and the take's answers repeat: the coordinator stores it once, at the make, and gives it from the same field to all three (`api/views.py:195-196` at the make; `ListOrderSerializer`, `:247` and `:805`; `:320-321` for a participant); a protected order is in no book and its read hides the place until the take (`:788-789`, `:294-298`).
 class PublicOrderDetailsCard extends StatelessWidget {
   final PublicOrder order;
 
@@ -174,11 +191,15 @@ class PublicOrderDetailsCard extends StatelessWidget {
   final TakerEstimate? estimate;
   final DateTime now;
 
+  /// The read-only map of the order's place, held by the page that shows these details (#395); `null`, no map button, the place as numbers only.
+  final OrderPlaceMap? placeMap;
+
   const PublicOrderDetailsCard({
     super.key,
     required this.order,
     required this.estimate,
     required this.now,
+    this.placeMap,
   });
 
   @override
@@ -195,6 +216,9 @@ class PublicOrderDetailsCard extends StatelessWidget {
     final shown = _Figures.ofBook(order, estimate, l10n, formats);
     final paymentMethods = order.paymentMethods;
     final methods = paymentMethods.text;
+    // The place, for a face-to-face order only, as on the details of a taken order (#262, #395).
+    final location = methods.contains('Cash F2F') ? order.location : null;
+    final placeMap = this.placeMap;
     final (send, receive) = switch (order.type) {
       // The taker of a sell order buys bitcoin: pays fiat, receives sats.
       OrderType.sell => (
@@ -249,7 +273,17 @@ class PublicOrderDetailsCard extends StatelessWidget {
               warning: paymentMethods.hasReversible
                   ? () => ReversiblePaymentsDialog.show(context, paymentMethods)
                   : null,
+              map: location != null && placeMap != null
+                  ? () => unawaited(
+                      placeMap.show(context, location, type: order.type),
+                    )
+                  : null,
             ),
+            if (location != null)
+              OrderDetailRow(
+                l10n.p2pTradeMeetingPoint,
+                meetingPointText(location.latitude, location.longitude),
+              ),
             OrderDetailRow(shown.priceLabel, shown.priceValue),
             OrderDetailRow(
               l10n.p2pOrderExpiresIn,
@@ -279,6 +313,14 @@ class PublicOrderDetailsCard extends StatelessWidget {
             ),
           ],
         ),
+        // The reference's line that the place is approximate, under the details (`:292-294`), as on a taken order's.
+        if (location != null) ...[
+          const Gap(BullSpacing.xs),
+          Text(
+            l10n.p2pTradeMeetingPointApproximate,
+            style: text.bodyMedium?.copyWith(color: colors.textMuted),
+          ),
+        ],
       ],
     );
   }
