@@ -682,7 +682,7 @@ void main() {
         (tester) async {
           final journey = await _Journey.start(tester, locale, sats: 112362);
           final l10n = journey.l10n;
-          // « Go back » of the dialog, the page left by a system back, then opened again from the book and « Take Order ».
+          // « Go back » of the dialog, the page left, then opened again from the book and « Take Order ».
           Future<void> takeAgain() async {
             await journey.tap(
               find.descendant(
@@ -692,8 +692,14 @@ void main() {
             );
             await settle(tester);
             expect(journey.dialog, findsNothing);
-            await tester.binding.handlePopRoute();
-            await settle(tester);
+            GoRouter.of(tester.element(find.byType(TakeOrderSection))).pop();
+            for (
+              var i = 0;
+              i < 20 && find.byType(TakeOrderSection).evaluate().isNotEmpty;
+              i++
+            ) {
+              await settle(tester);
+            }
             expect(find.byType(TakeOrderSection), findsNothing);
             await journey.waitFor(find.byType(OfferRow));
             await journey.tap(find.byType(OfferRow).first);

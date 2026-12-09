@@ -186,7 +186,8 @@ void main() {
         maxWidth: room,
       );
       expect(measured.lines, 1);
-      expect(measured.size, paragraph.size);
+      // The text as drawn, the paragraph itself taking the whole width of its box.
+      expect(measured.size, paragraph.textSize);
       // Without the bold text, the user's scale: the word fits.
       await tester.pumpWidget(
         MediaQuery(
@@ -213,4 +214,3 @@ void main() {
     },
   );
 }
-
