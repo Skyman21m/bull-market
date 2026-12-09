@@ -2,7 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:bull_ui/bull_ui.dart' show BullTheme;
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor;
+import 'package:drift/native.dart' show NativeDatabase;
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
@@ -12,6 +16,9 @@ import 'package:p2p/src/domain/garage_key_fingerprint.dart';
 import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/repositories/robot_binding_repository.dart';
 import 'package:p2p/src/domain/trade/trade_tolerances.dart';
+import 'package:p2p/src/domain/trade/trade_watch.dart';
+import 'package:p2p/src/p2p_router.dart';
+import 'package:p2p/src/presentation/trade_cubit.dart';
 import 'package:p2p/src/presentation/p2p_formats.dart';
 import 'package:p2p/src/ui/trade/payout_breakdown_view.dart';
 import 'package:p2p/src/ui/trade/pay_confirmation_card.dart';
@@ -88,6 +95,7 @@ final class _Journey {
   final void Function(Duration) advance;
   final DateTime Function() clock;
   final Locale locale;
+  final GoRouter router;
 
   _Journey(
     this.tester,
@@ -96,6 +104,7 @@ final class _Journey {
     this.advance,
     this.clock,
     this.locale,
+    this.router,
   );
 
   P2pLocalizations get l10n => lookupP2pLocalizations(locale);
@@ -140,7 +149,7 @@ final class _Journey {
     await tester.pump();
   }
 
-  /// [sats]: the order's sats at the coordinator's price now; a buyer takes the sell order, a seller ([seller]) the buy order; [currency], the order's (1, USD; 7, CHF, which the Bull wallet does not price); [rate], the Bull wallet's price.
+  /// With [database], every query of the feature's database goes through it (a database in memory still). [sats]: the order's sats at the coordinator's price now; a buyer takes the sell order, a seller ([seller]) the buy order; [currency], the order's (1, USD; 7, CHF, which the Bull wallet does not price); [rate], the Bull wallet's price.
   static Future<_Journey> start(
     WidgetTester tester,
     Locale locale, {
@@ -148,6 +157,7 @@ final class _Journey {
     int sats = 134834,
     int currency = 1,
     P2pWalletBitcoinRate? rate,
+    QueryInterceptor? database,
   }) async {
     tester.view
       ..physicalSize = const Size(390 * 3, 3200 * 3)
@@ -182,6 +192,9 @@ final class _Journey {
       robotKeys: HarnessKeys(),
       bolt11Decoder: coordinator.decoder,
       wallet: wallet,
+      databaseOpener: database == null
+          ? null
+          : () => NativeDatabase.memory().interceptWith(database),
     );
     final router = GoRouter(
       initialLocation: P2pFeature.path,
@@ -194,6 +207,7 @@ final class _Journey {
       (by) => clock = clock.add(by),
       () => clock,
       locale,
+      router,
     );
     final fingerprint = switch (GarageKeyFingerprint.of(tradeKey)) {
       Ok(:final value) => value,
@@ -389,6 +403,25 @@ final FiatAmount _hundred = switch (FiatAmount.tryCreate(100)) {
 
 /// The coordinator's sats for the bond, escrow or payout a test names: the trade's sats at its price, from which it makes the bond (`int(sats × 3 / 100)`), the escrow and the payout (± the taker fee, rounded).
 typedef _Case = ({int sats, int asked, int gap, bool warns});
+
+/// The trade's history refused with an [Exception] while [refused] (records that cannot be read: `TradeWatchUnavailable`, #389).
+final class _Trails extends QueryInterceptor {
+  bool refused = false;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    if (refused &&
+        statement.contains('trade_trails') &&
+        statement.contains('trail_position')) {
+      throw Exception('the trails cannot be read');
+    }
+    return super.runSelect(executor, statement, args);
+  }
+}
 
 void main() {
   for (final locale in const [Locale('en'), Locale('fr')]) {
@@ -1667,6 +1700,76 @@ void main() {
       );
     });
   }
+
+  testWidgets(
+    'a taker seller\'s collateral paid with this wallet, the page opened again with records that cannot be read: with no status, it is listed as « Take 1 » under the earlier takes\' title, nothing hidden (#389, security review R1: a known limit of the words)',
+    (tester) async {
+      final trails = _Trails();
+      final journey = await _Journey.start(
+        tester,
+        const Locale('en'),
+        seller: true,
+        database: trails,
+      );
+      final l10n = journey.l10n;
+      await journey.take();
+      await journey.confirmBond();
+      await journey.lockBond(find.text(l10n.p2pPayWithThisWallet));
+      final quote = await journey.confirmEscrow();
+      final invoice = journey.coordinator.escrowInvoice;
+      if (invoice == null) fail('no escrow invoice');
+      final payment = P2pWalletPayment(
+        id: 'swap-escrow',
+        paymentHash: invoice.facts.paymentHash,
+      );
+      journey.wallet
+        ..scriptPayment(Ok(payment))
+        ..setFound(
+          payment.paymentHash,
+          P2pWalletPaymentFound(
+            payment: payment,
+            progress: const P2pWalletPaymentPending(),
+          ),
+        )
+        ..setProgress(payment, const Ok(P2pWalletPaymentPending()));
+      await journey.tap(
+        find.text(
+          l10n.p2pPayConfirm(journey.formats.sats(quote.total.value.toInt())),
+        ),
+      );
+      await journey.waitUntil(() => journey.wallet.paid.isNotEmpty);
+      await journey.pass(3);
+      final record = BlocProvider.of<TradeCubit>(
+        find.byType(TradeScreen).evaluate().single,
+      ).state.record;
+      final line = l10n.p2pEscrowsEarlierLine(
+        '1',
+        l10n.p2pEscrowStateHeld('Temple of Sats'),
+      );
+      // With its status, the taker's own collateral is the current take's: never listed.
+      expect(find.text(l10n.p2pEscrowsEarlierTitle), findsNothing);
+      await tester.binding.handlePopRoute();
+      await journey.pass(3);
+      expect(find.byType(TradeScreen), findsNothing);
+      trails.refused = true;
+      unawaited(
+        journey.router.pushNamed(
+          P2pRouter.tradeName,
+          extra: P2pTradeRouteArgs(record),
+        ),
+      );
+      await journey.pass(60);
+      final state = BlocProvider.of<TradeCubit>(
+        find.byType(TradeScreen).evaluate().single,
+      ).state;
+      expect(state.seen, isNull);
+      expect(state.watch, isA<TradeWatchUnavailable>());
+      // Today's words: the collateral said, under a title made for a maker's earlier takes.
+      expect(find.text(l10n.p2pEscrowsEarlierTitle), findsOneWidget);
+      expect(find.text(line), findsOneWidget);
+      await journey.close();
+    },
+  );
 
   // Last in the file: the app's font, loaded here, stays loaded for the tests after it.
   group(

@@ -6,13 +6,14 @@ import '../../../generated/l10n/p2p_localizations.dart';
 import '../../../public/p2p_wallet_port.dart';
 import '../../domain/trade/bond_payment.dart';
 import '../../domain/trade/escrow_contract.dart';
+import '../../domain/trade/trade_status.dart';
 import '../../presentation/bond_payment_cubit.dart';
 import '../../presentation/trade_cubit.dart';
 import 'bond_payment_panel.dart' show bondPaymentCoordinator;
 
 /// Where the escrows of a maker seller's order paid or attempted with this wallet for its other contracts stand (#188, design note § 2.3, § 4.3; security review of #187, C2, R6): one line per contract, « Take {n}: {state} », in the words of the three cases of the confirmation ([EarlierEscrowCase]: back, not back yet, kept) with what the wallet's records say, « state unknown » for a payment whose records cannot be read or whose recorded wallet id the wallet does not hold; and above them, in red, each escrow whose refund was pending and which the wallet's records now show held again or kept.
 ///
-/// It reads the trade's [EscrowPaymentCubit] (`followEscrows`, listened to again at each contract and after each payment), whatever the view, a wait included, after the trade's end too, as the line of the current escrow (`BondPaymentLine`); the escrow of the contract the trade stands at is that line's, never here. Nothing to tap: it pays nothing and offers nothing.
+/// It reads the trade's [EscrowPaymentCubit] (`followEscrows`, listened to again at each contract and after each payment), whatever the view, a wait included, after the trade's end too. The escrow of the contract the trade stands at is left out only on a status read for the trade, where that escrow's own line (`BondPaymentLine`), or at 6 and 7 the escrow's panel, says it. With no status, or on the stored trail's own status while the screen waits (`StatusUnknown`, not an end: the line of the current escrow is not drawn in a wait), every escrow is listed, the current one included (#389): never one left out whose money may be out. Nothing to tap: it pays nothing and offers nothing.
 class EarlierEscrowLines extends StatelessWidget {
   const EarlierEscrowLines({super.key});
 
@@ -21,16 +22,18 @@ class EarlierEscrowLines extends StatelessWidget {
     final cubit = context.watch<EscrowPaymentCubit?>();
     if (cubit == null) return const SizedBox.shrink();
     final state = cubit.state;
-    // The contract the trade stands at, from the trail the screen holds whatever it shows (a wait before the first read included, security review of #188, R3), else the one the panel follows.
-    final current =
-        context.select<TradeCubit, int?>(
-          (trade) => trade.state.seen?.status.trail.take,
-        ) ??
-        state.followedTake;
+    // The contract the trade stands at, from a status read for the trade (security review of #188, R3), never from the payment panel's `followedTake`. None before the first status, in `TradeWatchUnavailable` or `TradeWatchUnrestorable` (the current escrow's line then says nothing: its follow fails to open the trade as the watch does), nor on the stored trail's own status while the screen waits (its line is not drawn): then no escrow is left out (#389, security review C1).
+    final current = context.select<TradeCubit, int?>(
+      (trade) => switch (trade.state.seen?.status) {
+        StatusUnknown(isTerminal: false) => null,
+        final status? => status.trail.take,
+        null => null,
+      },
+    );
     final escrows = switch (state.escrows) {
       EscrowPaymentsFollowed(:final escrows) => [
         for (final escrow in escrows)
-          if (escrow.take != current) escrow,
+          if (current == null || escrow.take != current) escrow,
       ],
       _ => const <EscrowPaymentOfContract>[],
     };
