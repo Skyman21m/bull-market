@@ -12,7 +12,7 @@ import '../widgets/word_fit_text.dart';
 
 /// What the owner's payment rule said at the payout step (6 and 8, and since #237 15) of the sats [given] by the coordinator (#182, #249), as the breakdown draws it (#228, #250): a comparison with the Bull wallet's price ([PayoutCheckCompared]), a price that could not be read ([PayoutCheckUnverified]), a currency the Bull wallet does not price ([PayoutCheckNotPriced], with the alert of #237 for an order made here) or the trade's records that could not be read ([PayoutCheckTermsUnread], #237).
 ///
-/// The trade screen, which holds the rule, builds it from the rule's state (`PayoutRateLines.checkOf`); the payout panel only draws it. Never for a price being read, amounts that do not agree, a comparison within the threshold beside an alert of the screen (`PayoutRateAlertAlone`: the alert speaks alone), the chat step, nor a figure of the creation's price (#234).
+/// The trade screen, which holds the rule, builds it from the rule's state (`PayoutRateLines.checkOf`); the payout panel only draws it. Never for a price read for the first time (read again, the check shown before stays, #267), amounts that do not agree, a comparison within the threshold beside an alert of the screen (`PayoutRateAlertAlone`: the alert speaks alone), the chat step, nor a figure of the creation's price (#234).
 @immutable
 sealed class PayoutCheck {
   /// The sats the rule compared: the payout panel draws the check in the breakdown only for the very sats the breakdown shows as paid ([PayoutBreakdownView.drawnOf]).
@@ -104,9 +104,11 @@ final class PayoutCheckCompared extends PayoutCheck {
       Object.hash(given, expected, price, gap, warns, threshold, small, first);
 }
 
-/// The Bull wallet's price could not be read: « Amount not checked », in orange, with « Retry ».
+/// The Bull wallet's price could not be read: « Amount not checked », in orange, with « Retry »; [reading] while the price is read again (#267), « Retry » shown but not offered.
 final class PayoutCheckUnverified extends PayoutCheck {
-  const PayoutCheckUnverified(super.given, {super.first});
+  final bool reading;
+
+  const PayoutCheckUnverified(super.given, {super.first, this.reading = false});
 
   @override
   bool get priceAlert => true;
@@ -115,10 +117,11 @@ final class PayoutCheckUnverified extends PayoutCheck {
   bool operator ==(Object other) =>
       other is PayoutCheckUnverified &&
       other.given == given &&
-      other.first == first;
+      other.first == first &&
+      other.reading == reading;
 
   @override
-  int get hashCode => Object.hash(PayoutCheckUnverified, given, first);
+  int get hashCode => Object.hash(PayoutCheckUnverified, given, first, reading);
 }
 
 /// The Bull wallet does not price the order's currency: the grey « not quoted » line (the owner's decision of 2026-11-24, #250, #249); for an order made here whose contract's sats are more than the owner's threshold against the buyer since the order was made, [against] the gap written without its sign and the currency's code, the orange alert under it and its explanation in the detail (the owner's decision of 2026-11-20, #237); never for an order taken here.
@@ -421,8 +424,9 @@ class PayoutCheckLines extends StatelessWidget {
               ? l10n.p2pPayoutBreakdownAgainstDetail(threshold)
               : null,
         ),
-      PayoutCheckUnverified() => PriceCheckLines.unverified(
+      PayoutCheckUnverified(:final reading) => PriceCheckLines.unverified(
         onRetry: onRetry,
+        retrying: reading,
         explanation: explained ? l10n.p2pPayoutBreakdownUnverifiedDetail : null,
       ),
       PayoutCheckTermsUnread() => PriceCheckLines.unverified(
