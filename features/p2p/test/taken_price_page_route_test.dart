@@ -359,10 +359,12 @@ final class _Journey {
       [
         farBelow ? l10n.p2pTakePriceFarBelow : l10n.p2pTakePriceAgainst,
         formats.gap(check.gapHundredths),
-        l10n.p2pTakePriceFigures(
-          formats.orderRate(_bull),
-          'USD',
-          formats.orderRate(1e10 / sats / 1.035),
+        P2pFormats.rateUnitWhole(
+          l10n.p2pTakePriceFigures(
+            formats.orderRate(_bull),
+            'USD',
+            formats.orderRate(1e10 / sats / 1.035),
+          ),
         ),
         l10n.p2pDetailShow,
       ].join(' | '),

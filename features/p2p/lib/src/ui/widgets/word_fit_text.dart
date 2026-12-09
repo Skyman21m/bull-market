@@ -33,7 +33,7 @@ class WordFitText extends StatelessWidget {
   }) {
     final defaults = DefaultTextStyle.of(context);
     final direction = Directionality.of(context);
-    final merged = defaults.style.merge(style);
+    final merged = _drawn(context, style);
     final painter = TextPainter(
       text: TextSpan(text: text, style: merged),
       textAlign: textAlign,
@@ -58,6 +58,14 @@ class WordFitText extends StatelessWidget {
     );
     painter.dispose();
     return measured;
+  }
+
+  /// [style] as [Text] draws it in [context]: over the default text style, in bold when the user asked the system for bold text ([MediaQuery.boldTextOf]), so that a word is measured as wide as it is drawn (follow-ups of #270).
+  static TextStyle _drawn(BuildContext context, TextStyle? style) {
+    final merged = DefaultTextStyle.of(context).style.merge(style);
+    return MediaQuery.boldTextOf(context)
+        ? merged.merge(const TextStyle(fontWeight: FontWeight.bold))
+        : merged;
   }
 
   /// The scale [text] is drawn at in [maxWidth]: [scaler], or lower when its longest word is wider than [maxWidth], never under the text's own size.
@@ -122,7 +130,7 @@ class WordFitText extends StatelessWidget {
   Widget build(BuildContext context) {
     final scaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.of(context);
-    final merged = DefaultTextStyle.of(context).style.merge(style);
+    final merged = _drawn(context, style);
     return LayoutBuilder(
       builder: (context, constraints) => Text(
         text,
