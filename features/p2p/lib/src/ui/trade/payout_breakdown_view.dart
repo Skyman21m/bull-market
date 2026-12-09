@@ -232,7 +232,7 @@ class PayoutBreakdownView extends StatelessWidget {
     final lines = drawn == null
         ? null
         : PayoutCheckLines(check: drawn, onRetry: onRetry);
-    // With a large text the amounts go under their labels and take twice the room: an alert's lines go right under the title, where they are read first; measured on 320 × 568 points in the app's font, they fell 300 to 550 points lower under the three rows of figures at ×2 and ×3 (#267). At the usual sizes, the validated mock-up: in the gap's place.
+    // With a large text the amounts go under their labels and take twice the room: an alert's lines go right under the title, where they are read first; measured on 320 × 568 points in the app's font, they fell 300 to 560 points lower under the three rows of figures at ×2 and ×3 (#267). At the usual sizes, the validated mock-up: in the gap's place.
     final alertFirst =
         (drawn?.alert ?? false) &&
         MediaQuery.textScalerOf(context).scale(1) > AmountRow.stackedFrom;
