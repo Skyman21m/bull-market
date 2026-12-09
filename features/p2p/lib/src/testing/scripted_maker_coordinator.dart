@@ -1160,6 +1160,8 @@ final class ScriptedMakerCoordinator implements CoordinatorTransport {
   };
 
   /// The maker's « Open Dispute » (`Logics.open_dispute`, `api/logics.py:485-533`), #235: 1047 to a robot that is not the maker, 1013 at a status other than 9 or 10, 1054 before the last 18 hours of the chat's time, else 11, answered with the maker's read of the order.
+  ///
+  /// Known gap: the reference also settles the escrow and both bonds and moves the deadline 24 hours on (`api/logics.py:503-512`), not played here.
   CoordinatorResponse _dispute(
     RobotIdentity robot,
     CoordinatorRequest request,
