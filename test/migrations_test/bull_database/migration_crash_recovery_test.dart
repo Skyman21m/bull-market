@@ -1,3 +1,7 @@
+// Fork addition (#393): each test waits on hundreds of SQLite commits to disk; the slowest took 13 s and over 30 s on CI, 71 s on a slow disk. Three minutes.
+@Timeout(Duration(minutes: 3))
+library;
+
 import 'dart:io';
 
 import 'package:bb_mobile/core/storage/migrations/migrations.dart';
