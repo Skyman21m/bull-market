@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -7,6 +8,7 @@ import 'package:p2p/src/data/p2p_database.dart';
 import 'package:p2p/src/data/tor_coordinator_transport.dart'
     show coordinatorRequestDeadline;
 import 'package:p2p/src/data/robot_binding_repository_impl.dart';
+import 'package:p2p/src/data/trade_chat_pin_repository_impl.dart';
 import 'package:p2p/src/data/trade_record_repository_impl.dart';
 import 'package:p2p/src/data/trade_payout_repository_impl.dart';
 import 'package:p2p/src/data/trade_trail_repository_impl.dart';
@@ -31,11 +33,14 @@ import 'package:p2p/src/domain/usecases/put_robot_on_coordinator_usecase.dart';
 import 'package:p2p/src/domain/usecases/read_robot_on_coordinator_usecase.dart';
 import 'package:p2p/src/domain/usecases/trade/cancel_trade_usecase.dart';
 import 'package:p2p/src/domain/usecases/trade/chat_step_action_usecase.dart';
+import 'package:p2p/src/domain/usecases/trade/export_chat_usecase.dart';
 import 'package:p2p/src/domain/usecases/trade/list_active_trades_usecase.dart';
 import 'package:p2p/src/domain/usecases/trade/make_order_usecase.dart';
 import 'package:p2p/src/domain/usecases/trade/pause_order_usecase.dart';
 import 'package:p2p/src/domain/usecases/trade/pauses_in_flight.dart';
+import 'package:p2p/src/domain/usecases/trade/send_chat_message_usecase.dart';
 import 'package:p2p/src/domain/usecases/trade/submit_payout_usecase.dart';
+import 'package:p2p/src/domain/usecases/trade/trade_chats.dart';
 import 'package:p2p/src/domain/usecases/trade/trade_keyring.dart';
 import 'package:p2p/src/domain/usecases/trade/trade_make_locks.dart';
 import 'package:p2p/src/domain/usecases/trade/trade_read_order.dart';
@@ -43,6 +48,7 @@ import 'package:p2p/src/domain/usecases/trade/trade_reader.dart';
 import 'package:p2p/src/domain/usecases/trade/trade_take_locks.dart';
 import 'package:p2p/src/domain/usecases/trade/wallet_payout_destinations.dart';
 import 'package:p2p/src/domain/usecases/trade/trade_watch_session.dart';
+import 'package:p2p/src/domain/usecases/trade/watch_chat_usecase.dart';
 import 'package:p2p/src/domain/usecases/trade/watch_trade_usecase.dart';
 import 'package:p2p/testing.dart' show ScriptedMakerCoordinator;
 import 'package:primitives/primitives.dart';
@@ -56,6 +62,8 @@ import 'trade_harness.dart'
         HarnessKeys,
         HarnessTimer,
         NoteHooks,
+        RecordingRelays,
+        TestPins,
         TradeHarness,
         WatchRun,
         otherTradeKey,
@@ -116,6 +124,18 @@ final class MakeHarness {
   /// A maker buyer's payout and « fiat sent » (#182): the phase 2 use cases over this run's records.
   late final SubmitPayoutUsecase payout;
   late final ChatStepActionUsecase chat;
+
+  /// The chats of this run, in memory, and their use cases (#93), for a maker's chat (#235).
+  final TradeChats chats = TradeChats();
+  late final WatchChatUsecase chatRead;
+  late final SendChatMessageUsecase chatSend;
+  late final ExportChatUsecase chatExport;
+
+  /// The Nostr relays of this run (#94): every publication of the chat, recorded.
+  final RecordingRelays relays = RecordingRelays();
+
+  /// The pins of the trades' chats, in this run's database (#139).
+  late final TestPins pins;
 
   /// The keyring of the trades, whose leases sign every request of a robot that changes a state (GHSA-22q8-9ghc-jg3h).
   late final TradeKeyring keyring;
@@ -208,6 +228,29 @@ final class MakeHarness {
       fromWallet: walletPayouts,
     );
     chat = ChatStepActionUsecase(client, reader, limiter, locks, keyring);
+    pins = TestPins(TradeChatPinRepositoryImpl(database));
+    chatRead = WatchChatUsecase(
+      client,
+      reader,
+      limiter,
+      keyring,
+      keys,
+      chats,
+      pins,
+    );
+    chatExport = ExportChatUsecase(reader, keyring, chats);
+    chatSend = SendChatMessageUsecase(
+      client,
+      reader,
+      limiter,
+      keyring,
+      keys,
+      chats,
+      relays,
+      Federation.robosats,
+      Random(7),
+      pins,
+    );
     makeOn = (federation) => MakeOrderUsecase(
       client,
       robots,

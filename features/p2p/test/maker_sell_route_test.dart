@@ -1530,6 +1530,46 @@ void main() {
   );
 
   testWidgets(
+    'the collateral\'s confirmation open, then the order read with another amount: the alert of the terms, and a real tap on « Pay » pays nothing (#235)',
+    (tester) async {
+      final journey = await _Journey.start(tester, _english);
+      await journey.toFirstTake();
+      final quote = await journey.openConfirmation();
+      final escrow0 = journey.order.escrow ?? fail('no escrow invoice');
+      journey.wallet.scriptPayment(
+        Ok(
+          P2pWalletPayment(
+            id: 'swap-e0',
+            paymentHash: escrow0.facts.paymentHash,
+          ),
+        ),
+      );
+      // The coordinator now reads the fixed amount otherwise: the state machine's alert of the terms (#211).
+      journey.coordinator.orderChanges[journey.order.id] = {
+        'amount': '1000.00000000',
+      };
+      await journey.waitFor(
+        find.text('The terms of the order are not those of the order taken.'),
+        seconds: 30,
+      );
+      // « Pay » is still drawn and on: the tap is refused before any payment, `payBond`'s read under the lock finding no payable status; several guards each hold.
+      final pay = journey.payOf(quote);
+      expect(pay, findsOneWidget);
+      expect(tester.widget<TradeButton>(pay).onPressed, isNotNull);
+      await journey.tap(pay);
+      await settle(tester);
+      await settle(tester);
+      expect(journey.wallet.paid, isEmpty);
+      expect(await journey.rows(journey.record), isEmpty);
+      // Said (in words a later ticket rewrites, the order's terms having changed rather than the order, #235).
+      expect(find.textContaining('Nothing was paid.'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 61));
+    },
+  );
+
+  testWidgets(
     'the order taken again while the earlier take\'s payment is being sent, and that payment refused: the refusal stays said, « Pay with this wallet » offered under it (functional verification of #188, R10)',
     (tester) async {
       final journey = await _Journey.start(tester, _english);

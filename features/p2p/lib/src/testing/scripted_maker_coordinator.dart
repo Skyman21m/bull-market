@@ -37,6 +37,15 @@ enum ScriptedMakerRequest {
 
   /// `POST /api/order/` with the action `pause`: the maker's pause or « Unpause Order » (#184).
   pause,
+
+  /// `GET /api/chat/`: the maker's read of the chat, played only with [ScriptedMakerCoordinator.playsChatStep] (#235).
+  chat,
+
+  /// `POST /api/chat/`: the maker's message, played only with [ScriptedMakerCoordinator.playsChatStep] (#235).
+  chatPost,
+
+  /// `POST /api/order/` with the action `dispute`: « Open Dispute » of the maker, played only with [ScriptedMakerCoordinator.playsChatStep] (#235).
+  dispute,
 }
 
 /// One order made by a robot of the test on [ScriptedMakerCoordinator], as the coordinator stores it.
@@ -84,6 +93,10 @@ final class ScriptedMadeOrder {
 
   /// At 15, whether the failed payout invoice expired, so that a new one is asked (`invoice_expired`, `api/views.py:472-488`), #237.
   bool payoutExpired = false;
+
+  /// Whether the maker, and whether the taker, asked for a collaborative cancel of the current contract (`maker_asked_cancel`, `taker_asked_cancel`, `api/logics.py:1130-1202`), #235.
+  bool makerAskedCancel = false;
+  bool takerAskedCancel = false;
 
   ScriptedMadeOrder._({
     required this.id,
@@ -192,6 +205,23 @@ final class ScriptedMakerCoordinator implements CoordinatorTransport {
   /// How many « confirm » requests a maker seller sent (#188): its « Confirm … received », sent once per press.
   int sellerConfirmations = 0;
 
+  /// A maker seller's `confirm` at 10 is refused with 1028: the escrow is not above the buyer's payout (`api/logics.py:1706-1713`), #235.
+  bool escrowBelowPayout = false;
+
+  /// Whether the chat step of a maker is played (#235), as the reference answers it: `GET /api/chat/` and `POST /api/chat/` ([chat], [peerPublicKey], [peerConnected], [takerSays]), the maker's `dispute`, and the collaborative cancel of 8 and 9 asked by the maker or by the taker ([takerAsksToCancel]).
+  ///
+  /// Off by default, as before #235, so that the tests written before keep their answers: `/api/chat/` answered as a read of the order, which the chat takes for no chat; a `dispute` taken for a cancel; a maker's cancel at 8 or 9 refused (1021).
+  bool playsChatStep = false;
+
+  /// The peer's public key the chat gives the maker (`peer_pubkey`: the taker robot's stored key, `chat/views.py:84-91`), armored; `null` for a robot without a key.
+  String? peerPublicKey;
+
+  /// Whether the chat says the peer made a request in the last minute (`peer_connected`).
+  bool peerConnected = true;
+
+  /// The messages of the chat as the coordinator stores them (`{index, time, message, nick}`, `chat/views.py:95-105`), in its order: the test may add, change, repeat or drop some, as a coordinator could. One chat for the whole coordinator, where the reference keeps one per order: the tests of #235 bring a single order to the chat.
+  final List<Map<String, Object?>> chat = [];
+
   /// When set, every make waits for it once it arrived, before it is answered: a make in flight, as long as the test wants.
   Future<void>? holdMake;
 
@@ -234,6 +264,10 @@ final class ScriptedMakerCoordinator implements CoordinatorTransport {
   };
 
   final Map<RobotSessionKey, Map<String, Object?>> _presetPairs = {};
+
+  /// The public key [robot] gave at its first contact, armored, as the coordinator keeps it: what the peer encrypts its messages to (#235).
+  String? publicKeyOf(RobotIdentity robot) =>
+      _kept[robot.sessionKey]?['public_key'] as String?;
 
   /// A hostile coordinator: what every answer about [robot] also says, or says otherwise.
   void robotAnswerHas(RobotIdentity robot, Map<String, Object?> fields) =>
@@ -405,7 +439,44 @@ final class ScriptedMakerCoordinator implements CoordinatorTransport {
       ..status = 6
       ..deadline = now.add(Duration(seconds: made.escrowSeconds))
       ..expiresAt = now.add(Duration(seconds: made.escrowSeconds))
-      ..escrow = null;
+      ..escrow = null
+      // A new contract: no ask of a collaborative cancel yet.
+      ..makerAskedCancel = false
+      ..takerAskedCancel = false;
+  }
+
+  /// The taker of order [id], the peer, posts [message] in the chat, its index the count of the messages stored plus one, at the time now (`chat/views.py:158-166`, as the reference counts them, `count() + 1`), #235.
+  void takerSays(int id, OutgoingChatMessage message) {
+    final taker = order(id).taker ?? (throw StateError('no taker'));
+    chat.add({
+      'index': chat.length + 1,
+      'time': clock().toUtc().toIso8601String(),
+      'message': message.wire,
+      'nick': taker.nickname,
+    });
+  }
+
+  int get _highestChatIndex => chat.fold<int>(
+    0,
+    (highest, message) => switch (message['index']) {
+      final int index when index > highest => index,
+      _ => highest,
+    },
+  );
+
+  /// The taker of order [id], the peer, asks for a collaborative cancel at 8 or 9, as `Logics.cancel_order` answers it (`api/logics.py:1130-1181`), #235: once the maker asked, everything is returned and the order is cancelled for both, 12 (`:1151-1158`); otherwise the maker's read then says `pending_cancel`, and the maker's own ask cancels the order for both.
+  void takerAsksToCancel(int id) {
+    final made = order(id);
+    if (made.status != 8 && made.status != 9) {
+      throw StateError('a collaborative cancel is asked at 8 or 9 only');
+    }
+    if (made.makerAskedCancel) {
+      made
+        ..status = 12
+        ..bondReturned = true;
+    } else {
+      made.takerAskedCancel = true;
+    }
   }
 
   /// The maker pauses order [id], or resumes it (`Logics.pause_unpause_public_order`, `api/logics.py:1758-1783`): its deadline does not move.
@@ -560,6 +631,9 @@ final class ScriptedMakerCoordinator implements CoordinatorTransport {
     ScriptedMakerRequest.payout => _payout(_robotOf(request), request),
     ScriptedMakerRequest.confirm => _confirm(_robotOf(request), request),
     ScriptedMakerRequest.pause => _pause(_robotOf(request), request),
+    ScriptedMakerRequest.chat => _chatRead(_robotOf(request), request),
+    ScriptedMakerRequest.chatPost => _chatPost(_robotOf(request), request),
+    ScriptedMakerRequest.dispute => _dispute(_robotOf(request), request),
   };
 
   /// The maker's made order [request] names, if [robot] is its maker.
@@ -679,6 +753,13 @@ final class ScriptedMakerCoordinator implements CoordinatorTransport {
           'error_code': 1027,
           'bad_request':
               'You cannot confirm to have received the fiat before it is confirmed to be sent by the buyer.',
+        });
+      }
+      if (escrowBelowPayout) {
+        return _json(400, {
+          'error_code': 1028,
+          'bad_request':
+              'Woah, something broke badly. Report in the public channels, or open a Github Issue.',
         });
       }
       made
@@ -927,6 +1008,15 @@ final class ScriptedMakerCoordinator implements CoordinatorTransport {
         made
           ..bondSettled = true
           ..status = 4;
+      // The collaborative cancel (`api/logics.py:1130-1202`), #235: the maker's ask raises its flag; once the taker asked, it returns everything, 12, answered as a cancel that ended the order.
+      case 8 || 9 when playsChatStep:
+        if (!made.takerAskedCancel) {
+          made.makerAskedCancel = true;
+          return _json(200, _orderJson(made, robot, isMaker: true));
+        }
+        made
+          ..status = 12
+          ..bondReturned = true;
       default:
         return _json(400, {'error_code': 1021, 'bad_request': 'not now'});
     }
@@ -978,6 +1068,117 @@ final class ScriptedMakerCoordinator implements CoordinatorTransport {
     final data = jsonDecode(utf8.decode(answer.body)) as Map<String, Object?>;
     _apply(data, pauseAnswerChanges.removeAt(0));
     return _json(200, data);
+  }
+
+  /// The made order a chat request of [robot] names in [orderId], or the reference's refusal (`chat/views.py:40-63`, `:116-150`): an order it does not know a server error (`Order.objects.get`), a robot that is neither its maker nor its taker 6001.
+  (ScriptedMadeOrder?, CoordinatorResponse?) _chatOrder(
+    RobotIdentity robot,
+    int orderId,
+  ) {
+    final made = orders[orderId];
+    if (made == null) return (null, _json(500, {'detail': 'DoesNotExist'}));
+    final key = robot.sessionKey;
+    if (made.maker.sessionKey != key && made.taker?.sessionKey != key) {
+      return (
+        null,
+        _json(400, {'error_code': 6001, 'bad_request': 'not yours'}),
+      );
+    }
+    return (made, null);
+  }
+
+  /// `GET /api/chat/` as the reference answers it (`chat/views.py:40-113`), #235: no `order_id` 6000, then [_chatOrder], at 9, 10, 11 and 16 the messages above the offset (0 when not given, a server error when not an integer), the peer's connection and key; 6002 at any other status.
+  ///
+  /// Known gap: the reference's query has no `ORDER BY` (`views.py:64`), where this one answers in index order.
+  CoordinatorResponse _chatRead(
+    RobotIdentity robot,
+    CoordinatorRequest request,
+  ) {
+    final query = request.url.queryParameters;
+    final given = query['order_id'];
+    if (given == null) {
+      return _json(400, {'error_code': 6000, 'bad_request': 'no order'});
+    }
+    final id = int.tryParse(given);
+    if (id == null) return _json(500, {'detail': 'ValueError'});
+    final (made, refused) = _chatOrder(robot, id);
+    if (refused != null) return refused;
+    if (![9, 10, 11, 16].contains(made?.status)) {
+      return _json(400, {'error_code': 6002, 'bad_request': 'not now'});
+    }
+    final offsetGiven = query['offset'];
+    final offset = offsetGiven == null ? 0 : int.tryParse(offsetGiven);
+    if (offset == null) return _json(500, {'detail': 'ValueError'});
+    return _json(200, _chatPage(offset));
+  }
+
+  /// `POST /api/chat/` as the reference answers it (`chat/views.py:116-218`, `chat/serializers.py:57-84`), #235: a message empty or missing, an order id or an offset that is not a non-negative integer 6003, then [_chatOrder]; stored at 9 and 10 with the count of the messages stored plus one as its index (`count() + 1`, `chat/views.py:158-160`), then the page above the offset when one is given, and `{}` otherwise; 6002 at any other status.
+  CoordinatorResponse _chatPost(
+    RobotIdentity robot,
+    CoordinatorRequest request,
+  ) {
+    final body = jsonDecode(utf8.decode(request.body ?? const [])) as Object?;
+    final fields = body is Map<String, Object?>
+        ? body
+        : const <String, Object?>{};
+    final message = fields['PGP_message'];
+    final id = fields['order_id'];
+    final offset = fields['offset'];
+    // DRF's `CharField` trims and refuses a blank text; `IntegerField(min_value=0)`.
+    if (message is! String ||
+        message.trim().isEmpty ||
+        id is! int ||
+        id < 0 ||
+        (offset != null && (offset is! int || offset < 0))) {
+      return _json(400, {'error_code': 6003, 'bad_request': 'invalid'});
+    }
+    final (made, refused) = _chatOrder(robot, id);
+    if (refused != null) return refused;
+    if (made?.status != 9 && made?.status != 10) {
+      return _json(400, {'error_code': 6002, 'bad_request': 'not now'});
+    }
+    chat.add({
+      'index': chat.length + 1,
+      'time': clock().toUtc().toIso8601String(),
+      'message': message.trim(),
+      'nick': robot.nickname,
+    });
+    if (offset is! int) return _json(200, const <String, Object?>{});
+    return _json(200, _chatPage(offset));
+  }
+
+  Map<String, Object?> _chatPage(int offset) => {
+    'peer_connected': peerConnected,
+    'messages': [
+      for (final message in chat)
+        if ((message['index'] as int? ?? 0) > offset) message,
+    ],
+    'peer_pubkey': switch (peerPublicKey) {
+      final key? => pgpArmorToWire(key),
+      null => null,
+    },
+  };
+
+  /// The maker's « Open Dispute » (`Logics.open_dispute`, `api/logics.py:485-533`), #235: 1047 to a robot that is not the maker, 1013 at a status other than 9 or 10, 1054 before the last 18 hours of the chat's time, else 11, answered with the maker's read of the order.
+  ///
+  /// Known gap: the reference also settles the escrow and both bonds and moves the deadline 24 hours on (`api/logics.py:503-512`), not played here.
+  CoordinatorResponse _dispute(
+    RobotIdentity robot,
+    CoordinatorRequest request,
+  ) {
+    final made = _ownOrder(robot, request);
+    if (made == null) {
+      return _json(403, {'error_code': 1047, 'bad_request': 'not yours'});
+    }
+    if (made.status != 9 && made.status != 10) {
+      return _json(400, {'error_code': 1013, 'bad_request': 'not now'});
+    }
+    final opens = made.expiresAt.subtract(const Duration(hours: 18));
+    if (clock().toUtc().isBefore(opens)) {
+      return _json(400, {'error_code': 1054, 'bad_request': 'wait'});
+    }
+    made.status = 11;
+    return _json(200, _orderJson(made, robot, isMaker: true));
   }
 
   /// The order [made] as `OrderView.get` describes it to [robot], its maker when [isMaker], with the JSON types the reference writes.
@@ -1100,9 +1301,13 @@ final class ScriptedMakerCoordinator implements CoordinatorTransport {
           ..['swap_failure_reason'] = 'On-the-fly submarine swaps are disabled';
       // The chat's fields at 8 for the seller (the buyer's 8 is the payout's branch), 9 and 10 (`api/views.py:430-457`).
       case 8 || 9 || 10:
-        data
-          ..['asked_for_cancel'] = false
-          ..['chat_last_index'] = 0;
+        // `api/views.py:430-449`: `pending_cancel` when the peer asked, else whether this robot did; `:451-456`: 0 for an empty chat, otherwise the highest index (#235).
+        if (made.takerAskedCancel) {
+          data['pending_cancel'] = true;
+        } else {
+          data['asked_for_cancel'] = made.makerAskedCancel;
+        }
+        data['chat_last_index'] = _highestChatIndex;
       // A failed payout, to its receiver (`api/views.py:471-488`): the attempts, the next one, the reason, and once the invoice expired the amount of a new one, `Logics.payout_amount` as at 6 and 8 (#237).
       case 15 when buyer:
         data
@@ -1190,17 +1395,23 @@ final class ScriptedMakerCoordinator implements CoordinatorTransport {
     return robot;
   }
 
-  static ScriptedMakerRequest _kindOf(CoordinatorRequest request) =>
+  ScriptedMakerRequest _kindOf(CoordinatorRequest request) =>
       switch (request.url.path) {
         '/api/info/' => ScriptedMakerRequest.info,
         '/api/limits/' => ScriptedMakerRequest.limits,
         '/api/robot/' => ScriptedMakerRequest.robot,
         '/api/make/' => ScriptedMakerRequest.make,
+        '/api/chat/'
+            when playsChatStep &&
+                request.method == CoordinatorHttpMethod.post =>
+          ScriptedMakerRequest.chatPost,
+        '/api/chat/' when playsChatStep => ScriptedMakerRequest.chat,
         '/api/order/' when request.method == CoordinatorHttpMethod.post =>
           switch (_actionOf(request)) {
             'update_invoice' => ScriptedMakerRequest.payout,
             'confirm' => ScriptedMakerRequest.confirm,
             'pause' => ScriptedMakerRequest.pause,
+            'dispute' when playsChatStep => ScriptedMakerRequest.dispute,
             _ => ScriptedMakerRequest.cancel,
           },
         _ => ScriptedMakerRequest.order,
