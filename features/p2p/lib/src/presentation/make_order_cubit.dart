@@ -317,7 +317,7 @@ class MakeOrderCubit extends Cubit<MakeOrderState> {
   /// The name the locator registers the renewal's cubit under (#185), built from the record of the order renewed.
   static const String renewalInstance = 'renewal';
 
-  /// How old the limits and the Bull wallet's price may be when « Create order » is pressed: older, they are read again first ([refreshIfStale]). The reference reads them once when the form opens or the coordinator changes, never again while it stays open (`MakerForm.tsx:102-131`; `Federation.loadCoordinatorData`, `models/Federation.model.ts:763-792`, at a change of connection only).
+  /// How old the limits may be when « Create order » is pressed: older, they are read again first ([refreshIfStale]), and the Bull wallet's price with them when its last read for the currency is that old too. The Bull wallet's price is not looked at by itself: since #270 it may come from an order page's read, made up to [staleAfter] before the form read its limits, so it can be close to twice [staleAfter] old at the press (functional review of PR 396, R1), a small age next to the rule's 10 %. The reference reads them once when the form opens or the coordinator changes, never again while it stays open (`MakerForm.tsx:102-131`; `Federation.loadCoordinatorData`, `models/Federation.model.ts:763-792`, at a change of connection only).
   static const Duration staleAfter = MakePriceMemory.staleAfter;
 
   MakeOrderCubit(
@@ -502,7 +502,7 @@ class MakeOrderCubit extends Cubit<MakeOrderState> {
     await choose(coordinator);
   }
 
-  /// Reads the chosen coordinator's limits again when the last read is older than [staleAfter], then compares their price, reading the Bull wallet's again only when its last read for the currency is that old too: called by « Create order » before its dialogs, so that the form never warns or reassures on an old rate when the user confirms; never in a loop. Whether anything was read.
+  /// Reads the chosen coordinator's limits again when the last read is older than [staleAfter], then compares their price, reading the Bull wallet's again only when its last read for the currency is that old too: called by « Create order » before its dialogs, so that the form never warns or reassures on old limits when the user confirms (the Bull wallet's price may be older, see [staleAfter]); never in a loop. Whether anything was read.
   Future<bool> refreshIfStale() async {
     final coordinator = state.coordinator;
     final readAt = state.limitsReadAt;
@@ -561,8 +561,7 @@ class MakeOrderCubit extends Cubit<MakeOrderState> {
     if (check == null || coordinatorPrice == null || !_wanted) return;
     final currency = state.currency;
     final network = state.network;
-    final started = _now();
-    final last = _prices.lastOf(network, currency, started);
+    final last = _prices.lastOf(network, currency, _now());
     if (!again && last != null) {
       _priceRead++;
       final seen = MakePriceSeen.of(
@@ -575,13 +574,14 @@ class MakeOrderCubit extends Cubit<MakeOrderState> {
       return;
     }
     final read = ++_priceRead;
+    final turn = _prices.nextRead();
     emit(state._with(price: const MakeFormPriceReading()));
     final reading = check(network, currency, coordinatorPrice);
     _priceReading = reading;
     final result = await reading;
     if (identical(_priceReading, reading)) _priceReading = null;
     if (isClosed || read != _priceRead) return;
-    _prices.keep(network, currency, result, started: started, at: _now());
+    _prices.keep(network, currency, result, read: turn, at: _now());
     emit(state._with(price: MakeFormPriceChecked(result)));
   }
 

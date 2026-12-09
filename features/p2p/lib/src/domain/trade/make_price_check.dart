@@ -298,38 +298,47 @@ final class MakePriceSeen {
 
 /// The last read of the Bull wallet's price of each currency on each network, kept for the whole P2P feature in this run of the app (#270): one object, which the locator gives the order pages' take (`TakeOrderCubit`) and the create form (`MakeOrderCubit`), so that five order pages taken one after the other within [staleAfter] read the price once, outside Tor, where each page read it before.
 ///
-/// In memory only, never on disk. A read is kept with the check it gave, « Price not checked » and « not quoted » included, as each page kept it before; it is forgotten [staleAfter] after its answer came, the age each page gave it before. Of two reads of the same currency that overlap, the one that started last is kept, whichever answers last: a slow read that ends after a newer one never puts back an older price dated now.
+/// In memory only, never on disk. A read is kept with the check it gave, « Price not checked » and « not quoted » included, as each page kept it before; it is forgotten [staleAfter] after its answer came, the age each page gave it before, or at once when the phone's clock shows a time before that answer (a clock set back). Of two reads of the same currency that overlap, the one that started last is kept, whichever answers last: a slow read that ends after a newer one never puts back an older price dated now. Which started last is told by the order the reads were numbered in ([nextRead]), never by the clock, which may be set back meanwhile.
 final class MakePriceMemory {
   /// How old a read may be to be compared again without a new read: the create form's own bound (#181, `MakeOrderCubit.staleAfter`).
   static const Duration staleAfter = Duration(minutes: 3);
 
   final Map<
     (RobosatsNetwork, int),
-    ({DateTime started, DateTime at, MakePriceCheck check})
+    ({int read, DateTime at, MakePriceCheck check})
   >
   _reads = {};
 
-  /// The check of the last read kept for [currency] on [network], when it is less than [staleAfter] old at [now]; the reads that old are forgotten.
+  /// The number of the last read started, of any currency.
+  int _started = 0;
+
+  /// The number of a read that starts now, larger than that of every read started before it: what [keep] orders the reads by.
+  int nextRead() => ++_started;
+
+  /// The check of the last read kept for [currency] on [network], when it is less than [staleAfter] old at [now]; the reads that old are forgotten, and those whose answer [now] shows as still to come (the clock set back).
   MakePriceCheck? lastOf(
     RobosatsNetwork network,
     RobosatsCurrency currency,
     DateTime now,
   ) {
-    _reads.removeWhere((_, read) => now.difference(read.at) >= staleAfter);
+    _reads.removeWhere((_, kept) {
+      final age = now.difference(kept.at);
+      return age.isNegative || age >= staleAfter;
+    });
     return _reads[(network, currency.id)]?.check;
   }
 
-  /// Keeps [check], what a read of [currency] on [network] started at [started] gave at [at], unless a read of the same currency that started later is kept already.
+  /// Keeps [check], what the read numbered [read] ([nextRead]) of [currency] on [network] gave at [at], unless a read of the same currency that started later is kept already.
   void keep(
     RobosatsNetwork network,
     RobosatsCurrency currency,
     MakePriceCheck check, {
-    required DateTime started,
+    required int read,
     required DateTime at,
   }) {
     final key = (network, currency.id);
     final kept = _reads[key];
-    if (kept != null && kept.started.isAfter(started)) return;
-    _reads[key] = (started: started, at: at, check: check);
+    if (kept != null && kept.read > read) return;
+    _reads[key] = (read: read, at: at, check: check);
   }
 }

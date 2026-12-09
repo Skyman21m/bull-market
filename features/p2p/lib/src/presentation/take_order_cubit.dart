@@ -467,8 +467,7 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
         ),
       );
     }
-    final started = _now();
-    final last = _prices.lastOf(network, currency, started);
+    final last = _prices.lastOf(network, currency, _now());
     if (!again && last != null) {
       final kept = MakePriceSeen.of(
         currency: currency,
@@ -477,9 +476,10 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
       ).checkAt(coordinatorPrice);
       if (kept != null) return TakePriceChecked(kept);
     }
+    final read = _prices.nextRead();
     final result = await _checked(check, currency, coordinatorPrice);
     // Kept for the next comparison of the currency even when the read it was for is no longer shown, or its page was left: a read made is never made again within [staleAfter], on any page (#270). A read that started before the one kept, and answers after it, is not kept.
-    _prices.keep(network, currency, result, started: started, at: _now());
+    _prices.keep(network, currency, result, read: read, at: _now());
     return TakePriceChecked(result);
   }
 

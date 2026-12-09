@@ -282,6 +282,141 @@ void main() {
     );
 
     test(
+      'the age of a read counts from its answer (#270): a read that took 10 s is compared again until 3 minutes after it answered',
+      () async {
+        final memory = MakePriceMemory();
+        cubit = build(memory: memory);
+        final slow = prices.held = Completer();
+        unawaited(cubit.take());
+        await pumpEventQueue();
+        clock = clock.add(const Duration(seconds: 10));
+        slow.complete();
+        await pumpEventQueue();
+        expect(cubit.state, isA<TakeReady>());
+        await cubit.close();
+        prices.held = null;
+        // 3 minutes and 9 seconds after the read started, 2 minutes and 59 seconds after its answer.
+        clock = clock.add(const Duration(minutes: 2, seconds: 59));
+        cubit = build(memory: memory);
+        await cubit.take();
+        expect(prices.asked, hasLength(1));
+        await cubit.close();
+        clock = clock.add(const Duration(seconds: 1));
+        cubit = build(memory: memory);
+        await cubit.take();
+        expect(prices.asked, hasLength(2));
+      },
+    );
+
+    test(
+      'a successful « Retry » replaces the « Price not checked » the pages share (#270): the next page compares from it, nothing read',
+      () async {
+        final memory = MakePriceMemory();
+        cubit = build(memory: memory);
+        prices.rate = const P2pWalletRateUnavailable();
+        await cubit.take();
+        expect(shown(), TakenPriceShown.unverified);
+        await cubit.close();
+        // Another page a minute later: the shared « Price not checked », nothing read; its « Retry » reads the price of the day.
+        clock = clock.add(const Duration(minutes: 1));
+        cubit = build(memory: memory);
+        await cubit.take();
+        expect(prices.asked, hasLength(1));
+        expect(shown(), TakenPriceShown.unverified);
+        prices.rate = P2pWalletRateRead(91711);
+        await cubit.retryPrice();
+        expect(prices.asked, hasLength(2));
+        expect(shown(), TakenPriceShown.nothing);
+        await cubit.close();
+        clock = clock.add(const Duration(minutes: 1));
+        cubit = build(memory: memory);
+        await cubit.take();
+        expect(prices.asked, hasLength(2));
+        expect(shown(), TakenPriceShown.nothing);
+      },
+    );
+
+    test(
+      'the phone\'s clock set back an hour (#270): the read kept before is no longer compared, a fresh read is made and kept',
+      () async {
+        final memory = MakePriceMemory();
+        cubit = build(memory: memory);
+        prices.rate = P2pWalletRateRead(91711.15 * 1.25);
+        await cubit.take();
+        expect(shown(), TakenPriceShown.farBelow);
+        await cubit.close();
+        clock = clock.subtract(const Duration(hours: 1));
+        prices.rate = P2pWalletRateRead(91711);
+        cubit = build(memory: memory);
+        await cubit.take();
+        expect(prices.asked, hasLength(2));
+        expect(shown(), TakenPriceShown.nothing);
+        await cubit.close();
+        clock = clock.add(const Duration(minutes: 1));
+        cubit = build(memory: memory);
+        await cubit.take();
+        expect(prices.asked, hasLength(2));
+        expect(shown(), TakenPriceShown.nothing);
+      },
+    );
+
+    test(
+      'a successful « Retry » after the phone\'s clock was set back is kept (#270): the next page compares from it, nothing read',
+      () async {
+        final memory = MakePriceMemory();
+        cubit = build(memory: memory);
+        prices.rate = const P2pWalletRateUnavailable();
+        await cubit.take();
+        expect(shown(), TakenPriceShown.unverified);
+        clock = clock.subtract(const Duration(hours: 1));
+        prices.rate = P2pWalletRateRead(91711);
+        await cubit.retryPrice();
+        expect(prices.asked, hasLength(2));
+        expect(shown(), TakenPriceShown.nothing);
+        await cubit.close();
+        clock = clock.add(const Duration(minutes: 1));
+        cubit = build(memory: memory);
+        await cubit.take();
+        expect(prices.asked, hasLength(2));
+        expect(shown(), TakenPriceShown.nothing);
+      },
+    );
+
+    test(
+      'the clock set back while a read runs (#270): a page that reads after it is the read kept, never the slow read that started before it',
+      () async {
+        final memory = MakePriceMemory();
+        final first = cubit = build(memory: memory);
+        prices
+          ..rate = P2pWalletRateRead(91711.15 * 1.25)
+          ..held = Completer();
+        final slow = prices.held;
+        unawaited(first.take());
+        await pumpEventQueue();
+        // The clock set back an hour; another page reads the price of the day, at once.
+        clock = clock.subtract(const Duration(hours: 1));
+        prices
+          ..rate = P2pWalletRateRead(91711)
+          ..held = null;
+        cubit = build(memory: memory);
+        await cubit.take();
+        expect(prices.asked, hasLength(2));
+        expect(shown(), TakenPriceShown.nothing);
+        await cubit.close();
+        // The first page's read answers now, its price from before.
+        clock = clock.add(const Duration(seconds: 5));
+        slow?.complete();
+        await pumpEventQueue();
+        await first.close();
+        clock = clock.add(const Duration(minutes: 1));
+        cubit = build(memory: memory);
+        await cubit.take();
+        expect(prices.asked, hasLength(2));
+        expect(shown(), TakenPriceShown.nothing);
+      },
+    );
+
+    test(
       'one memory for the whole feature (#270): a second page taken within 3 minutes compares from the first page\'s read, even once that page is left; 3 minutes after that read, it reads anew',
       () async {
         final memory = MakePriceMemory();
