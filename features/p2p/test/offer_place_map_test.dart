@@ -7,7 +7,6 @@ import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:p2p/generated/l10n/p2p_localizations.dart';
 import 'package:p2p/p2p.dart';
-import 'package:p2p/src/domain/map_marks.dart';
 import 'package:p2p/src/domain/web_mercator.dart';
 import 'package:p2p/src/ui/location_map_dialog.dart';
 import 'package:p2p/src/ui/map_chart_view.dart';
@@ -15,7 +14,6 @@ import 'package:p2p/src/ui/order_details_screen.dart';
 import 'package:p2p/src/ui/widgets/map_tiles_controls.dart';
 import 'package:p2p/src/ui/widgets/trade_button.dart';
 import 'package:p2p/testing.dart';
-import 'package:robosats/robosats.dart' show OrderLocation, RobosatsNetwork;
 
 import 'support/fakes.dart';
 import 'support/harness.dart';
