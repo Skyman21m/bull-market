@@ -75,7 +75,7 @@ final class P2pFormats {
     maxDecimals: 2,
   );
 
-  /// [text] with its rate's unit (« USD/BTC ») kept on one line: a word joiner (U+2060, drawn as nothing) after its slash, after which the line breaker would otherwise break, leaving « USD/ » at the end of a line and « BTC » on the next at three times the text size on a phone of 320 points (follow-ups of #270). The words are the same; a screen reader says nothing of the joiner.
+  /// [text] with its rate's unit (« USD/BTC ») kept on one line: a word joiner (U+2060, drawn as nothing) after its slash, after which the line breaker would otherwise break, leaving « USD/ » at the end of a line and « BTC » on the next on a phone of 320 points: from the usual text size in an order's details, at three times in the price alert's figures (follow-ups of #270). The words are the same; a screen reader says nothing of the joiner.
   static String rateUnitWhole(String text) =>
       text.replaceAll('/BTC', '/\u2060BTC');
 
