@@ -8,6 +8,7 @@ import 'package:p2p/src/ui/trade/trade_order_details.dart';
 import 'package:p2p/src/ui/widgets/map_tiles_controls.dart';
 import 'package:p2p/src/ui/widgets/trade_button.dart';
 import 'package:p2p/testing.dart';
+import 'package:robosats/robosats.dart' show CoordinatorOrder;
 
 import 'support/harness.dart';
 import 'support/log_lines.dart';
@@ -162,13 +163,9 @@ void main() {
       expect(find.text(l10n.p2pMakeLocationRandomized), findsNothing);
       // A screen reader hears « F2F location » and the place, as the details write it.
       final semantics = tester.ensureSemantics();
-      expect(
-        tester.getSemantics(find.byKey(LocationMapDialog.mapKey)),
-        containsSemantics(
-          label: l10n.p2pTradeMeetingPoint,
-          value: '$latitude, $longitude',
-        ),
-      );
+      final node = tester.getSemantics(find.byKey(LocationMapDialog.mapKey));
+      expect(node.label, l10n.p2pTradeMeetingPoint);
+      expect(node.value, '$latitude, $longitude');
       semantics.dispose();
       expect(pinnedValue(tester), '$latitude, $longitude');
 

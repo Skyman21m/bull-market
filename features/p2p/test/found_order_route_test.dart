@@ -1049,10 +1049,7 @@ void main() {
           await tester.tap(
             find.descendant(
               of: map,
-              matching: find.widgetWithText(
-                TradeButton,
-                l10n.p2pMapTilesClose,
-              ),
+              matching: find.widgetWithText(TradeButton, l10n.p2pMapTilesClose),
             ),
           );
           await scene.pumpFor(const Duration(milliseconds: 500));

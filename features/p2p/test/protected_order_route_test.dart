@@ -111,7 +111,13 @@ final class _Journey {
   /// The tile provider of the test, for the map of the order's place (#262): never a request, never a real tile.
   final FakeMapTiles tiles;
 
-  _Journey(this.tester, this.coordinator, this.advance, this.locale, this.tiles);
+  _Journey(
+    this.tester,
+    this.coordinator,
+    this.advance,
+    this.locale,
+    this.tiles,
+  );
 
   P2pLocalizations get l10n => lookupP2pLocalizations(locale);
 
@@ -371,10 +377,7 @@ void main() {
           await tester.tap(
             find.descendant(
               of: map,
-              matching: find.widgetWithText(
-                TradeButton,
-                l10n.p2pMapTilesClose,
-              ),
+              matching: find.widgetWithText(TradeButton, l10n.p2pMapTilesClose),
             ),
           );
           await settle(tester);
