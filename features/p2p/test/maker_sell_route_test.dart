@@ -191,7 +191,7 @@ const _french = _Words(
       'Votre garantie a été payée avec ce portefeuille : une fois rendue, elle revient par le service de swap, moins ses frais, après un délai.',
 );
 
-/// The coordinators: [maker] for every robot's request, the limits and the make whatever the host; each coordinator's `/api/info/` under its own alias; the book empty (`404` with the reference's `not_found`, `api/views.py:797-801`); the chat refused (`400`), which the chat panel says, as `/api/chat/` is not played.
+/// The coordinators: [maker] for every robot's request, the limits and the make whatever the host; each coordinator's `/api/info/` under its own alias; the book empty (`404` with the reference's `not_found`, `api/views.py:797-801`); the chat refused (`400`), which the chat panel says, as `/api/chat/` is not played; every robot's request unreachable while [offline] (#389).
 final class _Coordinators implements CoordinatorTransport {
   final ScriptedMakerCoordinator maker;
   final Map<String, ScriptedMakerCoordinator> _infos = {};
