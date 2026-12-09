@@ -32,11 +32,13 @@ import 'package:p2p/src/presentation/garage_state.dart';
 import 'package:p2p/src/ui/found_order_screen.dart';
 import 'package:p2p/src/ui/garage/garage_profile.dart';
 import 'package:p2p/src/ui/garage/robot_coordinator_panel.dart';
+import 'package:p2p/src/ui/location_map_dialog.dart';
 import 'package:p2p/src/ui/trade/successful_panel.dart';
 import 'package:p2p/src/ui/trade/trade_order_details.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/src/ui/widgets/amount_row.dart';
 import 'package:p2p/src/ui/widgets/big_button.dart';
+import 'package:p2p/src/ui/widgets/trade_button.dart';
 import 'package:p2p/testing.dart';
 import 'package:primitives/primitives.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -594,7 +596,7 @@ final class _Scene {
     expect(robots.firstContacts, isEmpty);
   }
 
-  /// No button of the sheet but the back arrow, « Retry » when asked, and what the reused parts already offer for information (the summary's tabs and its copy, the details' dialogs of a coordinator or of reversible payments): no action, no QR code, no wallet.
+  /// No button of the sheet but the back arrow, « Retry » when asked, and what the reused parts already offer for information (the summary's tabs and its copy, the details' dialogs of a coordinator or of reversible payments, the read-only map of a face-to-face order's place, #262): no action, no QR code, no wallet.
   void expectNoAction({bool retry = false}) {
     final sheet = find.byType(FoundOrderScreen);
     final tappables = find.descendant(
@@ -632,6 +634,14 @@ final class _Scene {
                 .isNotEmpty,
       ),
     );
+    // The map button of a face-to-face order's place, which opens its map read-only (#262).
+    final placeMapButton = find.descendant(
+      of: find.byType(TradeOrderDetails),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is IconButton && widget.tooltip == l10n.p2pTradeMeetingPoint,
+      ),
+    );
     bool isOrUnder(Element element, Finder parent) =>
         parent.evaluate().contains(element) || under(element, parent);
     for (final element in tappables.evaluate()) {
@@ -641,6 +651,7 @@ final class _Scene {
       }
       if (under(element, find.byType(TradeOrderDetails))) {
         if (isOrUnder(element, reversibleWarnings)) continue;
+        if (isOrUnder(element, placeMapButton)) continue;
         fail(
           'a tappable ${element.widget.runtimeType} in the order\'s details',
         );
@@ -997,6 +1008,56 @@ void main() {
           expect(await scene.trades(), [
             (0, 1717, 'buyer', 'recovered', true, 'succeeded'),
           ]);
+          await scene.close();
+        },
+      );
+
+      testWidgets(
+        '14 of a face-to-face order: the map button of its place opens the map read-only (#262), and nothing else is offered',
+        (tester) async {
+          final scene = await _Scene.open(tester, locale: locale);
+          final l10n = scene.l10n;
+          scene.answer(
+            1717,
+            _order(
+              scene.robot0,
+              scene.peer,
+              id: 1717,
+              status: 14,
+              extra: const {
+                'payment_method': 'Cash F2F',
+                'latitude': 45.76,
+                'longitude': 4.83,
+              },
+            ),
+          );
+          await scene.openFromPanel();
+          expect(find.text(l10n.p2pTradeTitleFinished), findsOneWidget);
+          expect(find.text('45.76, 4.83'), findsOneWidget);
+          scene.expectNoAction();
+          final button = find.byTooltip(l10n.p2pTradeMeetingPoint);
+          await tester.ensureVisible(button);
+          await tester.tap(button);
+          await scene.pumpFor(const Duration(milliseconds: 500));
+          final map = find.byType(LocationMapDialog);
+          expect(tester.widget<LocationMapDialog>(map).readOnly, isTrue);
+          expect(
+            find.descendant(of: map, matching: find.text(l10n.p2pBookViewMap)),
+            findsOneWidget,
+          );
+          expect(find.text(l10n.p2pMapSave), findsNothing);
+          await tester.tap(
+            find.descendant(
+              of: map,
+              matching: find.widgetWithText(
+                TradeButton,
+                l10n.p2pMapTilesClose,
+              ),
+            ),
+          );
+          await scene.pumpFor(const Duration(milliseconds: 500));
+          expect(map, findsNothing);
+          scene.expectReads(1);
           await scene.close();
         },
       );
