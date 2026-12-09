@@ -5,10 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 /// What lies between breaking spaces (space, tab, line feed): a group joined by a non-breaking space (an amount's groups) is one word.
 final _word = RegExp(r'[^ \t\n]+');
 
-/// The characters a line may break after inside a word, as the app's line breaker does: a hyphen, a slash, a full stop or an ellipsis (« ... / waiting »), a zero-width space.
-const _breaksAfter = {'-', '/', '.', '…', '​'};
+/// The characters a line may break after inside a word, as the app's line breaker does: a hyphen, a slash, an ellipsis « … » (« Pair : … / attente »), a zero-width space. Not a full stop: the line breaker never breaks after it before a letter (« ... / waiting » is a word broken by force), so such a break is one (review of #388).
+const _breaksAfter = {'-', '/', '…', '​'};
 
-/// Every word of the paragraphs found by [paragraphs] (every text shown when `null`) broken in its middle, between two letters, as « word » of « text »: « Coordin / ator » at three times the text size on a phone of 320 points (#388). Read from each paragraph's own layout; a break after a hyphen, a slash or a full stop is not one.
+/// Every word of the paragraphs found by [paragraphs] (every text shown when `null`) broken in its middle, between two letters, as « word » of « text »: « Coordin / ator » at three times the text size on a phone of 320 points (#388). Read from each paragraph's own layout; a break after a hyphen, a slash or an ellipsis « … » is not one.
 ///
 /// With [fittingOnly], a word wider than its paragraph's room even at the usual text size (an onion address, a public key) is left out: nothing can draw it on one line, and `WordFitText` lets it break.
 List<String> wordsBroken(

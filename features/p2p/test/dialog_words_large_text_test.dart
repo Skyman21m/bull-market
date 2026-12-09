@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:bull_ui/bull_ui.dart' show BullDialog;
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -46,7 +48,7 @@ import 'support/harness.dart';
 import 'support/lean_confirmation.dart' show loadAppFont;
 import 'support/words_whole.dart';
 
-/// The titles and texts of the feature's dialogs and sheets at a large text (#388): on a phone of 320 × 568 points with the text two and three times as large, in English and in French and in the app's font, each opened as the app opens it (its own `show`), no word is broken in its middle (« Coordin / ator »), a word too wide for its line drawn smaller rather than cut (`WordFitText`), and nothing overflows; « Description » of an order's details too, on a page 208 points wide. A value no line can hold even at the usual size (an onion address) still breaks, as before. The big buttons of the dialogs are in `big_buttons_large_text_test.dart`.
+/// The titles and texts of the feature's dialogs and sheets at a large text (#388): on a phone of 320 × 568 points with the text two and three times as large, in English and in French and in the app's font, each opened as the app opens it (its own `show`), no word is broken in its middle (« Coordin / ator »), a word too wide for its line drawn smaller rather than cut (`WordFitText`), and nothing overflows; « Description » of an order's details too, on a page 208 points wide, and a coordinator's details with its info read, each section opened in turn. A value no line can hold even at the usual size (an onion address) still breaks, as before, at the user's size. The big buttons of the dialogs are in `big_buttons_large_text_test.dart`.
 void main() {
   /// A cubit « Robot recovery » only watches: « Recover » is never tapped here.
   GarageCubit garage() {
@@ -262,6 +264,75 @@ void main() {
   for (final locale in const [Locale('en'), Locale('fr')]) {
     final code = locale.languageCode;
     for (final scale in const [2.0, 3.0]) {
+      testWidgets(
+        'a coordinator\'s details, its info read, each section opened in turn (policies, summary, stats), at text ×${scale.toInt()} on 320 points, in $code: no word broken in its middle, nothing overflows (review of #388)',
+        (tester) async {
+          // Temple's recorded `/api/info/` of the mainnet: a notice, its policies, fees and stats.
+          final info =
+              jsonDecode(
+                    File(
+                      '../../packages/robosats/test/fixtures/coordinator/temple-mainnet-info.json',
+                    ).readAsStringSync(),
+                  )
+                  as Map<String, Object?>;
+          final l10n = lookupP2pLocalizations(locale);
+          final errors = <String>[];
+          final previous = FlutterError.onError;
+          FlutterError.onError = (details) => errors.add('$details');
+          try {
+            await open(
+              tester,
+              (context) => CoordinatorDetailsDialog.show(
+                context,
+                () => CoordinatorDetailsCubit(
+                  CoordinatorDetailsRequest(
+                    coordinator('temple'),
+                    RobosatsNetwork.mainnet,
+                  ),
+                  FetchCoordinatorInfoUsecase(
+                    CoordinatorClient(FakeTransport(infos: {'temple': info})),
+                  ),
+                  now: testNow,
+                ),
+              ),
+              scale: scale,
+              locale: locale,
+            );
+            expect(find.text(l10n.p2pCoordinatorPolicies), findsOneWidget);
+            expect(wordsBroken(tester, fittingOnly: true), isEmpty);
+            final dialog = find
+                .descendant(
+                  of: find.byType(CoordinatorDetailsDialog),
+                  matching: find.byType(Scrollable),
+                )
+                .first;
+            for (final title in [
+              l10n.p2pCoordinatorPolicies,
+              l10n.p2pCoordinatorSummary,
+              l10n.p2pCoordinatorStatsForNerds,
+            ]) {
+              await tester.scrollUntilVisible(
+                find.text(title),
+                200,
+                scrollable: dialog,
+              );
+              await tester.tap(find.text(title));
+              for (var i = 0; i < 10; i++) {
+                await tester.pump(const Duration(milliseconds: 100));
+              }
+              expect(
+                wordsBroken(tester, fittingOnly: true),
+                isEmpty,
+                reason: title,
+              );
+            }
+          } finally {
+            FlutterError.onError = previous;
+          }
+          expect(errors, isEmpty);
+          expect(tester.takeException(), isNull);
+        },
+      );
       for (final (name, opener) in cases) {
         testWidgets(
           '$name at text ×${scale.toInt()} on 320 points, in $code: no word broken in its middle, nothing overflows',
