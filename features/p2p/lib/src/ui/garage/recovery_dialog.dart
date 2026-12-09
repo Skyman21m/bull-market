@@ -9,6 +9,7 @@ import '../../presentation/garage_state.dart';
 import '../../presentation/p2p_failure_l10n.dart';
 import '../widgets/big_button.dart';
 import '../widgets/garage_key_field.dart';
+import '../widgets/word_fit_text.dart';
 
 /// « Robot recovery » in Garage Key mode (`components/Dialogs/Recovery.tsx` at commit ff1998c), opened by the link of the Garage Key card when the vault keeps no external key (#81): the user pastes a Garage Key and « Recover » stores it as the external key, then the Garage shows it.
 ///
@@ -76,7 +77,7 @@ class _RecoveryDialogState extends State<RecoveryDialog> {
               spacing: BullSpacing.sm,
               runSpacing: BullSpacing.xs,
               children: [
-                Text(
+                WordFitText(
                   l10n.p2pRecoveryTitle,
                   style: text.headlineLarge?.copyWith(color: colors.text),
                 ),
@@ -87,13 +88,13 @@ class _RecoveryDialogState extends State<RecoveryDialog> {
               ],
             ),
             const Gap(BullSpacing.md),
-            Text(
+            WordFitText(
               l10n.p2pRecoveryGarageKeyText,
               style: text.bodyMedium?.copyWith(color: colors.textMuted),
             ),
             if (failure != null) ...[
               const Gap(BullSpacing.md),
-              Text(
+              WordFitText(
                 failure.toTranslated(context),
                 style: text.bodyMedium?.copyWith(color: colors.error),
               ),
@@ -106,7 +107,7 @@ class _RecoveryDialogState extends State<RecoveryDialog> {
             ),
             if (working) ...[
               const Gap(BullSpacing.md),
-              Text(
+              WordFitText(
                 l10n.p2pRecoveryInProgress,
                 textAlign: TextAlign.center,
                 style: text.bodyMedium?.copyWith(color: colors.text),

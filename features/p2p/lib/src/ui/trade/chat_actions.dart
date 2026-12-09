@@ -13,6 +13,7 @@ import '../../presentation/chat_cubit.dart';
 import '../coordinator_details_dialog.dart';
 import '../widgets/trade_button.dart';
 import 'chat_panel.dart';
+import '../widgets/word_fit_text.dart';
 
 /// « Audit Chat » and « Export » of « Order options » (#157), for the chat of a shown trade.
 typedef ChatOptions = ({Widget auditChat, Widget export});
@@ -74,7 +75,7 @@ class _CopiedLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     liveRegion: true,
-    child: Text(
+    child: WordFitText(
       P2pLocalizations.of(context).p2pCommonCopied,
       textAlign: TextAlign.center,
       style: Theme.of(
@@ -231,7 +232,7 @@ class _ChatAuditDialogState extends State<ChatAuditDialog> with PrivacyScreen {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
+          WordFitText(
             text,
             textAlign: TextAlign.center,
             style: Theme.of(
@@ -252,7 +253,7 @@ class _ChatAuditDialogState extends State<ChatAuditDialog> with PrivacyScreen {
   Widget _title(BuildContext context) => Semantics(
     container: true,
     header: true,
-    child: Text(
+    child: WordFitText(
       P2pLocalizations.of(context).p2pChatAuditTitle,
       style: Theme.of(
         context,

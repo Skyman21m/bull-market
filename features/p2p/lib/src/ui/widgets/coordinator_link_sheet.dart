@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../../generated/l10n/p2p_localizations.dart';
 import '../../presentation/coordinator_text.dart';
+import 'word_fit_text.dart';
 
 /// A link or a contact of a coordinator, shown in full under a title of the app, in the kit's copy field.
 ///
@@ -40,7 +41,10 @@ class CoordinatorLinkSheet extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(title, style: text.headlineLarge?.copyWith(color: colors.text)),
+          WordFitText(
+            title,
+            style: text.headlineLarge?.copyWith(color: colors.text),
+          ),
           const Gap(BullSpacing.sm),
           BullCopyField(
             text:

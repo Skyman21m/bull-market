@@ -70,6 +70,7 @@ import 'support/key_output.dart';
 import 'support/lean_confirmation.dart' show loadAppFont;
 import 'support/robot_bindings.dart';
 import 'support/robot_coordinators.dart';
+import 'support/words_whole.dart';
 
 /// The `no_screenshot` plugin behind `PrivacyScreen` answers on this channel.
 const _privacyChannel = MethodChannel('com.flutterplaza.no_screenshot_methods');
@@ -1919,6 +1920,61 @@ void main() {
           },
         );
       }
+
+      testWidgets(
+        '320 points at text ×3, in ${locale.languageCode}: the name of the robot\'s coordinator beside its image, and the line of a robot no coordinator knows, break no word in its middle (#388)',
+        (tester) async {
+          // In the app's font, as the phone draws them: « Gumpellite » beside its image, « Aucun coordinateur ne connaît encore ce robot. » under the panel's title.
+          await loadAppFontFamily();
+          final theme = inAppFont(testTheme);
+          final panel = find.descendant(
+            of: find.byType(RobotCoordinatorPanel),
+            matching: find.byType(RichText),
+          );
+          // Robot 0 of mainnet bound to gumpellite, Tor not ready: its name and image, nothing asked.
+          final robot = robotAt(0, RobosatsNetwork.mainnet);
+          final identity = CoordinatorIdentity.of(
+            coordinator('gumpellite'),
+            robot.network,
+          );
+          if (identity == null) fail('no instance');
+          await bindings.bind(robot.slot, identity);
+          await showPanel(
+            tester,
+            locale: locale,
+            width: 320,
+            textScale: 3,
+            torReady: false,
+            network: RobosatsNetwork.mainnet,
+            theme: theme,
+          );
+          expect(find.text('Gumpellite'), findsOneWidget);
+          expect(
+            wordsBroken(tester, paragraphs: panel, fittingOnly: true),
+            isEmpty,
+          );
+          expect(tester.takeException(), isNull);
+          // Robot 1, which no coordinator knows yet.
+          await showPanel(
+            tester,
+            index: 1,
+            locale: locale,
+            width: 320,
+            textScale: 3,
+            theme: theme,
+          );
+          expect(
+            find.text(_text(tester).p2pRobotNoCoordinator),
+            findsOneWidget,
+          );
+          expect(
+            wordsBroken(tester, paragraphs: panel, fittingOnly: true),
+            isEmpty,
+          );
+          expect(tester.takeException(), isNull);
+          expect(robotCoordinators.requests, isEmpty);
+        },
+      );
     }
 
     // #29, step 6: « Select Host » of a robot of a key of unknown history asks « Robots from elsewhere » first, once per key and network; only « I understand » records it.

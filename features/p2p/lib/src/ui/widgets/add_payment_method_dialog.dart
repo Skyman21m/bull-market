@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../../../generated/l10n/p2p_localizations.dart';
 import '../../domain/trade/maker_form.dart';
 import 'trade_button.dart';
+import 'word_fit_text.dart';
 
 /// « Add custom payment method », the official client's dialog (`components/Dialogs/AddNewPaymentMethodDialog.tsx`, commit ff1998c), in the wallet's look: its question, its text, the field « Payment method », « Cancel » and « Add payment method ».
 ///
@@ -60,18 +61,18 @@ class _AddPaymentMethodDialogState extends State<AddPaymentMethodDialog> {
         children: [
           Semantics(
             header: true,
-            child: Text(
+            child: WordFitText(
               l10n.p2pMakeAddCustomMethod,
               style: text.headlineLarge?.copyWith(color: colors.text),
             ),
           ),
           const Gap(BullSpacing.md),
-          Text(
+          WordFitText(
             l10n.p2pMakeCustomMethodQuestion,
             style: text.bodyLarge?.copyWith(color: colors.text),
           ),
           const Gap(BullSpacing.sm),
-          Text(
+          WordFitText(
             l10n.p2pMakeCustomMethodText,
             style: text.bodyMedium?.copyWith(color: colors.textMuted),
           ),
