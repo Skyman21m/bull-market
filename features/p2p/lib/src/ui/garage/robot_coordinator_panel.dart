@@ -829,7 +829,7 @@ class _AliasRow extends StatelessWidget {
   const _AliasRow({required this.alias});
 
   @override
-  Widget build(BuildContext context) => WordFitText(
+  Widget build(BuildContext context) => Text(
     CoordinatorText.of(alias, maxCodePoints: CoordinatorText.name),
     style: Theme.of(
       context,

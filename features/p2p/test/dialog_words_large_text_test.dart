@@ -28,7 +28,11 @@ import 'package:p2p/src/ui/garage/send_robot_dialog.dart';
 import 'package:p2p/src/ui/search_order_dialog.dart';
 import 'package:p2p/src/ui/trade/chat_actions.dart';
 import 'package:p2p/src/ui/widgets/add_payment_method_dialog.dart';
+import 'package:p2p/src/ui/widgets/coordinator_avatar.dart';
+import 'package:p2p/src/ui/widgets/coordinator_link_sheet.dart';
+import 'package:p2p/src/ui/widgets/filter_sheet.dart';
 import 'package:p2p/src/ui/widgets/no_robot_dialog.dart';
+import 'package:p2p/src/ui/widgets/order_detail_row.dart';
 import 'package:p2p/src/ui/widgets/order_search_miss_dialog.dart';
 import 'package:p2p/src/ui/widgets/reversible_payments_dialog.dart';
 import 'package:p2p/src/ui/widgets/store_token_dialog.dart';
@@ -151,6 +155,43 @@ void main() {
         network: RobosatsNetwork.testnet,
         coordinatorDetails: (_) => throw UnimplementedError(),
         closeWhen: never,
+      ),
+    ),
+    (
+      'the sheet of a coordinator\'s link, « Coordinator hosted web app »',
+      (context) => CoordinatorLinkSheet.show(
+        context,
+        title: P2pLocalizations.of(context).p2pCoordinatorHostedWebApp,
+        value: coordinator('temple').origins(RobosatsNetwork.mainnet).onion!,
+      ),
+    ),
+    (
+      'the sheet of the « Hosts » filter, the coordinators beside their images',
+      (context) => FilterSheet.show<Coordinator>(
+        context,
+        title: P2pLocalizations.of(context).p2pBookFilterSelectHost,
+        anyLabel: null,
+        options: [
+          for (final alias in ['lake', 'freeport', 'ammanaya', 'gumpellite'])
+            coordinator(alias),
+        ],
+        selected: const [],
+        label: (host) => host.longAlias,
+        leading: (host) => CoordinatorAvatar(coordinator: host, size: 32),
+        onChanged: (_) {},
+      ),
+    ),
+    (
+      '« Description » of an order\'s details, on a page 240 points wide',
+      (context) => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(
+            body: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 40, vertical: 16),
+              child: OrderDescriptionRow('Revolut or SEPA, quickly.'),
+            ),
+          ),
+        ),
       ),
     ),
     (

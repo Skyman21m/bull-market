@@ -32,6 +32,25 @@ void main() {
   });
 
   testWidgets(
+    'a space before closing punctuation joins a group too, as the line breaker does not break there: « Peer: ...waiting » is one word (#388)',
+    (tester) async {
+      // « Peer: ...waiting » is 16 glyphs, 480 wide at ×3, in a room of 200: its pieces, « Peer: » and « ...waiting », would fit at ×2.
+      final scale = await scaleOf(
+        tester,
+        'Peer: ...waiting',
+        width: 200,
+        scale: 3,
+      );
+      expect(scale * 10 * 16, lessThanOrEqualTo(200));
+      // Before a letter, the space breaks: each word is measured alone.
+      expect(
+        await scaleOf(tester, 'Peer: waiting', width: 200, scale: 3),
+        closeTo(200 * 0.97 / 70, 0.01),
+      );
+    },
+  );
+
+  testWidgets(
     'a group joined by non-breaking spaces is one word: the scale is lowered for the whole group, not its pieces',
     (tester) async {
       // « 1 234 567,1234 », about 400 wide at ×3, in a room of 200.

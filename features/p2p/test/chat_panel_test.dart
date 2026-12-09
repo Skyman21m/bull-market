@@ -8,6 +8,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:p2p/generated/l10n/p2p_localizations.dart'
+    show lookupP2pLocalizations;
 import 'package:p2p/p2p.dart';
 import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/p2p_failure.dart';
@@ -21,9 +23,11 @@ import 'package:p2p/src/ui/trade/chat_panel.dart';
 import 'package:p2p/src/ui/widgets/trade_button.dart';
 import 'package:robosats/robosats.dart';
 
+import 'support/big_buttons.dart' show inAppFont, loadAppFontFamily;
 import 'support/harness.dart';
 import 'support/trade_harness.dart' show otherTradeKey;
 import 'support/trade_screens.dart';
+import 'support/words_whole.dart';
 
 /// The `no_screenshot` plugin behind `PrivacyScreen` answers on this channel.
 const _privacyChannel = MethodChannel('com.flutterplaza.no_screenshot_methods');
@@ -442,6 +446,7 @@ void main() {
       Size size = const Size(390, 844),
       double textScale = 1,
       bool tickers = true,
+      ThemeData? theme,
     }) async {
       tester.view
         ..physicalSize = size * 3
@@ -449,7 +454,7 @@ void main() {
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
         MaterialApp(
-          theme: testTheme,
+          theme: theme ?? testTheme,
           locale: locale,
           localizationsDelegates: P2pLocalizations.localizationsDelegates,
           supportedLocales: P2pLocalizations.supportedLocales,
@@ -1026,6 +1031,50 @@ void main() {
                 '${view.peerKey} ${locale.languageCode} $scale',
               );
             }
+          },
+        );
+      }
+    }
+
+    for (final locale in const [Locale('en'), Locale('fr')]) {
+      for (final scale in const [2.0, 3.0]) {
+        testWidgets(
+          '« You: disconnected » and « Peer: ...waiting » on a phone of 320 points, ${locale.languageCode}, text ×$scale: no word broken in its middle (#388)',
+          (tester) async {
+            // In the app's font, as the phone draws them.
+            await loadAppFontFamily();
+            final chat = _Chat();
+            final cubit = chat.cubit(record);
+            addTearDown(cubit.close);
+            await show(
+              tester,
+              cubit,
+              locale: locale,
+              size: const Size(320, 640),
+              textScale: scale,
+              theme: inAppFont(testTheme),
+            );
+            final l10n = lookupP2pLocalizations(locale);
+            final pills = [
+              l10n.p2pChatYouState(l10n.p2pChatDisconnected),
+              l10n.p2pChatPeerState(l10n.p2pChatWaitingShort),
+            ];
+            for (final pill in pills) {
+              expect(find.text(pill), findsOneWidget);
+            }
+            expect(
+              wordsBroken(
+                tester,
+                paragraphs: find.byWidgetPredicate(
+                  (widget) =>
+                      widget is RichText &&
+                      pills.contains(widget.text.toPlainText()),
+                ),
+                fittingOnly: true,
+              ),
+              isEmpty,
+            );
+            expect(tester.takeException(), isNull);
           },
         );
       }
