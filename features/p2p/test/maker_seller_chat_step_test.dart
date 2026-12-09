@@ -205,15 +205,17 @@ void main() {
       () async {
         final (app, record, nine, _) = await atNine();
         expect(ChatStepAction.dispute.offeredAt(nine), isTrue);
+        app.coordinator.requests.clear();
         expect(
           await app.chat.startDispute(record, nine),
           isA<Err<ChatStepOutcome, ChatStepRefusal>>().having(
             (err) => err.failure,
             'refusal',
-            isA<ChatStepTooEarly>(),
+            // From the status shown, before any read: no read to show.
+            isA<ChatStepTooEarly>().having((t) => t.seen, 'seen', isNull),
           ),
         );
-        expect(sent(app, ScriptedMakerRequest.dispute), 0);
+        expect(app.coordinator.requests, isEmpty);
         // The chat's 24 hours: open from the last 18.
         app.setClockOnly(const Duration(hours: 6, minutes: 1));
         final later = await readAgain(app, record);
