@@ -1237,6 +1237,128 @@ void main() {
   );
 
   testWidgets(
+    'the page opened again at the second take, both collaterals paid with this wallet, before its first status: the earlier takes\' collaterals list the first take\'s, never the current take\'s (#235)',
+    (tester) async {
+      final journey = await _Journey.start(tester, _english);
+      await journey.toFirstTake();
+      final first = await journey.openConfirmation();
+      final escrow0 = journey.order.escrow ?? fail('no escrow invoice');
+      journey.wallet.scriptPayment(
+        Ok(
+          P2pWalletPayment(
+            id: 'swap-e0',
+            paymentHash: escrow0.facts.paymentHash,
+          ),
+        ),
+      );
+      journey.paidAt(escrow0, 'swap-e0', const P2pWalletPaymentPending());
+      await journey.tap(journey.payOf(first));
+      await settle(tester);
+      journey.takenAgain();
+      await journey.waitFor(find.text(_english.earlierTitle), seconds: 60);
+      await journey.waitFor(find.text(_english.payWithThisWallet), seconds: 20);
+      final second = await journey.openConfirmation();
+      final escrow1 = journey.order.escrow ?? fail('no second escrow');
+      journey.wallet.scriptPayment(
+        Ok(
+          P2pWalletPayment(
+            id: 'swap-e1',
+            paymentHash: escrow1.facts.paymentHash,
+          ),
+        ),
+      );
+      journey.paidAt(escrow1, 'swap-e1', const P2pWalletPaymentPending());
+      await settle(tester);
+      await journey.tap(journey.payOf(second));
+      await settle(tester);
+      final record = journey.record;
+      expect(await journey.rows(record), [
+        (InvoiceStep.escrow, 0),
+        (InvoiceStep.escrow, 1),
+      ]);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      // The page opened again while no read of the order reaches the coordinator: the screen holds no status.
+      for (var i = 0; i < 200; i++) {
+        journey.coordinator.failNext(
+          ScriptedMakerRequest.order,
+          ScriptedFault.unreachable,
+        );
+      }
+      unawaited(
+        journey.router.pushNamed(
+          P2pRouter.tradeName,
+          extra: P2pTradeRouteArgs(record),
+        ),
+      );
+      await settle(tester);
+      for (var i = 0; i < 20; i++) {
+        await journey.pass(1);
+        final screen = find.byType(TradeScreen);
+        if (screen.evaluate().isEmpty) continue;
+        expect(
+          BlocProvider.of<TradeCubit>(screen.evaluate().single).state.seen,
+          isNull,
+        );
+        // Never the current take's collateral among the earlier ones.
+        expect(find.textContaining('Take 2: '), findsNothing);
+      }
+      expect(find.text(_english.earlierTitle), findsOneWidget);
+      expect(
+        find.text(
+          'Take 1: not back yet, paid by the swap service and held by ${journey.coordinatorNameOf(record)}',
+        ),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 61));
+    },
+  );
+
+  testWidgets(
+    'the collateral\'s confirmation open, then the order read with another amount: the alert of the terms, and a real tap on « Pay » pays nothing (#235)',
+    (tester) async {
+      final journey = await _Journey.start(tester, _english);
+      await journey.toFirstTake();
+      final quote = await journey.openConfirmation();
+      final escrow0 = journey.order.escrow ?? fail('no escrow invoice');
+      journey.wallet.scriptPayment(
+        Ok(
+          P2pWalletPayment(
+            id: 'swap-e0',
+            paymentHash: escrow0.facts.paymentHash,
+          ),
+        ),
+      );
+      // The coordinator now reads the fixed amount otherwise: the state machine's alert of the terms (#211).
+      journey.coordinator.orderChanges[journey.order.id] = {
+        'amount': '1000.00000000',
+      };
+      await journey.waitFor(
+        find.text('The terms of the order are not those of the order taken.'),
+        seconds: 30,
+      );
+      final pay = journey.payOf(quote);
+      // ignore: avoid_print
+      print(
+        'LOT41 pay=${pay.evaluate().length} on=${pay.evaluate().isEmpty ? null : tester.widget<TradeButton>(pay).onPressed != null}',
+      );
+      await journey.tap(pay);
+      await settle(tester);
+      await settle(tester);
+      expect(journey.wallet.paid, isEmpty);
+      // ignore: avoid_print
+      print(
+        'LOT41 nothing=${find.textContaining('Nothing was paid').evaluate().length}',
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 61));
+    },
+  );
+
+  testWidgets(
     'the order taken again while the earlier take\'s payment is being sent, and that payment refused: the refusal stays said, « Pay with this wallet » offered under it (functional verification of #188, R10)',
     (tester) async {
       final journey = await _Journey.start(tester, _english);
