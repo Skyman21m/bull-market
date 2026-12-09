@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:bull_ui/bull_ui.dart' show BullTopBar;
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
@@ -10,23 +12,29 @@ import 'package:p2p/p2p.dart';
 import 'package:p2p/src/domain/garage_key_fingerprint.dart';
 import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/repositories/robot_binding_repository.dart';
+import 'package:p2p/src/p2p_router.dart';
+import 'package:p2p/src/presentation/trade_cubit.dart';
+import 'package:p2p/src/ui/location_map_dialog.dart';
 import 'package:p2p/src/ui/unlisted_order_screen.dart';
 import 'package:p2p/src/ui/search_order_dialog.dart';
 import 'package:p2p/src/ui/take_read_dialog.dart';
 import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
 import 'package:p2p/src/ui/take_steps_card.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
+import 'package:p2p/src/ui/widgets/map_tiles_controls.dart';
+import 'package:p2p/src/ui/widgets/trade_button.dart';
 import 'package:p2p/testing.dart';
 import 'package:robosats/robosats.dart';
 import 'package:secrets/secrets.dart' show Secrets;
 import 'package:secrets/testing.dart';
 
 import 'support/harness.dart';
+import 'support/map_tiles.dart';
 import 'support/take_steps.dart';
 import 'support/signed_bodies.dart';
 import 'support/trade_harness.dart' show HarnessKeys, TradeHarness, tradeKey;
 
-/// A password-protected order taken on the app's real composition (`P2pFeature().route` over `setUpP2pForTesting`) by the user's gestures (#245), in English and in French: « Search order » with its URL, the page its robot reads, « Password », « Take Order », « Done »; a wrong password, then the right one.
+/// A password-protected order taken on the app's real composition (`P2pFeature().route` over `setUpP2pForTesting`) by the user's gestures (#245), in English and in French: « Search order » with its URL, the page its robot reads, « Password », « Take Order », « Done »; a wrong password, then the right one; the map of the order's place from the « Order » tab (#262).
 ///
 /// The order's coordinator is played by [ScriptedCoordinator] (never a real one), which leaves the protected order out of its book, hides its description and place from a robot that takes no part, and refuses a wrong password with error 1045, as the reference does; the other coordinators' books are empty. The password is a test text, never anyone's. Nothing is paid.
 const _net = RobosatsNetwork.testnet;
@@ -104,7 +112,16 @@ final class _Journey {
   final void Function(Duration) advance;
   final Locale locale;
 
-  _Journey(this.tester, this.coordinator, this.advance, this.locale);
+  /// The tile provider of the test, for the map of the order's place (#262): never a request, never a real tile.
+  final FakeMapTiles tiles;
+
+  _Journey(
+    this.tester,
+    this.coordinator,
+    this.advance,
+    this.locale,
+    this.tiles,
+  );
 
   P2pLocalizations get l10n => lookupP2pLocalizations(locale);
 
@@ -167,6 +184,7 @@ final class _Journey {
     addTearDown(locator.reset);
     final tor = StreamController<P2pTorState>.broadcast();
     addTearDown(tor.close);
+    final tiles = FakeMapTiles();
     setUpP2pForTesting(
       locator,
       transport: _Coordinators(coordinator, bookWithout: password == null),
@@ -175,6 +193,7 @@ final class _Journey {
       garageKeys: Secrets(scratchDirectory: () async => '.').garageKeys(),
       robotKeys: HarnessKeys(),
       bolt11Decoder: coordinator.decoder,
+      tiles: tiles,
     );
     final router = GoRouter(
       initialLocation: P2pFeature.path,
@@ -185,6 +204,7 @@ final class _Journey {
       coordinator,
       (by) => clock = clock.add(by),
       locale,
+      tiles,
     );
     final fingerprint = switch (GarageKeyFingerprint.of(tradeKey)) {
       Ok(:final value) => value,
@@ -338,6 +358,77 @@ void main() {
             find.text(l10n.p2pTradeMeetingPointApproximate),
             findsOneWidget,
           );
+          // The reference's map button beside the payment methods (#262): the map of the place, read-only, its tiles from the composition's provider once acknowledged.
+          await journey.tap(find.byTooltip(l10n.p2pTradeMeetingPoint));
+          await settle(tester);
+          final map = find.byType(LocationMapDialog);
+          expect(tester.widget<LocationMapDialog>(map).readOnly, isTrue);
+          expect(
+            find.descendant(of: map, matching: find.text(l10n.p2pBookViewMap)),
+            findsOneWidget,
+          );
+          expect(journey.tiles.sessions, isEmpty);
+          await tester.tap(
+            find.descendant(
+              of: find.byType(MapTilesSwitch),
+              matching: find.byType(Switch),
+            ),
+          );
+          await settle(tester);
+          await tester.tap(find.text(l10n.p2pMapTilesAcknowledged));
+          await settle(tester);
+          expect(journey.tiles.sessions, hasLength(1));
+          await tester.tap(
+            find.descendant(
+              of: map,
+              matching: find.widgetWithText(TradeButton, l10n.p2pMapTilesClose),
+            ),
+          );
+          await settle(tester);
+          expect(map, findsNothing);
+          expect(journey.tiles.sessions.single.closed, isTrue);
+
+          // The trade left with the tiles on, then opened again (#262, review C2): a new page starts off and asks the reference's dialog again, nothing asked meanwhile, as a new `OrderPage` mounts a new `OrderDetails`.
+          final trade = find.byType(TradeScreen);
+          final record = tester.element(trade).read<TradeCubit>().state.record;
+          final router = GoRouter.of(tester.element(trade));
+          await journey.tap(
+            find
+                .descendant(
+                  of: find.byType(BullTopBar),
+                  matching: find.byType(IconButton),
+                )
+                .first,
+          );
+          await settle(tester);
+          expect(trade, findsNothing);
+          unawaited(
+            router.pushNamed(
+              P2pRouter.tradeName,
+              extra: P2pTradeRouteArgs(record),
+            ),
+          );
+          await journey.waitFor(trade);
+          await settle(tester);
+          await journey.tap(find.text(l10n.p2pNavOrder).last);
+          await settle(tester);
+          await journey.waitFor(find.byTooltip(l10n.p2pTradeMeetingPoint));
+          await journey.tap(find.byTooltip(l10n.p2pTradeMeetingPoint));
+          await settle(tester);
+          final toggle = find.descendant(
+            of: find.byType(MapTilesSwitch),
+            matching: find.byType(Switch),
+          );
+          expect(tester.widget<Switch>(toggle).value, isFalse);
+          expect(journey.tiles.sessions, hasLength(1));
+          await tester.tap(toggle);
+          await settle(tester);
+          expect(find.text(l10n.p2pMapTilesTitle), findsOneWidget);
+          await tester.tap(find.text(l10n.p2pMapTilesClose).last);
+          await settle(tester);
+          expect(find.text(l10n.p2pMapTilesTitle), findsNothing);
+          expect(tester.widget<Switch>(toggle).value, isFalse);
+          expect(journey.tiles.sessions, hasLength(1));
           await journey.close();
         },
       );

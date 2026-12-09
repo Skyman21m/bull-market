@@ -1158,7 +1158,7 @@ final class P2pLocator {
     );
     locator.registerSingleton<P2pShuffle>(shuffle);
     locator.registerSingleton<P2pWaits>(waits);
-    // The tiles of the two maps (#246): its only callers are the maps, through the routes that build them.
+    // The tiles of the maps (#246, #262): its only callers are the maps, through the routes that build them.
     locator.registerFactory<OpenMapTilesUsecase>(
       () => OpenMapTilesUsecase(tiles()),
     );

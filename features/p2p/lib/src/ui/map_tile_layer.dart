@@ -14,7 +14,7 @@ final class MapTileFrame {
   const MapTileFrame(this.wanted, this.images);
 }
 
-/// « Show tiles » and the acknowledgment of its dialog, kept as long as the reference keeps them (`useTiles` and `acceptedTilesWarning`, `F2fMap.tsx:40-41`, `MapChart/index.tsx:37-38`, commit babf62e): the book's map holds its own, forgotten when the map is built anew, as the reference's `MapChart` is unmounted with its view; the meeting point's map is given the create form's, as the reference's `F2fMapDialog` stays mounted in `MakerForm` (`MakerForm.tsx:651-665`), so that the map opened again from the same form has its tiles on without the dialog, and a new form starts off.
+/// « Show tiles » and the acknowledgment of its dialog, kept as long as the reference keeps them (`useTiles` and `acceptedTilesWarning`, `F2fMap.tsx:40-41`, `MapChart/index.tsx:37-38`, commit babf62e): the book's map holds its own, forgotten when the map is built anew, as the reference's `MapChart` is unmounted with its view; the meeting point's map is given the create form's, as the reference's `F2fMapDialog` stays mounted in `MakerForm` (`MakerForm.tsx:651-665`), so that the map opened again from the same form has its tiles on without the dialog, and a new form starts off; the read-only map of an order's place is given the one of the page that shows the order's details (`OrderPlaceMap`, #262), as the reference's `F2fMapDialog` stays mounted in `OrderDetails`.
 ///
 /// [refused] is kept with them: once the provider refused a tile, nothing more is asked, the map opened again included, until the switch is turned off and on again.
 final class MapTilesChoice {

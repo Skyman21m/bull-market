@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:robosats/robosats.dart';
 
 import '../../../generated/l10n/p2p_localizations.dart';
+import '../../domain/map_tiles.dart';
 import '../../domain/p2p_failure.dart';
 import '../../domain/taker_estimate.dart';
 import '../../domain/trade/maker_terms.dart';
@@ -36,6 +37,7 @@ import '../../presentation/trade_l10n.dart';
 import '../../presentation/trade_order_page_cubit.dart';
 import '../../presentation/trade_panel.dart';
 import '../coordinator_details_dialog.dart';
+import '../location_map_dialog.dart';
 import '../order_details_screen.dart';
 import '../take_order_section.dart';
 import 'trade_first_read_wait.dart';
@@ -131,6 +133,9 @@ class TradeScreen extends StatefulWidget {
   /// The nickname of the fresh robot that took the order, when the take just made from the order page used another robot than the one the Garage showed (#251): said in one discreet line on the taker bond's page (#319, decided on 2026-11-28, on mock-ups), in place of the order page, which no longer shows the read; `null` otherwise.
   final String? freshRobot;
 
+  /// Opens the tiles of the read-only map of the order's place, from the « Order » tab (#262), once its « Show tiles » is on and acknowledged; `null`, no map button, the place as numbers only.
+  final MapTileSession Function()? openTiles;
+
   const TradeScreen({
     super.key,
     required this.now,
@@ -154,6 +159,7 @@ class TradeScreen extends StatefulWidget {
     this.readsRenewals = false,
     this.onOpenTrade,
     this.freshRobot,
+    this.openTiles,
   });
 
   @override
@@ -168,6 +174,12 @@ class _TradeScreenState extends State<TradeScreen> with WidgetsBindingObserver {
 
   /// Whether the « Order » tab is shown rather than « Contract ».
   bool _orderTab = false;
+
+  /// The map of the order's place (#262) and its « Show tiles », for the page's life, as the reference's order details stay mounted in its page whichever tab shows (`basic/OrderPage/index.tsx:249-250`).
+  late final OrderPlaceMap? _placeMap = switch (widget.openTiles) {
+    final open? => OrderPlaceMap(open),
+    null => null,
+  };
 
   /// What the screen last told the watch: shown or not.
   bool? _shown;
@@ -507,6 +519,7 @@ class _TradeScreenState extends State<TradeScreen> with WidgetsBindingObserver {
                         order: order,
                         now: _now,
                         info: page.info,
+                        placeMap: _placeMap,
                         lookup: page.publicOrder,
                         takeCubitFor: widget.takeCubitFor,
                         onOpenGarage: widget.onOpenGarage,
@@ -519,6 +532,7 @@ class _TradeScreenState extends State<TradeScreen> with WidgetsBindingObserver {
                           now: _now,
                           info: page.info,
                           onOpenCoordinator: () => _openCoordinator(order),
+                          placeMap: _placeMap,
                         ),
                       // No order read to show: the status the contract shows, with the lines above, never an endless wait.
                       final TradeContract contract when _orderTab => _Line(
@@ -2237,12 +2251,14 @@ class _PublicAgain extends StatelessWidget {
   final VoidCallback? onOpenGarage;
   final OnTaken? onTaken;
   final VoidCallback onOpenCoordinator;
+  final OrderPlaceMap? placeMap;
 
   const _PublicAgain({
     super.key,
     required this.order,
     required this.now,
     required this.info,
+    required this.placeMap,
     required this.lookup,
     required this.takeCubitFor,
     required this.onOpenGarage,
@@ -2313,6 +2329,7 @@ class _PublicAgain extends StatelessWidget {
           now: now,
           info: info,
           onOpenCoordinator: onOpenCoordinator,
+          placeMap: placeMap,
         ),
         if (takes)
           switch (lookup) {
