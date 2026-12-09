@@ -6656,7 +6656,7 @@ abstract class P2pLocalizations {
   /// **'By doing so, you will be fetching map tiles from a third-party provider. Depending on your setup, private information might be leaked to servers outside the RoboSats federation.'**
   String get p2pMapTilesText;
 
-  /// The official client's text (`frontend/static/locales/en.json` at commit babf62e, line 204), with its French (`fr.json`, line 204). The button of the dialog of « Show tiles » that leaves the tiles off (`F2fMap.tsx:87`, `MapChart/index.tsx:73`), #246.
+  /// The official client's text (`frontend/static/locales/en.json` at commit babf62e, line 204), with its French (`fr.json`, line 204). The button of the dialog of « Show tiles » that leaves the tiles off (`F2fMap.tsx:87`, `MapChart/index.tsx:73`), #246; also the button that closes the read-only map of an order's place (`F2fMap.tsx`, `interactive` false, opened from `OrderDetails/index.tsx:286-298`), #262.
   ///
   /// In en, this message translates to:
   /// **'Close'**

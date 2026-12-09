@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:bull_ui/bull_ui.dart' show BullTopBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -389,9 +390,16 @@ void main() {
 
           // The trade left with the tiles on, then opened again (#262, review C2): a new page starts off and asks the reference's dialog again, nothing asked meanwhile, as a new `OrderPage` mounts a new `OrderDetails`.
           final trade = find.byType(TradeScreen);
-          final record = tester.element(trade).read<TradeCubit>().record;
+          final record = tester.element(trade).read<TradeCubit>().state.record;
           final router = GoRouter.of(tester.element(trade));
-          await tester.binding.handlePopRoute();
+          await journey.tap(
+            find
+                .descendant(
+                  of: find.byType(BullTopBar),
+                  matching: find.byType(IconButton),
+                )
+                .first,
+          );
           await settle(tester);
           expect(trade, findsNothing);
           unawaited(
