@@ -19,6 +19,7 @@ import '../widgets/coordinator_link_sheet.dart';
 import '../widgets/order_detail_row.dart';
 import '../widgets/trade_button.dart';
 import 'wallet_payment_section.dart';
+import '../widgets/word_fit_text.dart';
 
 /// The prompt of status 3, the taker's bond to lock, and of a maker's 0, the maker bond to lock before the order is published (#180, `TradeBox/index.tsx:379-389`): the official client's `Prompts/LockInvoice.tsx` (concept `bond`, commit ff1998c) in the wallet's look, with the owner's layout (#88), the same for both.
 ///
@@ -382,7 +383,7 @@ class _OtherWalletState extends State<_OtherWallet> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text(
+                      child: WordFitText(
                         l10n.p2pTradePayOtherWallet,
                         style: text.headlineLarge?.copyWith(color: colors.text),
                       ),

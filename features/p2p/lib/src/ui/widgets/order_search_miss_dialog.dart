@@ -7,6 +7,7 @@ import '../../../generated/l10n/p2p_localizations.dart';
 import '../../domain/order_search.dart';
 import 'big_button.dart';
 import 'no_robot_dialog.dart';
+import 'word_fit_text.dart';
 
 /// What « Search order » shows for an order URL that the books received do not hold, where the official client opens the page of the order, which asks its coordinator for it with the user's robot (`components/Dialogs/GoToOrder.tsx` at commit ff1998c).
 ///
@@ -117,7 +118,10 @@ class _OrderSearchMissDialogState extends State<OrderSearchMissDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(title, style: text.headlineLarge?.copyWith(color: colors.text)),
+          WordFitText(
+            title,
+            style: text.headlineLarge?.copyWith(color: colors.text),
+          ),
           const Gap(BullSpacing.lg),
           BigButton(
             label: P2pLocalizations.of(context).p2pCommonAcknowledged,

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../../generated/l10n/p2p_localizations.dart';
 import '../domain/order_search.dart';
+import 'widgets/word_fit_text.dart';
 
 /// « Search order », opened by « Search » below the book, as in the official client (`components/Dialogs/GoToOrder.tsx` at commit ff1998c): an order URL, « Cancel » and « Search ».
 ///
@@ -63,12 +64,12 @@ class _SearchOrderDialogState extends State<SearchOrderDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
+          WordFitText(
             l10n.p2pSearchOrderTitle,
             style: text.headlineLarge?.copyWith(color: colors.text),
           ),
           const Gap(BullSpacing.md),
-          Text(
+          WordFitText(
             l10n.p2pSearchOrderText,
             style: text.bodyMedium?.copyWith(color: colors.textMuted),
           ),
@@ -107,14 +108,14 @@ class _SearchOrderDialogState extends State<SearchOrderDialog> {
             children: [
               TextButton(
                 onPressed: () => Navigator.of(context).pop(),
-                child: Text(
+                child: WordFitText(
                   l10n.p2pCommonCancel,
                   style: text.labelLarge?.copyWith(color: colors.primary),
                 ),
               ),
               TextButton(
                 onPressed: _search,
-                child: Text(
+                child: WordFitText(
                   l10n.p2pCommonSearch,
                   style: text.labelLarge?.copyWith(color: colors.primary),
                 ),

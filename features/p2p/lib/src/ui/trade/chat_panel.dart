@@ -14,6 +14,7 @@ import '../../presentation/chat_cubit.dart';
 import '../../presentation/chat_l10n.dart';
 import '../widgets/robot_avatar.dart';
 import '../widgets/trade_button.dart';
+import '../widgets/word_fit_text.dart';
 
 /// What the trade screen gives the chat panel of the status it shows.
 @immutable
@@ -464,7 +465,7 @@ class _Pill extends StatelessWidget {
         color: on ? colors.success.withValues(alpha: 0.25) : colors.surface,
         borderRadius: BorderRadius.circular(BullRadius.xxs),
       ),
-      child: Text(
+      child: WordFitText(
         text,
         textAlign: TextAlign.center,
         style: Theme.of(

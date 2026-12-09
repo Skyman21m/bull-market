@@ -4,6 +4,7 @@ import 'package:robosats/robosats.dart';
 
 import '../../../generated/l10n/p2p_localizations.dart';
 import 'big_button.dart';
+import 'word_fit_text.dart';
 
 /// « Reversible payments »: the warning the official client shows for an order whose payment methods the community reports as reverting their transactions (`components/OrderDetails/index.tsx`).
 ///
@@ -38,7 +39,7 @@ class ReversiblePaymentsDialog extends StatelessWidget {
           Text('•', style: body),
           const Gap(BullSpacing.xs),
           Expanded(
-            child: Text(
+            child: WordFitText(
               line,
               style: bold ? body?.copyWith(fontWeight: FontWeight.w700) : body,
             ),
@@ -56,7 +57,7 @@ class ReversiblePaymentsDialog extends StatelessWidget {
               Icon(Icons.warning_amber_rounded, color: colors.warning),
               const Gap(BullSpacing.xs),
               Expanded(
-                child: Text(
+                child: WordFitText(
                   l10n.p2pReversibleTitle,
                   style: text.headlineLarge?.copyWith(color: colors.text),
                 ),
@@ -64,10 +65,10 @@ class ReversiblePaymentsDialog extends StatelessWidget {
             ],
           ),
           const Gap(BullSpacing.sm),
-          Text(l10n.p2pReversibleIntro, style: body),
+          WordFitText(l10n.p2pReversibleIntro, style: body),
           const Gap(BullSpacing.sm),
           Center(
-            child: Text(
+            child: WordFitText(
               reversible.join(' · '),
               textAlign: TextAlign.center,
               style: text.headlineMedium?.copyWith(color: colors.warning),

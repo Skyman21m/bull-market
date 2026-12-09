@@ -32,6 +32,30 @@ void main() {
   });
 
   testWidgets(
+    'a space before closing punctuation joins a group too, as the line breaker does not break there: « Peer: ...waiting » is one word (#388)',
+    (tester) async {
+      // « Peer: ...waiting » is 16 glyphs, 480 wide at ×3, in a room of 200: its pieces, « Peer: » and « ...waiting », would fit at ×2.
+      final scale = await scaleOf(
+        tester,
+        'Peer: ...waiting',
+        width: 200,
+        scale: 3,
+      );
+      expect(scale * 10 * 16, lessThanOrEqualTo(200));
+      // Before a letter, the space breaks: each word is measured alone.
+      expect(
+        await scaleOf(tester, 'Peer: waiting', width: 200, scale: 3),
+        closeTo(200 * 0.97 / 70, 0.01),
+      );
+      // Before « … », the line breaker breaks at the space: « …waiting », 8 glyphs, is measured alone (review of #388).
+      expect(
+        await scaleOf(tester, 'Peer: \u2026waiting', width: 200, scale: 3),
+        closeTo(200 * 0.97 / 80, 0.01),
+      );
+    },
+  );
+
+  testWidgets(
     'a group joined by non-breaking spaces is one word: the scale is lowered for the whole group, not its pieces',
     (tester) async {
       // « 1 234 567,1234 », about 400 wide at ×3, in a room of 200.
@@ -67,12 +91,31 @@ void main() {
   );
 
   testWidgets(
-    'never under the text\'s own size: a word too wide even then keeps a scale of 1, or the user\'s when smaller',
+    'never under the text\'s own size: a word that fits only at that size keeps a scale of 1, or the user\'s when smaller',
     (tester) async {
-      // 30 glyphs: 300 wide at ×1, in a room of 100.
+      // 10 glyphs: 100 wide at ×1, in a room of 100; one proportional step from ×3 would land at 0.97.
+      final word = 'x' * 10;
+      expect(await scaleOf(tester, word, width: 100, scale: 3), 1);
+      // 30 glyphs: 300 wide at ×1, in a room of 100, at a scale already under 1.
+      expect(await scaleOf(tester, 'x' * 30, width: 100, scale: 0.8), 0.8);
+    },
+  );
+
+  testWidgets(
+    'a word too wide even at the text\'s own size (an onion address) breaks and is left out of the measure: the other words keep the user\'s scale, or shrink for themselves only (review of #388)',
+    (tester) async {
+      // 30 glyphs: 300 wide at ×1, in a room of 100: it breaks whatever the scale.
       final long = 'x' * 30;
-      expect(await scaleOf(tester, long, width: 100, scale: 3), 1);
-      expect(await scaleOf(tester, long, width: 100, scale: 0.8), 0.8);
+      expect(await scaleOf(tester, long, width: 100, scale: 3), 3);
+      // « ab » and « cd », 60 wide each at ×3: they fit.
+      expect(await scaleOf(tester, '$long ab cd', width: 100, scale: 3), 3);
+      // « abcdef », 180 wide at ×3: lowered for it alone, not down to 1 for the long word.
+      expect(
+        await scaleOf(tester, '$long abcdef', width: 100, scale: 3),
+        closeTo(100 * 0.97 / 60, 0.01),
+      );
+      // At ×1 nothing changes: the user's scale.
+      expect(await scaleOf(tester, '$long abcdef', width: 100, scale: 1), 1);
     },
   );
 }

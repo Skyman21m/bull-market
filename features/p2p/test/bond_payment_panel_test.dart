@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:p2p/generated/l10n/p2p_localizations.dart'
+    show lookupP2pLocalizations;
 import 'package:p2p/p2p.dart';
 import 'package:p2p/src/domain/p2p_failure.dart';
 import 'package:p2p/src/domain/trade/bond_payment.dart';
@@ -27,10 +29,12 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:robosats/robosats.dart';
 
 import 'bond_payment_cubit_test.dart' show Payments, walletQuote;
+import 'support/big_buttons.dart' show inAppFont, loadAppFontFamily;
 import 'support/fakes.dart' show FakeTransport, coordinator, testNow;
 import 'support/harness.dart';
 import 'support/trade_orders.dart';
 import 'support/trade_screens.dart';
+import 'support/words_whole.dart';
 
 late Map<String, TradeSeen> _seen;
 final _record = TradeScreenStatuses.record;
@@ -48,6 +52,7 @@ Future<(BondPaymentCubit, Payments)> _show(
   Future<Result<CancelOutcome, CancelRefusal>>? cancel,
   BondPayRefusal? notOffered,
   double textScale = 1,
+  ThemeData? theme,
 }) async {
   tester.view
     ..physicalSize = size * 3
@@ -82,7 +87,7 @@ Future<(BondPaymentCubit, Payments)> _show(
   addTearDown(cubit.close);
   await tester.pumpWidget(
     MaterialApp(
-      theme: testTheme,
+      theme: theme ?? testTheme,
       locale: locale,
       localizationsDelegates: P2pLocalizations.localizationsDelegates,
       supportedLocales: P2pLocalizations.supportedLocales,
@@ -970,6 +975,40 @@ void main() {
       }
     }
   });
+
+  group(
+    'on a phone of 320 points, the text larger, « Pay with another wallet »',
+    () {
+      for (final locale in const [Locale('en'), Locale('fr')]) {
+        for (final scale in const [2.0, 3.0]) {
+          testWidgets(
+            '${locale.languageCode} at ×$scale: no word of the link broken in its middle (#388)',
+            (tester) async {
+              // In the app's font, as the phone draws it: « portefeuille » is wider than its line at ×3.
+              await loadAppFontFamily();
+              await _show(
+                tester,
+                state: 'bond',
+                locale: locale,
+                size: const Size(320, 640),
+                textScale: scale,
+                theme: inAppFont(testTheme),
+              );
+              final link = find.text(
+                lookupP2pLocalizations(locale).p2pTradePayOtherWallet,
+              );
+              expect(link, findsOneWidget);
+              expect(
+                wordsBroken(tester, paragraphs: link, fittingOnly: true),
+                isEmpty,
+              );
+              expect(tester.takeException(), isNull);
+            },
+          );
+        }
+      }
+    },
+  );
 
   group(
     'on a phone of 320 points, the text larger, the lines of the payment',

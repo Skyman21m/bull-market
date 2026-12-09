@@ -2,6 +2,7 @@ import 'dart:collection';
 
 import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
+import 'word_fit_text.dart';
 
 /// The list of a selector of the book that takes several choices (currencies, payment methods, hosts), in the design of `BullPickerSheet`: its title, a close button, then [anyLabel] at the top and one row per option, each chosen one checked.
 ///
@@ -244,7 +245,7 @@ class _GroupHeading extends StatelessWidget {
     ),
     child: Semantics(
       header: true,
-      child: Text(
+      child: WordFitText(
         text,
         style: Theme.of(
           context,
@@ -266,7 +267,7 @@ class _NoMatch extends StatelessWidget {
       horizontal: _FilterRow.sidePadding(context),
       vertical: BullSpacing.lg,
     ),
-    child: Text(
+    child: WordFitText(
       text,
       style: Theme.of(
         context,
@@ -356,7 +357,7 @@ class _SheetFrame extends StatelessWidget {
     );
     final heading = Semantics(
       header: true,
-      child: Text(
+      child: WordFitText(
         title,
         textAlign: TextAlign.center,
         style: text.headlineMedium?.copyWith(color: colors.onSurface),
@@ -479,7 +480,7 @@ class _FilterRow extends StatelessWidget {
               children: [
                 if (leading != null) ...[leading, Gap(gap)],
                 Expanded(
-                  child: Text(
+                  child: WordFitText(
                     label,
                     semanticsLabel: semanticsLabel,
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
