@@ -322,8 +322,8 @@ final class P2pRouter {
         orderId: args.orderId,
         network: args.robot.network,
         now: locator<P2pClock>().now,
-        // The tiles of the read-only map of the order's place (#262), opened only once its « Show tiles » is on and acknowledged.
-        openTiles: locator<OpenMapTilesUsecase>().execute,
+        // The tiles of the read-only map of the order's place (#262), opened only once its « Show tiles » is on and acknowledged; the use case is looked up only then, so that the sheet never needs it to be shown.
+        openTiles: () => locator<OpenMapTilesUsecase>().execute(),
       ),
     ),
   );
@@ -402,8 +402,8 @@ final class P2pRouter {
           context,
           TradeScreen(
             now: locator<P2pClock>().now,
-            // The tiles of the read-only map of the order's place (#262), opened only once its « Show tiles » is on and acknowledged.
-            openTiles: locator<OpenMapTilesUsecase>().execute,
+            // The tiles of the read-only map of the order's place (#262), opened only once its « Show tiles » is on and acknowledged; the use case is looked up only then, so that the trade page never needs it to be shown.
+            openTiles: () => locator<OpenMapTilesUsecase>().execute(),
             walletPayment: P2pLocator.paysBondFromWallet(locator)
                 ? BondPaymentPanel.slotFor
                 : null,
