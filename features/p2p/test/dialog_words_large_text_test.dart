@@ -14,6 +14,7 @@ import 'package:p2p/src/data/p2p_database.dart';
 import 'package:p2p/src/data/robot_binding_repository_impl.dart';
 import 'package:p2p/src/domain/order_search.dart';
 import 'package:p2p/src/domain/robot_host.dart';
+import 'package:p2p/src/domain/taker_estimate.dart';
 import 'package:p2p/src/domain/usecases/delete_garage_key_usecase.dart';
 import 'package:p2p/src/domain/usecases/fetch_coordinator_info_usecase.dart';
 import 'package:p2p/src/domain/usecases/import_garage_key_usecase.dart';
@@ -23,12 +24,15 @@ import 'package:p2p/src/domain/usecases/read_garage_key_usecase.dart';
 import 'package:p2p/src/presentation/coordinator_details_cubit.dart';
 import 'package:p2p/src/presentation/garage_cubit.dart';
 import 'package:p2p/src/ui/coordinator_details_dialog.dart';
+import 'package:p2p/src/ui/order_details_screen.dart'
+    show PublicOrderDetailsCard;
 import 'package:p2p/src/ui/garage/recovery_dialog.dart';
 import 'package:p2p/src/ui/garage/robot_history_dialog.dart';
 import 'package:p2p/src/ui/garage/select_host_sheet.dart';
 import 'package:p2p/src/ui/garage/send_robot_dialog.dart';
 import 'package:p2p/src/ui/search_order_dialog.dart';
 import 'package:p2p/src/ui/trade/chat_actions.dart';
+import 'package:p2p/src/ui/trade/trade_order_details.dart';
 import 'package:p2p/src/ui/widgets/add_payment_method_dialog.dart';
 import 'package:p2p/src/ui/widgets/coordinator_avatar.dart';
 import 'package:p2p/src/ui/widgets/coordinator_link_sheet.dart';
@@ -46,6 +50,7 @@ import 'support/fakes.dart';
 import 'support/garage_words.dart';
 import 'support/harness.dart';
 import 'support/lean_confirmation.dart' show loadAppFont;
+import 'support/trade_orders.dart' show orderJson, readOrder, tradeNow;
 import 'support/words_whole.dart';
 
 /// The titles and texts of the feature's dialogs and sheets at a large text (#388): on a phone of 320 × 568 points with the text two and three times as large, in English and in French and in the app's font, each opened as the app opens it (its own `show`), no word is broken in its middle (« Coordin / ator »), a word too wide for its line drawn smaller rather than cut (`WordFitText`), and nothing overflows; « Description » of an order's details too, on a page 208 points wide, and a coordinator's details with its info read, each section opened in turn. A value no line can hold even at the usual size (an onion address) still breaks, as before, at the user's size. The big buttons of the dialogs are in `big_buttons_large_text_test.dart`.
@@ -353,4 +358,109 @@ void main() {
       }
     }
   }
+
+  // The order's details at a large text (#270, follow-ups of #269): « Price and premium » and its figure, « Amount of Satoshis » of an order priced in sats, « Accepted payment methods », on the order's page and in the « Order » tab of a trade, at ×1, ×2 and ×3 on 320 points: no word broken in its middle, and the rate's unit « USD/BTC » never cut at its slash.
+  group('the order\'s details on 320 points', () {
+    late PublicOrder priced;
+    late PublicOrder inSats;
+    late CoordinatorOrder traded;
+
+    setUpAll(() async {
+      traded = await readOrder(orderJson(1));
+      priced = (await parseOrders([
+        bookOrder(id: 1, currency: 1, price: 60010, premium: 5),
+      ])).single;
+      inSats = (await parseOrders([
+        bookOrder(
+          id: 2,
+          currency: 1,
+          price: null,
+          isExplicit: true,
+          satoshis: 250000,
+          satoshisNow: 250000,
+        ),
+      ])).single;
+    });
+
+    for (final locale in const [Locale('en'), Locale('fr')]) {
+      final code = locale.languageCode;
+      for (final scale in const [1.0, 2.0, 3.0]) {
+        for (final (name, order) in [
+          ('priced at the market', () => priced),
+          ('priced in sats', () => inSats),
+        ]) {
+          testWidgets(
+            'an order $name, at text ×${scale.toInt()}, in $code: no word broken in its middle, « USD/BTC » whole, nothing overflows',
+            (tester) async {
+              final shown = order();
+              await open(
+                tester,
+                (context) => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => Scaffold(
+                      body: ListView(
+                        padding: const EdgeInsets.all(16),
+                        children: [
+                          PublicOrderDetailsCard(
+                            order: shown,
+                            estimate: TakerEstimate.of(
+                              shown,
+                              takerFee: 0.00175,
+                            ),
+                            now: testNow,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                scale: scale,
+                locale: locale,
+              );
+              final l10n = lookupP2pLocalizations(locale);
+              expect(find.text(l10n.p2pOrderAcceptedMethods), findsOneWidget);
+              expect(
+                find.text(
+                  shown.price == null
+                      ? l10n.p2pOrderAmountOfSatoshis
+                      : l10n.p2pOrderPriceAndPremium,
+                ),
+                findsOneWidget,
+              );
+              expect(wordsBroken(tester, fittingOnly: true), isEmpty);
+              expect(rateUnitsCut(tester), isEmpty);
+              expect(tester.takeException(), isNull);
+            },
+          );
+        }
+        testWidgets(
+          'the « Order » tab of a trade, at text ×${scale.toInt()}, in $code: no word broken in its middle, « EUR/BTC » whole, nothing overflows',
+          (tester) async {
+            await open(
+              tester,
+              (context) => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => Scaffold(
+                    body: ListView(
+                      padding: const EdgeInsets.all(16),
+                      children: [
+                        TradeOrderDetails(order: traded, now: tradeNow),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              scale: scale,
+              locale: locale,
+            );
+            final l10n = lookupP2pLocalizations(locale);
+            expect(find.text(l10n.p2pOrderPriceAndPremium), findsOneWidget);
+            expect(wordsBroken(tester, fittingOnly: true), isEmpty);
+            expect(rateUnitsCut(tester), isEmpty);
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+    }
+  });
 }

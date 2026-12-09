@@ -439,61 +439,61 @@ void main() {
       };
     });
 
-    MakeOrderCubit cubitOf(_Calls calls, {bool wallet = true}) =>
-        MakeOrderCubit(
-          RobosatsNetwork.mainnet,
-          currency: eur,
-          listHosts: (network) => RobotHosts(network, [
-            for (final coordinator in Federation.robosats.on(network))
-              RobotHost(
-                coordinator,
-                refusesFirstContacts: calls.refusing.contains(
-                  coordinator.shortAlias,
-                ),
-              ),
-          ]),
-          fetchInfo: (coordinator, network) async {
-            calls.infoAsked.add(coordinator.shortAlias);
-            return switch (infos[coordinator.shortAlias]) {
-              final info? => Ok(info),
-              null => const Err(CoordinatorUnreachable()),
-            };
-          },
-          fetchLimits: (coordinator, network) async {
-            final alias = coordinator.shortAlias;
-            calls.limitsAsked.add(alias);
-            final held = calls.heldLimits.remove(alias);
-            if (held != null) return held.future;
-            if (calls.unreadable.contains(alias)) {
-              return const Err(CoordinatorUnreachable());
+    MakeOrderCubit cubitOf(
+      _Calls calls, {
+      bool wallet = true,
+      MakePriceMemory? prices,
+    }) => MakeOrderCubit(
+      RobosatsNetwork.mainnet,
+      currency: eur,
+      listHosts: (network) => RobotHosts(network, [
+        for (final coordinator in Federation.robosats.on(network))
+          RobotHost(
+            coordinator,
+            refusesFirstContacts: calls.refusing.contains(
+              coordinator.shortAlias,
+            ),
+          ),
+      ]),
+      fetchInfo: (coordinator, network) async {
+        calls.infoAsked.add(coordinator.shortAlias);
+        return switch (infos[coordinator.shortAlias]) {
+          final info? => Ok(info),
+          null => const Err(CoordinatorUnreachable()),
+        };
+      },
+      fetchLimits: (coordinator, network) async {
+        final alias = coordinator.shortAlias;
+        calls.limitsAsked.add(alias);
+        final held = calls.heldLimits.remove(alias);
+        if (held != null) return held.future;
+        if (calls.unreadable.contains(alias)) {
+          return const Err(CoordinatorUnreachable());
+        }
+        return Ok(limits);
+      },
+      make:
+          (request, {required coordinator, required network, required seen}) =>
+              throw StateError('no make here'),
+      hasGarageKey: (_) async => const Ok(true),
+      lottery: CoordinatorLottery(() => 0.5),
+      now: () => calls.now,
+      checkPrice: wallet
+          ? (network, currency, price) async {
+              calls.priceAsked.add((currency, price));
+              final check = MakePriceCheck.of(
+                currency: currency,
+                coordinatorPrice: price,
+                wallet: calls.rate,
+              );
+              if (!calls.holdPrices) return check;
+              final held = Completer<MakePriceCheck>();
+              calls.heldPrices.add(held);
+              return held.future;
             }
-            return Ok(limits);
-          },
-          make:
-              (
-                request, {
-                required coordinator,
-                required network,
-                required seen,
-              }) => throw StateError('no make here'),
-          hasGarageKey: (_) async => const Ok(true),
-          lottery: CoordinatorLottery(() => 0.5),
-          now: () => calls.now,
-          checkPrice: wallet
-              ? (network, currency, price) async {
-                  calls.priceAsked.add((currency, price));
-                  final check = MakePriceCheck.of(
-                    currency: currency,
-                    coordinatorPrice: price,
-                    wallet: calls.rate,
-                  );
-                  if (!calls.holdPrices) return check;
-                  final held = Completer<MakePriceCheck>();
-                  calls.heldPrices.add(held);
-                  return held.future;
-                }
-              : null,
-        );
+          : null,
+      prices: prices,
+    );
 
     test(
       'the default: every coordinator\'s information read, the first of the reference\'s lottery, its limits read once',
@@ -645,6 +645,81 @@ void main() {
         // « Retry » does nothing once compared.
         await cubit.retryPrice();
         expect(calls.priceAsked, hasLength(2));
+      },
+    );
+
+    test(
+      'a read an order page made, compared at the form\'s own coordinator\'s price (#270): the page\'s verdict never taken as is, nothing read',
+      () async {
+        final memory = MakePriceMemory();
+        final calls = _Calls();
+        // An order page's read of the Bull wallet's 91,711.15 EUR, its order's coordinator 27 % below it: « far below » there.
+        final page = MakePriceCheck.of(
+          currency: eur,
+          coordinatorPrice: 91711.15 * 0.73,
+          wallet: P2pWalletRateRead(91711.15),
+        );
+        expect((page as MakePriceCompared).side, MakePriceSide.below);
+        memory.keep(
+          RobosatsNetwork.mainnet,
+          eur,
+          page,
+          read: memory.nextRead(),
+          at: calls.now,
+        );
+        final cubit = cubitOf(calls, prices: memory);
+        addTearDown(cubit.close);
+        await cubit.start();
+        await cubit.wantPrice(true);
+        await pumpEventQueue();
+        expect(calls.priceAsked, isEmpty);
+        final shown =
+            (cubit.state.price as MakeFormPriceChecked).check
+                as MakePriceCompared;
+        expect(shown.coordinatorPrice, 91711.15);
+        expect(shown.side, MakePriceSide.within);
+      },
+    );
+
+    test(
+      'the form keeps the read that started last (#270): its slow read, answering after an order page\'s newer one, does not replace it',
+      () async {
+        final memory = MakePriceMemory();
+        final calls = _Calls()
+          ..rate = P2pWalletRateRead(91711.15 * 1.25)
+          ..holdPrices = true;
+        final cubit = cubitOf(calls, prices: memory);
+        addTearDown(cubit.close);
+        await cubit.start();
+        unawaited(cubit.wantPrice(true));
+        await pumpEventQueue();
+        expect(calls.heldPrices, hasLength(1));
+        // An order page's read, started after the form's, answers first: the price of the day.
+        final page = MakePriceCheck.of(
+          currency: eur,
+          coordinatorPrice: 91711.15,
+          wallet: P2pWalletRateRead(91711.15),
+        );
+        memory.keep(
+          RobosatsNetwork.mainnet,
+          eur,
+          page,
+          read: memory.nextRead(),
+          at: calls.now,
+        );
+        calls.heldPrices.single.complete(
+          MakePriceCheck.of(
+            currency: eur,
+            coordinatorPrice: 91711.15,
+            wallet: calls.rate,
+          ),
+        );
+        await pumpEventQueue();
+        expect(cubit.state.price, isA<MakeFormPriceChecked>());
+        expect(
+          memory.lastOf(RobosatsNetwork.mainnet, eur, calls.now),
+          same(page),
+        );
       },
     );
 

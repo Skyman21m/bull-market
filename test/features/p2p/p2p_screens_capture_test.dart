@@ -5308,7 +5308,8 @@ void main() {
       }
 
       final l10n = lookupP2pLocalizations(locale);
-      final now = DateTime.utc(2026, 11, 14, 9);
+      // Moved on before each take: one read of the Bull wallet's price serves every order page for 3 minutes (#270).
+      var now = DateTime.utc(2026, 11, 14, 9);
       final transport = _TradeTransport(now);
       final wallet = _CaptureWallet(now);
       FakeSecureStoragePlatform().install();
@@ -5389,6 +5390,8 @@ void main() {
         Finder shown, {
         Future<void> Function()? then,
       }) async {
+        // 3 minutes after the last take, its read of the Bull wallet's price gone by: this page reads the price set for it.
+        now = now.add(const Duration(minutes: 3));
         final row = find.text('100 EUR', findRichText: true);
         await waitFor(row);
         await tester.tap(row);
@@ -5458,6 +5461,7 @@ void main() {
       wallet
         ..rate = P2pWalletRateRead(coordinatorPrice)
         ..rateHeld = Completer<void>();
+      now = now.add(const Duration(minutes: 3));
       final row = find.text('100 EUR', findRichText: true);
       await waitFor(row);
       await tester.tap(row);
