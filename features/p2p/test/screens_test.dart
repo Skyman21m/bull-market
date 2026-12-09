@@ -868,7 +868,7 @@ void main() {
       expect(find.text('You receive'), findsOneWidget);
       expect(find.text('Accepted payment methods'), findsOneWidget);
       expect(find.text('Price and Premium'), findsOneWidget);
-      expect(find.text('93,330 EUR/BTC - Premium: 2.0%'), findsOneWidget);
+      expect(find.text('93,330 EUR/\u2060BTC - Premium: 2.0%'), findsOneWidget);
       expect(find.text('Expires in'), findsOneWidget);
       expect(find.text('17h 00m 00s'), findsOneWidget);
       expect(find.text('Deposit'), findsOneWidget);

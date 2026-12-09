@@ -27,6 +27,7 @@ import 'package:p2p/src/ui/garage/robot_nickname.dart' show RobotNickname;
 import 'package:p2p/src/ui/garage/last_order_lines.dart';
 import 'package:p2p/src/ui/trade/trade_record_row.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
+import 'package:p2p/src/ui/widgets/detail_toggle.dart';
 import 'package:p2p/testing.dart';
 import 'package:primitives/primitives.dart';
 import 'package:secrets/secrets.dart' show Secrets;
@@ -793,6 +794,65 @@ void main() {
                 reason: '$size',
               );
             }
+            await app.close();
+          },
+        );
+      }
+
+      for (final textScale in [2.0, 3.0]) {
+        testWidgets(
+          'at 320 points and text size $textScale: « See history » and « Hide history » keep the same place and size, the room of the larger of the two as drawn, its words whole (follow-ups of #270)',
+          (tester) async {
+            final app = await _App.start(
+              tester,
+              locale: locale,
+              width: 320,
+              textScale: textScale,
+            );
+            await app.write(_finished);
+            await app.openGarage();
+            final l10n = app.l10n;
+            final toggle = find.byType(DetailToggle);
+            Rect linkOf() => tester.getRect(
+              find.descendant(of: toggle, matching: find.byType(TextButton)),
+            );
+            // The label as drawn, and the room it holds: the `Align` around it.
+            Size drawnOf(String words) => tester.getSize(find.text(words));
+            Size roomOf(String words) => tester.getSize(
+              find
+                  .ancestor(of: find.text(words), matching: find.byType(Align))
+                  .first,
+            );
+            await tester.ensureVisible(app.seeHistory);
+            await tester.pump();
+            final folded = linkOf();
+            final see = drawnOf(l10n.p2pHistoryShow);
+            final roomFolded = roomOf(l10n.p2pHistoryShow);
+            _expectNoWordBroken(tester, '$language ×$textScale', of: toggle);
+            await tester.tap(app.seeHistory);
+            await app.settle();
+            await tester.ensureVisible(app.hideHistory);
+            await tester.pump();
+            final hide = drawnOf(l10n.p2pHistoryHide);
+            final roomOpen = roomOf(l10n.p2pHistoryHide);
+            _expectNoWordBroken(tester, '$language ×$textScale', of: toggle);
+            // Scrolled to the same place, the link has not moved nor changed size.
+            await tester.tap(app.hideHistory);
+            await app.settle();
+            await tester.ensureVisible(app.seeHistory);
+            await tester.pump();
+            expect(linkOf().size, folded.size);
+            expect(roomOpen, roomFolded);
+            // The room is that of the larger label as it is drawn, the shrink of a long word included: never the room of a word broken on two lines (the mutant « `WordFitText.measure` ignores the shrink »).
+            expect(
+              roomFolded.width,
+              closeTo(see.width > hide.width ? see.width : hide.width, 0.5),
+            );
+            expect(
+              roomFolded.height,
+              closeTo(see.height > hide.height ? see.height : hide.height, 0.5),
+            );
+            expect(tester.takeException(), isNull);
             await app.close();
           },
         );
