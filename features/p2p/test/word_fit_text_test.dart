@@ -126,17 +126,13 @@ void main() {
   testWidgets(
     'the accessibility bold text is measured as `Text` draws it: a word that fits in regular but not in bold is drawn smaller, on one line, and `measure` gives the size drawn (follow-ups of #270)',
     (tester) async {
-      // A family of this test's own whose bold is wider than its regular, which neither the tests' font nor the app's (one variable font, its bold drawn from the same widths) gives: the app's two fonts, Bebas Neue, narrow, as the regular, and Golos Text, wider, marked bold (its `usWeightClass` set to 700).
-      final golos = File('../../assets/fonts/GolosText.ttf').readAsBytesSync();
-      final bebas = File(
-        '../../assets/fonts/BebasNeue-Regular.ttf',
-      ).readAsBytesSync();
-      await (FontLoader('WordFitBold')
-            ..addFont(Future.value(ByteData.sublistView(bebas)))
-            ..addFont(Future.value(ByteData.sublistView(_weighted(golos, 700)))))
-          .load();
+      // The app's font under a family of this test's own: its bold is drawn a little wider than its regular (about 1 %), where the tests' font draws both alike.
+      final bytes = File('../../assets/fonts/GolosText.ttf').readAsBytesSync();
+      await (FontLoader(
+        'WordFitBold',
+      )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
       const style = TextStyle(fontFamily: 'WordFitBold', fontSize: 10);
-      const word = 'WMWMWMWM';
+      const word = 'Wmwmwmwmwm';
       double widthOf(FontWeight weight) {
         final painter = TextPainter(
           text: TextSpan(
@@ -154,7 +150,7 @@ void main() {
 
       final regular = widthOf(FontWeight.normal);
       final bold = widthOf(FontWeight.bold);
-      expect(bold, greaterThan(regular + 4));
+      expect(bold, greaterThan(regular + 1));
       final room = (regular + bold) / 2;
       late BuildContext inside;
       await tester.pumpWidget(
@@ -218,17 +214,3 @@ void main() {
   );
 }
 
-/// [font], a TrueType font, with the weight its `OS/2` table declares (`usWeightClass`) set to [weight].
-Uint8List _weighted(Uint8List font, int weight) {
-  final bytes = Uint8List.fromList(font);
-  final data = ByteData.sublistView(bytes);
-  final tables = data.getUint16(4);
-  for (var i = 0; i < tables; i++) {
-    final entry = 12 + 16 * i;
-    if (String.fromCharCodes(bytes.sublist(entry, entry + 4)) == 'OS/2') {
-      data.setUint16(data.getUint32(entry + 8) + 4, weight);
-      return bytes;
-    }
-  }
-  throw StateError('no OS/2 table');
-}
