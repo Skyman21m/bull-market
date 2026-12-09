@@ -1,5 +1,6 @@
 import 'package:meta/meta.dart';
-import 'package:robosats/robosats.dart' show OrderType, RobosatsCurrency;
+import 'package:robosats/robosats.dart'
+    show OrderType, RobosatsCurrency, RobosatsNetwork;
 
 import '../../../public/p2p_wallet_port.dart';
 import 'exact_ratio.dart';
@@ -293,4 +294,42 @@ final class MakePriceSeen {
   /// Never a price.
   @override
   String toString() => 'MakePriceSeen(${verdict.name})';
+}
+
+/// The last read of the Bull wallet's price of each currency on each network, kept for the whole P2P feature in this run of the app (#270): one object, which the locator gives the order pages' take (`TakeOrderCubit`) and the create form (`MakeOrderCubit`), so that five order pages taken one after the other within [staleAfter] read the price once, outside Tor, where each page read it before.
+///
+/// In memory only, never on disk. A read is kept with the check it gave, « Price not checked » and « not quoted » included, as each page kept it before; it is forgotten [staleAfter] after its answer came, the age each page gave it before. Of two reads of the same currency that overlap, the one that started last is kept, whichever answers last: a slow read that ends after a newer one never puts back an older price dated now.
+final class MakePriceMemory {
+  /// How old a read may be to be compared again without a new read: the create form's own bound (#181, `MakeOrderCubit.staleAfter`).
+  static const Duration staleAfter = Duration(minutes: 3);
+
+  final Map<
+    (RobosatsNetwork, int),
+    ({DateTime started, DateTime at, MakePriceCheck check})
+  >
+  _reads = {};
+
+  /// The check of the last read kept for [currency] on [network], when it is less than [staleAfter] old at [now]; the reads that old are forgotten.
+  MakePriceCheck? lastOf(
+    RobosatsNetwork network,
+    RobosatsCurrency currency,
+    DateTime now,
+  ) {
+    _reads.removeWhere((_, read) => now.difference(read.at) >= staleAfter);
+    return _reads[(network, currency.id)]?.check;
+  }
+
+  /// Keeps [check], what a read of [currency] on [network] started at [started] gave at [at], unless a read of the same currency that started later is kept already.
+  void keep(
+    RobosatsNetwork network,
+    RobosatsCurrency currency,
+    MakePriceCheck check, {
+    required DateTime started,
+    required DateTime at,
+  }) {
+    final key = (network, currency.id);
+    final kept = _reads[key];
+    if (kept != null && kept.started.isAfter(started)) return;
+    _reads[key] = (started: started, at: at, check: check);
+  }
 }

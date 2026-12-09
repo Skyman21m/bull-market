@@ -650,7 +650,7 @@ void main() {
       );
 
       testWidgets(
-        'an order public again, taken from its trade screen: compared as from the book and by its URL, once at its « Take Order »',
+        'an order public again, taken from its trade screen: compared as from the book and by its URL at its « Take Order », from the read the book\'s page made less than 3 minutes before (#270)',
         (tester) async {
           final journey = await _Journey.start(tester, locale, sats: 112362);
           final l10n = journey.l10n;
@@ -667,8 +667,50 @@ void main() {
           expect(journey.alert, findsNothing);
           expect(journey.wallet.ratesAsked, hasLength(1));
           await journey.prepare();
-          expect(journey.wallet.ratesAsked, hasLength(2));
+          // One read for the whole feature: the trade screen's take compares from the book's page's (#270).
+          expect(journey.wallet.ratesAsked, hasLength(1));
           journey.expectRed();
+          await journey.close();
+        },
+      );
+
+      testWidgets(
+        'one read of the Bull wallet\'s price for the whole feature (#270): the order\'s page left and opened again, « Take Order » within 3 minutes compares from the read made, the red alert again; 3 minutes after that read, it reads anew',
+        (tester) async {
+          final journey = await _Journey.start(tester, locale, sats: 112362);
+          final l10n = journey.l10n;
+          // « Go back » of the dialog, the page left by a system back, then opened again from the book and « Take Order ».
+          Future<void> takeAgain() async {
+            await journey.tap(
+              find.descendant(
+                of: journey.dialog,
+                matching: find.text(l10n.p2pCommonGoBack),
+              ),
+            );
+            await settle(tester);
+            expect(journey.dialog, findsNothing);
+            await tester.binding.handlePopRoute();
+            await settle(tester);
+            expect(find.byType(TakeOrderSection), findsNothing);
+            await journey.waitFor(find.byType(OfferRow));
+            await journey.tap(find.byType(OfferRow).first);
+            await settle(tester);
+            await journey.waitFor(find.text(l10n.p2pTakeOrder));
+            await journey.prepare();
+          }
+
+          await journey.open(byUrl: false);
+          await journey.prepare();
+          journey.expectRed();
+          expect(journey.wallet.ratesAsked, hasLength(1));
+          await takeAgain();
+          journey.expectRed();
+          expect(journey.wallet.ratesAsked, hasLength(1));
+          journey.advance(const Duration(minutes: 3));
+          await takeAgain();
+          journey.expectRed();
+          expect(journey.wallet.ratesAsked, hasLength(2));
+          expect(journey.takes, isEmpty);
           await journey.close();
         },
       );

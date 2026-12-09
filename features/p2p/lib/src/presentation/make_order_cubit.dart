@@ -308,8 +308,8 @@ class MakeOrderCubit extends Cubit<MakeOrderState> {
   /// Whether an amount is typed ([wantPrice]): only then is the Bull wallet's price read.
   bool _wanted = false;
 
-  /// The last read of the Bull wallet's price of each currency (by its RoboSats id): when it came, and the check it gave; a read [staleAfter] old or more is forgotten at the next read (second security review of #181, R10).
-  final Map<int, ({DateTime at, MakePriceCheck check})> _lastPrices = {};
+  /// The last read of the Bull wallet's price of each currency: when it came, and the check it gave; a read [staleAfter] old or more is forgotten at the next read (second security review of #181, R10). Kept for the whole feature since #270: the locator gives the order pages' take the same one.
+  final MakePriceMemory _prices;
 
   /// The read of the Bull wallet's price that runs, if one does ([priceSettled]).
   Future<MakePriceCheck>? _priceReading;
@@ -318,7 +318,7 @@ class MakeOrderCubit extends Cubit<MakeOrderState> {
   static const String renewalInstance = 'renewal';
 
   /// How old the limits and the Bull wallet's price may be when « Create order » is pressed: older, they are read again first ([refreshIfStale]). The reference reads them once when the form opens or the coordinator changes, never again while it stays open (`MakerForm.tsx:102-131`; `Federation.loadCoordinatorData`, `models/Federation.model.ts:763-792`, at a change of connection only).
-  static const Duration staleAfter = Duration(minutes: 3);
+  static const Duration staleAfter = MakePriceMemory.staleAfter;
 
   MakeOrderCubit(
     RobosatsNetwork network, {
@@ -332,7 +332,9 @@ class MakeOrderCubit extends Cubit<MakeOrderState> {
     required this._now,
     this._checkPrice,
     this._usesExternalKey,
+    MakePriceMemory? prices,
   }) : _renewing = null,
+       _prices = prices ?? MakePriceMemory(),
        _readRenewal = null,
        _madeAsRenewal = null,
        super(MakeOrderState(network: network, currency: currency));
@@ -351,8 +353,10 @@ class MakeOrderCubit extends Cubit<MakeOrderState> {
     required this._lottery,
     required this._now,
     this._checkPrice,
+    MakePriceMemory? prices,
   }) : _renewing = renewing,
        _usesExternalKey = null,
+       _prices = prices ?? MakePriceMemory(),
        super(
          MakeOrderState(
            network: renewing.network,
@@ -360,6 +364,10 @@ class MakeOrderCubit extends Cubit<MakeOrderState> {
            renewal: const MakeRenewalReading(),
          ),
        );
+
+  /// The memory of the Bull wallet's price this cubit compares from, for a test of the composition: the locator gives every one the feature's own (#270).
+  @visibleForTesting
+  MakePriceMemory get prices => _prices;
 
   /// Reads every coordinator's `/api/info/` at once, then draws their order by the reference's lottery (`federationLottery`, run once the information is loaded, `models/Federation.model.ts:584-609`): the first one that takes first contacts is the default, as the reference picks the first of its list (`MakerForm.tsx:132-138`); then its limits.
   Future<void> start() async {
@@ -546,21 +554,21 @@ class MakeOrderCubit extends Cubit<MakeOrderState> {
     }
   }
 
-  /// The Bull wallet's price compared with the coordinator's, when an amount is typed and the coordinator gives a price: from the last read for the currency when it is less than [staleAfter] old (none is sent then, whatever the coordinator chosen), else read; [again] (« Retry ») always reads.
+  /// The Bull wallet's price compared with the coordinator's, when an amount is typed and the coordinator gives a price: from the last read for the currency when it is less than [staleAfter] old, by this form or by an order page's take (none is sent then, whatever the coordinator chosen), else read; [again] (« Retry ») always reads.
   Future<void> _readPrice({bool again = false}) async {
     final check = _checkPrice;
     final coordinatorPrice = _usablePrice();
     if (check == null || coordinatorPrice == null || !_wanted) return;
     final currency = state.currency;
-    final now = _now();
-    _lastPrices.removeWhere((_, last) => now.difference(last.at) >= staleAfter);
-    final last = _lastPrices[currency.id];
+    final network = state.network;
+    final started = _now();
+    final last = _prices.lastOf(network, currency, started);
     if (!again && last != null) {
       _priceRead++;
       final seen = MakePriceSeen.of(
         currency: currency,
         coordinatorPrice: coordinatorPrice,
-        check: last.check,
+        check: last,
       );
       final now = seen.checkAt(coordinatorPrice);
       if (now != null) emit(state._with(price: MakeFormPriceChecked(now)));
@@ -568,12 +576,12 @@ class MakeOrderCubit extends Cubit<MakeOrderState> {
     }
     final read = ++_priceRead;
     emit(state._with(price: const MakeFormPriceReading()));
-    final reading = check(state.network, currency, coordinatorPrice);
+    final reading = check(network, currency, coordinatorPrice);
     _priceReading = reading;
     final result = await reading;
     if (identical(_priceReading, reading)) _priceReading = null;
     if (isClosed || read != _priceRead) return;
-    _lastPrices[currency.id] = (at: _now(), check: result);
+    _prices.keep(network, currency, result, started: started, at: _now());
     emit(state._with(price: MakeFormPriceChecked(result)));
   }
 

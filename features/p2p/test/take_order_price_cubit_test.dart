@@ -42,7 +42,7 @@ void main() {
     late DateTime clock;
     late TakeOrderCubit cubit;
 
-    TakeOrderCubit build({bool wallet = true}) {
+    TakeOrderCubit build({bool wallet = true, MakePriceMemory? memory}) {
       final built = TakeOrderCubit(
         order,
         RobosatsNetwork.mainnet,
@@ -50,6 +50,7 @@ void main() {
         (_) async => const Ok(true),
         checkPrice: wallet ? prices.check : null,
         now: () => clock,
+        prices: memory,
       );
       addTearDown(built.close);
       return built;
@@ -244,6 +245,104 @@ void main() {
         await cubit.retryPrice();
         expect(prices.asked, hasLength(2));
         expect(shown(), TakenPriceShown.nothing);
+      },
+    );
+
+    test(
+      'a slow read that answers after a newer one does not replace it: the read that started last is the one kept (#270)',
+      () async {
+        prices.rate = const P2pWalletRateUnavailable();
+        await cubit.take();
+        expect(shown(), TakenPriceShown.unverified);
+        // « Retry » a minute later starts a read of a price 25 % above the coordinator's, which answers slowly.
+        clock = clock.add(const Duration(minutes: 1));
+        prices
+          ..rate = P2pWalletRateRead(91711.15 * 1.25)
+          ..held = Completer();
+        final slow = prices.held;
+        unawaited(cubit.retryPrice());
+        await pumpEventQueue();
+        cubit.back();
+        // Two minutes later the first read is 3 minutes old: « Take Order » reads anew, a price within the threshold, which answers at once.
+        clock = clock.add(const Duration(minutes: 2));
+        prices
+          ..rate = P2pWalletRateRead(91711)
+          ..held = null;
+        await cubit.take();
+        expect(prices.asked, hasLength(3));
+        expect(shown(), TakenPriceShown.nothing);
+        // The slow read answers now, its price older than the one kept.
+        slow?.complete();
+        await pumpEventQueue();
+        cubit.back();
+        await cubit.take();
+        expect(prices.asked, hasLength(3));
+        expect(shown(), TakenPriceShown.nothing);
+      },
+    );
+
+    test(
+      'one memory for the whole feature (#270): a second page taken within 3 minutes compares from the first page\'s read, even once that page is left; 3 minutes after that read, it reads anew',
+      () async {
+        final memory = MakePriceMemory();
+        cubit = build(memory: memory);
+        prices.rate = P2pWalletRateRead(91711.15 * 1.25);
+        await cubit.take();
+        expect(prices.asked, hasLength(1));
+        await cubit.close();
+        clock = clock.add(const Duration(minutes: 2, seconds: 59));
+        cubit = build(memory: memory);
+        await cubit.take();
+        expect(prices.asked, hasLength(1));
+        expect(shown(), TakenPriceShown.farBelow);
+        await cubit.close();
+        clock = clock.add(const Duration(seconds: 1));
+        prices.rate = P2pWalletRateRead(91711);
+        cubit = build(memory: memory);
+        await cubit.take();
+        expect(prices.asked, hasLength(2));
+        expect(shown(), TakenPriceShown.nothing);
+      },
+    );
+
+    test(
+      'a read that answers once its page is left is kept for the next page (#270)',
+      () async {
+        final memory = MakePriceMemory();
+        cubit = build(memory: memory);
+        prices.held = Completer();
+        unawaited(cubit.take());
+        await pumpEventQueue();
+        expect(prices.asked, hasLength(1));
+        await cubit.close();
+        prices.held?.complete();
+        await pumpEventQueue();
+        prices.held = null;
+        cubit = build(memory: memory);
+        await cubit.take();
+        expect(prices.asked, hasLength(1));
+        expect(cubit.state, isA<TakeReady>());
+      },
+    );
+
+    test(
+      'another network is read anew: the memory is per network and currency',
+      () async {
+        final memory = MakePriceMemory();
+        cubit = build(memory: memory);
+        await cubit.take();
+        final testnet = TakeOrderCubit(
+          order,
+          RobosatsNetwork.testnet,
+          take.calls,
+          (_) async => const Ok(true),
+          checkPrice: prices.check,
+          now: () => clock,
+          prices: memory,
+        );
+        addTearDown(testnet.close);
+        await testnet.take();
+        expect(prices.asked, hasLength(2));
       },
     );
 
@@ -531,13 +630,15 @@ final class _Prices {
     double coordinatorPrice,
   ) async {
     asked.add((currency, coordinatorPrice));
+    // The price of the moment the read starts, whenever it answers.
+    final wallet = rate;
     final gate = held;
     if (gate != null) await gate.future;
     if (error case final thrown?) throw thrown;
     return MakePriceCheck.of(
       currency: currency,
       coordinatorPrice: coordinatorPrice,
-      wallet: rate,
+      wallet: wallet,
     );
   }
 }
