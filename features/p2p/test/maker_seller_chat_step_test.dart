@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:p2p/src/domain/trade/trade_cancel.dart';
@@ -251,6 +252,18 @@ void main() {
           isA<Chatting>().having((c) => c.askedToCancel, 'asked', isTrue),
         );
         expect(sent(app, ScriptedMakerRequest.cancel), 1);
+        final ask = app.coordinator.requests.lastWhere(
+          (r) =>
+              r.url.path == '/api/order/' &&
+              r.method == CoordinatorHttpMethod.post,
+        );
+        final body = jsonDecode(utf8.decode(ask.body ?? const [])) as Object?;
+        expect(
+          body,
+          isA<Map<String, Object?>>()
+              .having((b) => b['action'], 'action', 'cancel')
+              .having((b) => b['cancel_status'], 'guard', 9),
+        );
         final made = app.coordinator.order(record.orderId);
         expect(made.makerAskedCancel, isTrue);
         expect(made.status, 9);
@@ -305,7 +318,7 @@ void main() {
 
   group('« Confirm … received »', () {
     test(
-      'refused with 1028 (the escrow not above the payout): not done, said as the coordinator\'s refusal, nothing settled',
+      'refused with 1028 (the escrow not above the payout): not done, its cause the coordinator\'s refusal (`EscrowBelowPayout`), nothing settled',
       () async {
         final (app, record, ten, _) = await atNine(
           move: (app, id) => app.coordinator.buyerSentFiat(id),

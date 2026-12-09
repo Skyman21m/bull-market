@@ -1259,7 +1259,7 @@ void main() {
         find.text('The terms of the order are not those of the order taken.'),
         seconds: 30,
       );
-      // « Pay » is still drawn and on: the refusal is the payment's own (`walletPaymentFor`: a status that carries a warning is never paid by this wallet).
+      // « Pay » is still drawn and on: the tap is refused before any payment, `payBond`'s read under the lock finding no payable status; several guards each hold.
       final pay = journey.payOf(quote);
       expect(pay, findsOneWidget);
       expect(tester.widget<TradeButton>(pay).onPressed, isNotNull);

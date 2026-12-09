@@ -219,7 +219,7 @@ final class ScriptedMakerCoordinator implements CoordinatorTransport {
   /// Whether the chat says the peer made a request in the last minute (`peer_connected`).
   bool peerConnected = true;
 
-  /// The messages of the chat as the coordinator stores them (`{index, time, message, nick}`, `chat/views.py:95-105`), in its order: the test may add, change, repeat or drop some, as a coordinator could.
+  /// The messages of the chat as the coordinator stores them (`{index, time, message, nick}`, `chat/views.py:95-105`), in its order: the test may add, change, repeat or drop some, as a coordinator could. One chat for the whole coordinator, where the reference keeps one per order: the tests of #235 bring a single order to the chat.
   final List<Map<String, Object?>> chat = [];
 
   /// When set, every make waits for it once it arrived, before it is answered: a make in flight, as long as the test wants.
@@ -445,11 +445,11 @@ final class ScriptedMakerCoordinator implements CoordinatorTransport {
       ..takerAskedCancel = false;
   }
 
-  /// The taker of order [id], the peer, posts [message] in the chat, the next index after the highest stored, at the time now (`chat/views.py:158-166`), #235.
+  /// The taker of order [id], the peer, posts [message] in the chat, its index the count of the messages stored plus one, at the time now (`chat/views.py:158-166`, as the reference counts them, `count() + 1`), #235.
   void takerSays(int id, OutgoingChatMessage message) {
     final taker = order(id).taker ?? (throw StateError('no taker'));
     chat.add({
-      'index': _highestChatIndex + 1,
+      'index': chat.length + 1,
       'time': clock().toUtc().toIso8601String(),
       'message': message.wire,
       'nick': taker.nickname,
@@ -1112,7 +1112,7 @@ final class ScriptedMakerCoordinator implements CoordinatorTransport {
     return _json(200, _chatPage(offset));
   }
 
-  /// `POST /api/chat/` as the reference answers it (`chat/views.py:116-218`, `chat/serializers.py:57-84`), #235: a message empty or missing, an order id or an offset that is not a non-negative integer 6003, then [_chatOrder]; stored at 9 and 10 as the next index, then the page above the offset when one is given, and `{}` otherwise; 6002 at any other status.
+  /// `POST /api/chat/` as the reference answers it (`chat/views.py:116-218`, `chat/serializers.py:57-84`), #235: a message empty or missing, an order id or an offset that is not a non-negative integer 6003, then [_chatOrder]; stored at 9 and 10 with the count of the messages stored plus one as its index (`count() + 1`, `chat/views.py:158-160`), then the page above the offset when one is given, and `{}` otherwise; 6002 at any other status.
   CoordinatorResponse _chatPost(
     RobotIdentity robot,
     CoordinatorRequest request,
@@ -1138,7 +1138,7 @@ final class ScriptedMakerCoordinator implements CoordinatorTransport {
       return _json(400, {'error_code': 6002, 'bad_request': 'not now'});
     }
     chat.add({
-      'index': _highestChatIndex + 1,
+      'index': chat.length + 1,
       'time': clock().toUtc().toIso8601String(),
       'message': message.trim(),
       'nick': robot.nickname,
