@@ -23,9 +23,11 @@ import 'package:p2p/src/domain/trade_record.dart';
 import 'package:p2p/src/p2p_router.dart';
 import 'package:p2p/src/presentation/trade_cubit.dart';
 import 'package:p2p/src/ui/create_order_screen.dart';
+import 'package:p2p/src/ui/trade/bond_payment_panel.dart' show BondPaymentLine;
 import 'package:p2p/src/ui/trade/pay_confirmation_card.dart';
 import 'package:p2p/src/ui/trade/payout_breakdown_view.dart';
 import 'package:p2p/src/ui/trade/payout_panel.dart';
+import 'package:p2p/src/ui/trade/trade_first_read_wait.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
 import 'package:p2p/src/ui/widgets/trade_button.dart';
@@ -194,12 +196,18 @@ final class _Coordinators implements CoordinatorTransport {
   final ScriptedMakerCoordinator maker;
   final Map<String, ScriptedMakerCoordinator> _infos = {};
 
+  /// While set, every request of a robot is unreachable (#389): no read of the trade answers, the coordinator's `/api/info/` still does.
+  bool offline = false;
+
   _Coordinators(this.maker);
 
   @override
   Future<Result<CoordinatorResponse, CoordinatorTransportFailure>> send(
     CoordinatorRequest request,
   ) async {
+    if (offline && request.robot != null) {
+      return const Err(CoordinatorUnreachable());
+    }
     final path = request.url.path;
     if (path.startsWith('/api/book')) {
       return Ok(
@@ -247,6 +255,7 @@ final class _Journey {
   final FakeP2pWalletPort wallet;
   final void Function(Duration) advance;
   final _Words words;
+  final _Coordinators transport;
 
   _Journey(
     this.tester,
@@ -256,6 +265,7 @@ final class _Journey {
     this.wallet,
     this.advance,
     this.words,
+    this.transport,
   );
 
   /// The order made, at the coordinator.
@@ -370,9 +380,10 @@ final class _Journey {
     addTearDown(tor.close);
     final wallet = FakeP2pWalletPort(Ok(Sats.fromInt(5000000)))
       ..rate = P2pWalletRateRead(50000);
+    final transport = _Coordinators(coordinator);
     setUpP2pForTesting(
       locator,
-      transport: _Coordinators(coordinator),
+      transport: transport,
       torStates: () => tor.stream,
       clock: () => clock,
       garageKeys: Secrets(scratchDirectory: () async => '.').garageKeys(),
@@ -395,6 +406,7 @@ final class _Journey {
       wallet,
       (by) => clock = clock.add(by),
       words,
+      transport,
     );
     final fingerprint = switch (GarageKeyFingerprint.of(tradeKey)) {
       Ok(:final value) => value,
@@ -502,11 +514,12 @@ final class _Journey {
       record.coordinatorAlias;
 }
 
-/// The reads of the trades' trails as a test sets them (#389): held while [hold] is set (the screen's first status waits for them, `TradeReader.open`, whatever else the page reads meanwhile); the trade's history refused with an [Exception] while [refused] (records that cannot be read: `TradeWatchUnavailable`); its trail given with a position of another type than this code writes while [malformed] (a record not restorable: `TradeWatchUnrestorable`).
+/// The reads of the trades' trails as a test sets them (#389): held while [hold] is set (the screen's first status waits for them, `TradeReader.open`, whatever else the page reads meanwhile); the trade's history refused with an [Exception] while [refused] (records that cannot be read: `TradeWatchUnavailable`); its trail given with a position of another type than this code writes while [malformed] (a record not restorable: `TradeWatchUnrestorable`); its trail read one microsecond later than stored while [anotherRun] (as after the app started again: no status this run stored is the stored trail's, `TradeCubit` keeps none, and the screen waits on the trail's own status).
 final class _Trails extends QueryInterceptor {
   Completer<void>? hold;
   bool refused = false;
   bool malformed = false;
+  bool anotherRun = false;
 
   @override
   Future<List<Map<String, Object?>>> runSelect(
@@ -521,7 +534,14 @@ final class _Trails extends QueryInterceptor {
     if (refused && statement.contains('trail_position')) {
       throw Exception('the trails cannot be read');
     }
-    final rows = await super.runSelect(executor, statement, args);
+    final read = await super.runSelect(executor, statement, args);
+    final rows = [
+      for (final row in read)
+        if (row['trail_read_at'] case final int at when anotherRun)
+          {...row, 'trail_read_at': at + 1}
+        else
+          row,
+    ];
     if (!malformed) return rows;
     return [
       for (final row in rows)
@@ -537,6 +557,16 @@ final class _Trails extends QueryInterceptor {
 String _takeLine(int take, String Function(P2pLocalizations l10n) state) {
   final l10n = lookupP2pLocalizations(_english.locale);
   return l10n.p2pEscrowsEarlierLine('$take', state(l10n));
+}
+
+/// [lines], each shown once, from the top of the page down in this order.
+void _expectInOrder(WidgetTester tester, List<String> lines) {
+  final tops = [
+    for (final line in lines) tester.getTopLeft(find.text(line)).dy,
+  ];
+  for (var i = 1; i < tops.length; i++) {
+    expect(tops[i], greaterThan(tops[i - 1]), reason: lines[i]);
+  }
 }
 
 /// The order made, its first take's collateral paid with this wallet and held, the order taken again and the second take's paid with this wallet and held too; the page then left: the second take's [_Journey] and the trade.
@@ -1503,6 +1533,21 @@ void main() {
       expect(find.text(take1), findsOneWidget);
       expect(find.text(take2), findsOneWidget);
       expect(find.textContaining('Take 3: '), findsNothing);
+      _expectInOrder(tester, [take1, take2]);
+      // The order then expires at the coordinator: after the trade's end, the earlier takes' collaterals are still said, in their order (#188).
+      journey.coordinator.expire(journey.order.id);
+      TradeStatus? shown() => BlocProvider.of<TradeCubit>(
+        find.byType(TradeScreen).evaluate().single,
+      ).state.seen?.status;
+      for (var i = 0; i < 30 && !(shown()?.isTerminal ?? false); i++) {
+        await journey.pass(1);
+      }
+      expect(shown()?.isTerminal, isTrue);
+      expect(find.text(_english.earlierTitle), findsOneWidget);
+      expect(find.text(take1), findsOneWidget);
+      expect(find.text(take2), findsOneWidget);
+      expect(find.textContaining('Take 3: '), findsNothing);
+      _expectInOrder(tester, [take1, take2]);
       // Left, then opened again while the trade's records cannot be read: no status, the current take not known.
       await tester.binding.handlePopRoute();
       await journey.pass(3);
@@ -1523,6 +1568,7 @@ void main() {
       expect(find.text(take1), findsOneWidget);
       expect(find.text(take2), findsOneWidget);
       expect(find.text(take3), findsOneWidget);
+      _expectInOrder(tester, [take1, take2, take3]);
       await tester.pumpWidget(const SizedBox.shrink());
       await settle(tester);
       await tester.pump(const Duration(seconds: 61));
@@ -1563,6 +1609,51 @@ void main() {
       expect(await journey.rows(journey.record), isEmpty);
       // Said (in words a later ticket rewrites, the order's terms having changed rather than the order, #235).
       expect(find.textContaining('Nothing was paid.'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 61));
+    },
+  );
+
+  testWidgets(
+    'the page opened at the second take after the app started again, both collaterals paid with this wallet, no read answering: on the stored trail\'s own status the screen waits, the current take\'s line is not drawn, and the list says both collaterals; a read then leaves the second take\'s out (#389, security review C1)',
+    (tester) async {
+      final trails = _Trails();
+      final (journey, record) = await _secondTakeBothPaid(tester, trails);
+      final name = journey.coordinatorNameOf(record);
+      final take1 = _takeLine(1, (l10n) => l10n.p2pEscrowStateHeld(name));
+      final take2 = _takeLine(2, (l10n) => l10n.p2pEscrowStateHeld(name));
+      journey.transport.offline = true;
+      trails.anotherRun = true;
+      unawaited(
+        journey.router.pushNamed(
+          P2pRouter.tradeName,
+          extra: P2pTradeRouteArgs(record),
+        ),
+      );
+      await journey.pass(30);
+      TradeSeen? seen() => BlocProvider.of<TradeCubit>(
+        find.byType(TradeScreen).evaluate().single,
+      ).state.seen;
+      final waited = seen();
+      expect(waited?.status, isA<StatusUnknown>());
+      expect(waited?.status.isTerminal, isFalse);
+      expect(waited?.status.trail.take, 1);
+      expect(find.byType(TradeFirstReadWait), findsOneWidget);
+      expect(find.byType(BondPaymentLine), findsNothing);
+      expect(find.text(_english.earlierTitle), findsOneWidget);
+      expect(find.text(take1), findsOneWidget);
+      expect(find.text(take2), findsOneWidget);
+      _expectInOrder(tester, [take1, take2]);
+      // The coordinator answers again: the status read, the second take's collateral is the current take's line, never listed.
+      trails.anotherRun = false;
+      journey.transport.offline = false;
+      for (var i = 0; i < 60 && seen()?.status is StatusUnknown; i++) {
+        await journey.pass(1);
+      }
+      expect(seen()?.status, isNot(isA<StatusUnknown>()));
+      expect(find.text(take1), findsOneWidget);
+      expect(find.textContaining('Take 2: '), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
       await settle(tester);
       await tester.pump(const Duration(seconds: 61));
