@@ -59,12 +59,7 @@ void main() {
           'latitude': '45.760000',
           'longitude': '4.830000',
         },
-        bookOrder(
-          id: 2,
-          amount: 200,
-          paymentMethod: 'Cash F2F',
-          makerSeed: 2,
-        ),
+        bookOrder(id: 2, amount: 200, paymentMethod: 'Cash F2F', makerSeed: 2),
         {
           ...bookOrder(id: 3, amount: 300, makerSeed: 3),
           'latitude': '35.680000',
