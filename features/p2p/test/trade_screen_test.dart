@@ -23,17 +23,20 @@ import 'package:p2p/src/presentation/take_order_cubit.dart';
 import 'package:p2p/src/presentation/trade_cubit.dart';
 import 'package:p2p/src/presentation/trade_order_page_cubit.dart';
 import 'package:p2p/src/presentation/trade_panel.dart';
+import 'package:p2p/src/ui/location_map_dialog.dart';
 import 'package:p2p/src/ui/take_steps_card.dart';
 import 'package:p2p/src/ui/trade/payout_panel.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/src/ui/trade/wallet_payment_section.dart';
 import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
 import 'package:p2p/src/ui/widgets/trade_button.dart';
+import 'package:p2p/testing.dart' show MapTileSession;
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:robosats/robosats.dart';
 
 import 'support/fakes.dart' show FakeTransport, bookOrder, coordinator, testNow;
 import 'support/harness.dart';
+import 'support/map_tiles.dart';
 import 'support/trade_orders.dart';
 import 'support/prepared_takes.dart';
 import 'support/trade_screens.dart';
@@ -136,7 +139,7 @@ Map<String, Object?> _templeInfo() =>
         )
         as Map<String, Object?>;
 
-/// Shows the trade screen over [watch] and [cancels], with [state] emitted once it listens; the order's side reads [transport] (nothing answers by default), and an order public again is taken with [takeCubitFor], its trade given to [taken].
+/// Shows the trade screen over [watch] and [cancels], with [state] emitted once it listens; the order's side reads [transport] (nothing answers by default), and an order public again is taken with [takeCubitFor], its trade given to [taken]; the map of the order's place opens its tiles with [openTiles], none without.
 Future<TradeCubit> _show(
   WidgetTester tester, {
   required _Watch watch,
@@ -155,6 +158,7 @@ Future<TradeCubit> _show(
   DateTime Function()? now,
   TradeLastStored? lastStored,
   String? freshRobot,
+  MapTileSession Function()? openTiles,
 }) async {
   tester.view
     ..physicalSize = size * 3
@@ -210,6 +214,7 @@ Future<TradeCubit> _show(
                   ? null
                   : (record, {freshRobot}) => taken.add(record),
               freshRobot: freshRobot,
+              openTiles: openTiles,
             ),
           ),
         ),
@@ -1180,6 +1185,59 @@ void main() {
         },
       );
     }
+
+    testWidgets(
+      'an order public again, listed by the book in cash face to face: its place and the map button, which opens the map read-only, as on the book\'s page of the offer (#395)',
+      (tester) async {
+        final tiles = FakeMapTiles();
+        final transport = FakeTransport(
+          books: {
+            'temple': [
+              {
+                ...bookOrder(
+                  id: tradeOrderId,
+                  amount: 150,
+                  paymentMethod: 'Cash F2F',
+                ),
+                'latitude': '45.760000',
+                'longitude': '4.830000',
+              },
+            ],
+          },
+        );
+        await _show(
+          tester,
+          watch: _Watch(),
+          state: _watched('publicAgain'),
+          transport: transport,
+          takeCubitFor: _neverTaken,
+          taken: [],
+          openTiles: tiles.open,
+        );
+        await settle(tester);
+        // The book's order, with its place under the payment methods and the reference's line under the details.
+        expect(find.text('150 EUR'), findsWidgets);
+        expect(find.text('F2F location'), findsOneWidget);
+        expect(find.text('45.76, 4.83'), findsOneWidget);
+        expect(
+          find.text(
+            'The pinned location is approximate. The exact location for the meeting place must be exchanged in the encrypted chat.',
+          ),
+          findsOneWidget,
+        );
+        final button = find.byTooltip('F2F location');
+        await _reveal(tester, button);
+        await tester.tap(button);
+        await settle(tester);
+        final map = find.byType(LocationMapDialog);
+        expect(tester.widget<LocationMapDialog>(map).readOnly, isTrue);
+        expect(
+          tester.widget<LocationMapDialog>(map).initial,
+          OrderLocation.tryCreate(45.76, 4.83),
+        );
+        expect(tiles.sessions, isEmpty);
+      },
+    );
 
     testWidgets(
       'an order public again whose book could not be read: no claim on the order, « Retry » reads it once more',
