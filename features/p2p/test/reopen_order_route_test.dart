@@ -1694,6 +1694,60 @@ void main() {
           },
         );
       }
+
+      testWidgets(
+        'an order ended at 14, opened again from the Garage, the coordinator still showing it at 14 with the same terms: « Trade finished! », no alert, its record still at 14 and closed; « Renew » opens the renewal\'s page at once, then one order made (the honest answer, follow-up of the review of #386)',
+        (tester) async {
+          final app = await _App.start(tester, succeeded: true);
+          final id = app.first.orderId;
+          expect(await app.active(), isEmpty);
+          await app.openGarage();
+          final reads = app.orderReads.length;
+          await _tap(tester, _lastOrder(id));
+          await app.settle(12);
+          expect(app.tradePages(), [id]);
+          expect(app.orderReads.length - reads, 1);
+          // The end as read, its panel; nothing said against it.
+          expect(find.text('Trade finished!'), findsOneWidget);
+          for (final line in [
+            'This trade is over for this robot.',
+            'This device kept this order as ended on ',
+            'now shows this order otherwise',
+            'still running',
+            'could not be read again',
+            'does not know this order',
+            'The terms of the order are not those of the order taken.',
+            advice,
+          ]) {
+            expect(find.textContaining(line), findsNothing, reason: line);
+          }
+          expect(find.textContaining(_keptLine), findsOneWidget);
+          // Nothing written: the end kept here stays the end of the records.
+          expect(await app.firstStored(), 'succeeded');
+          expect(await app.active(), isEmpty);
+          // « Renew », no question asked, then « Create order »: the kept request, made once.
+          await _tap(tester, find.widgetWithText(TradeButton, 'Renew'));
+          await app.settle(12);
+          expect(find.byType(RenewCheckDialog), findsNothing);
+          expect(find.byType(CreateOrderScreen), findsOneWidget);
+          expect(
+            find.text('Buy BTC for 100 EUR at a 2% premium'),
+            findsOneWidget,
+          );
+          expect(app.makes, hasLength(1));
+          await _tap(tester, _create);
+          await app.settle(16);
+          expect(app.makes, hasLength(2));
+          expect(_body(app.makes.last), _body(app.makes.first));
+          expect(
+            find.byType(CreateOrderScreen, skipOffstage: false),
+            findsNothing,
+          );
+          expect(app.tradePages().single, isNot(id));
+          expect(await app.firstStored(), 'succeeded');
+          await app.close();
+        },
+      );
     },
   );
 }

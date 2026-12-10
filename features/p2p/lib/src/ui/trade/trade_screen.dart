@@ -1830,6 +1830,8 @@ bool _saysPayoutNotSeen(PayoutRateState? rule) => switch (rule) {
   PayoutRateSatsMissing(notSeen: true) ||
   PayoutRateAmountsDisagree(notSeen: true) ||
   PayoutRateChecked(basis: PayoutRateNotSeen()) => true,
+  // Its lines kept while the price is read again (#267).
+  PayoutRateReading(:final last) => _saysPayoutNotSeen(last),
   _ => false,
 };
 

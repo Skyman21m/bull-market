@@ -321,6 +321,8 @@ class _PayConfirmationCardState extends State<PayConfirmationCard> {
           key: widget.payKey,
           // A tap aimed at « Show details » or « Go back » when the screen moved « Pay » onto it is ignored for a moment (security review of #268, C1, C2); « Pay » stays enabled and pays at the next tap.
           child: MovedTapGuard(
+            // A maker seller's collateral asked to confirm again (« The amounts have changed »): a new contract, so a new guard, which ignores a tap for a moment from its first measure as when the card appears, even where « Pay » did not move; the second tap of a double tap is no read of the new figures (#267). The same contract (« Retry » of the price, the order taken again) keeps it.
+            key: ObjectKey(confirming.contract),
             builder: (context, guard) => TradeButton(
               label: l10n.p2pPayConfirm(
                 formats.sats(walletQuote.total.value.toInt()),
