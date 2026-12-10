@@ -2054,6 +2054,10 @@
       }
     }
   },
+  "p2pTradeReadInvalidFigures": "The coordinator gave invalid figures; the last valid ones are shown.",
+  "@p2pTradeReadInvalidFigures": {
+    "description": "Not in the RoboSats texts: the project's own (decided on 2026-12-10, #267, in English and in French): in the warning colour at the top of a buyer's trade screen at the payout steps (6, 8, 15 once a new invoice is asked, 9 before « fiat sent »), while the last read of the order was refused because a field of the coordinator's answer was missing, of the wrong type or out of range (huge or negative sats): the screen keeps the breakdown and the figures of the last valid read."
+  },
   "p2pTradeReadsFailing": "Cannot reach {coordinator}. What is shown was read at {time}.",
   "@p2pTradeReadsFailing": {
     "description": "Not in the RoboSats texts: the project's own: three reads of the trade failed in a row; the last status read stays shown. {time} is the time of the last read, hours and minutes.",
@@ -5551,11 +5555,19 @@
   },
   "p2pPayoutFirstUnknown": "Not compared with the first invoice",
   "@p2pPayoutFirstUnknown": {
-    "description": "Not in the RoboSats texts: the project's own (#281; proposed to the owner, not validated; on the model of the validated p2pPayoutBreakdownNotCompared): a discreet line under the gap to the Bull price in the payout breakdown at 15, when this run of the app kept nothing of the invoice asked at 6 or 8 for the contract (the app started again since, or the trade screen not shown at 6 or 8), so that the sum now asked cannot be compared with it."
+    "description": "Not in the RoboSats texts: the project's own (#281; the words proposed with #281; its tone decided on 2026-12-10, #285: an orange alert, as « Amount not checked », no longer a grey line): the bold orange line of an alert in the payout breakdown at 15, in the place of the gap to the Bull price, when this run of the app kept nothing of the invoice asked at 6 or 8 for the contract while this device recorded that the payout of this contract was given from it (the app started again since), or cannot tell (a payout recorded before schema 9, records not read), so that the sum now asked cannot be compared with it. Its explanation, p2pPayoutFirstUnknownDetail, is behind « Show details »."
   },
-  "p2pPayoutFirstUnknownDetail": "Bull Market knows the first invoice's amount only if it saw it since the app last started. Compare it yourself with this one.",
+  "p2pPayoutFirstUnknownDetail": "If this amount is smaller than the one of your first invoice, contact the coordinator before giving this one.",
   "@p2pPayoutFirstUnknownDetail": {
-    "description": "Not in the RoboSats texts: the project's own (#281; proposed to the owner, not validated): the explanation of p2pPayoutFirstUnknown, in the breakdown's detail, in place of « A small gap is normal », which this screen can no longer say at 15."
+    "description": "Not in the RoboSats texts: the project's own (decided on 2026-12-10, #285, in English and in French): the explanation of p2pPayoutFirstUnknown and of p2pPayoutFirstNotSeen, in the breakdown's detail (behind « Show details »), or under the alert where no detail holds it; a sentence the user can act on, in place of « A small gap is normal », which this screen can no longer say at 15."
+  },
+  "p2pPayoutFirstNotSeen": "Not compared: this contract's first invoice was not given from Bull Market",
+  "@p2pPayoutFirstNotSeen": {
+    "description": "Not in the RoboSats texts: the project's own (#285, written for the to-do « say the second case as an alert », on the model of p2pPayoutFirstUnknown and p2pPayoutTraceNotGivenHere; not validated): the bold orange line of an alert in the payout breakdown at 15, in the place of the gap to the Bull price, when this run of the app kept nothing of the invoice asked at 6 or 8 for the contract and this device recorded no payout given from it for this contract (given from another app with the same Garage Key, or a next contract the coordinator opened that this app never saw at 6 or 8). Its explanation is p2pPayoutFirstUnknownDetail, behind « Show details »."
+  },
+  "p2pPayoutFirstNoRush": "Nothing presses: at this step the order does not expire.",
+  "@p2pPayoutFirstNoRush": {
+    "description": "Not in the RoboSats texts: the project's own (#285, written for the to-do « check that an order at 15 does not expire, and if so say that nothing presses »; not validated): said after the explanation of an alert of 15 against the first invoice (p2pPayoutFirstFewerDetail, p2pPayoutFirstUnknownDetail), in the breakdown's detail or under the alert where no detail holds it. In the reference an order at 15 never expires: the expiry task leaves its status alone (`api/management/commands/clean_orders.py:31-42`, `Logics.order_expires`, `api/logics.py:304-324`)."
   },
   "p2pRateAgainstSinceMade": "Gap of {gap} against you since the order was made",
   "@p2pRateAgainstSinceMade": {
