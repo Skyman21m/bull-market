@@ -109,7 +109,7 @@ typedef PayoutWalletReceiptOf =
       PayoutWalletRequest request,
     );
 
-/// Calls [onTold] once a payout given told something ([PayoutPanelState.toldBetween]): the route puts it around the trade screen, so that it hears it whichever tab is shown, and asks the trade's watch to read at once.
+/// Calls [onTold] once a payout given told something ([PayoutPanelState.toldBetween]): the route puts it around the trade screen, beside `BondPaymentEnded` for the wallet's payments of the bond and the escrow (#149), so that it hears it whichever tab is shown, and asks the trade's watch to read at once.
 class PayoutTold extends StatelessWidget {
   final VoidCallback onTold;
   final Widget child;
