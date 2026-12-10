@@ -1807,4 +1807,68 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'a maker seller of a range taken over at 10 (150 EUR), « Confirm » of « Confirm … received » tapped once the order went back to the book and the same robot took it again for 80 EUR up to 10 while the dialog was open: the trail keeps the same take, the trade sats alone tell the contract apart, so nothing is sent and « The order moved on » is said; the button still says the 150 EUR of the take (the known limit of #178), the coordinator\'s line the 80; the next tap releases once (#235)',
+    (tester) async {
+      final scene = await _Scene.open(
+        tester,
+        locale: const Locale('en'),
+        status: 10,
+        seller: true,
+        range: true,
+      );
+      final l10n = scene.l10n;
+      final id = scene.orderId;
+      int confirms() => scene.temple.received
+          .where((kind) => kind == ScriptedMakerRequest.confirm)
+          .length;
+      await scene.tapActive();
+      final button = find.text(l10n.p2pEndConfirmReceived('150', 'EUR'));
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await scene.pumpFor(const Duration(seconds: 1));
+      expect(
+        find.text(l10n.p2pEndConfirmReceivedTitle('150', 'EUR')),
+        findsOneWidget,
+      );
+      // While the dialog is open: the order back in the book, which the watch reads and stores (a trail found again keeps no contract's deadline, so no contract seen late opens from it), then robot 3, the taker of the contract tapped, takes it again for 80 EUR up to 10.
+      scene.temple.backToBook(id);
+      await scene.readAgain(seconds: 40);
+      expect(await scene.rows('SELECT position, take FROM trade_trails'), [
+        {'position': 'public', 'take': 0},
+      ]);
+      scene.advance(const Duration(minutes: 5));
+      scene.temple
+        ..take(id, scene.robot(3), amount: 80)
+        ..lockEscrow(id)
+        ..buyerGivesInvoice(id)
+        ..buyerSentFiat(id);
+      await tester.tap(find.text(l10n.p2pEndConfirm));
+      await scene.settle(40);
+      expect(confirms(), 0);
+      expect(scene.temple.sellerConfirmations, 0);
+      expect(find.text(l10n.p2pEndMovedOn), findsOneWidget);
+      expect(await scene.rows('SELECT position, take FROM trade_trails'), [
+        {'position': 'fiatSent', 'take': 0},
+      ]);
+      // The amount of the take kept by the trail; the coordinator's figure in its own line.
+      expect(button, findsOneWidget);
+      expect(find.text(l10n.p2pEndConfirmReceived('80', 'EUR')), findsNothing);
+      expect(
+        find.textContaining('now gives 80', skipOffstage: false),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await scene.pumpFor(const Duration(seconds: 1));
+      await tester.tap(find.text(l10n.p2pEndConfirm));
+      await scene.settle(40);
+      expect(confirms(), 1);
+      expect(scene.temple.sellerConfirmations, 1);
+      expect(scene.temple.order(id).status, 13);
+      await scene.close();
+    },
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
 }

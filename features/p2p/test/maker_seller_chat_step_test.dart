@@ -353,7 +353,7 @@ void main() {
     );
   });
 
-  // The release leaves only for the contract of the status the button was pressed at (`TradeTrail.take`): the request names no contract (`confirm:{order.id}:{short_alias}`), so the read just before it is the only place to tell. From a status stored at 10 the state machine opens no other contract, so the trail on disk is held at 8 here and the status of the tap built over it without being written.
+  // The release leaves only for the contract of the status the button was pressed at: the same `TradeTrail.take` and the same trade sats (`tradeSatoshis`, fixed at the take). The request names no contract (`confirm:{order.id}:{short_alias}`), so the read just before it is the only place to tell. The first two tests build the status of the tap over a trail held at 8, without writing it, to drive the use case alone; the others go through the watch, the last ones through what it stores of a coordinator that contradicts itself while the dialog is open (the order back in the book, or at 8, after 10).
   group('« Confirm … received » for the contract the tap was made for (#235)', () {
     /// A sell order made here on the real clock, its maker bond locked from another wallet, taken by robot 5, its escrow locked: at 8, the buyer's invoice awaited, as a read stored it (contract 0, robot 5 its taker).
     Future<(MakeHarness, TradeRecord, TradeSeen)> atEight() async {
@@ -616,54 +616,57 @@ void main() {
       },
     );
 
-    test(
-      'the same take, another contract: a range, 10 stored at 100 (robot 5), the order read at 8 and stored, then robot 5 takes it again for 150 and brings it to 10: other trade sats, refused, then confirmed by a new tap',
-      () async {
-        final app = await MakeHarness.start();
-        final start = realNow.subtract(const Duration(hours: 12));
-        if (start.isAfter(app.now)) app.setClockOnly(start.difference(app.now));
-        app.coordinator.playsChatStep = true;
-        final record = switch (await app.makeOrder(
-          MakeHarness.request(sell: true, range: (50, 150)),
-        )) {
-          Ok(value: final MakeStarted started) => started.record,
-          final other => fail('not made: $other'),
-        };
-        final id = record.orderId;
-        await readAgain(app, record);
-        app.coordinator
-          ..lockMakerBond(id)
-          ..take(id, app.robot(5), amount: 100);
-        await readAgain(app, record);
-        app.coordinator
-          ..lockEscrow(id)
-          ..buyerGivesInvoice(id)
-          ..peerPublicKey = keyOf(app.robot(5), 235).key.publicKey.armored
-          ..buyerSentFiat(id);
-        final ten = await readAgain(app, record);
-        expect(ChatStepAction.confirmFiatReceived.offeredAt(ten), isTrue);
-        expect((ten.status as Chatting).amount.value, 100);
-        final tappedSats = ten.order?.tradeSatoshis;
-        expect(tappedSats, isNotNull);
-        // A coordinator that shows 8 after the chat: stored, with `TradeStatusUnexpected`.
-        app.coordinator.order(id)
-          ..status = 8
-          ..fiatSent = false;
-        final eight = await readAgain(app, record);
-        expect(eight.status.position, TradePosition.waitingForPayout);
-        expect(eight.status.trail.take, 0);
-        await app.elapse(const Duration(minutes: 5));
-        app.coordinator
-          ..backToBook(id)
-          ..take(id, app.robot(5), amount: 150)
-          ..lockEscrow(id)
-          ..buyerGivesInvoice(id)
-          ..buyerSentFiat(id);
-        final moved = await refusedThenConfirmed(app, record, ten);
-        // Not told apart by the trail: the same take, the amount kept the one before.
-        expect(moved.seen.status.trail.take, 0);
-        expect(moved.seen.order?.tradeSatoshis, isNot(tappedSats));
-      },
-    );
+    for (final again in const [150.0, 50.0]) {
+      test(
+        'the same take, another contract: a range, 10 stored at 100 (robot 5), the order read at 8 and stored, then robot 5 takes it again for $again and brings it to 10: other trade sats (${again > 100 ? 'more' : 'fewer'}), refused, then confirmed by a new tap',
+        () async {
+          final app = await MakeHarness.start();
+          final start = realNow.subtract(const Duration(hours: 12));
+          if (start.isAfter(app.now))
+            app.setClockOnly(start.difference(app.now));
+          app.coordinator.playsChatStep = true;
+          final record = switch (await app.makeOrder(
+            MakeHarness.request(sell: true, range: (50, 150)),
+          )) {
+            Ok(value: final MakeStarted started) => started.record,
+            final other => fail('not made: $other'),
+          };
+          final id = record.orderId;
+          await readAgain(app, record);
+          app.coordinator
+            ..lockMakerBond(id)
+            ..take(id, app.robot(5), amount: 100);
+          await readAgain(app, record);
+          app.coordinator
+            ..lockEscrow(id)
+            ..buyerGivesInvoice(id)
+            ..peerPublicKey = keyOf(app.robot(5), 235).key.publicKey.armored
+            ..buyerSentFiat(id);
+          final ten = await readAgain(app, record);
+          expect(ChatStepAction.confirmFiatReceived.offeredAt(ten), isTrue);
+          expect((ten.status as Chatting).amount.value, 100);
+          final tappedSats = ten.order?.tradeSatoshis;
+          expect(tappedSats, isNotNull);
+          // A coordinator that shows 8 after the chat: stored, with `TradeStatusUnexpected`.
+          app.coordinator.order(id)
+            ..status = 8
+            ..fiatSent = false;
+          final eight = await readAgain(app, record);
+          expect(eight.status.position, TradePosition.waitingForPayout);
+          expect(eight.status.trail.take, 0);
+          await app.elapse(const Duration(minutes: 5));
+          app.coordinator
+            ..backToBook(id)
+            ..take(id, app.robot(5), amount: again)
+            ..lockEscrow(id)
+            ..buyerGivesInvoice(id)
+            ..buyerSentFiat(id);
+          final moved = await refusedThenConfirmed(app, record, ten);
+          // Not told apart by the trail: the same take, the amount kept the one before.
+          expect(moved.seen.status.trail.take, 0);
+          expect(moved.seen.order?.tradeSatoshis, isNot(tappedSats));
+        },
+      );
+    }
   });
 }
