@@ -348,9 +348,10 @@ final class ChatStepActionUsecase {
     if (lastRead == null || !action.offeredAt(fresh)) {
       return Err(ChatStepStatusMoved(fresh, record: current.record));
     }
-    // The seller's release goes only for the contract the tap was made for, whose amount the dialog said: a read of another (a next contract seen late at 10) is shown with the refusal, and only a new tap confirms it (#235). The request names no contract (`confirm:{order.id}:{short_alias}`), so this read is the only place to tell.
+    // The seller's release goes only for the contract the tap was made for, whose amount the dialog said: a read of another is shown with the refusal, and only a new tap confirms it (#235). Another contract is another `take` (a next contract seen late at 10, after a read of the book that a coordinator gave after 10), or the same `take` with other trade sats: a next contract taken by the very robot of the one before is not told from it by the trail, but its sats are its own, fixed at the take (`last_satoshis`, `api/logics.py:1332-1335`) and never moved from 6 to the end. The request names no contract (`confirm:{order.id}:{short_alias}`), so this read is the only place to tell.
     if (action == ChatStepAction.confirmFiatReceived &&
-        fresh.status.trail.take != tapped.status.trail.take) {
+        (fresh.status.trail.take != tapped.status.trail.take ||
+            lastRead.tradeSatoshis != tapped.order?.tradeSatoshis)) {
       return Err(ChatStepStatusMoved(fresh, record: current.record));
     }
     if (_tooEarly(action, fresh) case final opensAt?) {
