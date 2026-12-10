@@ -11,7 +11,6 @@ import 'package:go_router/go_router.dart';
 import 'package:p2p/generated/l10n/p2p_localizations.dart';
 import 'package:p2p/p2p.dart';
 import 'package:p2p/src/domain/depth_chart.dart';
-import 'package:p2p/src/domain/robot_avatar_port.dart';
 import 'package:p2p/src/ui/depth_chart_view.dart';
 import 'package:p2p/src/ui/map_chart_view.dart';
 import 'package:p2p/src/ui/order_details_screen.dart';

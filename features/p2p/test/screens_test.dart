@@ -10,7 +10,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:p2p/p2p.dart';
-import 'package:p2p/src/domain/robot_avatar_port.dart';
 import 'package:p2p/src/domain/tor_wait.dart';
 import 'package:p2p/src/ui/book_view.dart';
 import 'package:p2p/src/ui/coordinator_details_dialog.dart';
