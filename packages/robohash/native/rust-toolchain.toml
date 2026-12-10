@@ -6,29 +6,15 @@
 [toolchain]
 channel = "1.85.1"
 
-# The targets of bdk_dart's native/rust-toolchain.toml (bitcoindevkit/bdk-dart at db0ec38), which the build hook's
-# defaults are: Android first (the APK ships arm64-v8a and armeabi-v7a), the Linux host of the unit tests, and the
-# others so that a developer's `flutter test` on another desktop does not stop at this hook.
+# Only the targets the reproducible container installs for that channel (Containerfile.tools: the four Android ones,
+# and its x86_64 Linux host, where the unit tests run): `rustup show active-toolchain`, which the hook runs in this
+# folder, installs any target listed here that is missing, so a target the container lacks would make every build
+# there fetch from the network, and fail where there is none. The APK ships arm64-v8a and armeabi-v7a.
+# A developer testing on another host (macOS, Windows, Linux on ARM) adds that host's triple locally.
 targets = [
-    # Android
-    "armv7-linux-androideabi",
     "aarch64-linux-android",
+    "armv7-linux-androideabi",
     "x86_64-linux-android",
-
-    # iOS (device + simulator)
-    "aarch64-apple-ios",
-    "aarch64-apple-ios-sim",
-    "x86_64-apple-ios",
-
-    # Windows
-    "aarch64-pc-windows-msvc",
-    "x86_64-pc-windows-msvc",
-
-    # Linux
-    "aarch64-unknown-linux-gnu",
+    "i686-linux-android",
     "x86_64-unknown-linux-gnu",
-
-    # macOS
-    "aarch64-apple-darwin",
-    "x86_64-apple-darwin",
 ]
