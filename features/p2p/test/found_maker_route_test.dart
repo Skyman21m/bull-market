@@ -1809,7 +1809,7 @@ void main() {
   );
 
   testWidgets(
-    'a maker seller of a range taken over at 10 (150 EUR), « Confirm » of « Confirm … received » tapped once the order went back to the book and the same robot took it again for 80 EUR up to 10 while the dialog was open: the trail keeps the same take, the trade sats alone tell the contract apart, so nothing is sent and « The order moved on » is said; the button still says the 150 EUR of the take (the known limit of #178), the coordinator\'s line the 80; the next tap releases once (#235)',
+    'a maker seller of a range taken over at 10 (150 EUR), « Confirm » of « Confirm … received » tapped once the order went back to the book and the same robot took it again for 80 EUR up to 10 while the dialog was open: the trail keeps the same take, the trade sats alone tell the contract apart, so nothing is sent and « The order\'s terms have changed. » is said (decided on 2026-12-10), never « The order moved on »; the button still says the 150 EUR of the take (the known limit of #178), the coordinator\'s line the 80; the next tap releases once (#235)',
     (tester) async {
       final scene = await _Scene.open(
         tester,
@@ -1848,7 +1848,8 @@ void main() {
       await scene.settle(40);
       expect(confirms(), 0);
       expect(scene.temple.sellerConfirmations, 0);
-      expect(find.text(l10n.p2pEndMovedOn), findsOneWidget);
+      expect(find.text(l10n.p2pEndTermsChanged), findsOneWidget);
+      expect(find.text(l10n.p2pEndMovedOn), findsNothing);
       expect(await scene.rows('SELECT position, take FROM trade_trails'), [
         {'position': 'fiatSent', 'take': 0},
       ]);

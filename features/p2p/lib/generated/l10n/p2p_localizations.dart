@@ -3943,6 +3943,12 @@ abstract class P2pLocalizations {
   /// **'The order moved on: your confirmation was not sent.'**
   String get p2pEndMovedOn;
 
+  /// Not in the RoboSats texts: the project's own (decided on 2026-12-10, #235): the seller's « Confirm … received » refused before anything was sent, because the order read again just before keeps the contract of the status tapped (the same take) but gives other trade sats; the screen then shows that read. Where the order moved on (another take, another status), p2pEndMovedOn.
+  ///
+  /// In en, this message translates to:
+  /// **'The order\'s terms have changed.'**
+  String get p2pEndTermsChanged;
+
   /// Not in the RoboSats texts: the project's own: the read just before sending failed or could not be stored (#95).
   ///
   /// In en, this message translates to:
@@ -3954,6 +3960,12 @@ abstract class P2pLocalizations {
   /// In en, this message translates to:
   /// **'{reason} Your confirmation was not sent.'**
   String p2pEndNotDoneAfter(String reason);
+
+  /// Not in the RoboSats texts: the project's own (decided on 2026-12-10, #306): an action of the chat step (« Confirm … sent », « Confirm … received », « Payment failed? », the rating) whose signature the coordinator refused for a reason of its own (errors 1059, 1060, 1061, RoboSats pull request 2955): the request left and was refused before anything changed. {reason} is the app's sentence for that refusal, which names the coordinator. A request that never left keeps p2pEndNotDoneAfter or p2pEndRequestNotDoneAfter; « Open Dispute » keeps p2pEndDisputeNotSentAfter.
+  ///
+  /// In en, this message translates to:
+  /// **'The coordinator refused the request: nothing was done. {reason}'**
+  String p2pEndSignatureRefusedAfter(String reason);
 
   /// Not in the RoboSats texts: the project's own: the answer was lost; the screen shows the order as read again, and nothing is sent again by itself (#95).
   ///

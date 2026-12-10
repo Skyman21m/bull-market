@@ -277,6 +277,143 @@ void main() {
     );
   });
 
+  group('an action of the chat step refused for its signature (#306)', () {
+    /// What the screen says when [action] was not done for [refused], in [locale].
+    Future<String> wordsOf(
+      WidgetTester tester,
+      ChatStepAction action,
+      ActionSignatureRefused refused,
+      Locale locale,
+    ) async {
+      late String words;
+      await tester.pumpWidget(
+        harness(
+          Builder(
+            builder: (context) {
+              words = ChatStepWasNotDone(
+                refused,
+              ).toText(context, coordinator: name, action: action);
+              return const SizedBox.shrink();
+            },
+          ),
+          locale: locale,
+        ),
+      );
+      return words;
+    }
+
+    const said = {
+      'en': (
+        refused: 'The coordinator refused the request: nothing was done. ',
+        clock:
+            "The time of this device is too far from Temple of Sats's. Turn on automatic time and try again.",
+        newer: 'Temple of Sats asks for a newer version of Bull Market.',
+        notSigned:
+            'The key of your robot could not sign this. Nothing was sent.',
+        confirmationNotSent: ' Your confirmation was not sent.',
+        requestNotSent: ' Your request was not sent.',
+        disputeNotOpened: ' The dispute was not opened.',
+      ),
+      'fr': (
+        refused:
+            'Le coordinateur a refusé la demande\u00a0: rien n’a été fait. ',
+        clock:
+            "L'heure de ce téléphone est trop éloignée de celle de Temple of Sats. Activez l'heure automatique et réessayez.",
+        newer:
+            'Temple of Sats demande une version plus récente de Bull Market.',
+        notSigned:
+            'La clé de votre robot n’a pas pu signer ceci. Rien n’a été envoyé.',
+        confirmationNotSent: ' Votre confirmation n’a pas été envoyée.',
+        requestNotSent: ' Votre demande n’a pas été envoyée.',
+        disputeNotOpened: ' Le litige n’a pas été ouvert.',
+      ),
+    };
+
+    // The actions of the chat step but « Open Dispute », whose sentence already says it right: « Confirm … sent », « Confirm … received », « Payment failed? », and the rating that follows the trade.
+    for (final action in [
+      ChatStepAction.confirmFiatSent,
+      ChatStepAction.confirmFiatReceived,
+      ChatStepAction.undoFiatSent,
+      ChatStepAction.rate,
+    ]) {
+      for (final (code, reason) in const [
+        (1059, ActionSignatureRefusal.missing),
+        (1060, ActionSignatureRefusal.clockSkew),
+        (1061, ActionSignatureRefusal.otherCoordinator),
+      ]) {
+        testWidgets(
+          '${action.name} refused with $code: « the coordinator refused the request: nothing was done », then its reason, never « not sent »',
+          (tester) async {
+            for (final locale in const [Locale('en'), Locale('fr')]) {
+              final texts = said[locale.languageCode]!;
+              final why = code == 1060 ? texts.clock : texts.newer;
+              expect(
+                await wordsOf(
+                  tester,
+                  action,
+                  ActionSignatureRefused(reason),
+                  locale,
+                ),
+                '${texts.refused}$why',
+                reason: locale.languageCode,
+              );
+            }
+          },
+        );
+      }
+
+      testWidgets(
+        '${action.name} not signed here: never left, still « … was not sent »',
+        (tester) async {
+          for (final locale in const [Locale('en'), Locale('fr')]) {
+            final texts = said[locale.languageCode]!;
+            final notSent = switch (action) {
+              ChatStepAction.confirmFiatSent ||
+              ChatStepAction.confirmFiatReceived => texts.confirmationNotSent,
+              _ => texts.requestNotSent,
+            };
+            expect(
+              await wordsOf(
+                tester,
+                action,
+                const ActionSignatureRefused(ActionSignatureRefusal.notSigned),
+                locale,
+              ),
+              '${texts.notSigned}$notSent',
+              reason: locale.languageCode,
+            );
+          }
+        },
+      );
+    }
+
+    testWidgets(
+      'Open Dispute refused with 1059, 1060 or 1061, or not signed: its own sentence, unchanged',
+      (tester) async {
+        for (final locale in const [Locale('en'), Locale('fr')]) {
+          final texts = said[locale.languageCode]!;
+          for (final (reason, why) in [
+            (ActionSignatureRefusal.missing, texts.newer),
+            (ActionSignatureRefusal.clockSkew, texts.clock),
+            (ActionSignatureRefusal.otherCoordinator, texts.newer),
+            (ActionSignatureRefusal.notSigned, texts.notSigned),
+          ]) {
+            expect(
+              await wordsOf(
+                tester,
+                ChatStepAction.dispute,
+                ActionSignatureRefused(reason),
+                locale,
+              ),
+              '$why${texts.disputeNotOpened}',
+              reason: '${locale.languageCode} $reason',
+            );
+          }
+        }
+      },
+    );
+  });
+
   group('a take and a cancel refused for their signature (review of #305)', () {
     /// The words of the screen for [notice]'s refusal, in English.
     Future<String> wordsOf(

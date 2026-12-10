@@ -450,6 +450,8 @@ void main() {
         expect(moved.seen.status.trail.takerHashId, app.robot(4).hashId.hex);
         expect(moved.seen.status.has<ContractSeenLate>(), isTrue);
         expect(moved.record, isNotNull);
+        // Another `take`: an order that moved on, not terms that changed (decided on 2026-12-10).
+        expect(moved.termsChanged, isFalse);
         expect(
           ChatStepAction.confirmFiatReceived.offeredAt(moved.seen),
           isTrue,
@@ -603,6 +605,7 @@ void main() {
         final moved = await refusedThenConfirmed(app, record, ten);
         expect(moved.seen.status.trail.take, 1);
         expect(moved.seen.status.trail.takerHashId, app.robot(4).hashId.hex);
+        expect(moved.termsChanged, isFalse);
       },
     );
 
@@ -613,6 +616,8 @@ void main() {
         final moved = await refusedThenConfirmed(app, record, ten);
         expect(moved.seen.status.trail.take, 1);
         expect(moved.seen.status.trail.takerHashId, app.robot(5).hashId.hex);
+        // Another `take`, other sats too: still an order that moved on.
+        expect(moved.termsChanged, isFalse);
       },
     );
 
@@ -666,6 +671,8 @@ void main() {
           // Not told apart by the trail: the same take, the amount kept the one before.
           expect(moved.seen.status.trail.take, 0);
           expect(moved.seen.order?.tradeSatoshis, isNot(tappedSats));
+          // The same `take` with other sats: the order's terms changed (decided on 2026-12-10, #235).
+          expect(moved.termsChanged, isTrue);
         },
       );
     }

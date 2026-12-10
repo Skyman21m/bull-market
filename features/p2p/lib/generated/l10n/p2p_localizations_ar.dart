@@ -2489,6 +2489,9 @@ class P2pLocalizationsAr extends P2pLocalizations {
       'The order moved on: your confirmation was not sent.';
 
   @override
+  String get p2pEndTermsChanged => 'The order\'s terms have changed.';
+
+  @override
   String p2pEndReadFailed(String coordinator) {
     return 'The order could not be read again from $coordinator: your confirmation was not sent.';
   }
@@ -2496,6 +2499,11 @@ class P2pLocalizationsAr extends P2pLocalizations {
   @override
   String p2pEndNotDoneAfter(String reason) {
     return '$reason Your confirmation was not sent.';
+  }
+
+  @override
+  String p2pEndSignatureRefusedAfter(String reason) {
+    return 'The coordinator refused the request: nothing was done. $reason';
   }
 
   @override

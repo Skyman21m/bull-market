@@ -205,10 +205,18 @@ final class ChatStepStatusMoved extends ChatStepRefusal {
   /// The trade's record as the read left it: an end closes it.
   final TradeRecord? record;
 
-  const ChatStepStatusMoved(this.seen, {this.record});
+  /// Whether the seller's « Confirm … received » was refused because the order read again keeps the `take` of the status tapped but gives other trade sats (#235): the order's terms changed, the order did not move on; `false` for every other refusal, another `take` and another status included.
+  final bool termsChanged;
+
+  const ChatStepStatusMoved(
+    this.seen, {
+    this.record,
+    this.termsChanged = false,
+  });
 
   @override
-  String toString() => 'ChatStepStatusMoved(${seen.status})';
+  String toString() =>
+      'ChatStepStatusMoved(${seen.status}${termsChanged ? ', terms changed' : ''})';
 }
 
 /// What an action of the chat step sent gave, with the trade as the read after it shows it.

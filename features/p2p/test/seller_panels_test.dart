@@ -257,6 +257,85 @@ void main() {
     },
   );
 
+  for (final (locale, label, confirm, terms, movedOn, refused) in const [
+    (
+      Locale('en'),
+      received,
+      'Confirm',
+      "The order's terms have changed.",
+      'The order moved on: your confirmation was not sent.',
+      "The coordinator refused the request: nothing was done. The time of this device is too far from Temple of Sats's. Turn on automatic time and try again.",
+    ),
+    (
+      Locale('fr'),
+      'Confirmer la réception de 100 EUR',
+      'Confirmer',
+      'Les conditions de l’ordre ont changé.',
+      'L’ordre a changé\u00a0: votre confirmation n’a pas été envoyée.',
+      "Le coordinateur a refusé la demande\u00a0: rien n’a été fait. L'heure de ce téléphone est trop éloignée de celle de Temple of Sats. Activez l'heure automatique et réessayez.",
+    ),
+  ]) {
+    /// « Confirm … received » tapped and confirmed, then answered [answer].
+    Future<void> confirmedThen(
+      WidgetTester tester,
+      Result<ChatStepOutcome, ChatStepRefusal> answer,
+    ) async {
+      final completer = Completer<Result<ChatStepOutcome, ChatStepRefusal>>();
+      await show(tester, 'ten', received: completer, locale: locale);
+      await reveal(tester, find.text(label));
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      await reveal(tester, find.text(confirm));
+      await tester.tap(find.text(confirm));
+      await tester.pump();
+      completer.complete(answer);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets(
+      '${locale.languageCode}: refused for other trade sats at the same take: the order\'s terms changed, never an order that moved on (#235)',
+      (tester) async {
+        await confirmedThen(
+          tester,
+          Err(ChatStepStatusMoved(at('ten'), termsChanged: true)),
+        );
+        expect(find.text(terms), findsOneWidget);
+        expect(find.text(movedOn), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '${locale.languageCode}: the signature refused by the coordinator (1060): the request refused and nothing done, then the reason, never « not sent » (#306)',
+      (tester) async {
+        await confirmedThen(
+          tester,
+          Ok(
+            ChatStepNotDone(
+              record,
+              at('ten'),
+              cause: const ActionSignatureRefused(
+                ActionSignatureRefusal.clockSkew,
+              ),
+            ),
+          ),
+        );
+        expect(find.text(refused), findsOneWidget);
+        expect(find.textContaining('not sent'), findsNothing);
+        expect(find.textContaining('pas été envoyée'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '${locale.languageCode}: refused for another take or another status: the order moved on, as before (#235)',
+      (tester) async {
+        await confirmedThen(tester, Err(ChatStepStatusMoved(at('ten'))));
+        expect(find.text(movedOn), findsOneWidget);
+        expect(find.text(terms), findsNothing);
+      },
+    );
+  }
+
   testWidgets(
     '10, the coordinator giving another amount: the button and the dialog keep the trade\'s terms, and a line gives both figures',
     (tester) async {
