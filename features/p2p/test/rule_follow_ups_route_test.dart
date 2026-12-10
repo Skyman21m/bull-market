@@ -15,9 +15,11 @@ import 'package:p2p/src/domain/trade_record.dart';
 import 'package:p2p/src/domain/usecases/trade/make_order_usecase.dart';
 import 'package:p2p/src/p2p_router.dart';
 import 'package:p2p/src/presentation/p2p_formats.dart';
+import 'package:p2p/src/ui/trade/payout_breakdown_view.dart';
 import 'package:p2p/src/ui/trade/payout_panel.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
+import 'package:p2p/src/ui/widgets/price_check_lines.dart';
 import 'package:p2p/src/ui/widgets/trade_button.dart';
 import 'package:p2p/testing.dart';
 import 'package:robosats/robosats.dart';
@@ -284,6 +286,12 @@ final class _App {
 
   Finder get reading => find.text(l10n.p2pPayoutRateReading);
 
+  /// [key] in the payout panel's breakdown.
+  Finder inBreakdown(Key key) => find.descendant(
+    of: find.byType(PayoutBreakdownView),
+    matching: find.byKey(key),
+  );
+
   Finder get confirmSent => find.widgetWithText(
     TradeButton,
     l10n.p2pEndConfirmSent(
@@ -432,6 +440,115 @@ void main() {
       );
     });
 
+    group('#267, the alert kept while « Submit » reads the price again, $code', () {
+      /// At 6 with the Bull wallet's price at 40,000 (250,000 sats expected, 199,950 given: the red alert), an invoice in the field, 4 minutes later: « Submit » tapped reads the price again, held until [held] completes.
+      Future<_App> readAtSubmit(
+        WidgetTester tester,
+        Completer<void> held,
+      ) async {
+        final app = await _App.start(
+          tester,
+          rate: P2pWalletRateRead(40000),
+          locale: locale,
+        );
+        await app.openTrade();
+        await app.waitFor(app.inBreakdown(PriceCheckLines.alertRow));
+        await app.enterInvoice();
+        expect(app.wallet.ratesAsked, hasLength(1));
+        app.advance(const Duration(minutes: 4));
+        await tester.pump(const Duration(milliseconds: 250));
+        app.wallet.rateHeld = held;
+        await app.tapLater(app.submit);
+        await tester.pump();
+        expect(app.wallet.ratesAsked, hasLength(2));
+        return app;
+      }
+
+      testWidgets(
+        'while the price is read again the red alert stays drawn in the breakdown, its two lines, beside « Reading… »; nothing is given meanwhile; the same alert after the read lets the invoice go',
+        (tester) async {
+          final held = Completer<void>();
+          final app = await readAtSubmit(tester, held);
+          for (var i = 0; i < 20; i++) {
+            expect(app.reading, findsOneWidget, reason: '$i');
+            expect(
+              app.inBreakdown(PriceCheckLines.alertRow),
+              findsOneWidget,
+              reason: '$i',
+            );
+            expect(
+              app.inBreakdown(PriceCheckLines.alertFigures),
+              findsOneWidget,
+              reason: '$i',
+            );
+            expect(app.order.payoutHash, isNull, reason: '$i');
+            // 5 seconds in all, within the read's 15 s bound (a read of the order meanwhile, which checks the invoice anew, is the cubit's test: `payout_rate_test.dart`).
+            app.advance(const Duration(milliseconds: 250));
+            await tester.pump(const Duration(milliseconds: 250));
+          }
+          held.complete();
+          await app.waitUntil(() => app.order.payoutHash != null, 'given');
+          expect(app.wallet.ratesAsked, hasLength(2));
+          expect(app.reading, findsNothing);
+          await app.close();
+        },
+      );
+
+      testWidgets(
+        'a price that cannot be read at the end of that read stops the send, as before: « Amount not checked » in the alert\'s place, nothing given; « Submit » again gives it',
+        (tester) async {
+          final held = Completer<void>();
+          final app = await readAtSubmit(tester, held);
+          expect(app.inBreakdown(PriceCheckLines.alertRow), findsOneWidget);
+          app.wallet.rate = const P2pWalletRateUnavailable();
+          held.complete();
+          await app.settle();
+          expect(
+            app.inBreakdown(PriceCheckLines.unverifiedRow),
+            findsOneWidget,
+          );
+          expect(app.inBreakdown(PriceCheckLines.alertRow), findsNothing);
+          expect(app.order.payoutHash, isNull);
+          await app.tapLater(app.submit);
+          await app.waitUntil(() => app.order.payoutHash != null, 'given');
+          await app.close();
+        },
+      );
+
+      testWidgets(
+        '« Amount not checked » kept while « Submit » reads again: its « Retry » shown and not offered meanwhile, offered again after',
+        (tester) async {
+          final app = await _App.start(
+            tester,
+            rate: const P2pWalletRateUnavailable(),
+            locale: locale,
+          );
+          await app.openTrade();
+          await app.waitFor(app.inBreakdown(PriceCheckLines.unverifiedRow));
+          await app.enterInvoice();
+          app.advance(const Duration(minutes: 4));
+          await tester.pump(const Duration(milliseconds: 250));
+          final held = Completer<void>();
+          app.wallet.rateHeld = held;
+          await app.tapLater(app.submit);
+          await tester.pump();
+          expect(app.reading, findsOneWidget);
+          expect(
+            app.inBreakdown(PriceCheckLines.unverifiedRow),
+            findsOneWidget,
+          );
+          final retry = app.inBreakdown(PriceCheckLines.retryButton);
+          expect(retry, findsOneWidget);
+          expect(tester.widget<TextButton>(retry).onPressed, isNull);
+          held.complete();
+          await app.settle();
+          // The same line after the read: the invoice goes, as before (« not checked » is no new alert).
+          await app.waitUntil(() => app.order.payoutHash != null, 'given');
+          await app.close();
+        },
+      );
+    });
+
     group('point 2, the price read again after a failure at 15, $code', () {
       /// From 6 shown (the price read once), the trade to 15 a first time, then twelve round trips 15 → 13 → 15, each status shown 10 seconds: the reads of the Bull wallet's price after 6, at the first 15 and after the twelve round trips.
       Future<(_App, List<int>)> roundTrips(
@@ -550,6 +667,60 @@ void main() {
           expect(find.text(app.l10n.p2pDetailShow), findsOneWidget);
           expect(tester.getRect(button), folded, reason: reason);
           expect(tester.takeException(), isNull, reason: reason);
+        }
+        await app.close();
+      },
+    );
+
+    testWidgets(
+      '#267, at 6 on a phone of 320 × 568 points, $code: with the text ×2 and ×3 the red alert\'s two lines are drawn right under the breakdown\'s title, above its figures; at ×1 in the gap\'s place under « You will receive », as the validated mock-up',
+      (tester) async {
+        await loadAppFont();
+        final app = await _App.start(
+          tester,
+          rate: P2pWalletRateRead(40000),
+          locale: locale,
+        );
+        tester.view.physicalSize = const Size(320 * 3, 568 * 3);
+        await app.openTrade();
+        final alert = app.inBreakdown(PriceCheckLines.alertRow);
+        await app.waitFor(alert);
+        await app.enterInvoice();
+        final figures = app.inBreakdown(PriceCheckLines.alertFigures);
+        final title = find.text(app.l10n.p2pPayoutBreakdownTitle);
+        final given = find.byKey(PayoutBreakdownView.givenRow);
+        final received = find.byKey(PayoutBreakdownView.receivedRow);
+        for (final scale in const [1.0, 2.0, 3.0]) {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          await tester.pump();
+          await tester.pump();
+          final at =
+              '$code ×$scale: title ${tester.getRect(title)}, alert ${tester.getRect(alert)}, figures ${tester.getRect(figures)}, given ${tester.getRect(given)}, received ${tester.getRect(received)}';
+          expect(tester.takeException(), isNull, reason: at);
+          if (scale > 1) {
+            // Right under the title: its bold line first, its figures next, then the coordinator's sats.
+            expect(
+              tester.getRect(alert).top - tester.getRect(title).bottom,
+              inInclusiveRange(0, 8),
+              reason: at,
+            );
+            expect(
+              tester.getRect(figures).top,
+              greaterThanOrEqualTo(tester.getRect(alert).bottom),
+              reason: at,
+            );
+            expect(
+              tester.getRect(given).top,
+              greaterThanOrEqualTo(tester.getRect(figures).bottom),
+              reason: at,
+            );
+          } else {
+            expect(
+              tester.getRect(alert).top,
+              greaterThanOrEqualTo(tester.getRect(received).bottom),
+              reason: at,
+            );
+          }
         }
         await app.close();
       },

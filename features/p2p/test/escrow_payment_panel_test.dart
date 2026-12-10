@@ -9,6 +9,7 @@ import 'package:p2p/p2p.dart';
 import 'package:p2p/src/domain/p2p_clock.dart';
 import 'package:p2p/src/domain/p2p_failure.dart';
 import 'package:p2p/src/domain/trade/bond_payment.dart';
+import 'package:p2p/src/domain/trade/escrow_contract.dart';
 import 'package:p2p/src/domain/trade/trade_cancel.dart';
 import 'package:p2p/src/domain/trade/trade_status.dart';
 import 'package:p2p/src/domain/trade/trade_watch.dart';
@@ -60,6 +61,7 @@ Future<(EscrowPaymentCubit, Payments)> _show(
   Future<Result<CancelOutcome, CancelRefusal>>? cancel,
   BondPaymentWatch? escrowFound = const BondPaymentNone(),
   InvoiceStep escrowStep = InvoiceStep.escrow,
+  EscrowContractReader? contract,
 }) async {
   tester.view
     ..physicalSize = size * 3
@@ -99,6 +101,7 @@ Future<(EscrowPaymentCubit, Payments)> _show(
     payments.follow,
     (record) => payments.running,
     step: escrowStep,
+    contract: contract,
   )..start();
   addTearDown(escrow.close);
   await tester.pumpWidget(
@@ -287,6 +290,74 @@ void main() {
           reason: '$progress',
         );
       }
+    },
+  );
+
+  testWidgets(
+    'a maker seller\'s collateral asked to confirm again (« The amounts have changed ») with other figures in the same lines, the answer before the next frame, « Pay » not moved: the second tap of a double tap is ignored, the next tap after the delay pays the new contract (#267)',
+    (tester) async {
+      // The contract the confirmation states: this collateral and an earlier one not back yet, of [notBack] sats; each answer a new contract, as the use case reads it again under the payment's lock.
+      EscrowContract contractOf(int notBack) => EscrowContract(
+        take: 0,
+        escrow: Sats.fromInt(3357),
+        earlier: [
+          EarlierEscrow(
+            take: 0,
+            state: EarlierEscrowCase.notBack,
+            sats: Sats.fromInt(notBack),
+            progress: const P2pWalletPaymentPending(),
+          ),
+        ],
+      );
+      final (_, payments) = await _show(
+        tester,
+        state: 'six',
+        size: const Size(390, 1600),
+        contract: (record, quote) async => Ok(contractOf(50000)),
+      );
+      await _confirming(tester, payments);
+      final pay = find.widgetWithText(TradeButton, 'Pay 3,357 sats');
+      await tester.ensureVisible(pay);
+      await tester.pump(MovedTapGuard.afterMove);
+      // A first « Pay »: more is out than the confirmation showed, nothing paid, the confirmation again.
+      await tester.tap(pay);
+      await tester.pump();
+      expect(payments.pays, hasLength(1));
+      payments.pays.last.complete(Err(BondPayConfirmAgain(contractOf(60000))));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('The amounts have changed'), findsOneWidget);
+      expect(find.textContaining('63,357'), findsOneWidget);
+      await tester.pump(MovedTapGuard.afterMove);
+      // Read, then « Pay » again: asked to confirm again a second time, with other figures in the same lines, its answer before the next frame.
+      final place = tester.getCenter(pay);
+      await tester.tapAt(place);
+      expect(payments.pays, hasLength(2));
+      final third = contractOf(70000);
+      payments.pays.last.complete(Err(BondPayConfirmAgain(third)));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(find.textContaining('73,357'), findsOneWidget);
+      expect(find.text('The amounts have changed'), findsOneWidget);
+      // « Pay » did not move: no move of the layout tells the guard.
+      expect(tester.getCenter(pay), place);
+      // The second tap of a double tap, 100 ms after the first: no read of the new figures, ignored.
+      await tester.pump(const Duration(milliseconds: 84));
+      await tester.tapAt(place);
+      await tester.pump();
+      expect(payments.pays, hasLength(2));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tapAt(place);
+      await tester.pump();
+      expect(payments.pays, hasLength(2));
+      // A tap once the delay is past pays, for the contract shown.
+      await tester.pump(MovedTapGuard.afterMove);
+      await tester.tapAt(place);
+      await tester.pump();
+      expect(payments.pays, hasLength(3));
+      expect(payments.contracts.last, same(third));
+      payments.pays.last.complete(Ok(_payment));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 31));
     },
   );
 
