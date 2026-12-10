@@ -2090,6 +2090,18 @@ void main() {
             ),
           );
           expect(port.ratesAsked, hasLength(2));
+          // The watch's next read of the same 15 while the price is still held: the comparison is still drawn, nothing read again.
+          await cubit.show(fifteen);
+          await harness.settle();
+          expect(
+            cubit.state,
+            isA<PayoutRateReading>().having(
+              (s) => s.againstFirst,
+              'againstFirst',
+              PayoutRateFirstCheck(asked, PayoutRateBelowFirst(first)),
+            ),
+          );
+          expect(port.ratesAsked, hasLength(2));
           price.complete();
           await harness.settle();
           expect(
