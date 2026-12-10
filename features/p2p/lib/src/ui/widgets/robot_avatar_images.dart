@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/widgets.dart';
 
 import '../../domain/robot_avatar_port.dart';
@@ -33,7 +34,6 @@ final class RobotAvatarImages {
   final Queue<_Key> _queue = Queue();
 
   int _running = 0;
-  Completer<void>? _idle;
 
   /// Whether [seed] is a hash id, the only seed drawn: 64 lowercase hexadecimal characters.
   static bool isHashId(String seed) => _hashId.hasMatch(seed);
@@ -59,6 +59,7 @@ final class RobotAvatarImages {
     final listeners = _waiting[key];
     if (listeners == null) {
       _waiting[key] = {onDrawn};
+      _drawings++;
       _queue.add(key);
       _pump();
     } else {
@@ -67,18 +68,22 @@ final class RobotAvatarImages {
     return () => _withdraw(key, onDrawn);
   }
 
-  /// Completes when no drawing is waiting or running: for the captures, which show the avatars drawn.
-  Future<void> get idle {
-    if (_waiting.isEmpty) return Future.value();
-    return (_idle ??= Completer<void>()).future;
-  }
+  /// Whether a drawing is waiting or running.
+  bool get isDrawing => _waiting.isNotEmpty;
+
+  /// The drawings waiting or running, of every [RobotAvatarImages].
+  static int _drawings = 0;
+
+  /// Whether a drawing is waiting or running anywhere: the captures, which show the avatars drawn, let the real time pass until none is.
+  @visibleForTesting
+  static bool get anyDrawing => _drawings > 0;
 
   void _withdraw(_Key key, void Function(ui.Image?) onDrawn) {
     final listeners = _waiting[key];
     if (listeners == null || !listeners.remove(onDrawn)) return;
     if (listeners.isEmpty && _queue.remove(key)) {
       _waiting.remove(key);
-      _checkIdle();
+      _drawings--;
     }
   }
 
@@ -103,19 +108,12 @@ final class RobotAvatarImages {
     } finally {
       _running--;
       final listeners = _waiting.remove(key) ?? const {};
+      _drawings--;
       for (final onDrawn in listeners) {
         onDrawn(image);
       }
       _pump();
-      _checkIdle();
     }
-  }
-
-  void _checkIdle() {
-    if (_waiting.isNotEmpty) return;
-    final idle = _idle;
-    _idle = null;
-    idle?.complete();
   }
 
   /// [pixels] RGBA, [side] square, as an image.

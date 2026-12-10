@@ -33,6 +33,17 @@ import 'package:secrets/secrets.dart' show GarageKeySlot, Secrets;
 import 'package:secrets/testing.dart';
 import 'package:sqlite3/sqlite3.dart' show sqlite3;
 
+/// The robots' avatars of the captures (#22) are the app's, drawn by the robohash crate in isolates: before each capture, the real time passes until all those asked are drawn and shown.
+Future<void> _avatarsDrawn(WidgetTester tester) async {
+  for (var i = 0; i < 2000 && RobotAvatarImages.anyDrawing; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
+    );
+    await tester.pump();
+  }
+  if (RobotAvatarImages.anyDrawing) throw StateError('avatars still drawing');
+}
+
 /// The books were recorded on 2026-11-10 between 13:51 and 13:55 UTC: the screens are rendered a few minutes later.
 final _now = DateTime.utc(2026, 11, 10, 14);
 
@@ -410,6 +421,7 @@ void main() {
       addTearDown(tester.view.reset);
 
       Future<void> capture(String name) async {
+        await _avatarsDrawn(tester);
         await tester.pump(const Duration(milliseconds: 50));
         await tester.runAsync(() async {
           final boundary =
@@ -437,6 +449,7 @@ void main() {
         addTearDown(locator.reset);
         setUpP2pForTesting(
           locator,
+          avatars: const IsolateRobotAvatars(),
           transport: _RecordedTransport(
             network,
             offline: offline,
@@ -897,6 +910,7 @@ void main() {
       final l10n = lookupP2pLocalizations(locale);
 
       Future<void> capture(String name) async {
+        await _avatarsDrawn(tester);
         await tester.pump(const Duration(milliseconds: 50));
         await tester.runAsync(() async {
           final boundary =
@@ -928,6 +942,7 @@ void main() {
         addTearDown(locator.reset);
         setUpP2pForTesting(
           locator,
+          avatars: const IsolateRobotAvatars(),
           transport: transport,
           torStates: () => tor.stream,
           clock: () => _now,
@@ -1086,6 +1101,7 @@ void main() {
             : '${locale.languageCode}-clair';
 
         Future<void> capture(String name) async {
+        await _avatarsDrawn(tester);
           await tester.pump(const Duration(milliseconds: 50));
           await tester.runAsync(() async {
             final boundary =
@@ -1150,6 +1166,7 @@ void main() {
           final tor = StreamController<P2pTorState>.broadcast();
           setUpP2pForTesting(
             locator,
+            avatars: const IsolateRobotAvatars(),
             transport: const _RecordedTransport(RobosatsNetwork.testnet),
             torStates: () => tor.stream,
             clock: () => _now,
@@ -1388,6 +1405,7 @@ void main() {
         );
 
         Future<void> capture(String name) async {
+        await _avatarsDrawn(tester);
           await tester.pump(const Duration(milliseconds: 50));
           await tester.runAsync(() async {
             final boundary =
@@ -1459,6 +1477,7 @@ void main() {
         addTearDown(locator.reset);
         setUpP2pForTesting(
           locator,
+          avatars: const IsolateRobotAvatars(),
           transport: _RecordedTransport(
             RobosatsNetwork.mainnet,
             robots: robots,
@@ -1749,6 +1768,7 @@ void main() {
         );
 
         Future<void> capture(String name) async {
+        await _avatarsDrawn(tester);
           await tester.pump(const Duration(milliseconds: 50));
           await tester.runAsync(() async {
             final boundary =
@@ -1797,6 +1817,7 @@ void main() {
         addTearDown(wallet.close);
         setUpP2pForTesting(
           locator,
+          avatars: const IsolateRobotAvatars(),
           transport: transport,
           torStates: () => tor.stream,
           clock: () => now,
@@ -1976,6 +1997,7 @@ void main() {
         );
 
         Future<void> capture(String name) async {
+        await _avatarsDrawn(tester);
           await tester.pump(const Duration(milliseconds: 50));
           await tester.runAsync(() async {
             final boundary =
@@ -2025,6 +2047,7 @@ void main() {
         addTearDown(locator.reset);
         setUpP2pForTesting(
           locator,
+          avatars: const IsolateRobotAvatars(),
           transport: transport,
           torStates: () => tor.stream,
           clock: () => now,
@@ -2175,6 +2198,7 @@ void main() {
           );
 
           Future<void> capture(String name) async {
+        await _avatarsDrawn(tester);
             await tester.pump(const Duration(milliseconds: 50));
             await tester.runAsync(() async {
               final boundary =
@@ -2245,6 +2269,7 @@ void main() {
           addTearDown(relays.answer);
           setUpP2pForTesting(
             locator,
+            avatars: const IsolateRobotAvatars(),
             transport: _RecordedTransport(
               RobosatsNetwork.testnet,
               robots: robots,
@@ -2516,6 +2541,7 @@ void main() {
           );
 
           Future<void> capture(String name) async {
+        await _avatarsDrawn(tester);
             await tester.pump(const Duration(milliseconds: 50));
             await tester.runAsync(() async {
               final boundary =
@@ -2596,6 +2622,7 @@ void main() {
           addTearDown(relays.answer);
           setUpP2pForTesting(
             locator,
+            avatars: const IsolateRobotAvatars(),
             transport: _RecordedTransport(
               RobosatsNetwork.testnet,
               robots: robots,
@@ -2782,6 +2809,7 @@ void main() {
           );
 
           Future<void> capture(String name) async {
+        await _avatarsDrawn(tester);
             await tester.pump(const Duration(milliseconds: 50));
             await tester.runAsync(() async {
               final boundary =
@@ -2862,6 +2890,7 @@ void main() {
           addTearDown(relays.answer);
           setUpP2pForTesting(
             locator,
+            avatars: const IsolateRobotAvatars(),
             transport: _RecordedTransport(
               RobosatsNetwork.testnet,
               robots: robots,
@@ -3170,6 +3199,7 @@ void main() {
           );
 
           Future<void> capture(String name) async {
+        await _avatarsDrawn(tester);
             await tester.pump(const Duration(milliseconds: 50));
             await tester.runAsync(() async {
               final boundary =
@@ -3243,6 +3273,7 @@ void main() {
           addTearDown(relays.answer);
           setUpP2pForTesting(
             locator,
+            avatars: const IsolateRobotAvatars(),
             transport: _RecordedTransport(
               RobosatsNetwork.testnet,
               robots: robots,
@@ -3419,6 +3450,7 @@ void main() {
           );
 
           Future<void> capture(String name) async {
+        await _avatarsDrawn(tester);
             await tester.pump(const Duration(milliseconds: 50));
             await tester.runAsync(() async {
               final boundary =
@@ -3489,6 +3521,7 @@ void main() {
           addTearDown(relays.answer);
           setUpP2pForTesting(
             locator,
+            avatars: const IsolateRobotAvatars(),
             transport: _RecordedTransport(
               RobosatsNetwork.testnet,
               robots: robots,
@@ -3693,6 +3726,7 @@ void main() {
           );
 
           Future<void> capture(String name) async {
+        await _avatarsDrawn(tester);
             await tester.pump(const Duration(milliseconds: 50));
             await tester.runAsync(() async {
               final boundary =
@@ -3763,6 +3797,7 @@ void main() {
           addTearDown(relays.answer);
           setUpP2pForTesting(
             locator,
+            avatars: const IsolateRobotAvatars(),
             transport: _RecordedTransport(
               RobosatsNetwork.testnet,
               robots: robots,
@@ -3961,6 +3996,7 @@ void main() {
         );
 
         Future<void> capture(String name) async {
+        await _avatarsDrawn(tester);
           await tester.pump(const Duration(milliseconds: 50));
           await tester.runAsync(() async {
             final boundary =
@@ -4012,6 +4048,7 @@ void main() {
         addTearDown(locator.reset);
         setUpP2pForTesting(
           locator,
+          avatars: const IsolateRobotAvatars(),
           transport: transport,
           torStates: () => tor.stream,
           clock: () => now,
@@ -4972,6 +5009,7 @@ void main() {
         );
 
         Future<void> capture(String name) async {
+        await _avatarsDrawn(tester);
           await tester.pump(const Duration(milliseconds: 50));
           await tester.runAsync(() async {
             final boundary =
@@ -5017,6 +5055,7 @@ void main() {
         addTearDown(locator.reset);
         setUpP2pForTesting(
           locator,
+          avatars: const IsolateRobotAvatars(),
           transport: transport,
           torStates: () => tor.stream,
           clock: () => now,
@@ -5110,6 +5149,7 @@ void main() {
         addTearDown(tester.view.reset);
 
         Future<void> capture(String name) async {
+        await _avatarsDrawn(tester);
           await tester.pump(const Duration(milliseconds: 50));
           await tester.runAsync(() async {
             final boundary =
@@ -5158,6 +5198,7 @@ void main() {
           ..rate = P2pWalletRateRead(66400);
         setUpP2pForTesting(
           locator,
+          avatars: const IsolateRobotAvatars(),
           transport: const _RecordedTransport(RobosatsNetwork.mainnet),
           torStates: () => tor.stream,
           clock: () => _now,
@@ -5280,6 +5321,7 @@ void main() {
       addTearDown(tester.view.reset);
 
       Future<void> capture(String name) async {
+        await _avatarsDrawn(tester);
         await tester.pump(const Duration(milliseconds: 50));
         await tester.runAsync(() async {
           final boundary =
@@ -5327,6 +5369,7 @@ void main() {
       addTearDown(wallet.close);
       setUpP2pForTesting(
         locator,
+        avatars: const IsolateRobotAvatars(),
         transport: transport,
         torStates: () => tor.stream,
         clock: () => now,
@@ -5523,6 +5566,7 @@ void main() {
       }
 
       Future<void> capture(String name) async {
+        await _avatarsDrawn(tester);
         await settle();
         await tester.runAsync(() async {
           final boundary =
@@ -5559,6 +5603,7 @@ void main() {
       addTearDown(wallet.close);
       setUpP2pForTesting(
         locator,
+        avatars: const IsolateRobotAvatars(),
         transport: transport,
         torStates: () => tor.stream,
         clock: () => now,
@@ -5785,6 +5830,7 @@ void main() {
         }
 
         Future<void> capture(String name) async {
+        await _avatarsDrawn(tester);
           await settle();
           await tester.runAsync(() async {
             final boundary =
@@ -5822,6 +5868,7 @@ void main() {
         addTearDown(wallet.close);
         setUpP2pForTesting(
           locator,
+          avatars: const IsolateRobotAvatars(),
           transport: transport,
           torStates: () => tor.stream,
           clock: () => now,
@@ -5959,6 +6006,7 @@ void main() {
           );
 
           Future<void> capture(String name) async {
+        await _avatarsDrawn(tester);
             await tester.pump(const Duration(milliseconds: 50));
             await tester.runAsync(() async {
               final boundary =
@@ -6114,6 +6162,7 @@ void main() {
 
           setUpP2pForTesting(
             locator,
+            avatars: const IsolateRobotAvatars(),
             transport: _RecordedTransport(
               RobosatsNetwork.mainnet,
               robots: robots,
@@ -6264,6 +6313,7 @@ void main() {
           );
 
           Future<void> capture(String name) async {
+        await _avatarsDrawn(tester);
             await tester.pump(const Duration(milliseconds: 50));
             await tester.runAsync(() async {
               final boundary =
@@ -6328,6 +6378,7 @@ void main() {
             final tor = StreamController<P2pTorState>.broadcast();
             setUpP2pForTesting(
               locator,
+              avatars: const IsolateRobotAvatars(),
               transport: _RecordedTransport(
                 RobosatsNetwork.mainnet,
                 robots: robots,
