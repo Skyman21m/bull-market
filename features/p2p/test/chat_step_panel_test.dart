@@ -2529,6 +2529,8 @@ void main() {
         await tester.tap(find.text('Agree and open dispute'));
         await _settleDialog(tester);
         expect(dispute.asked, [_seenOf('nineDisputable')]);
+        dispute.gate?.complete(Ok(ChatStepDone(_record, _seenOf('eleven'))));
+        await _settleDialog(tester);
       },
     );
   });
