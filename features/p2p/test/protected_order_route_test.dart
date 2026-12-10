@@ -34,7 +34,7 @@ import 'support/take_steps.dart';
 import 'support/signed_bodies.dart';
 import 'support/trade_harness.dart' show HarnessKeys, TradeHarness, tradeKey;
 
-/// A password-protected order taken on the app's real composition (`P2pFeature().route` over `setUpP2pForTesting`) by the user's gestures (#245), in English and in French: « Search order » with its URL, the page its robot reads, « Password », « Take Order », « Done »; a wrong password, then the right one; the map of the order's place from the « Order » tab (#262).
+/// A password-protected order taken on the app's real composition (`P2pFeature().route` over `setUpP2pForTesting`) by the user's gestures (#245), in English and in French: « Search order » with its URL, the page its robot reads, « Password », « Take Order », « Done »; a wrong password, then the right one; the map of the order's place from the « Order » tab (#262), and from the page of a public order before the take (#395).
 ///
 /// The order's coordinator is played by [ScriptedCoordinator] (never a real one), which leaves the protected order out of its book, hides its description and place from a robot that takes no part, and refuses a wrong password with error 1045, as the reference does; the other coordinators' books are empty. The password is a test text, never anyone's. Nothing is paid.
 const _net = RobosatsNetwork.testnet;
@@ -153,12 +153,13 @@ final class _Journey {
     await tester.pump();
   }
 
-  /// [password] `null`: a public order made after the book was read, which the book in memory does not hold; [taken]: an order already taken by another robot.
+  /// [password] `null`: a public order made after the book was read, which the book in memory does not hold; [taken]: an order already taken by another robot; [method], the order's payment method, « Cash F2F » for a protected order and « Revolut Instant SEPA » for a public one unless given.
   static Future<_Journey> start(
     WidgetTester tester,
     Locale locale, {
     String? password = _password,
     bool taken = false,
+    String? method,
   }) async {
     tester.view
       ..physicalSize = const Size(390 * 3, 3200 * 3)
@@ -176,9 +177,9 @@ final class _Journey {
           ..description = 'Cash in hand, near the station.'
           ..meetingPoint = (45.76, 4.83)
           // « Cash F2F » for the protected order, as the reference shows the place only for it (`OrderDetails/index.tsx:409`).
-          ..paymentMethod = password == null
-              ? 'Revolut Instant SEPA'
-              : 'Cash F2F';
+          ..paymentMethod =
+              method ??
+              (password == null ? 'Revolut Instant SEPA' : 'Cash F2F');
     if (taken) coordinator.takenByAnother();
     final locator = GetIt.asNewInstance();
     addTearDown(locator.reset);
@@ -308,6 +309,10 @@ void main() {
           expect(field.enableIMEPersonalizedLearning, isFalse);
           // Its description hidden from a robot that takes no part.
           expect(find.text('Cash in hand, near the station.'), findsNothing);
+          // And its place (`api/views.py:294-298`): no row, no map button before the take, although the order is paid in cash face to face (#395).
+          expect(find.text(l10n.p2pTradeMeetingPoint), findsNothing);
+          expect(find.byTooltip(l10n.p2pTradeMeetingPoint), findsNothing);
+          expect(find.text('45.76, 4.83'), findsNothing);
           expect(journey.takes, isEmpty);
 
           // Empty: nothing starts, and the reason under the button.
@@ -459,6 +464,57 @@ void main() {
             await settle(tester);
             await journey.waitFor(find.text('Cash in hand, near the station.'));
             expect(find.text(l10n.p2pTradeMeetingPoint), findsNothing);
+            await journey.close();
+          },
+        );
+
+        testWidgets(
+          'a public « Cash F2F » order made after the book was read: its page as its robot read it shows the place, whose map opens read-only before the take, its tiles from the composition\'s provider once acknowledged (#395)',
+          (tester) async {
+            final journey = await _Journey.start(
+              tester,
+              locale,
+              password: null,
+              method: 'Cash F2F',
+            );
+            final l10n = journey.l10n;
+            await journey.searchOrder(shown: find.text(l10n.p2pTakeOrder));
+            expect(find.byType(UnlistedOrderScreen), findsOneWidget);
+            expect(find.text(l10n.p2pTradeMeetingPoint), findsOneWidget);
+            expect(find.text('45.76, 4.83'), findsOneWidget);
+            expect(
+              find.text(l10n.p2pTradeMeetingPointApproximate),
+              findsOneWidget,
+            );
+            await journey.tap(find.byTooltip(l10n.p2pTradeMeetingPoint));
+            await settle(tester);
+            final map = find.byType(LocationMapDialog);
+            expect(tester.widget<LocationMapDialog>(map).readOnly, isTrue);
+            expect(journey.tiles.sessions, isEmpty);
+            await tester.tap(
+              find.descendant(
+                of: find.byType(MapTilesSwitch),
+                matching: find.byType(Switch),
+              ),
+            );
+            await settle(tester);
+            expect(journey.tiles.sessions, isEmpty);
+            await tester.tap(find.text(l10n.p2pMapTilesAcknowledged));
+            await settle(tester);
+            expect(journey.tiles.sessions, hasLength(1));
+            await tester.tap(
+              find.descendant(
+                of: map,
+                matching: find.widgetWithText(
+                  TradeButton,
+                  l10n.p2pMapTilesClose,
+                ),
+              ),
+            );
+            await settle(tester);
+            expect(map, findsNothing);
+            expect(journey.tiles.sessions.single.closed, isTrue);
+            expect(journey.takes, isEmpty);
             await journey.close();
           },
         );

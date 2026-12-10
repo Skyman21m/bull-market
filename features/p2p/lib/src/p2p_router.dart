@@ -678,6 +678,8 @@ final class P2pRouter {
           tradeName,
           extra: P2pTradeRouteArgs(record, freshRobot: freshRobot),
         ),
+        // The tiles of the read-only map of the order's place (#395), opened only once its « Show tiles » is on and acknowledged; the use case is looked up only then, as on the trade page (#262).
+        openTiles: () => locator<OpenMapTilesUsecase>().execute(),
       ),
     );
     return MultiBlocProvider(
