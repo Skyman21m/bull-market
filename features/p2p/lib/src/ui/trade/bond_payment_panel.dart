@@ -21,6 +21,33 @@ import '../widgets/trade_button.dart';
 import 'pay_confirmation_card.dart';
 import 'wallet_payment_section.dart';
 
+/// Calls [onEnded] once a payment of the bond or of the escrow this wallet was sending ended ([BondPaymentState.sendingEndedBetween]), from the page's cubit of each: the route puts it around the trade screen, as `PayoutTold`, so that it hears it whichever tab is shown, and asks the trade's watch to read at once (#149).
+class BondPaymentEnded extends StatelessWidget {
+  final VoidCallback onEnded;
+  final Widget child;
+
+  const BondPaymentEnded({
+    super.key,
+    required this.onEnded,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) => MultiBlocListener(
+    listeners: [
+      BlocListener<BondPaymentCubit, BondPaymentState>(
+        listenWhen: BondPaymentState.sendingEndedBetween,
+        listener: (context, state) => onEnded(),
+      ),
+      BlocListener<EscrowPaymentCubit, BondPaymentState>(
+        listenWhen: BondPaymentState.sendingEndedBetween,
+        listener: (context, state) => onEnded(),
+      ),
+    ],
+    child: child,
+  );
+}
+
 /// « Pay with this wallet », the slot of the bond panel at status 3 (#100, W4) and of the escrow panel at 6 and 7 (#97): the Instant payments balance, the button, the swap's quote and its confirmation, the payment and where it stands, in the reference's words and the wallet's for the swap (#135).
 ///
 /// The same panel and the same steps for both; the escrow's differ only in its texts (« collateral », the reference's line on the escrow's hold invoice) and in one line of the project's in its confirmation, which says that the sats stay with the swap service until the trade ends and what a cancelled trade costs.

@@ -80,12 +80,19 @@ final class TradeReadOrder {
     return null;
   }
 
-  /// [seen] was stored for [record]'s trade, from the answer claimed last.
-  void stored(TradeRecord record, TradeSeen seen) {
-    final newest = _newest[record.robot] ??= _Newest(0);
+  /// [seen] was stored for [record]'s trade, from the answer of [times].
+  ///
+  /// Kept only while that answer is still the one claimed last ([claim]): the steps after a write take time (the record's), and a newer answer, an action's, may have been claimed and stored meanwhile; a status stored late from an older claim is then dropped, never kept as the newest at the newer answer's rank (#149). [record] is noted either way ([noted]).
+  void stored(TradeRecord record, TradeSeen seen, RequestTimes times) {
+    final newest = _newest[record.robot];
+    final arrived = times._arrived;
+    if (newest == null || arrived == null || arrived != newest.arrived) {
+      noted(record);
+      return;
+    }
     newest
       ..seen = seen
-      ..storedArrived = newest.arrived
+      ..storedArrived = arrived
       ..record = _furthest(newest.record, record);
   }
 

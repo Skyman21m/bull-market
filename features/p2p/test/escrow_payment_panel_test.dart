@@ -790,6 +790,192 @@ void main() {
     },
   );
 
+  group('once a payment of this wallet ends, the watch reads at once (#149)', () {
+    /// The trade page as `P2pRouter.tradePage` builds it, its watch recording the signals it is told, with the cubits of the bond's and the escrow's payments the test drives.
+    Future<(BondPaymentCubit, EscrowPaymentCubit, List<TradeWatchSignal>)> page(
+      WidgetTester tester,
+      Payments bondPayments,
+      Payments escrowPayments,
+    ) async {
+      final watch = StreamController<TradeWatchState>.broadcast();
+      addTearDown(watch.close);
+      final told = <TradeWatchSignal>[];
+      final bond = bondPayments.cubit();
+      final escrow = EscrowPaymentCubit(
+        _record,
+        escrowPayments.balance,
+        escrowPayments.check,
+        escrowPayments.quote,
+        escrowPayments.pay,
+        escrowPayments.follow,
+        (record) => escrowPayments.running,
+        step: InvoiceStep.escrow,
+      );
+      final reads = FakeTransport();
+      final locator = GetIt.asNewInstance();
+      addTearDown(locator.reset);
+      locator
+        ..registerSingleton<P2pClock>(P2pClock(() => tradeNow))
+        ..registerSingleton<P2pWalletPort>(
+          FakeP2pWalletPort(Ok(Sats.fromInt(500000))),
+        )
+        ..registerFactory<TradeReader>(
+          () => throw StateError('the page reads no trade itself'),
+        )
+        ..registerFactoryParam<TradeCubit, TradeRecord, void>(
+          (record, _) => TradeCubit(record, (
+            record, {
+            signals = const Stream.empty(),
+            onScreen = true,
+          }) {
+            signals.listen(told.add);
+            return watch.stream;
+          }, (record, seen, {bondLoss}) => throw StateError('no cancel')),
+        )
+        ..registerFactoryParam<TradeOrderPageCubit, TradeRecord, void>(
+          (record, _) => TradeOrderPageCubit(
+            coordinator('temple'),
+            RobosatsNetwork.mainnet,
+            FetchCoordinatorInfoUsecase(CoordinatorClient(reads)).execute,
+            FindPublicOrderUsecase(
+              CoordinatorClient(reads, clock: () => testNow),
+            ).execute,
+          ),
+        )
+        ..registerFactoryParam<BondPaymentCubit, TradeRecord, void>(
+          (record, _) => bond,
+        )
+        ..registerFactoryParam<EscrowPaymentCubit, TradeRecord, void>(
+          (record, _) => escrow,
+        );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: testTheme,
+          localizationsDelegates: P2pLocalizations.localizationsDelegates,
+          supportedLocales: P2pLocalizations.supportedLocales,
+          home: Scaffold(
+            body: P2pRouter.tradePage(locator, P2pTradeRouteArgs(_record)),
+          ),
+        ),
+      );
+      await tester.pump();
+      watch.add(
+        TradeScreenStatuses.watched(
+          _seen['cancelled'] ?? (throw StateError('cancelled')),
+          of: _record,
+        ),
+      );
+      await tester.pump();
+      for (final payments in [bondPayments, escrowPayments]) {
+        // A payment of an earlier screen still running: followed only once it ends.
+        if (payments.running == null) {
+          payments.follows.single.add(const BondPaymentNone());
+        }
+      }
+      await tester.pump();
+      return (bond, escrow, told);
+    }
+
+    int readsAsked(List<TradeWatchSignal> signals) =>
+        signals.where((s) => s == TradeWatchSignal.readNow).length;
+
+    /// Pays a quote with [cubit] over [payments]: one read asked once the wallet answered, none while it pays, none after.
+    Future<void> paysThenReads(
+      WidgetTester tester,
+      BondPaymentCubit cubit,
+      Payments payments,
+      List<TradeWatchSignal> signals,
+    ) async {
+      final seen = _seen['cancelled'] ?? (throw StateError('cancelled'));
+      final asking = cubit.ask(seen);
+      payments.quotes.single.complete(Ok(walletQuote()));
+      await tester.pump();
+      await asking;
+      expect(cubit.state.step, isA<BondPayConfirming>());
+      final before = readsAsked(signals);
+      final paying = cubit.confirm();
+      await tester.pump();
+      expect(cubit.state.step, isA<BondPaySending>());
+      expect(readsAsked(signals), before);
+      payments.pays.single.complete(Ok(_payment));
+      await tester.pump();
+      await paying;
+      expect(readsAsked(signals), before + 1);
+      // The follow of the payment that comes next asks nothing more.
+      payments.follows.last.add(
+        BondPaymentFollowed(_payment, const P2pWalletPaymentSent()),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(cubit.state.step, isA<BondPayFollowing>());
+      expect(readsAsked(signals), before + 1);
+      expect(payments.accepted, hasLength(1));
+    }
+
+    testWidgets('the bond\'s: one read, right after the wallet answered', (
+      tester,
+    ) async {
+      final bondPayments = Payments();
+      final (bond, _, signals) = await page(tester, bondPayments, Payments());
+      await paysThenReads(tester, bond, bondPayments, signals);
+    });
+
+    testWidgets('the escrow\'s: the same', (tester) async {
+      final escrowPayments = Payments();
+      final (_, escrow, signals) = await page(
+        tester,
+        Payments(),
+        escrowPayments,
+      );
+      await paysThenReads(tester, escrow, escrowPayments, signals);
+    });
+
+    testWidgets(
+      'the wallet refuses the payment: one read all the same, once the refusal is said',
+      (tester) async {
+        final bondPayments = Payments();
+        final (bond, _, signals) = await page(tester, bondPayments, Payments());
+        final seen = _seen['cancelled'] ?? (throw StateError('cancelled'));
+        final asking = bond.ask(seen);
+        bondPayments.quotes.single.complete(Ok(walletQuote()));
+        await tester.pump();
+        await asking;
+        final before = readsAsked(signals);
+        final paying = bond.confirm();
+        await tester.pump();
+        expect(readsAsked(signals), before);
+        bondPayments.pays.single.complete(const Err(BondPayNotAtBondStep()));
+        await tester.pump();
+        await paying;
+        await tester.pump();
+        expect(bond.state.step, isA<BondPayIdle>());
+        expect(readsAsked(signals), before + 1);
+      },
+    );
+
+    testWidgets(
+      'a payment of an earlier screen, followed to its end by the page opened again: one read once it ends',
+      (tester) async {
+        final running = Completer<void>();
+        final bondPayments = Payments()..running = running.future;
+        final (bond, _, signals) = await page(tester, bondPayments, Payments());
+        expect(bond.state.step, isA<BondPaySending>());
+        final before = readsAsked(signals);
+        expect(bondPayments.follows, isEmpty);
+        running.complete();
+        await tester.pump();
+        expect(readsAsked(signals), before);
+        bondPayments.follows.single.add(
+          BondPaymentFollowed(_payment, const P2pWalletPaymentSent()),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(bond.state.step, isA<BondPayFollowing>());
+        expect(readsAsked(signals), before + 1);
+      },
+    );
+  });
+
   group('on a phone of 320 points, the text larger', () {
     for (final locale in const [Locale('en'), Locale('fr')]) {
       for (final scale in const [2.0, 3.0]) {
