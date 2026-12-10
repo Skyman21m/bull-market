@@ -513,13 +513,22 @@ void main() {
           closedAt: tradeNow,
         );
 
-        final going = TradeReadOrder()..stored(record, bond);
+        /// [seen] stored for [of], from the answer claimed last.
+        Future<TradeReadOrder> storedFrom(TradeRecord of, TradeSeen seen) async {
+          final order = TradeReadOrder();
+          final times = order.request();
+          await order.send(times, tradeNow, () async {});
+          expect(order.claim(of.robot, times), isNull);
+          return order..stored(of, seen, times);
+        }
+
+        final going = await storedFrom(record, bond);
         expect(going.lastStored(record.robot)?.seen, same(bond));
         // An end whose record could not be closed.
-        final ended = TradeReadOrder()..stored(record, expired);
+        final ended = await storedFrom(record, expired);
         expect(ended.lastStored(record.robot), isNull);
         // A record closed under a status that goes on (as a later close leaves it).
-        final shut = TradeReadOrder()..stored(closed, bond);
+        final shut = await storedFrom(closed, bond);
         expect(shut.lastStored(record.robot), isNull);
       },
     );

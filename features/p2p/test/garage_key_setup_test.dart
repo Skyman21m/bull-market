@@ -168,7 +168,7 @@ void main() {
       final times = order.request();
       await order.send(times, DateTime.now(), () async {});
       expect(order.claim(record.robot, times), isNull);
-      order.stored(record, bond);
+      order.stored(record, bond, times);
 
       final cubit = locator<TradeCubit>(param1: record);
       addTearDown(cubit.close);

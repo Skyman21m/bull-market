@@ -212,7 +212,7 @@ void main() {
         final earlyAnswer = order.send(early, now, () => earlyArrives.future);
         await order.send(late, now, () async {});
         expect(order.claim(record.robot, late), isNull);
-        order.stored(record, trade.seen);
+        order.stored(record, trade.seen, late);
         final closed = TradeRecord(
           robot: record.robot,
           coordinatorAlias: record.coordinatorAlias,
@@ -232,6 +232,60 @@ void main() {
         final superseded = order.claim(record.robot, early);
         expect(superseded?.seen, same(trade.seen));
         expect(superseded?.record?.closedAt, isNotNull);
+      },
+    );
+
+    test(
+      'a status stored late, from an answer claimed before a newer one, is never kept over the newer one\'s (#149)',
+      () async {
+        final app = await TradeHarness.start();
+        final record = TradeHarness.recordOf(await app.takeShown());
+        final trade = await opened(app, record);
+        final now = DateTime.utc(2026, 11, 15, 12);
+        // Two statuses of the trade: the watch's, then an action's, newer.
+        final watched = trade.seen;
+        final acted = TradeSeen(
+          trade.seen.status,
+          order: trade.seen.order,
+          stored: true,
+        );
+
+        /// The watch's answer claimed, then an action's read, which left after it arrived, claimed too: both trails written, neither `stored` called yet.
+        Future<(TradeReadOrder, RequestTimes, RequestTimes)> bothClaimed() async {
+          final order = TradeReadOrder();
+          final watch = order.request();
+          await order.send(watch, now, () async {});
+          expect(order.claim(record.robot, watch), isNull);
+          final action = order.request();
+          await order.send(action, now, () async {});
+          expect(order.claim(record.robot, action), isNull);
+          return (order, watch, action);
+        }
+
+        // The action's step ends first, the watch's late (its record's steps still ran): the action's status stays.
+        final (byAction, watch, action) = await bothClaimed();
+        byAction.stored(record, acted, action);
+        byAction.stored(record, watched, watch);
+        expect(byAction.newestStored(record.robot)?.seen, same(acted));
+        expect(byAction.lastStored(record.robot)?.seen, same(acted));
+        // An answer superseded after is given the action's status.
+        final older = byAction.request();
+        final olderArrives = Completer<void>();
+        final olderAnswer = byAction.send(older, now, () => olderArrives.future);
+        final newer = byAction.request();
+        await byAction.send(newer, now, () async {});
+        expect(byAction.claim(record.robot, newer), isNull);
+        olderArrives.complete();
+        await olderAnswer;
+        expect(byAction.claim(record.robot, older)?.seen, same(acted));
+
+        // The watch's step ends first: its status is never given as the newest, and the action's is once stored.
+        final (byWatch, watchFirst, actionLast) = await bothClaimed();
+        byWatch.stored(record, watched, watchFirst);
+        expect(byWatch.newestStored(record.robot), isNull);
+        expect(byWatch.lastStored(record.robot), isNull);
+        byWatch.stored(record, acted, actionLast);
+        expect(byWatch.newestStored(record.robot)?.seen, same(acted));
       },
     );
 

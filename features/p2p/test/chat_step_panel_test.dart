@@ -207,13 +207,14 @@ Future<TradeCubit> _show(
   Size size = const Size(390, 844),
   double textScale = 1,
   bool appFont = false,
+  TradeRecord? record,
 }) async {
   tester.view
     ..physicalSize = size * 3
     ..devicePixelRatio = 3;
   addTearDown(tester.view.reset);
   final cubit = TradeCubit(
-    _record,
+    record ?? _record,
     watch.call,
     (cancels ?? _Cancels()).call,
     confirmFiatSent: offersFiatSent ? (fiatSent ?? _FiatSent()).call : null,
@@ -451,6 +452,27 @@ void main() {
       // The taker is the buyer here: 17, « Maker lost dispute », is won; 18 is lost.
       'seventeen': await _statuses.read(sixteen, orderJson(17)),
       'eighteen': await _statuses.read(sixteen, orderJson(18)),
+    });
+    // The seller's side of the chat step (#404), « Open Dispute »'s time come.
+    final seller = await TradeScreenStatuses.make(role: TradeRole.seller);
+    final sellerEight = await seller.waitingForPayout();
+    _seen.addAll({
+      'sellerNine': await seller.read(
+        sellerEight,
+        orderJson(
+          9,
+          role: TradeRole.seller,
+          expiresAt: tradeNow.add(const Duration(hours: 1)),
+        ),
+      ),
+      'sellerTen': await seller.read(
+        sellerEight,
+        orderJson(
+          10,
+          role: TradeRole.seller,
+          expiresAt: tradeNow.add(const Duration(hours: 1)),
+        ),
+      ),
     });
   });
 
@@ -2365,6 +2387,151 @@ void main() {
         expect(find.text('above'), findsNothing);
         expect(find.byType(ChatStepPanel), findsNothing);
         expect(find.text('Order options'), findsNothing);
+      },
+    );
+  });
+
+  group('« Order options » follows the status shown, as the reference\'s (#404)', () {
+    // The reference sets its buttons again at each update of the order while « Order options » is open (`Prompts/Chat.tsx:98-149`, commit babf62e): « Collaborative Cancel » on at 9 and off at 10 for either side (`:106-108`, `:133-135`), « Open Dispute » on from 18 hours before the chat's end (`:99-104`).
+    Future<void> openOptions(WidgetTester tester) async {
+      await _reveal(tester, find.byIcon(Icons.more_horiz));
+      await tester.tap(find.byIcon(Icons.more_horiz));
+      await _settleDialog(tester);
+      expect(find.text('Order options'), findsOneWidget);
+    }
+
+    /// A read that the watch gives while « Order options » is open.
+    Future<void> read(
+      WidgetTester tester,
+      _Watch watch,
+      String name, {
+      TradeRecord? of,
+    }) async {
+      watch.emit(TradeScreenStatuses.watched(_seenOf(name), of: of));
+      await tester.pump();
+      await tester.pump();
+      await _settleDialog(tester);
+    }
+
+    bool on(WidgetTester tester, String label) =>
+        _button(tester, label).onPressed != null;
+
+    testWidgets(
+      'the buyer, 9 to 10 to 9: « Collaborative Cancel » on, off, on again, « Open Dispute » on throughout; nothing sent by itself',
+      (tester) async {
+        final watch = _Watch();
+        final cancels = _Cancels();
+        final dispute = _FiatSent();
+        await _show(
+          tester,
+          watch: watch,
+          cancels: cancels,
+          dispute: dispute,
+          state: _watched('nineDisputable'),
+        );
+        await openOptions(tester);
+        expect(on(tester, 'Collaborative Cancel'), isTrue);
+        expect(on(tester, 'Open Dispute'), isTrue);
+        await read(tester, watch, 'tenDisputable');
+        expect(find.text('Order options'), findsOneWidget);
+        expect(on(tester, 'Collaborative Cancel'), isFalse);
+        expect(on(tester, 'Open Dispute'), isTrue);
+        await tester.tap(
+          find.text('Collaborative Cancel'),
+          warnIfMissed: false,
+        );
+        await _settleDialog(tester);
+        expect(find.text('Collaborative cancel the order?'), findsNothing);
+        await read(tester, watch, 'nineDisputable');
+        expect(find.text('Order options'), findsOneWidget);
+        expect(on(tester, 'Collaborative Cancel'), isTrue);
+        expect(on(tester, 'Open Dispute'), isTrue);
+        expect(cancels.asked, isEmpty);
+        expect(dispute.asked, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'the seller, 9 to 10: « Collaborative Cancel » on, then off; « Open Dispute » on throughout; nothing sent by itself',
+      (tester) async {
+        final record = TradeScreenStatuses.recordFor(TradeRole.seller);
+        final watch = _Watch();
+        final cancels = _Cancels();
+        final dispute = _FiatSent();
+        await _show(
+          tester,
+          watch: watch,
+          cancels: cancels,
+          dispute: dispute,
+          record: record,
+          state: TradeScreenStatuses.watched(
+            _seenOf('sellerNine'),
+            of: record,
+          ),
+        );
+        await openOptions(tester);
+        expect(on(tester, 'Collaborative Cancel'), isTrue);
+        expect(on(tester, 'Open Dispute'), isTrue);
+        await read(tester, watch, 'sellerTen', of: record);
+        expect(find.text('Order options'), findsOneWidget);
+        expect(on(tester, 'Collaborative Cancel'), isFalse);
+        expect(on(tester, 'Open Dispute'), isTrue);
+        expect(cancels.asked, isEmpty);
+        expect(dispute.asked, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'opened at 10, a read gives 9: « Collaborative Cancel » turns on, and its ask is sent for the 9 it was pressed at',
+      (tester) async {
+        final watch = _Watch();
+        final cancels = _Cancels();
+        await _show(
+          tester,
+          watch: watch,
+          cancels: cancels,
+          state: _watched('tenDisputable'),
+        );
+        await openOptions(tester);
+        expect(on(tester, 'Collaborative Cancel'), isFalse);
+        await read(tester, watch, 'nineDisputable');
+        expect(on(tester, 'Collaborative Cancel'), isTrue);
+        await tester.tap(find.text('Collaborative Cancel'));
+        await _settleDialog(tester);
+        await tester.tap(find.text('Ask for Cancel'));
+        await _settleDialog(tester);
+        expect(cancels.asked, [_seenOf('nineDisputable')]);
+      },
+    );
+
+    testWidgets(
+      'opened before « Open Dispute »\'s time, a read moves the chat\'s end so that it has come: « Open Dispute » turns on, and is sent for that read',
+      (tester) async {
+        final watch = _Watch();
+        final dispute = _FiatSent();
+        await _show(
+          tester,
+          watch: watch,
+          dispute: dispute,
+          state: _watched('nineLater'),
+        );
+        await openOptions(tester);
+        expect(on(tester, 'Open Dispute'), isFalse);
+        expect(
+          find.text('To open a dispute you need to wait 12h 00m'),
+          findsOneWidget,
+        );
+        await read(tester, watch, 'nineDisputable');
+        expect(on(tester, 'Open Dispute'), isTrue);
+        expect(find.textContaining('To open a dispute'), findsNothing);
+        expect(dispute.asked, isEmpty);
+        await tester.tap(find.text('Open Dispute'));
+        await _settleDialog(tester);
+        await tester.ensureVisible(find.text('Agree and open dispute'));
+        await tester.pump();
+        await tester.tap(find.text('Agree and open dispute'));
+        await _settleDialog(tester);
+        expect(dispute.asked, [_seenOf('nineDisputable')]);
       },
     );
   });

@@ -842,7 +842,7 @@ final class TradeReader {
     // Where the payout of the contract it stands at came from, for a buyer (#204), read once the trail is kept: what « Confirm … sent » is preceded by.
     current = await _withPayout(record, current);
     _requestOrder.noted(record);
-    if (current.stored) _requestOrder.stored(record, current);
+    if (current.stored) _requestOrder.stored(record, current, request);
     return TradeStep(
       trade._with(record: record, seen: current),
       recordProblem: problem,
