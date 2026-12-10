@@ -35,7 +35,7 @@ class PayoutRateLines extends StatelessWidget {
     this.comparisonInBreakdown = false,
   });
 
-  /// The check of [state] as the payout panel's breakdown draws it (#228, #250), with [amount] the contract's amount written ([amountOf]): only at 6, 8 and 15, for a comparison with the Bull wallet's price, a price that could not be read, a currency the Bull wallet does not price (with the alert of a gap against the buyer since the order was made, #237) or the trade's records that could not be read (#237); `null` otherwise (a price being read, amounts that do not agree, a comparison within the threshold beside an alert, `PayoutRateAlertAlone`, the chat step).
+  /// The check of [state] as the payout panel's breakdown draws it (#228, #250), with [amount] the contract's amount written ([amountOf]): only at 6, 8 and 15, for a comparison with the Bull wallet's price, a price that could not be read, a currency the Bull wallet does not price (with the alert of a gap against the buyer since the order was made, #237) or the trade's records that could not be read (#237), and while the price is read again the check shown before ([PayoutRateReading.last], #267); `null` otherwise (a first read, amounts that do not agree, a comparison within the threshold beside an alert, `PayoutRateAlertAlone`, the chat step).
   static PayoutCheck? checkOf(
     BuildContext context,
     PayoutRateState? state, {
@@ -44,6 +44,16 @@ class PayoutRateLines extends StatelessWidget {
     final l10n = P2pLocalizations.of(context);
     final formats = P2pFormats.of(context);
     return switch (state) {
+      // While the price is read again, the check shown before it stays drawn (#267), its « Retry » shown but not offered.
+      PayoutRateReading(:final last?) => switch (checkOf(
+        context,
+        last,
+        amount: amount,
+      )) {
+        PayoutCheckUnverified(:final given, :final first) =>
+          PayoutCheckUnverified(given, first: first, reading: true),
+        final drawn => drawn,
+      },
       PayoutRateTermsUnread(:final step, :final given?) when !step.fiatSent =>
         PayoutCheckTermsUnread(given),
       PayoutRateChecked(:final step, :final check, :final basis, :final against)
@@ -109,7 +119,16 @@ class PayoutRateLines extends StatelessWidget {
     final formats = P2pFormats.of(context);
     return switch (state) {
       PayoutRateNone() => const [],
-      PayoutRateReading() => [
+      // The lines of the check shown before the read, kept in their place while the price is read again (#267), then the read said under them.
+      PayoutRateReading(:final last) => [
+        if (last != null)
+          ...linesOf(
+            context,
+            last,
+            coordinator: coordinator,
+            amount: amount,
+            comparisonInBreakdown: comparisonInBreakdown,
+          ),
         (text: l10n.p2pPayoutRateReading, tone: TradeDialogTone.plain),
       ],
       PayoutRateSatsMissing(:final notSeen) => [
@@ -290,9 +309,15 @@ class PayoutRateLines extends StatelessWidget {
     final retry = switch (state) {
       PayoutRateChecked(check: WalletRateUnverified()) ||
       PayoutRateTermsUnread() => true,
+      // Kept in its place while the price is read again, not offered (#267); where the breakdown draws it, there.
+      PayoutRateReading(
+        last: PayoutRateChecked(check: WalletRateUnverified(), :final basis),
+      ) =>
+        !(comparisonInBreakdown && atPayout(basis)),
       _ => false,
     };
-    final onRetry = this.onRetry;
+    final onRetry = state is PayoutRateReading ? null : this.onRetry;
+    final retryShown = this.onRetry != null;
     return Semantics(
       container: true,
       liveRegion: true,
@@ -337,14 +362,16 @@ class PayoutRateLines extends StatelessWidget {
               ],
             ),
           ],
-          if (retry && onRetry != null)
+          if (retry && retryShown)
             Align(
               alignment: Alignment.centerRight,
               child: TextButton(
                 onPressed: onRetry,
                 child: Text(
                   l10n.p2pCommonRetry,
-                  style: text.labelLarge?.copyWith(color: colors.primary),
+                  style: text.labelLarge?.copyWith(
+                    color: onRetry == null ? colors.textMuted : colors.primary,
+                  ),
                 ),
               ),
             ),

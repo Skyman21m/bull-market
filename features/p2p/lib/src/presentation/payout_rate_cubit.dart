@@ -115,11 +115,12 @@ final class PayoutRateNone extends PayoutRateState {
   const PayoutRateNone();
 }
 
-/// The Bull wallet's price is being read for [step].
+/// The Bull wallet's price is being read for [step]; [last] the check shown when the read started, kept drawn meanwhile (its alert, its gap), only for the same step and the very sats it compared (#267): a read again at « Submit » no longer takes the alert away for up to [PayoutRateCubit.readBound]; `null` when nothing was shown or the figures changed since.
 final class PayoutRateReading extends PayoutRateState {
   final PayoutRateStep step;
+  final PayoutRateChecked? last;
 
-  const PayoutRateReading(this.step);
+  const PayoutRateReading(this.step, {this.last});
 }
 
 /// The check of [step], of sats coming from [basis]; for a currency the Bull wallet does not price, of an order made here, [against] the gap in hundredths of a percent of the contract's sats against the buyer since the order was made, only beyond the owner's threshold (#237, `CheckPayoutRateUsecase.againstOf`), `null` otherwise.
@@ -304,7 +305,7 @@ class PayoutRateCubit extends Cubit<PayoutRateState> {
             ((newStep || appeared || moved) &&
                 (stale || (firstShown && unread))));
     if (read) {
-      await _read(terms);
+      await _read(terms, subject);
     } else {
       _emitFor(
         step,
@@ -327,7 +328,8 @@ class PayoutRateCubit extends Cubit<PayoutRateState> {
     final terms = _terms;
     if (terms == null) return;
     if (state case PayoutRateChecked(check: WalletRateUnverified())) {
-      await _read(terms);
+      final seen = _seen;
+      await _read(terms, seen == null ? null : _subjectOf(terms, seen));
     }
   }
 
@@ -340,10 +342,10 @@ class PayoutRateCubit extends Cubit<PayoutRateState> {
     final reading = _reading;
     if (reading != null) {
       await reading;
-    } else if (_subjectOf(terms, seen) is PayoutRateCompared) {
+    } else if (_subjectOf(terms, seen) case final PayoutRateCompared subject) {
       final kept = memory.priceOf(record.network, terms.currency.code);
       if (kept == null || !now().isBefore(kept.at.add(freshFor))) {
-        await _read(terms);
+        await _read(terms, subject);
       }
     }
     if (isClosed) return false;
@@ -441,7 +443,11 @@ class PayoutRateCubit extends Cubit<PayoutRateState> {
         notSeen: notSeen,
       ),
       final PayoutRateCompared compared => switch (price) {
-        null => PayoutRateReading(step),
+        // A read under way: the check shown kept drawn while it reads, for the same sats only (#267).
+        null => PayoutRateReading(
+          step,
+          last: _lastFor(step, terms, compared, seen),
+        ),
         final price => switch (CheckPayoutRateUsecase.compareFor(
           terms,
           compared,
@@ -466,10 +472,44 @@ class PayoutRateCubit extends Cubit<PayoutRateState> {
     });
   }
 
-  /// One read of the price at a time; its answer compared with what the step shown compares when it lands, never with what it compared when asked.
-  Future<void> _read(PayoutRateTerms terms) {
+  /// The check of [step] the screen shows now (or kept while a read runs), when it compared the very sats of [subject] from the same basis and [seen] would still draw it as it is: what [PayoutRateReading.last] keeps drawn while the price is read again (#267); `null` otherwise, so that a check of other figures is never drawn beside these, a comparison within the threshold never beside an alert the screen shows meanwhile ([CheckPayoutRateUsecase.reassuresBesideAlert], C1 of both reviews of #267), and the gap since the order was made never kept for other sats of the order ([CheckPayoutRateUsecase.againstOf], R4 of the functional review of #267).
+  PayoutRateChecked? _lastFor(
+    PayoutRateStep step,
+    PayoutRateTerms terms,
+    PayoutRateSubject? subject,
+    TradeSeen? seen,
+  ) {
+    final shown = switch (state) {
+      PayoutRateReading(:final last) => last,
+      final PayoutRateChecked checked => checked,
+      _ => null,
+    };
+    if (shown == null ||
+        seen == null ||
+        subject is! PayoutRateCompared ||
+        shown.step != step ||
+        shown.check.asked != subject.received ||
+        shown.basis != subject.basis ||
+        CheckPayoutRateUsecase.reassuresBesideAlert(
+          seen,
+          shown.check,
+          shown.basis,
+        ) ||
+        CheckPayoutRateUsecase.againstOf(terms, shown.check, seen) !=
+            shown.against) {
+      return null;
+    }
+    return shown;
+  }
+
+  /// One read of the price at a time, [subject] what the step shown compares when it starts; its answer compared with what the step shown compares when it lands, never with what it compared when asked.
+  Future<void> _read(PayoutRateTerms terms, PayoutRateSubject? subject) {
     final step = _step;
-    if (step != null && !isClosed) emit(PayoutRateReading(step));
+    if (step != null && !isClosed) {
+      emit(
+        PayoutRateReading(step, last: _lastFor(step, terms, subject, _seen)),
+      );
+    }
     return _reading ??= () async {
       P2pWalletBitcoinRate price;
       try {

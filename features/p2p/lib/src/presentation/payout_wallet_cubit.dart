@@ -67,6 +67,10 @@ class PayoutWalletCubit extends Cubit<PayoutWalletState> {
 
   Timer? _stillWaiting;
 
+  /// The last invoice the wallet made for this trade's page, kept whatever the slot shows since (an address made on the Onchain tab, another request waiting or refused): while the Lightning field still holds it, the breakdown says what reaches the wallet, the swap service's fee taken out (#267), never the invoice's amount.
+  P2pWalletInvoice? get madeInvoice => _madeInvoice;
+  P2pWalletInvoice? _madeInvoice;
+
   PayoutWalletCubit(
     this._wallet, {
     this._stillWaitingAfter = PayoutWalletCubit.stillWaitingAfter,
@@ -76,6 +80,7 @@ class PayoutWalletCubit extends Cubit<PayoutWalletState> {
   Future<String?> makeInvoice(PayoutAsk ask, Sats amount) async {
     if (!_start(PayoutKind.lightning)) return null;
     final made = await _wallet.invoice(ask, amount);
+    if (made case Ok(:final value) when !isClosed) _madeInvoice = value;
     return _end(switch (made) {
       Ok(:final value) => (PayoutWalletMadeInvoice(value), value.bolt11),
       Err(failure: PayoutWalletRefusedInvoice(:final refusal)) => (
