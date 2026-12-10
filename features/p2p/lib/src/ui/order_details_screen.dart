@@ -182,7 +182,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
 ///
 /// It shows the order as the book listed it, before and during a take: what the robot that takes it reads otherwise, and the maker's description, are shown in a dialog before the take (`TakeReadDialog`, #319).
 ///
-/// The place of a face-to-face order is shown as the details of a taken order show it (#262, `TradeOrderDetails`): « F2F location » with the point as numbers under the payment methods, the reference's line that it is approximate under the details, and the reference's map button in the row of the payment methods (`components/OrderDetails/index.tsx:409-421`, commit babf62e), for an order whose method holds « Cash F2F » (`:409`) and that has a place (#395).
+/// The place of a face-to-face order is shown as the details of a taken order show it (#262, `TradeOrderDetails`): « F2F location » with the point as numbers under the payment methods, under the details the line that the place is approximate, which in the reference is the message of its map dialog (`message`, `components/OrderDetails/index.tsx:292-294`) and is placed here under the details as #245 and #262 place it on a taken order's (a deviation already admitted there), and the reference's map button in the row of the payment methods (`components/OrderDetails/index.tsx:409-421`, commit babf62e), for an order whose method holds « Cash F2F » (`:409`) and that has a place (#395).
 /// The reference shows it before the take from its robot's read of the order (`basic/OrderPage/index.tsx:75-96`), which carries the very place the book lists and the take's answers repeat: the coordinator stores it once, at the make, and gives it from the same field to all three (`api/views.py:195-196` at the make; `ListOrderSerializer`, `:247` and `:805`; `:320-321` for a participant); a protected order is in no book and its read hides the place until the take (`:788-789`, `:294-298`).
 class PublicOrderDetailsCard extends StatelessWidget {
   final PublicOrder order;
@@ -313,7 +313,7 @@ class PublicOrderDetailsCard extends StatelessWidget {
             ),
           ],
         ),
-        // The reference's line that the place is approximate, under the details (`:292-294`), as on a taken order's.
+        // The line that the place is approximate: in the reference, the message of its map dialog (`message`, `:292-294`); placed under the details as #245 and #262 place it on a taken order's.
         if (location != null) ...[
           const Gap(BullSpacing.xs),
           Text(

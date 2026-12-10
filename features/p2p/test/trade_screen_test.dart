@@ -28,6 +28,7 @@ import 'package:p2p/src/ui/take_steps_card.dart';
 import 'package:p2p/src/ui/trade/payout_panel.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/src/ui/trade/wallet_payment_section.dart';
+import 'package:p2p/src/ui/widgets/map_tiles_controls.dart';
 import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
 import 'package:p2p/src/ui/widgets/trade_button.dart';
 import 'package:p2p/testing.dart' show MapTileSession;
@@ -298,6 +299,18 @@ void main() {
       'sixSwap': await _statuses.read(
         await _statuses.bondStep(),
         orderJson(6, changes: {'currency': 1000, 'amount': '0.00100000'}),
+      ),
+      'bondF2f': await _statuses.read(
+        await _statuses.bondStep(),
+        orderJson(
+          3,
+          bond: _statuses.invoice,
+          changes: {
+            'payment_method': 'Cash F2F',
+            'latitude': 45.76,
+            'longitude': 4.83,
+          },
+        ),
       ),
       'sixRegressed': await _statuses.refusedRead(
         await _statuses.waitingForBoth(),
@@ -1236,6 +1249,103 @@ void main() {
           OrderLocation.tryCreate(45.76, 4.83),
         );
         expect(tiles.sessions, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'the « Show tiles » agreed on the « Order » tab holds for the map of the order public again on the same trade page, without the dialog (#395)',
+      (tester) async {
+        final tiles = FakeMapTiles();
+        final watch = _Watch();
+        final dialog = find.byType(LocationMapDialog);
+        final toggle = find.descendant(
+          of: find.byType(MapTilesSwitch),
+          matching: find.byType(Switch),
+        );
+        bool switchOn() => tester.widget<Switch>(toggle.last).value;
+        Future<void> settleTiles() async {
+          for (var i = 0; i < 10; i++) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 20)),
+            );
+            await tester.pump(const Duration(milliseconds: 20));
+          }
+        }
+
+        Future<void> closeMap() async {
+          await tester.tap(
+            find.descendant(
+              of: dialog,
+              matching: find.widgetWithText(TradeButton, 'Close'),
+            ),
+          );
+          await settle(tester);
+          expect(dialog, findsNothing);
+        }
+
+        await _show(
+          tester,
+          watch: watch,
+          state: _watched('bondF2f'),
+          transport: FakeTransport(
+            books: {
+              'temple': [
+                {
+                  ...bookOrder(
+                    id: tradeOrderId,
+                    amount: 150,
+                    paymentMethod: 'Cash F2F',
+                  ),
+                  'latitude': '45.760000',
+                  'longitude': '4.830000',
+                },
+              ],
+            },
+          ),
+          takeCubitFor: _neverTaken,
+          taken: [],
+          openTiles: tiles.open,
+        );
+        await settle(tester);
+        // The « Order » tab: the map of the place, its tiles agreed to after the reference's dialog.
+        await tester.tap(find.text('Order').last);
+        await settle(tester);
+        final button = find.byTooltip('F2F location');
+        await _reveal(tester, button);
+        await tester.tap(button);
+        await settle(tester);
+        expect(switchOn(), isFalse);
+        await tester.tap(toggle);
+        await settle(tester);
+        expect(find.text('Download high resolution map?'), findsOneWidget);
+        await tester.tap(find.text('Acknowledged'));
+        await settle(tester);
+        await settleTiles();
+        expect(switchOn(), isTrue);
+        expect(tiles.sessions, hasLength(1));
+        await closeMap();
+        expect(tiles.sessions.single.closed, isTrue);
+
+        // The order public again on the same page: its map opens with the tiles on, without the dialog, as one page holds one agreement.
+        watch.emit(_watched('publicAgain'));
+        await tester.pump();
+        await tester.pump();
+        await settle(tester);
+        expect(
+          find.byKey(const ValueKey('trade-public-again')),
+          findsOneWidget,
+        );
+        await _reveal(tester, button);
+        await tester.tap(button);
+        await settle(tester);
+        await settleTiles();
+        expect(find.text('Download high resolution map?'), findsNothing);
+        expect(tester.widget<LocationMapDialog>(dialog).readOnly, isTrue);
+        expect(switchOn(), isTrue);
+        expect(tiles.sessions, hasLength(2));
+        expect(tiles.sessions.last.asked, isNotEmpty);
+        await closeMap();
+        expect(tiles.sessions.every((session) => session.closed), isTrue);
       },
     );
 

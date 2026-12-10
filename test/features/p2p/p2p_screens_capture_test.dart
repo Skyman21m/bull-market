@@ -886,176 +886,172 @@ void main() {
   // The « Map » view, over books the test makes: of the recorded orders one only has a position, 0° and 0°, so these orders, their places and their robots are the test's own.
   // The map as it opens, an order under the finger, a group zoomed in on, the list of a group zooming cannot part, the page of an order chosen there with its place and its map read-only (#395), the same orders without their positions, the recorded books, and a small phone with the text three times as large.
   for (final locale in const [Locale('fr'), Locale('en')]) {
-    testWidgets(
-      'captures of the map in ${locale.languageCode}',
-      skip: directory == null,
-      (tester) async {
-        final out = Directory(directory ?? '.')..createSync(recursive: true);
-        tester.view
-          ..physicalSize = const Size(780, 1688)
-          ..devicePixelRatio = 2;
-        addTearDown(tester.view.reset);
-        final l10n = lookupP2pLocalizations(locale);
+    testWidgets('captures of the map in ${locale.languageCode}', skip: directory == null, (
+      tester,
+    ) async {
+      final out = Directory(directory ?? '.')..createSync(recursive: true);
+      tester.view
+        ..physicalSize = const Size(780, 1688)
+        ..devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      final l10n = lookupP2pLocalizations(locale);
 
-        Future<void> capture(String name) async {
-          await tester.pump(const Duration(milliseconds: 50));
-          await tester.runAsync(() async {
-            final boundary =
-                tester.renderObject(find.byKey(_frame))
-                    as RenderRepaintBoundary;
-            final image = await boundary.toImage(pixelRatio: 2);
-            final png = await image.toByteData(format: ui.ImageByteFormat.png);
-            if (png == null) throw StateError('no PNG for $name');
-            File(
-              '${out.path}/${locale.languageCode}-$name.png',
-            ).writeAsBytesSync(png.buffer.asUint8List());
-          });
-        }
+      Future<void> capture(String name) async {
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.runAsync(() async {
+          final boundary =
+              tester.renderObject(find.byKey(_frame)) as RenderRepaintBoundary;
+          final image = await boundary.toImage(pixelRatio: 2);
+          final png = await image.toByteData(format: ui.ImageByteFormat.png);
+          if (png == null) throw StateError('no PNG for $name');
+          File(
+            '${out.path}/${locale.languageCode}-$name.png',
+          ).writeAsBytesSync(png.buffer.asUint8List());
+        });
+      }
 
-        Future<void> settle() async {
-          for (var i = 0; i < 10; i++) {
-            await tester.runAsync(
-              () => Future<void>.delayed(const Duration(milliseconds: 20)),
-            );
-            await tester.pump(const Duration(milliseconds: 20));
-          }
-          await tester.pump(const Duration(seconds: 1));
-        }
-
-        /// The tab on mainnet over [transport], Tor ready, then the « Map » view.
-        Future<void> showMap(CoordinatorTransport transport) async {
-          final locator = GetIt.asNewInstance();
-          final tor = StreamController<P2pTorState>.broadcast();
-          addTearDown(tor.close);
-          addTearDown(locator.reset);
-          setUpP2pForTesting(
-            locator,
-            transport: transport,
-            torStates: () => tor.stream,
-            clock: () => _now,
-            shuffle: _phrasesFromTheSecond,
+      Future<void> settle() async {
+        for (var i = 0; i < 10; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
           );
-          await tester.pumpWidget(
-            _App(
-              locale: locale,
-              locator: locator,
-              network: RobosatsNetwork.mainnet,
-            ),
-          );
-          await tester.pump();
-          tor.add(P2pTorState.ready);
-          await settle();
-          await tester.tap(find.text(l10n.p2pBookViewMap));
-          await settle();
+          await tester.pump(const Duration(milliseconds: 20));
         }
+        await tester.pump(const Duration(seconds: 1));
+      }
 
-        final paint = find.byWidgetPredicate(
-          (widget) =>
-              widget is CustomPaint && widget.painter is MapChartPainter,
+      /// The tab on mainnet over [transport], Tor ready, then the « Map » view.
+      Future<void> showMap(CoordinatorTransport transport) async {
+        final locator = GetIt.asNewInstance();
+        final tor = StreamController<P2pTorState>.broadcast();
+        addTearDown(tor.close);
+        addTearDown(locator.reset);
+        setUpP2pForTesting(
+          locator,
+          transport: transport,
+          torStates: () => tor.stream,
+          clock: () => _now,
+          shuffle: _phrasesFromTheSecond,
         );
-
-        /// Where on the screen the first mark that [matches] is drawn.
-        Offset markAt(bool Function(MapMark mark) matches) {
-          final painter = tester.widget<CustomPaint>(paint).painter;
-          if (painter is! MapChartPainter) throw StateError('no map');
-          for (final (mark, at) in painter.layout.drawn) {
-            if (matches(mark)) return tester.getTopLeft(paint) + at;
-          }
-          throw StateError('no such mark');
-        }
-
-        bool holds(MapMark mark, String alias, int id) => switch (mark) {
-          MapPin(:final order) =>
-            order.coordinator.shortAlias == alias && order.id == id,
-          MapGroup(:final pins) => pins.any(
-            (pin) =>
-                pin.order.coordinator.shortAlias == alias && pin.order.id == id,
+        await tester.pumpWidget(
+          _App(
+            locale: locale,
+            locator: locator,
+            network: RobosatsNetwork.mainnet,
           ),
-        };
-
-        await showMap(const _MapTransport());
-        await capture('carte');
-
-        // A long press on the pin of the seller in Nairobi shows its order.
-        final finger = await tester.startGesture(
-          markAt((mark) => mark is MapPin && holds(mark, 'bazaar', 1)) +
-              const Offset(0, -19),
         );
-        await tester.pump(const Duration(milliseconds: 700));
-        await capture('carte-ordre');
-        await finger.up();
+        await tester.pump();
+        tor.add(P2pTorState.ready);
         await settle();
-
-        // A tap on the group over Europe zooms in where it parts.
-        await tester.tapAt(
-          markAt((mark) => mark is MapGroup && holds(mark, 'temple', 1)),
-        );
+        await tester.tap(find.text(l10n.p2pBookViewMap));
         await settle();
-        await capture('carte-zoom');
+      }
 
-        // The three orders in Lisbon stay together however near: a tap lists them.
-        for (var tap = 0; tap < 8; tap++) {
-          if (find.text(l10n.p2pMapOrdersHere(3)).evaluate().isNotEmpty) break;
-          await tester.tapAt(
-            markAt((mark) => mark is MapGroup && holds(mark, 'temple', 6)),
-          );
-          await settle();
+      final paint = find.byWidgetPredicate(
+        (widget) => widget is CustomPaint && widget.painter is MapChartPainter,
+      );
+
+      /// Where on the screen the first mark that [matches] is drawn.
+      Offset markAt(bool Function(MapMark mark) matches) {
+        final painter = tester.widget<CustomPaint>(paint).painter;
+        if (painter is! MapChartPainter) throw StateError('no map');
+        for (final (mark, at) in painter.layout.drawn) {
+          if (matches(mark)) return tester.getTopLeft(paint) + at;
         }
-        await capture('carte-liste');
-        // The seller of 100 EUR in Lisbon, chosen in the list: the page of its order shows its place and the map button (#395), which opens its map, read-only, the tiles off.
-        await tester.tap(find.text('100 EUR', findRichText: true).last);
+        throw StateError('no such mark');
+      }
+
+      bool holds(MapMark mark, String alias, int id) => switch (mark) {
+        MapPin(:final order) =>
+          order.coordinator.shortAlias == alias && order.id == id,
+        MapGroup(:final pins) => pins.any(
+          (pin) =>
+              pin.order.coordinator.shortAlias == alias && pin.order.id == id,
+        ),
+      };
+
+      await showMap(const _MapTransport());
+      await capture('carte');
+
+      // A long press on the pin of the seller in Nairobi shows its order.
+      final finger = await tester.startGesture(
+        markAt((mark) => mark is MapPin && holds(mark, 'bazaar', 1)) +
+            const Offset(0, -19),
+      );
+      await tester.pump(const Duration(milliseconds: 700));
+      await capture('carte-ordre');
+      await finger.up();
+      await settle();
+
+      // A tap on the group over Europe zooms in where it parts.
+      await tester.tapAt(
+        markAt((mark) => mark is MapGroup && holds(mark, 'temple', 1)),
+      );
+      await settle();
+      await capture('carte-zoom');
+
+      // The three orders in Lisbon stay together however near: a tap lists them.
+      for (var tap = 0; tap < 8; tap++) {
+        if (find.text(l10n.p2pMapOrdersHere(3)).evaluate().isNotEmpty) break;
+        await tester.tapAt(
+          markAt((mark) => mark is MapGroup && holds(mark, 'temple', 6)),
+        );
         await settle();
+      }
+      await capture('carte-liste');
+      // The seller of 100 EUR in Lisbon, chosen in the list: the page of its order shows its place and the map button (#395), which opens its map, read-only, the tiles off.
+      await tester.tap(find.text('100 EUR', findRichText: true).last);
+      await settle();
+      await tester.pump(const Duration(seconds: 1));
+      await settle();
+      await capture('carte-offre-lieu');
+      await tester.tap(find.byTooltip(l10n.p2pTradeMeetingPoint));
+      await settle();
+      await capture('carte-offre-carte');
+      await tester.tap(find.text(l10n.p2pMapTilesClose).last);
+      await settle();
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await settle();
+
+      // The same orders without their positions: the map says so.
+      await showMap(const _MapTransport(located: false));
+      await capture('carte-sans-position');
+
+      // The recorded books: one order of Temple of Sats says 0.000000 and 0.000000, and is drawn there, as the official client draws it.
+      await showMap(
+        const _RecordedTransport(
+          RobosatsNetwork.mainnet,
+          empty: {'gumpellite'},
+        ),
+      );
+      await capture('carte-carnets-enregistres');
+
+      // A phone of 320 by 568 points with the text three times as large, two coordinators offline: the row scrolls with the map, which keeps its height.
+      tester.view.physicalSize = const Size(640, 1136);
+      tester.platformDispatcher.textScaleFactorTestValue = 3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await showMap(const _MapTransport(offline: {'lake', 'bazaar'}));
+      for (var i = 0; i < 22; i++) {
         await tester.pump(const Duration(seconds: 1));
         await settle();
-        await capture('carte-offre-lieu');
-        await tester.tap(find.byTooltip(l10n.p2pTradeMeetingPoint));
-        await settle();
-        await capture('carte-offre-carte');
-        await tester.tap(find.text(l10n.p2pMapTilesClose).last);
-        await settle();
-        await tester.tap(find.byIcon(Icons.arrow_back));
-        await settle();
-
-        // The same orders without their positions: the map says so.
-        await showMap(const _MapTransport(located: false));
-        await capture('carte-sans-position');
-
-        // The recorded books: one order of Temple of Sats says 0.000000 and 0.000000, and is drawn there, as the official client draws it.
-        await showMap(
-          const _RecordedTransport(
-            RobosatsNetwork.mainnet,
-            empty: {'gumpellite'},
-          ),
-        );
-        await capture('carte-carnets-enregistres');
-
-        // A phone of 320 by 568 points with the text three times as large, two coordinators offline: the row scrolls with the map, which keeps its height.
-        tester.view.physicalSize = const Size(640, 1136);
-        tester.platformDispatcher.textScaleFactorTestValue = 3;
-        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-        await showMap(const _MapTransport(offline: {'lake', 'bazaar'}));
-        for (var i = 0; i < 22; i++) {
-          await tester.pump(const Duration(seconds: 1));
-          await settle();
-        }
-        await capture('carte-petit-texte3');
-        // Scrolled to its end by the book itself: a drag on the map would move the map.
-        final scroll = tester
-            .state<ScrollableState>(
-              find
-                  .descendant(
-                    of: find.byType(CustomScrollView).first,
-                    matching: find.byType(Scrollable),
-                  )
-                  .first,
-            )
-            .position;
-        scroll.jumpTo(scroll.maxScrollExtent);
-        await settle();
-        await capture('carte-petit-texte3-bas');
-        tester.platformDispatcher.clearTextScaleFactorTestValue();
-      },
-    );
+      }
+      await capture('carte-petit-texte3');
+      // Scrolled to its end by the book itself: a drag on the map would move the map.
+      final scroll = tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byType(CustomScrollView).first,
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position;
+      scroll.jumpTo(scroll.maxScrollExtent);
+      await settle();
+      await capture('carte-petit-texte3-bas');
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+    });
   }
 
   // The Garage Keys (#81), the seven plates of the mock-up decided on 2026-11-26, over a vault in memory, on testnet, with the public test phrase « abandon ×11 about » as the default wallet's words (never a real wallet's), derived by the app's own adapter, in each language, dark and light.
