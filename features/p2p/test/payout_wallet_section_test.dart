@@ -436,6 +436,31 @@ void main() {
     );
 
     testWidgets(
+      'a second invoice the wallet makes replaces the first: what arrives is the second\'s, its own swap fee taken out (#267, both reviews)',
+      (tester) async {
+        final (payout, port) = await show(tester, sixSwap);
+        port
+          ..scriptInvoice(Ok(made(walletInvoice)))
+          ..scriptInvoice(Ok(made(secondInvoice, received: 106450)));
+        await tester.ensureVisible(generateInvoice());
+        await tester.tap(generateInvoice());
+        await tester.pump();
+        await tester.pump();
+        expect(payout.state.form.invoice, walletInvoice.text);
+        expect(row(PayoutBreakdownView.receivedRow, '106,400'), findsOneWidget);
+        await tester.ensureVisible(generateInvoice());
+        await tester.tap(generateInvoice());
+        await tester.pump();
+        await tester.pump();
+        expect(payout.state.form.invoice, secondInvoice.text);
+        expect(find.text('Routing and swap fees'), findsOneWidget);
+        expect(row(PayoutBreakdownView.receivedRow, '106,450'), findsOneWidget);
+        expect(row(PayoutBreakdownView.receivedRow, '106,400'), findsNothing);
+        expect(row(PayoutBreakdownView.receivedRow, '106,606'), findsNothing);
+      },
+    );
+
+    testWidgets(
       'a refusal is said in the wallet\'s words, and the field is left as it was',
       (tester) async {
         final (payout, port) = await show(tester, six);

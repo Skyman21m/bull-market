@@ -918,6 +918,89 @@ void main() {
     );
 
     test(
+      'while « Submit » reads the price again, a check within the threshold is not kept once the order read meanwhile shows an alert, the same sats: an alert is said alone (#267, C1 of both reviews)',
+      () async {
+        final (harness, record, six) = await taken();
+        final port = wallet(P2pWalletRateRead(91711.15));
+        final cubit = cubitOf(harness, record, port);
+        await cubit.show(six, appeared: true);
+        final shown = cubit.state as PayoutRateChecked;
+        expect(shown.check.warns, isFalse);
+        await harness.elapse(const Duration(minutes: 4));
+        final held = Completer<void>();
+        port.rateHeld = held;
+        final pressed = cubit.beforeAct();
+        await harness.settle();
+        expect(
+          cubit.state,
+          isA<PayoutRateReading>().having((s) => s.last, 'last', same(shown)),
+        );
+        // A deadline moved back meanwhile: an alert of the state machine, the same sats.
+        harness.coordinator.orderChanges[record.orderId] = {
+          'expires_at': harness.now
+              .add(const Duration(minutes: 1))
+              .toIso8601String(),
+        };
+        final alerted = await readOf(harness, record);
+        expect(ShownAlerts.stateMachine(alerted.status), isTrue);
+        expect(
+          valueOf(PayoutAsk.of(record, alerted)).buyerSats,
+          shown.check.asked,
+        );
+        await cubit.show(alerted);
+        expect(
+          cubit.state,
+          isA<PayoutRateReading>().having((s) => s.last, 'last', isNull),
+        );
+        held.complete();
+        expect(await pressed, isFalse);
+        expect(cubit.state, isA<PayoutRateAlertAlone>());
+      },
+    );
+
+    test(
+      'while « Submit » reads the price again at 9, the check of the invoice asked is not kept once the coordinator tells a larger figure, the invoice still the smaller: the same sats from another basis (#267, M11 of the security review)',
+      () async {
+        final (harness, record, six) = await taken();
+        final port = wallet(P2pWalletRateRead(91711.15));
+        final cubit = cubitOf(harness, record, port);
+        await cubit.show(six, appeared: true);
+        // The payout given from this wallet: no trace of #204 drawn at 9.
+        await givenHere(harness, record, take: 0);
+        harness.coordinator.order(record.orderId).status = 9;
+        await cubit.show(await readOf(harness, record));
+        final shown = cubit.state as PayoutRateChecked;
+        expect(shown.basis, const PayoutRateAsked());
+        expect(shown.check.warns, isFalse);
+        await harness.elapse(const Duration(minutes: 4));
+        final held = Completer<void>();
+        port.rateHeld = held;
+        final pressed = cubit.beforeAct();
+        await harness.settle();
+        expect(
+          cubit.state,
+          isA<PayoutRateReading>().having((s) => s.last, 'last', same(shown)),
+        );
+        harness.coordinator.order(record.orderId).lastSatoshis += 1000;
+        final told = await readOf(harness, record);
+        expect(ShownAlerts.any(told), isFalse);
+        await cubit.show(told);
+        expect(
+          cubit.state,
+          isA<PayoutRateReading>().having((s) => s.last, 'last', isNull),
+        );
+        held.complete();
+        expect(await pressed, isFalse);
+        expect(
+          cubit.state,
+          isA<PayoutRateChecked>()
+              .having((s) => s.check.asked, 'asked', shown.check.asked)
+              .having((s) => s.basis, 'basis', isA<PayoutRateTold>()),
+        );
+      },
+    );
+
+    test(
       'the invoice\'s sats asked at 6 or 8 outlive the page (a cubit of another page compares 9 with them), never the app',
       () async {
         final (harness, record, six) = await taken();
@@ -1152,6 +1235,50 @@ void main() {
             await cubit.show(nine, appeared: true);
             await harness.settle();
             expect(cubit.state, notPricedWith(1072));
+          },
+        );
+
+        test(
+          'while « Submit » reads the price again, the gap since the order was made is not kept once the order tells other sats of its own, the invoice\'s the same (#267, R4 of the functional review)',
+          () async {
+            final (harness, record, six) = await takenInGbp(at: 56000);
+            final port = wallet(const P2pWalletRateNotPriced());
+            final cubit = cubitOf(harness, record, port);
+            await cubit.show(six, appeared: true);
+            await harness.settle();
+            expect(cubit.state, notPricedWith(1072));
+            final shown = cubit.state as PayoutRateChecked;
+            await harness.elapse(const Duration(minutes: 4));
+            final held = Completer<void>();
+            port.rateHeld = held;
+            final pressed = cubit.beforeAct();
+            await harness.settle();
+            expect(
+              cubit.state,
+              isA<PayoutRateReading>().having(
+                (s) => s.last,
+                'last',
+                same(shown),
+              ),
+            );
+            // The order's `satoshis_now` alone moves, its `trade_satoshis` (the invoice's) the same: 222,222 sats, no gap against the buyer.
+            harness.coordinator.orderChanges[record.orderId] = {
+              'satoshis_now': 222222,
+            };
+            final moved = await readOf(harness, record);
+            expect(
+              valueOf(PayoutAsk.of(record, moved)).buyerSats,
+              shown.check.asked,
+            );
+            expect(ShownAlerts.any(moved), isFalse);
+            await cubit.show(moved);
+            expect(
+              cubit.state,
+              isA<PayoutRateReading>().having((s) => s.last, 'last', isNull),
+            );
+            held.complete();
+            expect(await pressed, isFalse);
+            expect(cubit.state, notPricedWith(null));
           },
         );
 
