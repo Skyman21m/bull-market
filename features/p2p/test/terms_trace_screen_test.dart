@@ -5,13 +5,17 @@ import 'package:p2p/src/domain/trade/trade_status.dart';
 import 'package:p2p/src/domain/trade/trade_watch.dart';
 import 'package:p2p/src/domain/trade_record.dart';
 import 'package:p2p/src/presentation/trade_panel.dart';
-import 'package:p2p/testing.dart' show Bolt11TestInvoice;
+import 'package:p2p/testing.dart' show Bolt11TestInvoice, FakeP2pWalletPort;
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:p2p/src/domain/trade/payout_trace.dart';
 import 'package:p2p/src/domain/trade/trade_warning.dart';
+import 'package:p2p/src/domain/trade/wallet_rate_check.dart';
+import 'package:p2p/src/domain/usecases/trade/check_payout_rate_usecase.dart';
+import 'package:p2p/src/presentation/payout_rate_cubit.dart';
+import 'package:p2p/public/p2p_wallet_port.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart'
     show payoutTraceOf, termsShownOtherwise;
 
@@ -259,6 +263,63 @@ void main() {
       // A premium in between afterwards (+1) moved neither.
       expect(seen['both']?.status.trail.termsChangedPremiumLow, -10);
       expect(seen['both']?.status.trail.termsChangedPremiumHigh, 7);
+    },
+  );
+
+  testWidgets(
+    'while the price is read again (#267), the red « never seen » line kept beside « Reading… » still says the payout alone: no trace of #204 beside it; a check kept from another basis, or none, leaves the trace',
+    (tester) async {
+      late TradeSeen chat;
+      late WalletRateCheck check;
+      await tester.runAsync(() async {
+        final harness = await MakeHarness.start();
+        final record = await atChat(harness);
+        chat = await read(harness, record);
+        final maker = switch (await CheckPayoutRateUsecase(
+          harness.reader,
+          FakeP2pWalletPort(Ok(Sats.fromInt(0))),
+        ).termsOf(record)) {
+          MakerPayoutTerms(:final maker) => maker,
+          final other => throw StateError('$other'),
+        };
+        check = CheckPayoutRateUsecase.compare(
+          maker,
+          switch (CheckPayoutRateUsecase.subjectAt(record, maker, chat)) {
+            final PayoutRateCompared compared => compared,
+            final other => throw StateError('$other'),
+          },
+          P2pWalletRateRead(91711.15),
+        );
+      });
+      const step = PayoutRateStep(0, fiatSent: true);
+      final notSeen = PayoutRateChecked(
+        step,
+        check,
+        basis: const PayoutRateNotSeen(),
+      );
+      final lines = <String?>[];
+      await tester.pumpWidget(
+        harness(
+          Builder(
+            builder: (context) {
+              for (final rule in <PayoutRateState>[
+                notSeen,
+                PayoutRateReading(step, last: notSeen),
+                PayoutRateReading(step, last: PayoutRateChecked(step, check)),
+                const PayoutRateReading(step),
+              ]) {
+                lines.add(
+                  payoutTraceOf(context, chat.withPayout(null), rule: rule),
+                );
+              }
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+      const unknown =
+          'Bull Market cannot tell whether this contract\'s payout invoice or address came from this wallet.';
+      expect(lines, [null, null, unknown, unknown]);
     },
   );
 }

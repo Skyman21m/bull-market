@@ -26,17 +26,20 @@ class PayoutWalletSection extends StatelessWidget {
   static Widget? slotFor(BuildContext context, PayoutWalletRequest request) =>
       PayoutWalletSection(request: request);
 
-  /// What the invoice this wallet made brings, while the Lightning field of [request] holds it, as the payout panel's `PayoutWalletReceiptOf` (#228): its amount and what arrives in Instant payments, the swap service's fee taken out; `null` otherwise (no invoice made, another text in the field, the Onchain tab).
+  /// What the invoice this wallet made brings, while the Lightning field of [request] holds it, as the payout panel's `PayoutWalletReceiptOf` (#228): its amount and what arrives in Instant payments, the swap service's fee taken out; `null` otherwise (no invoice made, another text in the field, the Onchain tab). The last invoice made ([PayoutWalletCubit.madeInvoice]), not the slot's state: an address made on the Onchain tab, or another request waiting or refused, leaves the invoice in the field and its swap fee with it (#267).
   static ({Sats amount, Sats received})? receiptOf(
     BuildContext context,
     PayoutWalletRequest request,
-  ) => switch (context.watch<PayoutWalletCubit>().state) {
-    PayoutWalletMadeInvoice(:final invoice)
-        when request.kind == PayoutKind.lightning &&
-            request.field == invoice.bolt11 =>
-      (amount: invoice.amount, received: invoice.received),
-    _ => null,
-  };
+  ) {
+    final wallet = context.watch<PayoutWalletCubit>();
+    return switch (wallet.madeInvoice) {
+      final invoice?
+          when request.kind == PayoutKind.lightning &&
+              request.field == invoice.bolt11 =>
+        (amount: invoice.amount, received: invoice.received),
+      _ => null,
+    };
+  }
 
   @override
   Widget build(BuildContext context) {

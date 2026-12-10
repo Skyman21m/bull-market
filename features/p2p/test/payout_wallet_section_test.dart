@@ -388,6 +388,79 @@ void main() {
     });
 
     testWidgets(
+      'the wallet\'s invoice still in the field after an address made on the Onchain tab, or a second request refused: what arrives keeps the swap fee taken out, never the invoice\'s amount (#267)',
+      (tester) async {
+        final (payout, port) = await show(tester, sixSwap);
+        port.scriptInvoice(Ok(made(walletInvoice)));
+        await tester.ensureVisible(generateInvoice());
+        await tester.tap(generateInvoice());
+        await tester.pump();
+        await tester.pump();
+        expect(row(PayoutBreakdownView.receivedRow, '106,400'), findsOneWidget);
+        // An address made on the Onchain tab, then back to Lightning: the invoice is still in its field.
+        await tester.tap(find.text('Onchain'));
+        await tester.pump();
+        port.scriptAddress(const Ok(P2pWalletAddress(walletAddress)));
+        final address = find.widgetWithText(
+          TradeButton,
+          'Generate New Address',
+        );
+        await tester.ensureVisible(address);
+        await tester.tap(address);
+        await tester.pump();
+        await tester.pump();
+        expect(payout.state.form.address, walletAddress);
+        await tester.ensureVisible(find.text('Lightning'));
+        await tester.tap(find.text('Lightning'));
+        await tester.pump();
+        expect(payout.state.form.invoice, walletInvoice.text);
+        expect(find.text('Routing and swap fees'), findsOneWidget);
+        expect(row(PayoutBreakdownView.feesRow, '−313'), findsOneWidget);
+        expect(row(PayoutBreakdownView.receivedRow, '106,400'), findsOneWidget);
+        expect(row(PayoutBreakdownView.receivedRow, '106,606'), findsNothing);
+        // « Generate Invoice » again, refused: the field and what arrives as they were.
+        port.scriptInvoice(
+          Err(P2pWalletUnderMinimum(minimum: Sats.fromInt(200000))),
+        );
+        await tester.ensureVisible(generateInvoice());
+        await tester.tap(generateInvoice());
+        await tester.pump();
+        await tester.pump();
+        expect(payout.state.form.invoice, walletInvoice.text);
+        expect(row(PayoutBreakdownView.receivedRow, '106,400'), findsOneWidget);
+        // Another invoice pasted: the swap fee goes, as before.
+        payout.editInvoice(secondInvoice.text);
+        await tester.pump();
+        expect(row(PayoutBreakdownView.receivedRow, '106,606'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'a second invoice the wallet makes replaces the first: what arrives is the second\'s, its own swap fee taken out (#267, both reviews)',
+      (tester) async {
+        final (payout, port) = await show(tester, sixSwap);
+        port
+          ..scriptInvoice(Ok(made(walletInvoice)))
+          ..scriptInvoice(Ok(made(secondInvoice, received: 106450)));
+        await tester.ensureVisible(generateInvoice());
+        await tester.tap(generateInvoice());
+        await tester.pump();
+        await tester.pump();
+        expect(payout.state.form.invoice, walletInvoice.text);
+        expect(row(PayoutBreakdownView.receivedRow, '106,400'), findsOneWidget);
+        await tester.ensureVisible(generateInvoice());
+        await tester.tap(generateInvoice());
+        await tester.pump();
+        await tester.pump();
+        expect(payout.state.form.invoice, secondInvoice.text);
+        expect(find.text('Routing and swap fees'), findsOneWidget);
+        expect(row(PayoutBreakdownView.receivedRow, '106,450'), findsOneWidget);
+        expect(row(PayoutBreakdownView.receivedRow, '106,400'), findsNothing);
+        expect(row(PayoutBreakdownView.receivedRow, '106,606'), findsNothing);
+      },
+    );
+
+    testWidgets(
       'a refusal is said in the wallet\'s words, and the field is left as it was',
       (tester) async {
         final (payout, port) = await show(tester, six);
