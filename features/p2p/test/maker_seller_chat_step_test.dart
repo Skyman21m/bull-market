@@ -353,6 +353,7 @@ void main() {
     );
   });
 
+  // The release leaves only for the contract of the status the button was pressed at (`TradeTrail.take`): the request names no contract (`confirm:{order.id}:{short_alias}`), so the read just before it is the only place to tell. From a status stored at 10 the state machine opens no other contract, so the trail on disk is held at 8 here and the status of the tap built over it without being written.
   group('« Confirm … received » for the contract the tap was made for (#235)', () {
     /// A sell order made here on the real clock, its maker bond locked from another wallet, taken by robot 5, its escrow locked: at 8, the buyer's invoice awaited, as a read stored it (contract 0, robot 5 its taker).
     Future<(MakeHarness, TradeRecord, TradeSeen)> atEight() async {
