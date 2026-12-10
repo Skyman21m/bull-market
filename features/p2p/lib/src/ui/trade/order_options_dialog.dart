@@ -44,7 +44,7 @@ final class OrderOptionsOffer {
       Object.hash(identityHashCode(seen), collaborativeCancel, disputeOpensAt);
 }
 
-/// A choice in « Order options », and the status it was made at: the one the dialog showed when its button was pressed (#404).
+/// A choice in « Order options », and the status it was made at: the one the dialog's offer holds when its button is pressed (#404), at most one frame ahead of what it draws. In that frame a button may still be drawn on for a status that no longer offers it; its action is then refused for the newer status (« Collaborative Cancel » at 10 by `CancelTradeUsecase`, « Open Dispute » by its own checks or its fresh read), nothing sent, which is safer than the status drawn, whose cancel would leave for the coordinator to refuse (1020).
 typedef OrderOptionChosen = ({OrderOption option, TradeSeen seen});
 
 /// « Order options », the dialog behind « … » of the chat step (`TradeBox/Prompts/Chat.tsx:254-353`, commit ff1998c), with its buttons in the reference's order: « Audit Chat », « Export », « Open Dispute », « Collaborative Cancel ».
@@ -145,7 +145,7 @@ class _OrderOptionsDialogState extends State<OrderOptionsDialog> {
     });
   }
 
-  /// Closes the dialog with [option], for the status it shows now.
+  /// Closes the dialog with [option], for the status its offer holds now: at most one frame ahead of what it draws ([OrderOptionChosen]).
   void _choose(OrderOption option) => Navigator.of(
     context,
   ).pop<OrderOptionChosen>((option: option, seen: widget.offer.value.seen));

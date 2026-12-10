@@ -2502,6 +2502,41 @@ void main() {
     );
 
     testWidgets(
+      'opened while « Open Dispute » is not offered, a read offers it before its time: drawn with its countdown, which moves every second',
+      (tester) async {
+        var clock = tradeNow;
+        final watch = _Watch();
+        final dispute = _FiatSent();
+        final later = _seenOf('nineLater');
+        await _show(
+          tester,
+          watch: watch,
+          dispute: dispute,
+          now: () => clock,
+          // Not marked stored (a return to the app, its first read in flight): no « Open Dispute ».
+          state: TradeScreenStatuses.watched(
+            TradeSeen(later.status, order: later.order),
+          ),
+        );
+        await openOptions(tester);
+        expect(find.text('Open Dispute'), findsNothing);
+        await read(tester, watch, 'nineLater');
+        expect(on(tester, 'Open Dispute'), isFalse);
+        expect(
+          find.text('To open a dispute you need to wait 12h 00m'),
+          findsOneWidget,
+        );
+        clock = clock.add(const Duration(minutes: 61));
+        await tester.pump(const Duration(seconds: 1));
+        expect(
+          find.text('To open a dispute you need to wait 10h 59m'),
+          findsOneWidget,
+        );
+        expect(dispute.asked, isEmpty);
+      },
+    );
+
+    testWidgets(
       'opened before « Open Dispute »\'s time, a read moves the chat\'s end so that it has come: « Open Dispute » turns on, and is sent for that read',
       (tester) async {
         final watch = _Watch();

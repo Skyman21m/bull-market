@@ -866,8 +866,12 @@ void main() {
         ),
       );
       await tester.pump();
-      bondPayments.follows.single.add(const BondPaymentNone());
-      escrowPayments.follows.single.add(const BondPaymentNone());
+      for (final payments in [bondPayments, escrowPayments]) {
+        // A payment of an earlier screen still running: followed only once it ends.
+        if (payments.running == null) {
+          payments.follows.single.add(const BondPaymentNone());
+        }
+      }
       await tester.pump();
       return (bond, escrow, told);
     }
@@ -925,6 +929,51 @@ void main() {
       );
       await paysThenReads(tester, escrow, escrowPayments, signals);
     });
+
+    testWidgets(
+      'the wallet refuses the payment: one read all the same, once the refusal is said',
+      (tester) async {
+        final bondPayments = Payments();
+        final (bond, _, signals) = await page(tester, bondPayments, Payments());
+        final seen = _seen['cancelled'] ?? (throw StateError('cancelled'));
+        final asking = bond.ask(seen);
+        bondPayments.quotes.single.complete(Ok(walletQuote()));
+        await tester.pump();
+        await asking;
+        final before = readsAsked(signals);
+        final paying = bond.confirm();
+        await tester.pump();
+        expect(readsAsked(signals), before);
+        bondPayments.pays.single.complete(const Err(BondPayNotAtBondStep()));
+        await tester.pump();
+        await paying;
+        await tester.pump();
+        expect(bond.state.step, isA<BondPayIdle>());
+        expect(readsAsked(signals), before + 1);
+      },
+    );
+
+    testWidgets(
+      'a payment of an earlier screen, followed to its end by the page opened again: one read once it ends',
+      (tester) async {
+        final running = Completer<void>();
+        final bondPayments = Payments()..running = running.future;
+        final (bond, _, signals) = await page(tester, bondPayments, Payments());
+        expect(bond.state.step, isA<BondPaySending>());
+        final before = readsAsked(signals);
+        expect(bondPayments.follows, isEmpty);
+        running.complete();
+        await tester.pump();
+        expect(readsAsked(signals), before);
+        bondPayments.follows.single.add(
+          BondPaymentFollowed(_payment, const P2pWalletPaymentSent()),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(bond.state.step, isA<BondPayFollowing>());
+        expect(readsAsked(signals), before + 1);
+      },
+    );
   });
 
   group('on a phone of 320 points, the text larger', () {
