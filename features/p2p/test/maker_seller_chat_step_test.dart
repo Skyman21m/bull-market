@@ -1,13 +1,18 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:p2p/src/domain/trade/bolt11.dart';
+import 'package:p2p/src/domain/trade/trade_answer.dart';
 import 'package:p2p/src/domain/trade/trade_cancel.dart';
 import 'package:p2p/src/domain/trade/trade_chat.dart';
 import 'package:p2p/src/domain/trade/trade_chat_step.dart';
 import 'package:p2p/src/domain/trade/trade_make.dart';
+import 'package:p2p/src/domain/trade/trade_edges.dart';
 import 'package:p2p/src/domain/trade/trade_status.dart';
+import 'package:p2p/src/domain/trade/trade_warning.dart';
 import 'package:p2p/src/domain/trade/trade_watch.dart';
 import 'package:p2p/src/domain/trade_record.dart';
+import 'package:p2p/src/domain/usecases/trade/trade_reader.dart';
 import 'package:p2p/testing.dart' show ScriptedMakerRequest;
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart';
@@ -344,6 +349,163 @@ void main() {
         final made = app.coordinator.order(record.orderId);
         expect(made.status, 10);
         expect(made.bondReturned, isFalse);
+      },
+    );
+  });
+
+  group('« Confirm … received » for the contract the tap was made for (#235)', () {
+    /// A sell order made here on the real clock, its maker bond locked from another wallet, taken by robot 5, its escrow locked: at 8, the buyer's invoice awaited, as a read stored it (contract 0, robot 5 its taker).
+    Future<(MakeHarness, TradeRecord, TradeSeen)> atEight() async {
+      final app = await MakeHarness.start();
+      final start = realNow.subtract(const Duration(hours: 12));
+      if (start.isAfter(app.now)) app.setClockOnly(start.difference(app.now));
+      app.coordinator.playsChatStep = true;
+      final record = switch (await app.makeOrder(
+        MakeHarness.request(sell: true),
+      )) {
+        Ok(value: final MakeStarted started) => started.record,
+        final other => fail('not made: $other'),
+      };
+      final id = record.orderId;
+      await readAgain(app, record);
+      app.coordinator
+        ..lockMakerBond(id)
+        ..take(id, app.robot(5));
+      await readAgain(app, record);
+      app.coordinator.lockEscrow(id);
+      final eight = await readAgain(app, record);
+      expect(eight.status.position, TradePosition.waitingForPayout);
+      expect(eight.status.trail.take, 0);
+      return (app, record, eight);
+    }
+
+    /// While the app does not read, the order goes back to the book, robot 4 takes it, the maker locks the new escrow from another client with the same Garage Key, the buyer gives its invoice and says the fiat sent: 10, a next contract.
+    void takenAgainToTen(MakeHarness app, int id) => app.coordinator
+      ..backToBook(id)
+      ..take(id, app.robot(4))
+      ..lockEscrow(id)
+      ..buyerGivesInvoice(id)
+      ..buyerSentFiat(id);
+
+    test(
+      'the status the tap was made for is 10 of contract 0; the order read again is 10 of the next contract, seen late: nothing sent, the status read again shown with the refusal; a tap on it confirms once',
+      () async {
+        final (app, record, _) = await atEight();
+        final id = record.orderId;
+        // The status the button was pressed at: 10 of the contract kept (robot 5's), as the state machine gives it over the trail on disk; never written, so that the trail on disk stays at 8.
+        app.coordinator
+          ..buyerGivesInvoice(id)
+          ..buyerSentFiat(id);
+        final open = switch (await app.reader.open(record)) {
+          TradeOpened(:final trade) => trade,
+          final other => fail('not opened: $other'),
+        };
+        final requests = app.limiter.open(open.robot.identity.sessionKey);
+        final read = await app.reader.readOrder(
+          requests,
+          record,
+          open.robot,
+          open.coordinator,
+          times: app.reader.request(),
+        );
+        requests.close();
+        final order = switch (read) {
+          Ok(value: Ok(:final value)) => value,
+          final other => fail('not read: $other'),
+        };
+        final status = TradeStatus.from(
+          previous: open.seen.status,
+          answer: TradeOrderRead(order),
+          terms: open.terms,
+          now: app.now,
+          reader: Bolt11Reader(app.coordinator.decoder),
+        );
+        final tapped = TradeSeen(status, order: order, stored: true);
+        expect(ChatStepAction.confirmFiatReceived.offeredAt(tapped), isTrue);
+        expect(tapped.status.trail.take, 0);
+        expect(tapped.status.trail.takerHashId, app.robot(5).hashId.hex);
+        // Then the order is taken again and brought to 10 while the app does not read.
+        takenAgainToTen(app, id);
+        final result = await app.chat.confirmFiatReceived(record, tapped);
+        final moved = switch (result) {
+          Err(failure: final ChatStepStatusMoved moved) => moved,
+          Ok(:final value) => fail('sent: $value'),
+          Err(:final failure) => fail('not refused as moved: $failure'),
+        };
+        expect(app.coordinator.sellerConfirmations, 0);
+        expect(sent(app, ScriptedMakerRequest.confirm), 0);
+        expect(app.coordinator.order(id).status, 10);
+        // What the screen shows with the refusal: the contract read again, seen late, which offers « Confirm … received » to a new tap.
+        expect(moved.seen.stored, isTrue);
+        expect(moved.seen.status.trail.take, 1);
+        expect(moved.seen.status.trail.takerHashId, app.robot(4).hashId.hex);
+        expect(moved.seen.status.has<ContractSeenLate>(), isTrue);
+        expect(moved.record, isNotNull);
+        expect(
+          ChatStepAction.confirmFiatReceived.offeredAt(moved.seen),
+          isTrue,
+        );
+        // A tap on the contract shown: confirmed once.
+        final again = switch (await app.chat.confirmFiatReceived(
+          moved.record ?? record,
+          moved.seen,
+        )) {
+          Ok(:final value) => value,
+          Err(:final failure) => fail('$failure'),
+        };
+        expect(again, isA<ChatStepDone>());
+        expect(again.seen.status, isA<SendingSats>());
+        expect(app.coordinator.sellerConfirmations, 1);
+        expect(app.coordinator.order(id).status, 13);
+      },
+    );
+
+    test(
+      'a contract seen late and shown at 10, read again unchanged: confirmed in one tap',
+      () async {
+        final (app, record, _) = await atEight();
+        takenAgainToTen(app, record.orderId);
+        final ten = await readAgain(app, record);
+        expect(ten.status.trail.take, 1);
+        expect(ten.status.has<ContractSeenLate>(), isTrue);
+        expect(ChatStepAction.confirmFiatReceived.offeredAt(ten), isTrue);
+        final outcome = switch (await app.chat.confirmFiatReceived(
+          record,
+          ten,
+        )) {
+          Ok(:final value) => value,
+          Err(:final failure) => fail('$failure'),
+        };
+        expect(outcome, isA<ChatStepDone>());
+        expect(outcome.seen.status, isA<SendingSats>());
+        expect(app.coordinator.sellerConfirmations, 1);
+        expect(app.coordinator.order(record.orderId).status, 13);
+      },
+    );
+
+    test(
+      'two taps close together on the same status: one confirmation sent, the second done with nothing sent',
+      () async {
+        final (app, record, ten, _) = await atNine(
+          move: (app, id) => app.coordinator.buyerSentFiat(id),
+        );
+        final outcomes = await Future.wait([
+          app.chat.confirmFiatReceived(record, ten),
+          app.chat.confirmFiatReceived(record, ten),
+        ]);
+        expect(app.coordinator.sellerConfirmations, 1);
+        expect(sent(app, ScriptedMakerRequest.confirm), 1);
+        for (final outcome in outcomes) {
+          expect(
+            outcome,
+            isA<Ok<ChatStepOutcome, ChatStepRefusal>>().having(
+              (ok) => ok.value,
+              'outcome',
+              isA<ChatStepDone>(),
+            ),
+          );
+        }
+        expect(app.coordinator.order(record.orderId).status, 13);
       },
     );
   });
