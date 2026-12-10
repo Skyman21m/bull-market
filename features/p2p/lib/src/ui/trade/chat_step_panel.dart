@@ -160,8 +160,9 @@ class _ChatStepPanelState extends State<ChatStepPanel> {
     final terms = _amount(context);
     if (terms == null) return null;
     final order = widget.seen.order;
-    final read = order == null ? null : _readAmount(order);
-    return read == null ? terms : _worded(context, read, order!.currency);
+    if (order == null) return terms;
+    final read = _readAmount(order);
+    return read == null ? terms : _worded(context, read, order.currency);
   }
 
   /// The amount [order] gives: a range's amount taken, or its fixed amount; `null` for a range read without its amount.

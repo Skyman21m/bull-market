@@ -1809,7 +1809,7 @@ void main() {
   );
 
   testWidgets(
-    'a maker seller of a range taken over at 10 (150 EUR), « Confirm » of « Confirm … received » tapped once the order went back to the book and the same robot took it again for 80 EUR up to 10 while the dialog was open: the trail keeps the same take, the trade sats alone tell the contract apart, so nothing is sent and « The order moved on » is said; the button still says the 150 EUR of the take (the known limit of #178), the coordinator\'s line the 80; the next tap releases once (#235)',
+    'a maker seller of a range taken over at 10 (150 EUR), « Confirm » of « Confirm … received » tapped once the order went back to the book and the same robot took it again for 80 EUR up to 10 while the dialog was open: the trail keeps the same take, the trade sats alone tell the contract apart, so nothing is sent and « The order moved on » is said (#235); the button and the next dialog say the coordinator\'s 80 EUR, the coordinator\'s line both figures as before (#405); the next tap releases once',
     (tester) async {
       final scene = await _Scene.open(
         tester,
@@ -1852,19 +1852,87 @@ void main() {
       expect(await scene.rows('SELECT position, take FROM trade_trails'), [
         {'position': 'fiatSent', 'take': 0},
       ]);
-      // The amount of the take kept by the trail; the coordinator's figure in its own line.
-      expect(button, findsOneWidget);
-      expect(find.text(l10n.p2pEndConfirmReceived('80', 'EUR')), findsNothing);
+      // The coordinator's figure on the button (#405, as the official client), the amount of the take kept by the trail in the coordinator's line, as before.
+      final now = find.text(l10n.p2pEndConfirmReceived('80', 'EUR'));
+      expect(now, findsOneWidget);
+      expect(button, findsNothing);
       expect(
-        find.textContaining('now gives 80', skipOffstage: false),
+        find.text(
+          l10n.p2pEndAmountDiffers('Temple of Sats', '80', 'EUR', '150', 'EUR'),
+          skipOffstage: false,
+        ),
         findsOneWidget,
       );
-      await tester.ensureVisible(button);
-      await tester.tap(button);
+      await tester.ensureVisible(now);
+      await tester.tap(now);
       await scene.pumpFor(const Duration(seconds: 1));
+      // The dialog says the figure of the button, the one of the contract the tap hands to the use case.
+      expect(
+        find.text(l10n.p2pEndConfirmReceivedTitle('80', 'EUR')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(l10n.p2pEndOnlyConfirmAfter('80', 'EUR')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(l10n.p2pEndConfirmReceivedTitle('150', 'EUR')),
+        findsNothing,
+      );
       await tester.tap(find.text(l10n.p2pEndConfirm));
       await scene.settle(40);
       expect(confirms(), 1);
+      expect(scene.temple.sellerConfirmations, 1);
+      expect(scene.temple.order(id).status, 13);
+      await scene.close();
+    },
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
+
+  testWidgets(
+    'a maker seller of a range taken over at 10 (150 EUR), the coordinator then giving 80 EUR for the same contract (the same take, the same trade sats): the button and the dialog say the coordinator\'s 80 EUR, the alert of other terms and the coordinator\'s line stay; « Confirm » releases once (#405)',
+    (tester) async {
+      final scene = await _Scene.open(
+        tester,
+        locale: const Locale('en'),
+        status: 10,
+        seller: true,
+        range: true,
+      );
+      final l10n = scene.l10n;
+      final id = scene.orderId;
+      await scene.tapActive();
+      expect(
+        find.text(l10n.p2pEndConfirmReceived('150', 'EUR')),
+        findsOneWidget,
+      );
+      // The coordinator's answer alone gives another amount: its sats, `trade_satoshis` included, stay those of the contract.
+      scene.temple.orderChanges[id] = {'amount': '80.00000000'};
+      await scene.readAgain();
+      // The same contract, its amount kept by the trail; the warning of other terms said.
+      expect(await scene.rows('SELECT position, take FROM trade_trails'), [
+        {'position': 'fiatSent', 'take': 0},
+      ]);
+      expect(find.text(l10n.p2pTradeWarnTerms), findsOneWidget);
+      expect(
+        find.text(
+          l10n.p2pEndAmountDiffers('Temple of Sats', '80', 'EUR', '150', 'EUR'),
+          skipOffstage: false,
+        ),
+        findsOneWidget,
+      );
+      final button = find.text(l10n.p2pEndConfirmReceived('80', 'EUR'));
+      expect(button, findsOneWidget);
+      expect(find.text(l10n.p2pEndConfirmReceived('150', 'EUR')), findsNothing);
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await scene.pumpFor(const Duration(seconds: 1));
+      expect(
+        find.text(l10n.p2pEndConfirmReceivedTitle('80', 'EUR')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(l10n.p2pEndConfirm));
+      await scene.settle(40);
       expect(scene.temple.sellerConfirmations, 1);
       expect(scene.temple.order(id).status, 13);
       await scene.close();
