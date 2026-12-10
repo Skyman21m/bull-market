@@ -760,7 +760,7 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.text('Nothing presses: at this step the order does not expire.'),
+          find.text('No rush: at this step the order does not expire.'),
           findsOneWidget,
         );
         expect(find.byKey(PayoutCheckLines.fewerRow), findsNothing);

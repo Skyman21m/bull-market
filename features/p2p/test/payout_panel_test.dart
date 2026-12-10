@@ -663,7 +663,7 @@ void main() {
       );
 
       testWidgets(
-        '#283: at 15 with nothing kept of 6 or 8, a comparison within the threshold of other sats than the breakdown\'s (a payout given awaiting its answer, a read bringing other sats meanwhile), or with no form: « Not compared with the first invoice » and its reason said alone above the form (an orange alert since #285), never the comparison\'s gap; fewer sats or as many, nothing more than before',
+        '#283: at 15 with nothing kept of 6 or 8, a comparison within the threshold of other sats than the breakdown\'s (a payout given awaiting its answer, a read bringing other sats meanwhile), or with no form: « Not compared with the first invoice » said alone above the form, its reason behind « Show details » (an orange alert since #285), never the comparison\'s gap; fewer sats or as many, nothing more than before',
         (tester) async {
           for (final seen in [six, seven]) {
             await show(
@@ -681,6 +681,16 @@ void main() {
               find.text('Not compared with the first invoice'),
               findsOneWidget,
             );
+            // Its reason behind its own « Show details », never shown at once (#285).
+            expect(
+              find.byKey(PayoutCheckLines.unknownExplanation),
+              findsNothing,
+            );
+            await tester.ensureVisible(
+              find.byKey(PayoutPanel.looseCheckToggle),
+            );
+            await tester.tap(find.byKey(PayoutPanel.looseCheckToggle));
+            await tester.pumpAndSettle();
             expect(
               find.byKey(PayoutCheckLines.unknownExplanation),
               findsOneWidget,
