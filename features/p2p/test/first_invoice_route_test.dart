@@ -18,15 +18,18 @@ import 'package:p2p/src/p2p_router.dart';
 import 'package:p2p/src/presentation/p2p_formats.dart';
 import 'package:p2p/src/presentation/payout_rate_cubit.dart';
 import 'package:p2p/src/ui/trade/payout_breakdown_view.dart';
+import 'package:p2p/src/ui/trade/payout_panel.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/src/ui/widgets/amount_row.dart';
 import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
 import 'package:p2p/src/ui/widgets/offer_row.dart';
+import 'package:p2p/src/ui/widgets/trade_button.dart';
 import 'package:p2p/testing.dart';
 import 'package:robosats/robosats.dart';
 import 'package:secrets/secrets.dart' show Secrets;
 import 'package:secrets/testing.dart';
 
+import 'support/captures.dart';
 import 'support/fakes.dart' show FakeTransport;
 import 'support/harness.dart';
 import 'support/take_steps.dart';
@@ -225,7 +228,14 @@ final class _App {
         ),
       ),
     );
-    await tester.pumpWidget(routerHarness(router, locale: locale));
+    await loadCaptureFonts();
+    // In a frame the captures of #285 and #267 draw, written only when `P2P_CAPTURE_DIR` names a folder.
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: captureFrame,
+        child: routerHarness(router, locale: locale),
+      ),
+    );
     tor.add(P2pTorState.ready);
     await app.settle();
     final request = MakeHarness.request(premium: 0, currency: ofOrder);
@@ -316,6 +326,78 @@ final class _App {
     await settle();
     await tester.pump(const Duration(seconds: 61));
   }
+
+  ScriptedMadeOrder get order => coordinator.order(record.orderId);
+
+  /// The line of an invoice never given from this app at 15 (#285).
+  Finder get notSeen => find.text(l10n.p2pPayoutFirstNotSeen);
+
+  /// That nothing presses at 15 (#285).
+  Finder get noRush => find.text(l10n.p2pPayoutFirstNoRush);
+
+  /// The line of a read refused for invalid figures (#267).
+  Finder get invalidFigures => find.text(l10n.p2pTradeReadInvalidFigures);
+
+  /// [words] drawn as an orange alert, a bold line with its icon in the gap's place (#285, as « Amount not checked »).
+  Finder orangeAlert(String words) => find.byWidgetPredicate(
+    (widget) =>
+        widget is AmountRow &&
+        widget.label == words &&
+        widget.tone == AmountRowTone.warning &&
+        widget.icon != null,
+  );
+
+  /// At 6, an invoice of the test for the 199,750 sats asked with the default routing budget, typed in the field (so recorded as pasted, #204) and given with « Submit »: this device then holds the record that the payout of contract 0 was given from it.
+  Future<void> giveInvoice() async {
+    final invoice = Bolt11TestInvoice(
+      network: Bolt11Network.testnet,
+      sats: 199750,
+      seed: 83,
+      createdAt: DateTime.utc(2026, 11, 14, 9),
+      expiry: const Duration(days: 2),
+    );
+    coordinator.decoder.add(invoice);
+    final field = find.byKey(PayoutPanel.invoiceField);
+    await tester.ensureVisible(field);
+    await tester.pump();
+    await tester.enterText(field, invoice.text);
+    await settle();
+    await waitFor(find.text(l10n.p2pTradeInvoiceExpires));
+    await tap(find.widgetWithText(TradeButton, l10n.p2pPayoutSubmit));
+    for (var i = 0; i < 240 && order.payoutHash == null; i++) {
+      advance(const Duration(milliseconds: 250));
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    expect(order.payoutHash, isNotNull);
+  }
+
+  /// [name] captured on a phone of 360 × 640 points, [at] near the top, when captures are asked.
+  Future<void> shot(String name, Finder at) =>
+      _shot(tester, '${locale.languageCode}-$name', at);
+}
+
+/// [name] captured on a phone of 360 × 640 points with [at] near the top, when `P2P_CAPTURE_DIR` names a folder; the view's size given back after.
+Future<void> _shot(WidgetTester tester, String name, Finder at) async {
+  if (captureDirectory == null) return;
+  final size = tester.view.physicalSize;
+  final ratio = tester.view.devicePixelRatio;
+  tester.view
+    ..physicalSize = const Size(360 * 3, 640 * 3)
+    ..devicePixelRatio = 3;
+  await tester.pump();
+  final list = find
+      .descendant(of: find.byType(ListView), matching: find.byType(Scrollable))
+      .first;
+  tester.state<ScrollableState>(list).position.jumpTo(0);
+  await tester.pump();
+  await tester.scrollUntilVisible(at.first, 200, scrollable: list);
+  await Scrollable.ensureVisible(tester.element(at.first), alignment: 0.05);
+  await tester.pump(const Duration(milliseconds: 300));
+  await capture(tester, name);
+  tester.view
+    ..physicalSize = size
+    ..devicePixelRatio = ratio;
+  await tester.pump();
 }
 
 /// The order taken here: the book's coordinator played by `ScriptedCoordinator`, its other coordinators' books empty.
@@ -360,6 +442,139 @@ final class _TakerCoordinators implements CoordinatorTransport {
       }
     }
     throw StateError('unknown host');
+  }
+}
+
+/// An order taken here, bought: 100 USD at +3.5 %, 134,834 sats at the coordinator's price, the taker fee 0.175 %, so 134,598 paid at 6 and an invoice of 134,463 with the default routing budget; the Bull wallet's price 71,657. [start] takes it by the user's gestures and leaves it at 6, its breakdown shown.
+final class _Taker {
+  final WidgetTester tester;
+  final ScriptedCoordinator coordinator;
+  final FakeP2pWalletPort wallet;
+  final P2pLocalizations l10n;
+  final void Function(Duration) advance;
+
+  _Taker(this.tester, this.coordinator, this.wallet, this.l10n, this.advance);
+
+  P2pFormats get formats =>
+      P2pFormats.of(tester.element(find.byType(TradeScreen)));
+
+  Future<void> waitFor(Finder finder) async {
+    for (var i = 0; i < 240; i++) {
+      if (finder.evaluate().isNotEmpty) return;
+      advance(const Duration(milliseconds: 250));
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    fail('never shown: $finder');
+  }
+
+  Future<void> tap(Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.pump();
+    if (find
+        .ancestor(of: finder, matching: find.byType(MovedTapGuard))
+        .evaluate()
+        .isNotEmpty) {
+      await tester.pump(MovedTapGuard.afterMove);
+    }
+    await tester.tap(finder);
+    await tester.pump();
+  }
+
+  Future<void> pass(int seconds) async {
+    for (var i = 0; i < seconds * 4; i++) {
+      advance(const Duration(milliseconds: 250));
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+  }
+
+  static Future<_Taker> start(WidgetTester tester, Locale locale) async {
+    tester.view
+      ..physicalSize = const Size(390 * 3, 3200 * 3)
+      ..devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    FakeSecureStoragePlatform().install();
+    var clock = DateTime.utc(2026, 11, 20, 9);
+    void advance(Duration by) => clock = clock.add(by);
+    final coordinator =
+        ScriptedCoordinator(
+            network: _net,
+            robots: TradeHarness.robotsOf(_net),
+            clock: () => clock,
+            orderType: 1,
+          )
+          ..currency = 1
+          ..premium = 3.5
+          ..satoshisNow = 134834
+          ..price = double.parse((1e10 / 134834).toStringAsPrecision(5));
+    final wallet = FakeP2pWalletPort(Ok(Sats.fromInt(5000000)))
+      ..rate = P2pWalletRateRead(71657);
+    final locator = GetIt.asNewInstance();
+    addTearDown(locator.reset);
+    final tor = StreamController<P2pTorState>.broadcast();
+    addTearDown(tor.close);
+    setUpP2pForTesting(
+      locator,
+      transport: _TakerCoordinators(coordinator),
+      torStates: () => tor.stream,
+      clock: () => clock,
+      garageKeys: Secrets(scratchDirectory: () async => '.').garageKeys(),
+      robotKeys: HarnessKeys(),
+      bolt11Decoder: coordinator.decoder,
+      wallet: wallet,
+    );
+    final router = GoRouter(
+      initialLocation: P2pFeature.path,
+      routes: [const P2pFeature().route(locator, network: (_) => _net)],
+    );
+    final fingerprint = switch (GarageKeyFingerprint.of(tradeKey)) {
+      Ok(:final value) => value,
+      Err(:final failure) => throw StateError('$failure'),
+    };
+    await tester.runAsync(
+      () async => (
+        await locator<GarageKeyRepository>().import(_net, tradeKey),
+        await locator<RobotBindingRepository>().recordGeneratedKey(
+          _net,
+          fingerprint,
+        ),
+      ),
+    );
+    await loadCaptureFonts();
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: captureFrame,
+        child: routerHarness(router, locale: locale),
+      ),
+    );
+    tor.add(P2pTorState.ready);
+    await settle(tester);
+    await settle(tester);
+    final taker = _Taker(
+      tester,
+      coordinator,
+      wallet,
+      lookupP2pLocalizations(locale),
+      advance,
+    );
+    final l10n = taker.l10n;
+    // The take: the order of the book, « Take Order », « Done » (nothing to read before the take, #319).
+    await taker.waitFor(find.byType(OfferRow));
+    await taker.tap(find.byType(OfferRow).first);
+    await settle(tester);
+    await taker.waitFor(find.text(l10n.p2pTakeOrder));
+    await taker.tap(find.text(l10n.p2pTakeOrder));
+    await passReadStep(tester, find.text(l10n.p2pCommonDone), advance: advance);
+    await taker.tap(find.text(l10n.p2pCommonDone));
+    await settle(tester);
+    await taker.waitFor(find.byType(TradeScreen));
+    final robot = TradeHarness.robotsOf(
+      _net,
+    ).firstWhere(coordinator.holdsPreTake);
+    coordinator.lockBond(robot);
+    await taker.waitFor(find.textContaining(taker.formats.bigSats(BigInt.from(134598))));
+    await taker.waitFor(find.text(l10n.p2pPayoutBreakdownGap));
+    await settle(tester);
+    return taker;
   }
 }
 
@@ -584,7 +799,7 @@ void main() {
       );
 
       testWidgets(
-        'the app started again between 13 and 15 (nothing kept): no comparison invented, a lower sum not said as fewer; « Not compared with the first invoice », never « A small gap is normal », the reason in the detail',
+        'the app started again between 13 and 15 (nothing kept), the invoice of 6 never given from this app (no record of this contract\'s payout here): no comparison invented, a lower sum not said as fewer; « Not compared: this contract\'s first invoice was not given from Bull Market » as an orange alert in the gap\'s place, no gap « (indicative) », never « A small gap is normal »; behind « Show details » the decided explanation and that nothing presses (#285)',
         (tester) async {
           final app = await _App.start(tester, locale: locale);
           await app.openTrade();
@@ -596,16 +811,251 @@ void main() {
             ..last = 190000
             ..coordinator.failPayout(app.record.orderId);
           await app.openTrade();
-          await app.waitFor(app.unknown);
+          await app.waitFor(app.notSeen);
           await app.settle();
-          expect(app.inBreakdown(app.unknown), findsOneWidget);
-          expect(app.inBreakdown(app.indicative), findsOneWidget);
+          expect(
+            app.inBreakdown(app.orangeAlert(app.l10n.p2pPayoutFirstNotSeen)),
+            findsOneWidget,
+          );
+          expect(app.unknown, findsNothing);
+          expect(app.indicative, findsNothing);
           expect(app.fewer, findsNothing);
           expect(app.givenTone, AmountRowTone.plain);
+          expect(app.unknownDetail, findsNothing);
+          await app.shot('15-facture-pas-donnee-ici', app.breakdown);
           await app.openDetail();
           expect(app.smallGap, findsNothing);
-          expect(app.unknownDetail, findsOneWidget);
+          expect(app.inBreakdown(app.unknownDetail), findsOneWidget);
+          expect(app.inBreakdown(app.noRush), findsOneWidget);
+          await app.shot('15-facture-pas-donnee-ici-detail', app.notSeen);
           await app.close();
+        },
+      );
+    });
+
+    group('#285 and #267, an order made here, $code', () {
+      testWidgets(
+        'the invoice given from this app at 6, the app started again between 13 and 15, 5 % fewer at 15: « Not compared with the first invoice » as an orange alert in the gap\'s place, drawn already while the Bull wallet\'s price is read; no gap « (indicative) », never the line of an invoice not given here; behind « Show details » the decided explanation and that nothing presses',
+        (tester) async {
+          final app = await _App.start(tester, locale: locale);
+          await app.openTrade();
+          await app.waitFor(app.indicative);
+          await app.giveInvoice();
+          await app.toSending();
+          await app.closeTrade();
+          final held = Completer<void>();
+          app
+            ..restart()
+            ..last = 190000
+            ..coordinator.failPayout(app.record.orderId)
+            ..wallet.rateHeld = held;
+          await app.openTrade();
+          await app.waitFor(app.unknown);
+          await app.settle();
+          // The price is still being read: the comparison with the first invoice does not wait for it.
+          expect(find.text(app.l10n.p2pPayoutRateReading), findsOneWidget);
+          expect(
+            app.inBreakdown(app.orangeAlert(app.l10n.p2pPayoutFirstUnknown)),
+            findsOneWidget,
+          );
+          await app.shot('15-non-compare-pendant-la-lecture', app.breakdown);
+          held.complete();
+          await app.settle();
+          expect(find.text(app.l10n.p2pPayoutRateReading), findsNothing);
+          expect(
+            app.inBreakdown(app.orangeAlert(app.l10n.p2pPayoutFirstUnknown)),
+            findsOneWidget,
+          );
+          expect(app.notSeen, findsNothing);
+          expect(app.indicative, findsNothing);
+          expect(app.fewer, findsNothing);
+          expect(app.givenTone, AmountRowTone.plain);
+          expect(app.unknownDetail, findsNothing);
+          await app.shot('15-non-compare', app.breakdown);
+          await app.openDetail();
+          expect(app.smallGap, findsNothing);
+          expect(app.inBreakdown(app.unknownDetail), findsOneWidget);
+          expect(app.inBreakdown(app.noRush), findsOneWidget);
+          await app.shot('15-non-compare-detail', app.unknown);
+          await app.close();
+        },
+      );
+
+      testWidgets(
+        'fewer sats at 15 while the Bull wallet\'s price is read again: the red alert and its figures drawn at once, beside « Reading… », then kept',
+        (tester) async {
+          final app = await _App.start(tester, locale: locale);
+          await app.openTrade();
+          await app.waitFor(app.indicative);
+          await app.toSending();
+          // The price read at 6 is now 4 minutes old: 15, a step shown anew, reads it again, held.
+          app.advance(const Duration(minutes: 4));
+          final held = Completer<void>();
+          app.wallet.rateHeld = held;
+          await app.failPayout(last: 190000);
+          await app.waitFor(app.fewer);
+          await app.settle();
+          expect(find.text(app.l10n.p2pPayoutRateReading), findsOneWidget);
+          expect(app.inBreakdown(app.fewer), findsOneWidget);
+          expect(app.inBreakdown(app.figures(199950, 189952)), findsOneWidget);
+          expect(app.givenTone, AmountRowTone.alert);
+          expect(app.indicative, findsNothing);
+          await app.shot('15-moins-de-sats-pendant-la-lecture', app.breakdown);
+          held.complete();
+          await app.settle();
+          expect(find.text(app.l10n.p2pPayoutRateReading), findsNothing);
+          expect(app.inBreakdown(app.fewer), findsOneWidget);
+          await app.openDetail();
+          expect(app.inBreakdown(app.fewerDetail), findsOneWidget);
+          expect(app.inBreakdown(app.noRush), findsOneWidget);
+          await app.shot('15-moins-de-sats-detail', app.fewer);
+          await app.close();
+        },
+      );
+
+      testWidgets(
+        'at 15 the amounts do not agree (`invoice_amount` other than `trade_satoshis`) and 5 % fewer sats than at 6: the state machine\'s alert, no breakdown, and above the form the red alert of fewer sats with its figures, its explanation and that nothing presses',
+        (tester) async {
+          final app = await _App.start(tester, locale: locale);
+          await app.openTrade();
+          await app.waitFor(app.indicative);
+          await app.toSending();
+          app.coordinator.orderChanges[app.record.orderId] = {
+            'invoice_amount': 180000,
+          };
+          await app.failPayout(last: 190000);
+          await app.waitFor(app.fewer);
+          await app.settle();
+          expect(
+            find.text(
+              app.l10n.p2pTradeWarnAmounts(app.coordinator.coordinator.longAlias),
+            ),
+            findsOneWidget,
+          );
+          expect(app.breakdown, findsNothing);
+          final loose = find.byKey(PayoutPanel.looseCheck);
+          expect(
+            find.descendant(of: loose, matching: app.fewer),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: loose, matching: app.figures(199950, 189952)),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: loose, matching: app.fewerDetail),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: loose, matching: app.noRush),
+            findsOneWidget,
+          );
+          expect(app.indicative, findsNothing);
+          await app.shot('15-moins-de-sats-montants-discordants', loose);
+          await app.close();
+        },
+      );
+
+      testWidgets(
+        'a read refused for invalid figures (`trade_satoshis` negative) at 6: « The coordinator gave invalid figures; the last valid ones are shown. », the breakdown of the last valid read kept under it; the next valid read takes the line away',
+        (tester) async {
+          final app = await _App.start(tester, locale: locale);
+          await app.openTrade();
+          await app.waitFor(app.indicative);
+          expect(app.invalidFigures, findsNothing);
+          app.coordinator.orderChanges[app.record.orderId] = {
+            'trade_satoshis': -5,
+          };
+          await app.waitFor(app.invalidFigures);
+          await app.settle();
+          expect(app.invalidFigures, findsOneWidget);
+          expect(app.inBreakdown(app.indicative), findsOneWidget);
+          expect(
+            find.descendant(
+              of: app.breakdown,
+              matching: find.textContaining(app.sats(199950)),
+            ),
+            findsOneWidget,
+          );
+          await app.shot('chiffres-invalides', app.invalidFigures);
+          app.coordinator.orderChanges.remove(app.record.orderId);
+          for (
+            var i = 0;
+            i < 240 && app.invalidFigures.evaluate().isNotEmpty;
+            i++
+          ) {
+            app.advance(const Duration(milliseconds: 250));
+            await tester.pump(const Duration(milliseconds: 250));
+          }
+          expect(app.invalidFigures, findsNothing);
+          expect(app.inBreakdown(app.indicative), findsOneWidget);
+          await app.close();
+        },
+      );
+    });
+
+    group('#267 and #285, an order taken here, $code', () {
+      testWidgets(
+        'its terms shown otherwise at 6 (another premium): no breakdown, « Submit invoice for … sats » instead, the alert alone, as for an order made here whose amounts do not agree; the terms back, the breakdown back; at 15 with the terms shown otherwise again and fewer sats, the red alert of fewer sats above the form beside the alert of the terms',
+        (tester) async {
+          final taker = await _Taker.start(tester, locale);
+          final l10n = taker.l10n;
+          final terms = find.text(l10n.p2pTradeWarnTerms);
+          final breakdown = find.byType(PayoutBreakdownView);
+          final submitFor = find.text(
+            l10n.p2pPayoutSubmitInvoiceFor(taker.formats.sats(134463)),
+          );
+          expect(breakdown, findsOneWidget);
+          expect(submitFor, findsNothing);
+          taker.coordinator.premium = 5;
+          await taker.waitFor(terms);
+          await settle(tester);
+          expect(breakdown, findsNothing);
+          expect(submitFor, findsOneWidget);
+          expect(find.text(l10n.p2pPayoutBreakdownGap), findsNothing);
+          await _shot(tester, '$code-pris-conditions-changees', terms);
+          taker.coordinator.premium = 3.5;
+          await taker.waitFor(breakdown);
+          await settle(tester);
+          expect(terms, findsNothing);
+          expect(submitFor, findsNothing);
+          taker.coordinator
+            ..lockEscrow()
+            ..moveTo(9);
+          await taker.pass(10);
+          taker.coordinator.moveTo(10);
+          await taker.pass(10);
+          taker.coordinator.moveTo(13);
+          await taker.waitFor(find.text(l10n.p2pEndSendingSats));
+          taker.coordinator
+            ..premium = 5
+            ..lastSatoshis = 133000
+            ..payoutExpired = true
+            ..moveTo(15);
+          final fewer = find.text(l10n.p2pPayoutFirstFewer);
+          await taker.waitFor(fewer);
+          await settle(tester);
+          expect(terms, findsOneWidget);
+          expect(breakdown, findsNothing);
+          final loose = find.byKey(PayoutPanel.looseCheck);
+          expect(find.descendant(of: loose, matching: fewer), findsOneWidget);
+          expect(
+            find.descendant(
+              of: loose,
+              matching: find.text(
+                l10n.p2pPayoutFirstFewerFigures(
+                  taker.formats.bigSats(BigInt.from(134598)),
+                  taker.formats.bigSats(BigInt.from(132767)),
+                ),
+              ),
+            ),
+            findsOneWidget,
+          );
+          expect(taker.wallet.paid, isEmpty);
+          await _shot(tester, '$code-pris-15-moins-de-sats-conditions', loose);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await settle(tester);
+          await tester.pump(const Duration(seconds: 61));
         },
       );
     });
