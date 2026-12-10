@@ -22,8 +22,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 ///
 /// Back-gesture handling lives inside [WizardScreen] — it steps the
 /// PageView back one page on each pop and blocks the actual app pop
-/// while on page 1 (so consent collection can't be skipped before
-/// migrations / Sentry init run).
+/// while on page 1. This fork asks no consent to error reports (#278).
 class WizardApp extends StatelessWidget {
   const WizardApp({super.key, required this.onDone});
 

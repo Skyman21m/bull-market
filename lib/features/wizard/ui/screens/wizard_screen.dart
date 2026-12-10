@@ -7,17 +7,15 @@ import 'package:bb_mobile/features/wizard/presentation/bloc/wizard_bloc.dart';
 import 'package:bb_mobile/features/wizard/ui/wizard_page.dart';
 import 'package:bb_mobile/features/wizard/ui/widgets/customize_step.dart';
 import 'package:bb_mobile/features/wizard/ui/widgets/journey_step.dart';
-import 'package:bb_mobile/features/wizard/ui/widgets/mission_consent_row.dart';
-import 'package:bb_mobile/features/wizard/ui/widgets/mission_step.dart';
 import 'package:bb_mobile/features/wizard/ui/widgets/welcome_bg_pattern.dart';
 import 'package:bb_mobile/features/wizard/ui/widgets/welcome_step.dart';
 import 'package:bb_mobile/features/wizard/ui/widgets/wizard_dots.dart';
 import 'package:bb_mobile/features/wizard/ui/widgets/wizard_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:bull_ui/bull_ui.dart' show BullButton, BullSnackBar;
+import 'package:bull_ui/bull_ui.dart' show BullButton;
 
-/// 4-page wizard body rendered inside [WizardApp] pre-init. Pure UI —
+/// 3-page wizard body rendered inside [WizardApp] pre-init. Pure UI —
 /// reads choices from the surrounding [WizardBloc] and dispatches
 /// events on every user pick; dispatches `WizardEvent.completed()`
 /// from the last page's "Get started" button. `initState` runs a
@@ -25,6 +23,9 @@ import 'package:bull_ui/bull_ui.dart' show BullButton, BullSnackBar;
 /// reduces via `WizardChoices.copyWithSilent`, updating the displayed
 /// theme without marking it as touched, so the user's existing setting
 /// isn't clobbered when they tap Skip.
+///
+/// This fork sends no error report (#278): the mission page, which asked
+/// for consent to them, is not shown, and nothing waits for that answer.
 class WizardScreen extends StatefulWidget {
   const WizardScreen({super.key});
 
@@ -76,23 +77,7 @@ class _WizardScreenState extends State<WizardScreen> {
     }
   }
 
-  /// Mission step Yes/No tap → record consent + advance to journey
-  /// step. Replaces the dots + Next button on the mission page.
-  void _pickConsent(bool consent) {
-    context.read<WizardBloc>().add(WizardEvent.consentPicked(consent));
-    _controller.nextPage(duration: _pageDuration, curve: _pageCurve);
-  }
-
   void _tryFinish(WizardChoices choices) {
-    if (choices.reportingConsent == null) {
-      _controller.animateToPage(
-        WizardPage.mission.index,
-        duration: _pageDuration,
-        curve: _pageCurve,
-      );
-      BullSnackBar.show(context, message: context.loc.wizardMissionRequired);
-      return;
-    }
     context.read<WizardBloc>().add(const WizardEvent.completed());
   }
 
@@ -102,13 +87,11 @@ class _WizardScreenState extends State<WizardScreen> {
     final vGap = Device.screen.height * 0.02;
 
     final isWelcome = _page == WizardPage.welcome;
-    final isMission = _page == WizardPage.mission;
     final isLast = _page.isLast;
     return PopScope(
       // Block the actual app pop. The handler below intercepts the
       // gesture and steps the PageView back one page instead — except
-      // on page 1, where we silently swallow the pop so the consent
-      // collection can't be skipped before `Bull.init` migrations run.
+      // on page 1, where we silently swallow the pop.
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
@@ -135,7 +118,7 @@ class _WizardScreenState extends State<WizardScreen> {
                   return Stack(
                     children: [
                       // Page content fills the whole SafeArea. The
-                      // bottom chrome (dots + button or Yes/No) floats
+                      // bottom chrome (dots + button) floats
                       // on top via a Positioned overlay so steps can
                       // scroll their content past it without a hard
                       // visual cut. Each step's `WizardStepLayout`
@@ -165,7 +148,6 @@ class _WizardScreenState extends State<WizardScreen> {
                                     WizardEvent.currencyPicked(code),
                                   ),
                                 ),
-                                const MissionStep(),
                                 const JourneyStep(),
                               ],
                             ),
@@ -205,32 +187,25 @@ class _WizardScreenState extends State<WizardScreen> {
                                 ),
                                 SizedBox(height: vGap),
                               ],
-                              if (isMission)
-                                MissionConsentRow(
-                                  consent: c.reportingConsent,
-                                  onYes: () => _pickConsent(true),
-                                  onNo: () => _pickConsent(false),
-                                )
-                              else
-                                SizedBox(
-                                  width: double.infinity,
-                                  child: BullButton.big(
-                                    label: isLast
-                                        ? context.loc.getStartedButton
-                                        : context.loc.wizardNextButton,
-                                    onPressed: () => _advance(c),
-                                    // Same scheme as `CreateWalletButton`
-                                    // on the splash: high-contrast
-                                    // against the red bg on page 1;
-                                    // brand red elsewhere.
-                                    bgColor: isWelcome
-                                        ? context.appColors.secondaryFixed
-                                        : context.appColors.primary,
-                                    textColor: isWelcome
-                                        ? context.appColors.onSecondaryFixed
-                                        : context.appColors.onPrimary,
-                                  ),
+                              SizedBox(
+                                width: double.infinity,
+                                child: BullButton.big(
+                                  label: isLast
+                                      ? context.loc.getStartedButton
+                                      : context.loc.wizardNextButton,
+                                  onPressed: () => _advance(c),
+                                  // Same scheme as `CreateWalletButton`
+                                  // on the splash: high-contrast
+                                  // against the red bg on page 1;
+                                  // brand red elsewhere.
+                                  bgColor: isWelcome
+                                      ? context.appColors.secondaryFixed
+                                      : context.appColors.primary,
+                                  textColor: isWelcome
+                                      ? context.appColors.onSecondaryFixed
+                                      : context.appColors.onPrimary,
                                 ),
+                              ),
                             ],
                           ),
                         ),

@@ -95,9 +95,9 @@ class ApiServiceConstants {
   static const String googleDriveClientId =
       '97584343569-0mc4e5q9q1qino4vvo97mqomdi89sae5.apps.googleusercontent.com';
 
-  // Error reports
-  static const String sentryDsn =
-      'https://b6a8d5134da043eda72f231891c6e51a@cc.bullbitcoin.com/1';
+  // Error reports: this fork sends none, in any build (#278). An empty DSN
+  // disables the Sentry SDK, as in a debug build, whatever consent is stored.
+  static const String sentryDsn = '';
 }
 
 class LocatorInstanceNameConstants {
