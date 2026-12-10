@@ -2529,6 +2529,10 @@ class P2pLocalizationsFr extends P2pLocalizations {
       'L’ordre a changé : votre confirmation n’a pas été envoyée.';
 
   @override
+  String get p2pEndTermsChanged =>
+      'Les conditions de l’ordre ont changé : votre confirmation n’a pas été envoyée.';
+
+  @override
   String p2pEndReadFailed(String coordinator) {
     return 'L’ordre n’a pas pu être relu chez $coordinator : votre confirmation n’a pas été envoyée.';
   }
@@ -2536,6 +2540,11 @@ class P2pLocalizationsFr extends P2pLocalizations {
   @override
   String p2pEndNotDoneAfter(String reason) {
     return '$reason Votre confirmation n’a pas été envoyée.';
+  }
+
+  @override
+  String p2pEndSignatureRefusedAfter(String reason) {
+    return 'Le coordinateur a refusé la demande : rien n’a été fait. $reason';
   }
 
   @override

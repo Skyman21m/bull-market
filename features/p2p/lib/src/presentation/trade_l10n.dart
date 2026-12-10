@@ -364,6 +364,8 @@ extension ChatStepNoticeL10n on ChatStepNotice {
         ChatStepStatusMoved(:final seen)
             when seen.order == null || seen.status is StatusUnknown =>
           l10n.p2pEndNotSent,
+        // The seller's release refused for a read of the same `take` with other trade sats (#235): the order's terms changed (decided on 2026-12-10); another `take` or another status is an order that moved on.
+        ChatStepStatusMoved(termsChanged: true) => l10n.p2pEndTermsChanged,
         // The status moved before anything was sent: the screen shows the fresh status, and its buttons.
         ChatStepStatusMoved() => movedOn,
         ChatStepReadFailed() when action == ChatStepAction.rate =>
@@ -411,7 +413,20 @@ extension ChatStepNoticeL10n on ChatStepNotice {
       ChatStepWasNotDone(cause: OrderReadElsewhere()) => notSent(
         l10n.p2pBookError,
       ),
-      // The signature refused for a reason of its own (1059, 1060, 1061), or not made here: its words; nothing was recorded.
+      // The signature refused by the coordinator for a reason of its own (1059, 1060, 1061): the request left and was refused before anything changed, so « refused », never « not sent » (#306, decided on 2026-12-10), then its words; the dispute keeps its own sentence, which says it right.
+      ChatStepWasNotDone(
+        cause: ActionSignatureRefused(
+              reason: ActionSignatureRefusal.clockSkew ||
+                  ActionSignatureRefusal.missing ||
+                  ActionSignatureRefusal.otherCoordinator,
+            ) &&
+            final CoordinatorFailure refused,
+      )
+          when action != ChatStepAction.dispute =>
+        l10n.p2pEndSignatureRefusedAfter(
+          refused.toRobotText(context, coordinator: coordinator),
+        ),
+      // The same refusals for « Open Dispute », and a signature not made here, which never left: its words, then that nothing was sent.
       ChatStepWasNotDone(
         cause: ActionSignatureRefused(
               reason: ActionSignatureRefusal.clockSkew ||
