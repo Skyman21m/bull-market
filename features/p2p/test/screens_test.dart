@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:p2p/p2p.dart';
+import 'package:p2p/src/domain/robot_avatar_port.dart';
 import 'package:p2p/src/domain/tor_wait.dart';
 import 'package:p2p/src/ui/book_view.dart';
 import 'package:p2p/src/ui/coordinator_details_dialog.dart';
@@ -879,13 +880,23 @@ void main() {
         scrollable: details,
       );
       expect(find.text('Order maker · Active'), findsOneWidget);
-      // The maker is the only robot of the page.
+      // The maker is the only robot of the page, at the reference's large resolution and not mirrored (#22).
       expect(
         find.descendant(
           of: find.byType(OrderDetailsScreen),
           matching: find.byType(RobotAvatar),
         ),
         findsOneWidget,
+      );
+      final maker = tester.widget<RobotAvatar>(
+        find.descendant(
+          of: find.byType(OrderDetailsScreen),
+          matching: find.byType(RobotAvatar),
+        ),
+      );
+      expect(
+        (maker.resolution, maker.mirrored),
+        (RobotAvatarResolution.large, false),
       );
       // « Take Order » is enabled (#88): without the vault's handle, as here, a press says that a Garage Key is needed, as the official client does without a robot.
       final take = tester.widget<TradeButton>(find.byType(TradeButton));

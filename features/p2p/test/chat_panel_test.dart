@@ -13,6 +13,7 @@ import 'package:p2p/generated/l10n/p2p_localizations.dart'
 import 'package:p2p/p2p.dart';
 import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/p2p_failure.dart';
+import 'package:p2p/src/domain/robot_avatar_port.dart';
 import 'package:p2p/src/domain/trade/trade_chat.dart';
 import 'package:p2p/src/domain/trade/trade_watch.dart';
 import 'package:p2p/src/domain/trade_record.dart';
@@ -20,6 +21,7 @@ import 'package:p2p/src/presentation/chat_cubit.dart';
 import 'package:p2p/src/presentation/chat_l10n.dart';
 import 'package:p2p/src/ui/trade/chat_actions.dart';
 import 'package:p2p/src/ui/trade/chat_panel.dart';
+import 'package:p2p/src/ui/widgets/robot_avatar.dart';
 import 'package:p2p/src/ui/widgets/trade_button.dart';
 import 'package:robosats/robosats.dart';
 
@@ -643,6 +645,14 @@ void main() {
         await show(tester, cubit);
         expect(find.text('You: connected'), findsOneWidget);
         expect(find.text('Peer: disconnected'), findsOneWidget);
+        // Each author's avatar at the reference's small resolution, mirrored as its default class mirrors it (#22).
+        expect(
+          tester
+              .widgetList<RobotAvatar>(find.byType(RobotAvatar))
+              .map((a) => (a.resolution, a.mirrored))
+              .toSet(),
+          {(RobotAvatarResolution.small, true)},
+        );
         // The tick for a valid signature, the cross in the error colour for one that is not, each with the reference's words.
         final valid = find.byTooltip('Verified signature by $peerNick').first;
         final invalid = find.byTooltip('Cannot verify signature of $peerNick');

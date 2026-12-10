@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:p2p/p2p.dart';
 import 'package:p2p/src/domain/p2p_clock.dart';
+import 'package:p2p/src/domain/robot_avatar_port.dart';
 import 'package:p2p/src/domain/trade/trade_cancel.dart';
 import 'package:p2p/src/domain/trade/trade_chat.dart';
 import 'package:p2p/src/domain/trade/trade_chat_step.dart';
@@ -36,6 +37,7 @@ import 'package:p2p/src/ui/trade/host_rating_section.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/src/ui/widgets/coordinator_link_sheet.dart';
 import 'package:p2p/src/ui/widgets/trade_button.dart';
+import 'package:p2p/src/ui/widgets/robot_avatar.dart';
 import 'package:primitives/primitives.dart' show Failure;
 import 'package:robosats/robosats.dart';
 
@@ -935,6 +937,22 @@ void main() {
           state: TradeScreenStatuses.watched(seen),
         );
         await _reveal(tester, find.text('Trade Summary'));
+        // The robots of the toggles at the reference's small resolution, the maker's mirrored and the taker's not, as its classes draw them (#22).
+        for (final (key, mirrored) in [
+          ('trade-summary-maker', true),
+          ('trade-summary-taker', false),
+        ]) {
+          final robot = tester.widget<RobotAvatar>(
+            find.descendant(
+              of: find.byKey(ValueKey(key)),
+              matching: find.byType(RobotAvatar),
+            ),
+          );
+          expect((robot.resolution, robot.mirrored), (
+            RobotAvatarResolution.small,
+            mirrored,
+          ), reason: key);
+        }
         for (final text in [
           'Buyer',
           'User role',

@@ -11,6 +11,7 @@ import 'package:go_router/go_router.dart';
 import 'package:p2p/generated/l10n/p2p_localizations.dart';
 import 'package:p2p/p2p.dart';
 import 'package:p2p/src/domain/depth_chart.dart';
+import 'package:p2p/src/domain/robot_avatar_port.dart';
 import 'package:p2p/src/ui/depth_chart_view.dart';
 import 'package:p2p/src/ui/map_chart_view.dart';
 import 'package:p2p/src/ui/order_details_screen.dart';
@@ -301,6 +302,12 @@ void main() {
       expect(
         tester.widget<RobotAvatar>(find.byType(RobotAvatar)).seed,
         hashId(2),
+      );
+      // At the reference's small resolution, mirrored as its default class mirrors it (#22).
+      final robot = tester.widget<RobotAvatar>(find.byType(RobotAvatar));
+      expect(
+        (robot.resolution, robot.mirrored),
+        (RobotAvatarResolution.small, true),
       );
       // The maker is badged with its coordinator, as in the official client's tooltip.
       expect(

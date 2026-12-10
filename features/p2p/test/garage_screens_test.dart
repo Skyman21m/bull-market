@@ -40,6 +40,7 @@ import 'package:p2p/src/presentation/coordinator_details_cubit.dart';
 import 'package:p2p/src/presentation/garage_cubit.dart';
 import 'package:p2p/src/presentation/robot_coordinator_cubit.dart';
 import 'package:p2p/src/ui/coordinator_details_dialog.dart';
+import 'package:p2p/src/ui/garage/garage_profile.dart';
 import 'package:p2p/src/ui/garage/garage_view.dart';
 import 'package:p2p/src/ui/garage/robot_nickname.dart';
 import 'package:p2p/src/ui/garage/robot_coordinator_panel.dart';
@@ -54,6 +55,7 @@ import 'package:p2p/src/ui/widgets/garage_key_field.dart';
 import 'package:p2p/src/ui/widgets/garage_key_view.dart';
 import 'package:p2p/src/ui/widgets/no_robot_dialog.dart';
 import 'package:p2p/src/ui/widgets/order_search_miss_dialog.dart';
+import 'package:p2p/src/ui/widgets/robot_avatar.dart';
 import 'package:p2p/testing.dart';
 import 'package:primitives/primitives.dart' show Failure;
 import 'package:robosats/robosats.dart';
@@ -2704,6 +2706,18 @@ void main() {
         keystoreHolding({});
         await openGarage(tester, words: await wordsOf(tester));
         final first = nickname(tester);
+        // The robot's avatar: the reference's large resolution, not mirrored, from its own hash id (#22).
+        final avatar = tester.widget<RobotAvatar>(
+          find.descendant(
+            of: find.byType(GarageProfile),
+            matching: find.byType(RobotAvatar),
+          ),
+        );
+        expect(
+          (avatar.resolution, avatar.mirrored),
+          (RobotAvatarResolution.large, false),
+        );
+        expect(RobotAvatarImages.isHashId(avatar.seed), isTrue);
         await tapText(tester, 'New internal Garage Key');
         expect(find.text('New Garage Key'), findsOneWidget);
         expect(
