@@ -622,8 +622,9 @@ void main() {
         () async {
           final app = await MakeHarness.start();
           final start = realNow.subtract(const Duration(hours: 12));
-          if (start.isAfter(app.now))
+          if (start.isAfter(app.now)) {
             app.setClockOnly(start.difference(app.now));
+          }
           app.coordinator.playsChatStep = true;
           final record = switch (await app.makeOrder(
             MakeHarness.request(sell: true, range: (50, 150)),
