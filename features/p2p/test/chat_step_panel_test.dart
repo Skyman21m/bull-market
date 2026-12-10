@@ -2241,6 +2241,134 @@ void main() {
     );
   });
 
+  group('« Order options » goes with the chat step (#163)', () {
+    Future<void> openOptions(WidgetTester tester) async {
+      await _reveal(tester, find.byIcon(Icons.more_horiz));
+      await tester.tap(find.byIcon(Icons.more_horiz));
+      await _settleDialog(tester);
+      expect(find.text('Order options'), findsOneWidget);
+    }
+
+    /// A read that the watch gives while a dialog is open.
+    Future<void> read(WidgetTester tester, _Watch watch, String name) async {
+      watch.emit(_watched(name));
+      await tester.pump();
+      await tester.pump();
+      await _settleDialog(tester);
+    }
+
+    testWidgets(
+      'open at 9, a read moves the trade to 13: « Order options » closed, nothing sent',
+      (tester) async {
+        final watch = _Watch();
+        final cancels = _Cancels();
+        final dispute = _FiatSent();
+        await _show(
+          tester,
+          watch: watch,
+          cancels: cancels,
+          dispute: dispute,
+          state: _watched('nineDisputable'),
+        );
+        await openOptions(tester);
+        await read(tester, watch, 'thirteen');
+        expect(find.byType(ChatStepPanel), findsNothing);
+        expect(find.text('Order options'), findsNothing);
+        expect(find.text('Collaborative Cancel'), findsNothing);
+        expect(find.text('Open Dispute'), findsNothing);
+        expect(cancels.asked, isEmpty);
+        expect(dispute.asked, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'its collaborative cancel\'s confirmation open, a read moves the trade to 11: closed, nothing sent',
+      (tester) async {
+        final watch = _Watch();
+        final cancels = _Cancels();
+        await _show(
+          tester,
+          watch: watch,
+          cancels: cancels,
+          state: _watched('nine'),
+        );
+        await openOptions(tester);
+        await tester.tap(find.text('Collaborative Cancel'));
+        await _settleDialog(tester);
+        expect(find.text('Collaborative cancel the order?'), findsOneWidget);
+        await read(tester, watch, 'eleven');
+        expect(find.byType(ChatStepPanel), findsNothing);
+        expect(find.text('Collaborative cancel the order?'), findsNothing);
+        expect(find.text('Ask for Cancel'), findsNothing);
+        expect(find.text('Order options'), findsNothing);
+        expect(cancels.asked, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'its dispute\'s confirmation open, a read moves the trade to 13: closed, nothing sent',
+      (tester) async {
+        final watch = _Watch();
+        final dispute = _FiatSent();
+        await _show(
+          tester,
+          watch: watch,
+          dispute: dispute,
+          state: _watched('nineDisputable'),
+        );
+        await openOptions(tester);
+        await tester.tap(find.text('Open Dispute'));
+        await _settleDialog(tester);
+        expect(find.text('Do you want to open a dispute?'), findsOneWidget);
+        await read(tester, watch, 'thirteen');
+        expect(find.byType(ChatStepPanel), findsNothing);
+        expect(find.text('Do you want to open a dispute?'), findsNothing);
+        expect(find.text('Agree and open dispute'), findsNothing);
+        expect(dispute.asked, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'a read that stays in the chat step, 9 to 10: « Order options » stays open',
+      (tester) async {
+        final watch = _Watch();
+        await _show(tester, watch: watch, state: _watched('nine'));
+        await openOptions(tester);
+        await read(tester, watch, 'ten');
+        expect(find.byType(ChatStepPanel), findsOneWidget);
+        expect(find.text('Order options'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'a page opened above it (a PIN, « Store your garage key ») stays: only « Order options » goes',
+      (tester) async {
+        final watch = _Watch();
+        await _show(tester, watch: watch, state: _watched('nine'));
+        await openOptions(tester);
+        final navigator = tester.state<NavigatorState>(
+          find.byType(Navigator).first,
+        );
+        unawaited(
+          navigator.push(
+            MaterialPageRoute<void>(
+              builder: (_) => const Scaffold(body: Text('above')),
+            ),
+          ),
+        );
+        await _settleDialog(tester);
+        expect(find.text('above'), findsOneWidget);
+        await read(tester, watch, 'thirteen');
+        expect(find.text('above'), findsOneWidget);
+        navigator.pop();
+        await _settleDialog(tester);
+        expect(find.text('above'), findsNothing);
+        expect(find.byType(ChatStepPanel), findsNothing);
+        expect(find.text('Order options'), findsNothing);
+      },
+    );
+  });
+
   group('the reviews of « Payment failed? » and the collaborative cancel (#95)', () {
     testWidgets(
       '« … » is one button for a screen reader, with its tap and the reference\'s label',
