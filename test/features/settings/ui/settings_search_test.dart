@@ -139,8 +139,7 @@ void main() {
         isDevModeEnabled: true,
       ).inSection(SettingsItemSection.app).map((item) => item.id).toList();
 
-      expect(ids.sublist(ids.length - 4), [
-        SettingsItemId.errorReporting,
+      expect(ids.sublist(ids.length - 3), [
         SettingsItemId.devMode,
         SettingsItemId.testnetMode,
         SettingsItemId.testnetCredentials,
@@ -186,7 +185,6 @@ void main() {
         'screen recording': SettingsItemId.screenPrivacy,
         'developer mode': SettingsItemId.devMode,
         'basic auth': SettingsItemId.testnetCredentials,
-        'crash reports': SettingsItemId.errorReporting,
       };
 
       for (final MapEntry(key: query, value: id) in expectedIds.entries) {
@@ -295,13 +293,51 @@ void main() {
 
     test('every item id has one authoritative registry entry', () {
       final items = _englishItems(isSuperuser: true, isDevModeEnabled: true);
+      // The fork offers no error-reporting switch (#278).
+      final offered = SettingsItemId.values.toSet()
+        ..remove(SettingsItemId.errorReporting);
 
-      expect(
-        items.map((item) => item.id).toSet(),
-        SettingsItemId.values.toSet(),
-      );
-      expect(items, hasLength(SettingsItemId.values.length));
+      expect(items.map((item) => item.id).toSet(), offered);
+      expect(items, hasLength(offered.length));
     });
+
+    test(
+      'offers no error-reporting switch, in any mode or language (#278)',
+      () {
+        for (final items in [
+          _englishItems(),
+          _englishItems(isSuperuser: true, isDevModeEnabled: true),
+          _frenchItems(),
+          _germanItems(),
+        ]) {
+          expect(
+            items.map((item) => item.id),
+            isNot(contains(SettingsItemId.errorReporting)),
+          );
+        }
+        for (final query in [
+          'error reporting',
+          'crash reports',
+          'telemetry',
+          'signalement',
+          'rapports de plantage',
+        ]) {
+          expect(
+            searchSettings(
+              _englishItems(isSuperuser: true, isDevModeEnabled: true),
+              query,
+            ).map((result) => result.id),
+            isNot(contains(SettingsItemId.errorReporting)),
+            reason: query,
+          );
+          expect(
+            searchSettings(_frenchItems(), query).map((result) => result.id),
+            isNot(contains(SettingsItemId.errorReporting)),
+            reason: query,
+          );
+        }
+      },
+    );
   });
 }
 
