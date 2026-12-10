@@ -18,6 +18,10 @@
 //   cargo run --release --locked -- <output directory>          writes vectors.txt and the four PNG files
 //   cargo run --release --locked -- --check <directory>         writes nothing; exits 1 unless the files of the
 //                                                               directory are exactly what it would write
+// The original crate depends on `prefer-dynamic`, whose build script copies the toolchain's `libstd-*.so` from
+// $RUSTUP_HOME/toolchains/$RUSTUP_TOOLCHAIN/lib: where that folder lacks it (as in the bull-tools container, where it is
+// under lib/rustlib/<host>/lib), point RUSTUP_HOME at a folder of that shape holding a copy, and call the toolchain's
+// cargo directly. The vectors of 2026-12-10 were written so, with Rust 1.85.1, in 73 s.
 // The committed output is packages/robohash/test/fixtures/; packages/robohash/test/vectors_test.dart pins the
 // SHA-256 of vectors.txt and checks that our crate draws the same pixels and the same PNG bytes.
 

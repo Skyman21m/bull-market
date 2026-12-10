@@ -6,14 +6,14 @@ import 'package:test/test.dart';
 
 /// The vectors of `test/fixtures/`, written by the ORIGINAL robohash crate of RoboSats/robo-identities at 6ef2059 (`tool/vectors`):
 /// `cargo run --release --locked --manifest-path tool/vectors/Cargo.toml -- test/fixtures` writes them, `-- --check test/fixtures` tells whether they are what it writes.
-const _vectorsSha256 = '@VECTORS_SHA256@';
+const _vectorsSha256 = 'e5e27f40f13dfbcadcd7224f6ffa934cc84f88d34cbfdb6ce896350847054328';
 
 /// The whole PNG images the tool keeps: the first two hash ids of its 1000, at both sizes.
 const _fullImages = {
-  'full-0-80.png': ('@HASH0@', RobohashSize.small),
-  'full-0-256.png': ('@HASH0@', RobohashSize.large),
-  'full-1-80.png': ('@HASH1@', RobohashSize.small),
-  'full-1-256.png': ('@HASH1@', RobohashSize.large),
+  'full-0-80.png': ('07a32fa57665d25dac2770d0aab2181c4c1971339f4fe9cd6617685be24f07a5', RobohashSize.small),
+  'full-0-256.png': ('07a32fa57665d25dac2770d0aab2181c4c1971339f4fe9cd6617685be24f07a5', RobohashSize.large),
+  'full-1-80.png': ('cdf883d1cad3a44235ef3af9b93285e7a867739f9da820d20932b026dc784b0c', RobohashSize.small),
+  'full-1-256.png': ('cdf883d1cad3a44235ef3af9b93285e7a867739f9da820d20932b026dc784b0c', RobohashSize.large),
 };
 
 void main() {
