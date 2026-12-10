@@ -1809,7 +1809,7 @@ void main() {
   );
 
   testWidgets(
-    'a maker seller of a range taken over at 10 (150 EUR), « Confirm » of « Confirm … received » tapped once the order went back to the book and the same robot took it again for 80 EUR up to 10 while the dialog was open: the trail keeps the same take, the trade sats alone tell the contract apart, so nothing is sent and « The order moved on » is said; the button still says the 150 EUR of the take (the known limit of #178), the coordinator\'s line the 80; the next tap releases once (#235)',
+    'a maker seller of a range taken over at 10 (150 EUR), « Confirm » of « Confirm … received » tapped once the order went back to the book and the same robot took it again for 80 EUR up to 10 while the dialog was open: the trail keeps the same take, the trade sats alone tell the contract apart, so nothing is sent and « The order\'s terms have changed: your confirmation was not sent. » is said (decided on 2026-12-10), never « The order moved on »; the button still says the 150 EUR of the take (the known limit of #178), the coordinator\'s line the 80; the next tap releases once (#235)',
     (tester) async {
       final scene = await _Scene.open(
         tester,
@@ -1848,7 +1848,8 @@ void main() {
       await scene.settle(40);
       expect(confirms(), 0);
       expect(scene.temple.sellerConfirmations, 0);
-      expect(find.text(l10n.p2pEndMovedOn), findsOneWidget);
+      expect(find.text(l10n.p2pEndTermsChanged), findsOneWidget);
+      expect(find.text(l10n.p2pEndMovedOn), findsNothing);
       expect(await scene.rows('SELECT position, take FROM trade_trails'), [
         {'position': 'fiatSent', 'take': 0},
       ]);
@@ -1867,6 +1868,58 @@ void main() {
       expect(confirms(), 1);
       expect(scene.temple.sellerConfirmations, 1);
       expect(scene.temple.order(id).status, 13);
+      await scene.close();
+    },
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
+
+  testWidgets(
+    'a maker seller of a range taken over at 10 (150 EUR), « Confirm » of « Confirm … received » tapped once the order went back to the book and another robot (robot 4) took it again for 80 EUR up to 10 while the dialog was open: the trail of a trade found again keeps the taker of the contract tapped, so the state machine refuses that read (another taker, `TradeTakerChanged`) and nothing is sent: said as a read refused, never as « The order\'s terms have changed » (review of #408, C4)',
+    (tester) async {
+      final scene = await _Scene.open(
+        tester,
+        locale: const Locale('en'),
+        status: 10,
+        seller: true,
+        range: true,
+      );
+      final l10n = scene.l10n;
+      final id = scene.orderId;
+      int confirms() => scene.temple.received
+          .where((kind) => kind == ScriptedMakerRequest.confirm)
+          .length;
+      await scene.tapActive();
+      final button = find.text(l10n.p2pEndConfirmReceived('150', 'EUR'));
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await scene.pumpFor(const Duration(seconds: 1));
+      expect(
+        find.text(l10n.p2pEndConfirmReceivedTitle('150', 'EUR')),
+        findsOneWidget,
+      );
+      // While the dialog is open: the order back in the book, which the watch reads and stores (a trail found again keeps no contract's deadline, so no contract seen late opens from it), then robot 4, another robot than the contract's, takes it for 80 EUR up to 10.
+      scene.temple.backToBook(id);
+      await scene.readAgain(seconds: 40);
+      expect(await scene.rows('SELECT position, take FROM trade_trails'), [
+        {'position': 'public', 'take': 0},
+      ]);
+      scene.advance(const Duration(minutes: 5));
+      scene.temple
+        ..take(id, scene.robot(4), amount: 80)
+        ..lockEscrow(id)
+        ..buyerGivesInvoice(id)
+        ..buyerSentFiat(id);
+      await tester.tap(find.text(l10n.p2pEndConfirm));
+      await scene.settle(40);
+      expect(confirms(), 0);
+      expect(scene.temple.sellerConfirmations, 0);
+      expect(find.text(l10n.p2pEndNotSentReadRefused), findsOneWidget);
+      expect(find.text(l10n.p2pEndTermsChanged), findsNothing);
+      expect(find.text(l10n.p2pEndMovedOn), findsNothing);
+      // The read refused is not kept: the trail stays in the book at the contract tapped.
+      expect(await scene.rows('SELECT position, take FROM trade_trails'), [
+        {'position': 'public', 'take': 0},
+      ]);
       await scene.close();
     },
     timeout: const Timeout(Duration(minutes: 5)),

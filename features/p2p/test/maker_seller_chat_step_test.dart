@@ -450,6 +450,8 @@ void main() {
         expect(moved.seen.status.trail.takerHashId, app.robot(4).hashId.hex);
         expect(moved.seen.status.has<ContractSeenLate>(), isTrue);
         expect(moved.record, isNotNull);
+        // Another `take`: an order that moved on, not terms that changed (decided on 2026-12-10).
+        expect(moved.termsChanged, isFalse);
         expect(
           ChatStepAction.confirmFiatReceived.offeredAt(moved.seen),
           isTrue,
@@ -603,6 +605,7 @@ void main() {
         final moved = await refusedThenConfirmed(app, record, ten);
         expect(moved.seen.status.trail.take, 1);
         expect(moved.seen.status.trail.takerHashId, app.robot(4).hashId.hex);
+        expect(moved.termsChanged, isFalse);
       },
     );
 
@@ -613,6 +616,8 @@ void main() {
         final moved = await refusedThenConfirmed(app, record, ten);
         expect(moved.seen.status.trail.take, 1);
         expect(moved.seen.status.trail.takerHashId, app.robot(5).hashId.hex);
+        // Another `take`, the same sats (robot 5 takes the fixed order again): an order that moved on.
+        expect(moved.termsChanged, isFalse);
       },
     );
 
@@ -666,8 +671,58 @@ void main() {
           // Not told apart by the trail: the same take, the amount kept the one before.
           expect(moved.seen.status.trail.take, 0);
           expect(moved.seen.order?.tradeSatoshis, isNot(tappedSats));
+          // The same `take` with other sats: the order's terms changed (decided on 2026-12-10, #235).
+          expect(moved.termsChanged, isTrue);
         },
       );
     }
+
+    test(
+      'another take with other sats: a range, 10 stored at 100 (robot 5), the order read back in the book and stored, then robot 5 takes it again for 150 and brings it to 10: a next contract seen late with other trade sats, said as an order that moved on, never as terms that changed; then confirmed by a new tap',
+      () async {
+        final app = await MakeHarness.start();
+        final start = realNow.subtract(const Duration(hours: 12));
+        if (start.isAfter(app.now)) {
+          app.setClockOnly(start.difference(app.now));
+        }
+        app.coordinator.playsChatStep = true;
+        final record = switch (await app.makeOrder(
+          MakeHarness.request(sell: true, range: (50, 150)),
+        )) {
+          Ok(value: final MakeStarted started) => started.record,
+          final other => fail('not made: $other'),
+        };
+        final id = record.orderId;
+        await readAgain(app, record);
+        app.coordinator
+          ..lockMakerBond(id)
+          ..take(id, app.robot(5), amount: 100);
+        await readAgain(app, record);
+        app.coordinator
+          ..lockEscrow(id)
+          ..buyerGivesInvoice(id)
+          ..peerPublicKey = keyOf(app.robot(5), 235).key.publicKey.armored
+          ..buyerSentFiat(id);
+        final ten = await readAgain(app, record);
+        expect(ChatStepAction.confirmFiatReceived.offeredAt(ten), isTrue);
+        expect(ten.status.trail.take, 0);
+        final tappedSats = ten.order?.tradeSatoshis;
+        expect(tappedSats, isNotNull);
+        app.coordinator.backToBook(id);
+        final book = await readAgain(app, record);
+        expect(book.status.position, TradePosition.public);
+        await app.elapse(const Duration(minutes: 5));
+        app.coordinator
+          ..take(id, app.robot(5), amount: 150)
+          ..lockEscrow(id)
+          ..buyerGivesInvoice(id)
+          ..buyerSentFiat(id);
+        final moved = await refusedThenConfirmed(app, record, ten);
+        // Both differ: another `take` and other sats. The `take` is compared first, so the refusal is an order that moved on.
+        expect(moved.seen.status.trail.take, 1);
+        expect(moved.seen.order?.tradeSatoshis, isNot(tappedSats));
+        expect(moved.termsChanged, isFalse);
+      },
+    );
   });
 }
