@@ -614,23 +614,8 @@ List<SettingsItem> buildSettingsItems({
       ),
       isInlineControl: true,
     ),
-    SettingsItem(
-      id: SettingsItemId.errorReporting,
-      section: SettingsItemSection.app,
-      title: localization.settingsErrorReportingTitle,
-      path: path(
-        SettingsItemSection.app,
-        localization.settingsErrorReportingTitle,
-      ),
-      icon: Icons.bug_report,
-      open: (context) => context.pushNamed(SettingsRoute.appSettings.name),
-      keywords: _keywords(
-        localization.settingsSearchErrorReportingKeywords,
-        english.settingsSearchErrorReportingKeywords,
-        [english.settingsErrorReportingTitle],
-      ),
-      isInlineControl: true,
-    ),
+    // No `SettingsItemId.errorReporting` entry: this fork sends no error
+    // report (#278), so the switch that asked for consent is not offered.
     if (isSuperuser)
       SettingsItem(
         id: SettingsItemId.devMode,
