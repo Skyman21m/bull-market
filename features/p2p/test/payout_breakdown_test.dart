@@ -13,6 +13,7 @@ import 'package:p2p/src/domain/trade/payout_breakdown.dart';
 import 'package:p2p/src/domain/trade/trade_payout.dart';
 import 'package:p2p/src/domain/trade/trade_warning.dart';
 import 'package:p2p/src/domain/trade/trade_watch.dart';
+import 'package:p2p/src/domain/trade_record.dart';
 import 'package:p2p/src/ui/trade/payout_breakdown_view.dart';
 import 'package:p2p/src/ui/widgets/amount_row.dart';
 import 'package:p2p/src/ui/widgets/detail_toggle.dart';
@@ -527,7 +528,7 @@ void main() {
   );
 
   testWidgets(
-    '#283: at 15 where no payout panel draws the breakdown (a composition the app does not use, the rule\'s cubit and the panel\'s being registered together), the rule\'s lines say the alert of fewer sats than at 6 or 8 with its figures and explanation, never the neutral comparison beside it; nothing kept, the comparison then « Not compared with the first invoice » and its reason; with the panel, none of it here',
+    '#283, #285: at 15 where no payout panel draws the breakdown (a composition the app does not use, the rule\'s cubit and the panel\'s being registered together), the rule\'s lines say the alert of fewer sats than at 6 or 8 with its figures, its explanation and that nothing presses, never the neutral comparison beside it; nothing kept, the orange « Not compared with the first invoice » (or the line of an invoice never given here), its explanation and that nothing presses, never the neutral comparison either; with the panel, none of it here',
     (tester) async {
       final maker = switch (madeTerms().side) {
         MadeSide(:final maker) => maker,
@@ -552,9 +553,15 @@ void main() {
         within,
         basis: const PayoutRateFirstUnknown(),
       );
+      final notSeen = PayoutRateChecked(
+        step,
+        within,
+        basis: const PayoutRateFirstNotSeen(),
+      );
       for (final locale in const [Locale('en'), Locale('fr')]) {
         late List<TradeDialogLine> fewerLines;
         late List<TradeDialogLine> unknownLines;
+        late List<TradeDialogLine> notSeenLines;
         late List<TradeDialogLine> inPanel;
         late P2pLocalizations l10n;
         late P2pFormats formats;
@@ -576,9 +583,11 @@ void main() {
                 );
                 fewerLines = linesOf(fewer);
                 unknownLines = linesOf(unknown);
+                notSeenLines = linesOf(notSeen);
                 inPanel = [
                   ...linesOf(fewer, inBreakdown: true),
                   ...linesOf(unknown, inBreakdown: true),
+                  ...linesOf(notSeen, inBreakdown: true),
                 ];
                 return Column(
                   children: [
@@ -607,16 +616,28 @@ void main() {
             text: l10n.p2pPayoutFirstFewerDetail,
             tone: TradeDialogTone.alertFigures,
           ),
+          (text: l10n.p2pPayoutFirstNoRush, tone: TradeDialogTone.alertFigures),
         ], reason: '$locale');
         expect(find.text(l10n.p2pPayoutFirstFewer), findsOneWidget);
         expect(find.text(l10n.p2pPayoutFirstFewerDetail), findsOneWidget);
-        // Nothing kept: the neutral comparison, then the discreet line and its reason, there being no detail here.
-        expect(unknownLines, hasLength(3), reason: '$locale');
-        expect(unknownLines.first.tone, TradeDialogTone.plain);
-        expect(unknownLines.sublist(1), [
-          (text: l10n.p2pPayoutFirstUnknown, tone: TradeDialogTone.plain),
-          (text: l10n.p2pPayoutFirstUnknownDetail, tone: TradeDialogTone.plain),
-        ]);
+        expect(find.text(l10n.p2pPayoutFirstNoRush), findsOneWidget);
+        // Nothing kept: the orange alert, its explanation and that nothing presses, there being no detail here; no neutral comparison beside it (#285).
+        expect(unknownLines, [
+          (text: l10n.p2pPayoutFirstUnknown, tone: TradeDialogTone.warning),
+          (
+            text: l10n.p2pPayoutFirstUnknownDetail,
+            tone: TradeDialogTone.warningLine,
+          ),
+          (text: l10n.p2pPayoutFirstNoRush, tone: TradeDialogTone.warningLine),
+        ], reason: '$locale');
+        expect(notSeenLines, [
+          (text: l10n.p2pPayoutFirstNotSeen, tone: TradeDialogTone.warning),
+          (
+            text: l10n.p2pPayoutFirstUnknownDetail,
+            tone: TradeDialogTone.warningLine,
+          ),
+          (text: l10n.p2pPayoutFirstNoRush, tone: TradeDialogTone.warningLine),
+        ], reason: '$locale');
         // Where the panel's breakdown draws the check, nothing of it here.
         expect(inPanel, isEmpty, reason: '$locale');
       }
@@ -640,10 +661,12 @@ void main() {
     );
 
     test(
-      'fewer sats is an alert of its own, whatever the price says; nothing kept is none',
+      'fewer sats is an alert of its own, whatever the price says; nothing kept is one too since #285 (an orange alert), never an alert of the price',
       () {
         expect(compared(first: PayoutFirstFewer(first)).alert, isTrue);
-        expect(compared(first: const PayoutFirstUnknown()).alert, isFalse);
+        expect(compared(first: const PayoutFirstUnknown()).alert, isTrue);
+        expect(compared(first: const PayoutFirstNotSeen()).alert, isTrue);
+        expect(compared(first: const PayoutFirstUnknown()).priceAlert, isFalse);
         expect(
           PayoutCheckNotPriced(
             Sats.fromInt(106713),
@@ -713,14 +736,31 @@ void main() {
     );
 
     testWidgets(
-      'nothing kept: the gap « (indicative) » and « Not compared with the first invoice », never « A small gap is normal », the reason in the detail',
+      'nothing kept: « Not compared with the first invoice » as an orange alert in the gap\'s place (#285), no gap « (indicative) », never « A small gap is normal », the decided explanation and that nothing presses in the detail',
       (tester) async {
         await draw(tester, compared(first: const PayoutFirstUnknown()));
-        expect(find.byKey(PayoutCheckLines.gapRow), findsOneWidget);
-        expect(find.byKey(PayoutCheckLines.unknownLine), findsOneWidget);
+        expect(find.byKey(PayoutCheckLines.gapRow), findsNothing);
+        expect(find.textContaining('(indicative)'), findsNothing);
+        final row = tester.widget<AmountRow>(
+          find.byKey(PayoutCheckLines.unknownLine),
+        );
+        expect(row.label, 'Not compared with the first invoice');
+        expect(row.tone, AmountRowTone.warning);
+        expect(row.icon, Icons.warning_amber_rounded);
         expect(find.textContaining('A small gap is normal'), findsNothing);
         expect(find.byKey(PayoutCheckLines.unknownExplanation), findsOneWidget);
+        expect(
+          find.text(
+            'If this amount is smaller than the one of your first invoice, contact the coordinator before giving this one.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Nothing presses: at this step the order does not expire.'),
+          findsOneWidget,
+        );
         expect(find.byKey(PayoutCheckLines.fewerRow), findsNothing);
+        expect(find.byKey(PayoutCheckLines.notSeenLine), findsNothing);
         expect(
           tester
               .widget<AmountRow>(find.byKey(PayoutBreakdownView.givenRow))
@@ -747,6 +787,12 @@ void main() {
           compared(first: fewer, warns: true),
           compared(first: const PayoutFirstUnknown()),
           compared(first: const PayoutFirstUnknown(), warns: true),
+          compared(first: const PayoutFirstNotSeen()),
+          PayoutCheckFirstOnly(Sats.fromInt(106713), first: fewer),
+          PayoutCheckFirstOnly(
+            Sats.fromInt(106713),
+            first: const PayoutFirstNotSeen(),
+          ),
           PayoutCheckUnverified(Sats.fromInt(106713), first: fewer),
           PayoutCheckNotPriced(
             Sats.fromInt(106713),
@@ -797,6 +843,307 @@ void main() {
             }
           }
         }
+      },
+    );
+  });
+  group(
+    '#285: at 15, the first invoice not known, not seen, or beside another alert',
+    () {
+      final first = Sats.fromInt(199950);
+      final given = Sats.fromInt(106713);
+
+      Future<void> draw(WidgetTester tester, PayoutCheck check) =>
+          tester.pumpWidget(
+            harness(
+              SingleChildScrollView(
+                child: Column(
+                  children: [
+                    PayoutBreakdownView(
+                      breakdown: breakdownOf(six),
+                      check: check,
+                    ),
+                    PayoutBreakdownDetail(
+                      breakdown: breakdownOf(six),
+                      check: check,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+
+      testWidgets(
+        'the invoice never given here: its own orange line, the explanation of the first case and that nothing presses in the detail; the figure paid not in red',
+        (tester) async {
+          await draw(
+            tester,
+            PayoutCheckCompared(
+              given: given,
+              expected: Sats.fromInt(107000),
+              price: '100 EUR at 91,711 EUR/BTC, premium included',
+              gap: '-0.27%',
+              warns: false,
+              threshold: '10%',
+              small: true,
+              first: const PayoutFirstNotSeen(),
+            ),
+          );
+          final row = tester.widget<AmountRow>(
+            find.byKey(PayoutCheckLines.notSeenLine),
+          );
+          expect(
+            row.label,
+            'Not compared: this contract\'s first invoice was not given from Bull Market',
+          );
+          expect(row.tone, AmountRowTone.warning);
+          expect(find.byKey(PayoutCheckLines.unknownLine), findsNothing);
+          expect(find.byKey(PayoutCheckLines.gapRow), findsNothing);
+          expect(
+            find.byKey(PayoutCheckLines.unknownExplanation),
+            findsOneWidget,
+          );
+          expect(find.byKey(PayoutCheckLines.noRush), findsOneWidget);
+          expect(find.textContaining('A small gap is normal'), findsNothing);
+          expect(
+            tester
+                .widget<AmountRow>(find.byKey(PayoutBreakdownView.givenRow))
+                .tone,
+            AmountRowTone.plain,
+          );
+        },
+      );
+
+      testWidgets(
+        'only the comparison with the first invoice (no price compared): its lines, no line of the Bull wallet\'s price, no paragraph of it in the detail; an alert, never one of the price',
+        (tester) async {
+          final check = PayoutCheckFirstOnly(
+            given,
+            first: PayoutFirstFewer(first),
+          );
+          expect(check.alert, isTrue);
+          expect(check.priceAlert, isFalse);
+          expect(check.fewer, isTrue);
+          await draw(tester, check);
+          expect(find.byKey(PayoutCheckLines.fewerRow), findsOneWidget);
+          expect(find.byKey(PayoutCheckLines.fewerFigures), findsOneWidget);
+          expect(find.byKey(PayoutCheckLines.gapRow), findsNothing);
+          expect(find.byKey(PayoutCheckLines.alertRow), findsNothing);
+          expect(find.byKey(PayoutCheckLines.unverifiedRow), findsNothing);
+          expect(find.byKey(PayoutBreakdownDetail.explanation), findsNothing);
+          expect(find.byKey(PayoutBreakdownDetail.valueRow), findsNothing);
+          expect(find.byKey(PayoutCheckLines.fewerExplanation), findsOneWidget);
+          expect(find.byKey(PayoutCheckLines.noRush), findsOneWidget);
+          expect(
+            tester
+                .widget<AmountRow>(find.byKey(PayoutBreakdownView.givenRow))
+                .tone,
+            AmountRowTone.alert,
+          );
+          await tester.pumpWidget(
+            harness(
+              PayoutCheckLines(
+                check: PayoutCheckFirstOnly(
+                  given,
+                  first: const PayoutFirstUnknown(),
+                ),
+                explained: true,
+              ),
+            ),
+          );
+          expect(
+            tester
+                .widget<AmountRow>(find.byKey(PayoutCheckLines.unknownLine))
+                .tone,
+            AmountRowTone.warning,
+          );
+          expect(
+            find.byKey(PayoutCheckLines.unknownExplanation),
+            findsOneWidget,
+          );
+          expect(find.byKey(PayoutCheckLines.noRush), findsOneWidget);
+        },
+      );
+
+      testWidgets(
+        'the rule\'s states give the breakdown the comparison with the first invoice alone at 15 while the price is read and beside the state machine\'s alert, never at 9; the rule\'s lines say it where no breakdown does, and not where one does',
+        (tester) async {
+          const fifteen = PayoutRateStep(0, fiatSent: false);
+          const nine = PayoutRateStep(0, fiatSent: true);
+          final fewer = PayoutRateFirstCheck(
+            given,
+            PayoutRateBelowFirst(first),
+          );
+          final unknown = PayoutRateFirstCheck(
+            given,
+            const PayoutRateFirstUnknown(),
+          );
+          late P2pLocalizations l10n;
+          late PayoutCheck? reading;
+          late PayoutCheck? disagree;
+          late PayoutCheck? unknownReading;
+          late PayoutCheck? atNine;
+          late PayoutCheck? plainReading;
+          late List<TradeDialogLine> loose;
+          late List<TradeDialogLine> inPanel;
+          late List<TradeDialogLine> readingLines;
+          await tester.pumpWidget(
+            harness(
+              Builder(
+                builder: (context) {
+                  l10n = P2pLocalizations.of(context);
+                  PayoutCheck? checkOf(PayoutRateState state) =>
+                      PayoutRateLines.checkOf(context, state, amount: '100');
+                  reading = checkOf(
+                    PayoutRateReading(fifteen, againstFirst: fewer),
+                  );
+                  disagree = checkOf(
+                    PayoutRateAmountsDisagree(fifteen, againstFirst: fewer),
+                  );
+                  unknownReading = checkOf(
+                    PayoutRateReading(fifteen, againstFirst: unknown),
+                  );
+                  atNine = checkOf(
+                    PayoutRateAmountsDisagree(nine, againstFirst: fewer),
+                  );
+                  plainReading = checkOf(const PayoutRateReading(fifteen));
+                  List<TradeDialogLine> linesOf(
+                    PayoutRateState state, {
+                    bool inBreakdown = false,
+                  }) => PayoutRateLines.linesOf(
+                    context,
+                    state,
+                    coordinator: 'Temple of Sats',
+                    amount: '100',
+                    comparisonInBreakdown: inBreakdown,
+                  );
+                  loose = linesOf(
+                    PayoutRateAmountsDisagree(fifteen, againstFirst: fewer),
+                  );
+                  inPanel = linesOf(
+                    PayoutRateAmountsDisagree(fifteen, againstFirst: fewer),
+                    inBreakdown: true,
+                  );
+                  readingLines = linesOf(
+                    PayoutRateReading(fifteen, againstFirst: unknown),
+                  );
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          );
+          expect(
+            reading,
+            PayoutCheckFirstOnly(given, first: PayoutFirstFewer(first)),
+          );
+          expect(
+            disagree,
+            PayoutCheckFirstOnly(given, first: PayoutFirstFewer(first)),
+          );
+          expect(
+            unknownReading,
+            PayoutCheckFirstOnly(given, first: const PayoutFirstUnknown()),
+          );
+          expect(atNine, isNull);
+          expect(plainReading, isNull);
+          expect(loose.map((line) => line.text), [
+            l10n.p2pPayoutFirstFewer,
+            l10n.p2pPayoutFirstFewerFigures('199,950', '106,713'),
+            l10n.p2pPayoutFirstFewerDetail,
+            l10n.p2pPayoutFirstNoRush,
+          ]);
+          expect(inPanel, isEmpty);
+          expect(readingLines.map((line) => line.text), [
+            l10n.p2pPayoutFirstUnknown,
+            l10n.p2pPayoutFirstUnknownDetail,
+            l10n.p2pPayoutFirstNoRush,
+            l10n.p2pPayoutRateReading,
+          ]);
+        },
+      );
+    },
+  );
+
+  group('#267: a read refused for invalid figures', () {
+    test(
+      'said only after a read refused as malformed (a field missing, of the wrong type or out of range), never after a read that did not arrive, nor once a read told something again',
+      () {
+        TradeWatchStatus watch(int failed, Failure? failure) =>
+            TradeWatchStatus(
+              record,
+              six,
+              failedReads: failed,
+              lastReadFailure: failure,
+              takePending: false,
+            );
+        expect(
+          watch(
+            1,
+            const CoordinatorResponseMalformed('trade_satoshis'),
+          ).lastReadInvalid,
+          isTrue,
+        );
+        expect(
+          watch(
+            4,
+            const CoordinatorResponseMalformed('satoshis_now'),
+          ).lastReadInvalid,
+          isTrue,
+        );
+        expect(watch(1, const CoordinatorTimedOut()).lastReadInvalid, isFalse);
+        expect(watch(1, const CoordinatorNotJson()).lastReadInvalid, isFalse);
+        expect(watch(1, null).lastReadInvalid, isFalse);
+        expect(
+          watch(
+            0,
+            const CoordinatorResponseMalformed('trade_satoshis'),
+          ).lastReadInvalid,
+          isFalse,
+        );
+      },
+    );
+  });
+
+  group('#267: an order taken here whose terms read are not those taken', () {
+    test(
+      'no breakdown, as an order made here whose amounts do not agree; the terms back, the breakdown back; an order made here with the same read keeps its breakdown (its own path: the amount moved)',
+      () async {
+        final changed = await statuses.read(
+          six,
+          orderJson(6, changes: const {'premium': '5.00'}),
+        );
+        expect(changed.status.has<TradeTermsChanged>(), isTrue);
+        expect(PayoutBreakdown.amountsDisagree(changed.status), isFalse);
+        expect(PayoutBreakdown.takeDisagrees(changed.status), isTrue);
+        expect(record.origin, TradeOrigin.takenHere);
+        expect(
+          PayoutBreakdown.of(
+            askOf(changed),
+            budget: RoutingBudgetPpm.referenceDefault,
+          ),
+          isNull,
+        );
+        final back = await statuses.read(changed, orderJson(6));
+        expect(back.status.has<TradeTermsChanged>(), isFalse);
+        expect(breakdownOf(back).given, sats(106713));
+        final made = TradeRecord(
+          robot: record.robot,
+          coordinatorAlias: record.coordinatorAlias,
+          coordinatorOnion: record.coordinatorOnion,
+          orderId: record.orderId,
+          role: record.role,
+          origin: TradeOrigin.madeHere,
+          takenAt: record.takenAt,
+          confirmedAt: record.confirmedAt,
+          closedAt: record.closedAt,
+        );
+        final ask = switch (PayoutAsk.of(made, changed)) {
+          Ok(:final value) => value,
+          Err(:final failure) => throw StateError('$failure'),
+        };
+        expect(
+          PayoutBreakdown.of(ask, budget: RoutingBudgetPpm.referenceDefault),
+          isNotNull,
+        );
       },
     );
   });

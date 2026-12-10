@@ -152,6 +152,10 @@ final class TradeWatchStatus extends TradeWatchState {
   /// Whether [seen]'s status is the one this read stored ([TradeSeen.stored]): show an invoice, or offer a payment, only when it is.
   bool get stored => seen.stored;
 
+  /// Whether the last read was refused for invalid figures (#267): a field of the coordinator's answer missing, of the wrong type or out of range (`CoordinatorResponseMalformed`: huge or negative sats), so that [seen] stays the last valid read, which the screen says.
+  bool get lastReadInvalid =>
+      failedReads > 0 && lastReadFailure is CoordinatorResponseMalformed;
+
   @override
   String toString() =>
       'TradeWatchStatus($record, ${seen.status}, stored: $stored, failed: $failedReads, problem: ${recordProblem?.runtimeType}, pending: $takePending, endReread: $endReread)';

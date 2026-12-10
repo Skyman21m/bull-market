@@ -115,12 +115,13 @@ final class PayoutRateNone extends PayoutRateState {
   const PayoutRateNone();
 }
 
-/// The Bull wallet's price is being read for [step]; [last] the check shown when the read started, kept drawn meanwhile (its alert, its gap), only for the same step and the very sats it compared (#267): a read again at « Submit » no longer takes the alert away for up to [PayoutRateCubit.readBound]; `null` when nothing was shown or the figures changed since.
+/// The Bull wallet's price is being read for [step]; [last] the check shown when the read started, kept drawn meanwhile (its alert, its gap), only for the same step and the very sats it compared (#267): a read again at « Submit » no longer takes the alert away for up to [PayoutRateCubit.readBound]; `null` when nothing was shown or the figures changed since. At 15, [againstFirst] the alert against the first invoice of the sats compared, which needs no price and is drawn at once (#285); `null` otherwise.
 final class PayoutRateReading extends PayoutRateState {
   final PayoutRateStep step;
   final PayoutRateChecked? last;
+  final PayoutRateFirstCheck? againstFirst;
 
-  const PayoutRateReading(this.step, {this.last});
+  const PayoutRateReading(this.step, {this.last, this.againstFirst});
 }
 
 /// The check of [step], of sats coming from [basis]; for a currency the Bull wallet does not price, of an order made here, [against] the gap in hundredths of a percent of the contract's sats against the buyer since the order was made, only beyond the owner's threshold (#237, `CheckPayoutRateUsecase.againstOf`), `null` otherwise.
@@ -154,12 +155,17 @@ final class PayoutRateSatsMissing extends PayoutRateState {
   const PayoutRateSatsMissing(this.step, {this.notSeen = false});
 }
 
-/// The state machine says the amounts of [step]'s contract do not agree: nothing compared, its warning said alone (security review of #182, C1 bis), but for a contract seen late at 9 whose invoice this app never saw ([notSeen]), whose alert is said beside it (third security pass of #182, R13, #207).
+/// The state machine says the amounts of [step]'s contract do not agree: nothing compared with the Bull wallet's price, its warning said alone (security review of #182, C1 bis), but for a contract seen late at 9 whose invoice this app never saw ([notSeen]), whose alert is said beside it (third security pass of #182, R13, #207), and at 15 the alert against the first invoice ([againstFirst], #285: the two sums kept beside the state machine's alert).
 final class PayoutRateAmountsDisagree extends PayoutRateState {
   final PayoutRateStep step;
   final bool notSeen;
+  final PayoutRateFirstCheck? againstFirst;
 
-  const PayoutRateAmountsDisagree(this.step, {this.notSeen = false});
+  const PayoutRateAmountsDisagree(
+    this.step, {
+    this.notSeen = false,
+    this.againstFirst,
+  });
 }
 
 /// The comparison of [step] is within the owner's threshold while the screen shows an alert (`ShownAlerts.any`: a warning of the state machine, the trace of terms shown otherwise, the trace of a payout not given from this wallet; `CheckPayoutRateUsecase.reassuresBesideAlert`): nothing drawn, the alert said alone, never a reassuring line beside it (C1 of the functional review, C1 and C2 of the security review of #249, for any buyer).
@@ -188,6 +194,12 @@ enum PayoutRateVerdict {
 
   /// Nothing drawn beside an alert of the state machine ([PayoutRateAlertAlone]).
   alertAlone,
+
+  /// At 15, not compared with the first invoice, the app having started again (#285): an orange alert of its own.
+  firstUnknown,
+
+  /// At 15, not compared with the first invoice, never given from this device (#285): an orange alert of its own.
+  firstNotSeen,
 }
 
 /// The owner's payment rule on a buyer's side (#182, design note § 3.3), on the trade screen: the only caller of [CheckPayoutRateUsecase], for an order made here whose user buys and, since #249, for an order taken here whose user buys ([CheckPayoutRateUsecase.termsOf]; a seller's trade never sees it, not even « reading »).
@@ -361,6 +373,11 @@ class PayoutRateCubit extends Cubit<PayoutRateState> {
     PayoutRateSatsMissing(notSeen: true) ||
     PayoutRateAmountsDisagree(notSeen: true) => PayoutRateVerdict.warns,
     PayoutRateSatsMissing() => PayoutRateVerdict.satsMissing,
+    // At 15, beside the state machine's alert, the alert against the first invoice (#285).
+    PayoutRateAmountsDisagree(:final againstFirst?) => _againstFirstVerdict(
+      againstFirst.basis,
+      PayoutRateVerdict.disagree,
+    ),
     PayoutRateAmountsDisagree() => PayoutRateVerdict.disagree,
     PayoutRateAlertAlone() => PayoutRateVerdict.alertAlone,
     PayoutRateTermsUnread() => PayoutRateVerdict.termsUnread,
@@ -372,13 +389,28 @@ class PayoutRateCubit extends Cubit<PayoutRateState> {
                 basis is PayoutRateNotSeen ||
                 basis is PayoutRateBelowFirst =>
           PayoutRateVerdict.warns,
-        WalletRateCompared(:final warns) =>
-          warns ? PayoutRateVerdict.warns : PayoutRateVerdict.within,
+        // Within the threshold, not compared with the first invoice: an orange alert of its own (#285).
+        WalletRateCompared(warns: false) => _againstFirstVerdict(
+          basis,
+          PayoutRateVerdict.within,
+        ),
+        WalletRateCompared() => PayoutRateVerdict.warns,
         WalletRateNotPriced() when against != null =>
           PayoutRateVerdict.notPricedAgainst,
         WalletRateNotPriced() => PayoutRateVerdict.notPriced,
         WalletRateUnverified() => PayoutRateVerdict.unverified,
       },
+  };
+
+  /// The verdict of an alert of 15 against the first invoice ([basis], #285), [otherwise] for any other basis.
+  static PayoutRateVerdict _againstFirstVerdict(
+    PayoutRateBasis basis,
+    PayoutRateVerdict otherwise,
+  ) => switch (basis) {
+    PayoutRateBelowFirst() => PayoutRateVerdict.warns,
+    PayoutRateFirstUnknown() => PayoutRateVerdict.firstUnknown,
+    PayoutRateFirstNotSeen() => PayoutRateVerdict.firstNotSeen,
+    _ => otherwise,
   };
 
   /// The terms read from this device's records, kept for the page's life once read; records that could not be read are not kept, and read again at the next call (#237).
@@ -438,15 +470,18 @@ class PayoutRateCubit extends Cubit<PayoutRateState> {
         step,
         notSeen: notSeen,
       ),
-      PayoutRateMismatch(:final notSeen) => PayoutRateAmountsDisagree(
-        step,
-        notSeen: notSeen,
-      ),
+      PayoutRateMismatch(:final notSeen, :final againstFirst) =>
+        PayoutRateAmountsDisagree(
+          step,
+          notSeen: notSeen,
+          againstFirst: againstFirst,
+        ),
       final PayoutRateCompared compared => switch (price) {
-        // A read under way: the check shown kept drawn while it reads, for the same sats only (#267).
+        // A read under way: the check shown kept drawn while it reads, for the same sats only (#267); at 15 the alert against the first invoice drawn at once (#285).
         null => PayoutRateReading(
           step,
           last: _lastFor(step, terms, compared, seen),
+          againstFirst: CheckPayoutRateUsecase.firstCheckOf(compared),
         ),
         final price => switch (CheckPayoutRateUsecase.compareFor(
           terms,
@@ -507,7 +542,12 @@ class PayoutRateCubit extends Cubit<PayoutRateState> {
     final step = _step;
     if (step != null && !isClosed) {
       emit(
-        PayoutRateReading(step, last: _lastFor(step, terms, subject, _seen)),
+        PayoutRateReading(
+          step,
+          last: _lastFor(step, terms, subject, _seen),
+          // At 15 the alert against the first invoice needs no price: drawn while it is read (#285).
+          againstFirst: CheckPayoutRateUsecase.firstCheckOf(subject),
+        ),
       );
     }
     return _reading ??= () async {

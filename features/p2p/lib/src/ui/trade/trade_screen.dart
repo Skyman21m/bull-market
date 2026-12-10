@@ -658,6 +658,12 @@ class _TradeScreenState extends State<TradeScreen> with WidgetsBindingObserver {
           ),
           color: colors.warning,
         ),
+      // A read refused for invalid figures at a buyer's payout steps, where the breakdown and the rule's lines keep the last valid read's figures (#267, decided on 2026-12-10).
+      if (watch case TradeWatchStatus(
+        :final seen,
+        lastReadInvalid: true,
+      ) when PayoutRateStep.of(seen.status) != null)
+        _Line(l10n.p2pTradeReadInvalidFigures, color: colors.warning),
       if (problem != null)
         _Line(
           problem is TradeClosedFailure

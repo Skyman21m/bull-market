@@ -1633,7 +1633,8 @@ void main() {
             at(Sats(first.value - BigInt.one)).basis,
             const PayoutRateAskedNow(),
           );
-          expect(at(null).basis, const PayoutRateFirstUnknown());
+          // Nothing kept, and no payout of this contract given from this device: never seen here (#285).
+          expect(at(null).basis, const PayoutRateFirstNotSeen());
         },
       );
 
@@ -1835,9 +1836,10 @@ void main() {
             await harness.settle();
             expect(
               (cubit.state as PayoutRateChecked).basis,
+              // Not seen at 6: contract 1's payout was never given from this device (#285).
               seenAtSix
                   ? const PayoutRateAskedNow()
-                  : const PayoutRateFirstUnknown(),
+                  : const PayoutRateFirstNotSeen(),
             );
           },
         );
@@ -1878,22 +1880,313 @@ void main() {
         },
       );
 
+      for (final givenFromHere in const [true, false]) {
+        test(
+          'nothing kept (a new memory, as after a restart), the payout of the contract ${givenFromHere ? 'given from this device (the app started again)' : 'never given from it'}: the Bull wallet\'s comparison and ${givenFromHere ? '« not compared with the first invoice »' : 'the line of an invoice not given here (#285)'}, never an invented comparison; a price not read keeps its line',
+          () async {
+            final (harness, record, _) = await taken();
+            if (givenFromHere) await givenHere(harness, record);
+            final fifteen = await toFifteen(harness, record);
+            expect(
+              fifteen.payout,
+              givenFromHere
+                  ? isA<PayoutFromThisWallet>()
+                  : const PayoutNotGivenHere(),
+            );
+            for (final (rate, kind) in <(P2pWalletBitcoinRate, Type)>[
+              (P2pWalletRateRead(91711.15), WalletRateAtWallet),
+              (const P2pWalletRateUnavailable(), WalletRateUnverified),
+            ]) {
+              final cubit = cubitOf(harness, record, wallet(rate));
+              await cubit.show(fifteen, appeared: true);
+              await harness.settle();
+              final state = cubit.state as PayoutRateChecked;
+              expect(
+                state.basis,
+                givenFromHere
+                    ? const PayoutRateFirstUnknown()
+                    : const PayoutRateFirstNotSeen(),
+              );
+              expect(state.check.runtimeType, kind);
+            }
+          },
+        );
+      }
+
       test(
-        'nothing kept (a new memory, as after a restart): the Bull wallet\'s comparison and « not compared with the first invoice », never an invented comparison; a currency not priced and a price not read keep their lines',
-        () async {
-          final (harness, record, _) = await taken();
-          final fifteen = await toFifteen(harness, record);
-          for (final (rate, kind) in <(P2pWalletBitcoinRate, Type)>[
-            (P2pWalletRateRead(91711.15), WalletRateAtWallet),
-            (const P2pWalletRateUnavailable(), WalletRateUnverified),
+        '#285, the first invoice against the sats asked at 15, with no price: fewer by one sat, as many, more; nothing kept told apart by this device\'s record of the contract\'s payout (never given here, or given, pasted, unrecorded, unreadable, not read)',
+        () {
+          final first = Sats.fromInt(199950);
+          PayoutRateBasis at(int asked, {Sats? kept, PayoutTrace? payout}) =>
+              CheckPayoutRateUsecase.againstFirst(
+                Sats.fromInt(asked),
+                first: kept,
+                payout: payout,
+              );
+          expect(at(199949, kept: first), PayoutRateBelowFirst(first));
+          expect(at(199950, kept: first), const PayoutRateAskedNow());
+          expect(at(199951, kept: first), const PayoutRateAskedNow());
+          // A sum kept wins over any record: fewer is said whatever the trace.
+          expect(
+            at(1, kept: first, payout: const PayoutNotGivenHere()),
+            PayoutRateBelowFirst(first),
+          );
+          expect(
+            at(199950, payout: const PayoutNotGivenHere()),
+            const PayoutRateFirstNotSeen(),
+          );
+          final at0 = DateTime.utc(2026, 11, 14);
+          for (final payout in <PayoutTrace?>[
+            PayoutFromThisWallet(PayoutTraceKind.invoice, at0),
+            PayoutPasted(PayoutTraceKind.invoice, at0),
+            const PayoutUnrecorded(),
+            const PayoutTraceUnreadable(),
+            null,
           ]) {
-            final cubit = cubitOf(harness, record, wallet(rate));
-            await cubit.show(fifteen, appeared: true);
-            await harness.settle();
-            final state = cubit.state as PayoutRateChecked;
-            expect(state.basis, const PayoutRateFirstUnknown());
-            expect(state.check.runtimeType, kind);
+            expect(
+              at(199950, payout: payout),
+              const PayoutRateFirstUnknown(),
+              reason: '$payout',
+            );
           }
+          for (final basis in [
+            PayoutRateBelowFirst(first),
+            const PayoutRateFirstUnknown(),
+            const PayoutRateFirstNotSeen(),
+          ]) {
+            expect(
+              CheckPayoutRateUsecase.againstFirstAlert(basis),
+              isTrue,
+              reason: '$basis',
+            );
+          }
+          expect(
+            CheckPayoutRateUsecase.againstFirstAlert(
+              const PayoutRateAskedNow(),
+            ),
+            isFalse,
+          );
+        },
+      );
+
+      test(
+        '#285, the amounts do not agree at 15 (`invoice_amount` other than `trade_satoshis`): nothing compared with the Bull wallet\'s price, but the comparison with the first invoice carried beside the state machine\'s alert; the cubit says it, its verdict an alert; at 6 with the same disagreement, nothing of it',
+        () async {
+          final (harness, record, six) = await taken();
+          final memory = PayoutRateMemory();
+          final port = wallet(P2pWalletRateRead(91711.15));
+          final cubit = cubitOf(harness, record, port, memory: memory);
+          await cubit.show(six, appeared: true);
+          await harness.settle();
+          final first = askedAt(record, six);
+          harness.coordinator.orderChanges[record.orderId] = {
+            'invoice_amount': 150000,
+          };
+          final disagreeingSix = await readOf(harness, record);
+          expect(
+            CheckPayoutRateUsecase.amountsDisagree(disagreeingSix.status),
+            isTrue,
+          );
+          final maker = await termsOf(harness, record);
+          expect(
+            CheckPayoutRateUsecase.subjectAt(record, maker, disagreeingSix),
+            isA<PayoutRateMismatch>().having(
+              (m) => m.againstFirst,
+              'againstFirst',
+              isNull,
+            ),
+          );
+          final last = harness.coordinator.order(record.orderId).lastSatoshis;
+          final fifteen = await toFifteen(
+            harness,
+            record,
+            last: last * 95 ~/ 100,
+          );
+          expect(
+            CheckPayoutRateUsecase.amountsDisagree(fifteen.status),
+            isTrue,
+          );
+          final asked = askedAt(record, fifteen);
+          final subject = CheckPayoutRateUsecase.subjectAt(
+            record,
+            maker,
+            fifteen,
+            first: first,
+          );
+          expect(
+            subject,
+            PayoutRateMismatch(
+              null,
+              againstFirst: PayoutRateFirstCheck(
+                asked,
+                PayoutRateBelowFirst(first),
+              ),
+            ),
+          );
+          // Nothing kept: never seen here, said beside the alert too.
+          expect(
+            (CheckPayoutRateUsecase.subjectAt(record, maker, fifteen)
+                    as PayoutRateMismatch)
+                .againstFirst,
+            PayoutRateFirstCheck(asked, const PayoutRateFirstNotSeen()),
+          );
+          // As many sats as at 6: nothing beside the alert.
+          expect(
+            (CheckPayoutRateUsecase.subjectAt(
+                      record,
+                      maker,
+                      fifteen,
+                      first: asked,
+                    )
+                    as PayoutRateMismatch)
+                .againstFirst,
+            isNull,
+          );
+          await cubit.show(fifteen);
+          await harness.settle();
+          expect(
+            cubit.state,
+            isA<PayoutRateAmountsDisagree>().having(
+              (s) => s.againstFirst,
+              'againstFirst',
+              PayoutRateFirstCheck(asked, PayoutRateBelowFirst(first)),
+            ),
+          );
+          expect(
+            PayoutRateCubit.verdictOf(cubit.state),
+            PayoutRateVerdict.warns,
+          );
+        },
+      );
+
+      test(
+        '#285, the Bull wallet\'s price read at 15 (held): the comparison with the first invoice is in the reading state at once, not after the price; then the check',
+        () async {
+          final (harness, record, six) = await taken();
+          final memory = PayoutRateMemory();
+          final port = wallet(P2pWalletRateRead(91711.15));
+          final cubit = cubitOf(harness, record, port, memory: memory);
+          await cubit.show(six, appeared: true);
+          await harness.settle();
+          final first = askedAt(record, six);
+          final last = harness.coordinator.order(record.orderId).lastSatoshis;
+          final fifteen = await toFifteen(
+            harness,
+            record,
+            last: last * 95 ~/ 100,
+          );
+          // The price of 6 is 4 minutes old: 15, shown anew, reads it again, held.
+          harness.setClockOnly(const Duration(minutes: 4));
+          final price = port.rateHeld = Completer<void>();
+          unawaited(cubit.show(fifteen, appeared: true));
+          await harness.settle();
+          final asked = askedAt(record, fifteen);
+          expect(
+            cubit.state,
+            isA<PayoutRateReading>().having(
+              (s) => s.againstFirst,
+              'againstFirst',
+              PayoutRateFirstCheck(asked, PayoutRateBelowFirst(first)),
+            ),
+          );
+          expect(port.ratesAsked, hasLength(2));
+          price.complete();
+          await harness.settle();
+          expect(
+            (cubit.state as PayoutRateChecked).basis,
+            PayoutRateBelowFirst(first),
+          );
+        },
+      );
+
+      test(
+        '#285, the verdicts: not compared with the first invoice is an alert of its own beside a gap within the threshold (orange), never « within »; the red one stays « warns »; and it is not silenced as « reassuring » beside an alert of the screen',
+        () async {
+          final (harness, record, six) = await taken();
+          final maker = await termsOf(harness, record);
+          final fifteen = await toFifteen(harness, record);
+          final subject = comparedOf(
+            CheckPayoutRateUsecase.subjectAt(record, maker, fifteen),
+          );
+          // The same 15 read again with amounts that do not agree: an alert of the screen.
+          harness.coordinator.orderChanges[record.orderId] = {
+            'invoice_amount': 150000,
+          };
+          final alerted = await readOf(harness, record);
+          final within = CheckPayoutRateUsecase.compare(
+            maker,
+            subject,
+            P2pWalletRateRead(91711.15),
+          );
+          expect(within, isA<WalletRateCompared>());
+          expect((within as WalletRateCompared).warns, isFalse);
+          const step = PayoutRateStep(0, fiatSent: false);
+          expect(
+            PayoutRateCubit.verdictOf(
+              PayoutRateChecked(
+                step,
+                within,
+                basis: const PayoutRateFirstUnknown(),
+              ),
+            ),
+            PayoutRateVerdict.firstUnknown,
+          );
+          expect(
+            PayoutRateCubit.verdictOf(
+              PayoutRateChecked(
+                step,
+                within,
+                basis: const PayoutRateFirstNotSeen(),
+              ),
+            ),
+            PayoutRateVerdict.firstNotSeen,
+          );
+          expect(
+            PayoutRateCubit.verdictOf(PayoutRateChecked(step, within)),
+            PayoutRateVerdict.within,
+          );
+          final asked = subject.received;
+          expect(
+            PayoutRateCubit.verdictOf(
+              PayoutRateAmountsDisagree(
+                step,
+                againstFirst: PayoutRateFirstCheck(
+                  asked,
+                  const PayoutRateFirstUnknown(),
+                ),
+              ),
+            ),
+            PayoutRateVerdict.firstUnknown,
+          );
+          expect(
+            PayoutRateCubit.verdictOf(const PayoutRateAmountsDisagree(step)),
+            PayoutRateVerdict.disagree,
+          );
+          // Beside an alert of the screen (a warning of the state machine), the orange alert is drawn, never silenced.
+          expect(ShownAlerts.any(alerted), isTrue);
+          for (final basis in const [
+            PayoutRateFirstUnknown(),
+            PayoutRateFirstNotSeen(),
+          ]) {
+            expect(
+              CheckPayoutRateUsecase.reassuresBesideAlert(
+                alerted,
+                within,
+                basis,
+              ),
+              isFalse,
+              reason: '$basis',
+            );
+          }
+          expect(
+            CheckPayoutRateUsecase.reassuresBesideAlert(
+              alerted,
+              within,
+              const PayoutRateAskedNow(),
+            ),
+            isTrue,
+          );
+          expect(six.status, isA<WaitingForBoth>());
         },
       );
     },

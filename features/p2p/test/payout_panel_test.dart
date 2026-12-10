@@ -663,7 +663,7 @@ void main() {
       );
 
       testWidgets(
-        '#283: at 15 with nothing kept of 6 or 8, a comparison within the threshold of other sats than the breakdown\'s (a payout given awaiting its answer, a read bringing other sats meanwhile), or with no form: « Not compared with the first invoice » and its reason said alone above the form, in its grey, never the comparison\'s gap; fewer sats or as many, nothing more than before',
+        '#283: at 15 with nothing kept of 6 or 8, a comparison within the threshold of other sats than the breakdown\'s (a payout given awaiting its answer, a read bringing other sats meanwhile), or with no form: « Not compared with the first invoice » and its reason said alone above the form (an orange alert since #285), never the comparison\'s gap; fewer sats or as many, nothing more than before',
         (tester) async {
           for (final seen in [six, seven]) {
             await show(

@@ -571,7 +571,9 @@ final class _Taker {
       _net,
     ).firstWhere(coordinator.holdsPreTake);
     coordinator.lockBond(robot);
-    await taker.waitFor(find.textContaining(taker.formats.bigSats(BigInt.from(134598))));
+    await taker.waitFor(
+      find.textContaining(taker.formats.bigSats(BigInt.from(134598))),
+    );
     await taker.waitFor(find.text(l10n.p2pPayoutBreakdownGap));
     await settle(tester);
     return taker;
@@ -928,9 +930,11 @@ void main() {
           await app.settle();
           expect(
             find.text(
-              app.l10n.p2pTradeWarnAmounts(app.coordinator.coordinator.longAlias),
+              app.l10n.p2pTradeWarnAmounts(
+                app.coordinator.coordinator.longAlias,
+              ),
             ),
-            findsOneWidget,
+            findsWidgets,
           );
           expect(app.breakdown, findsNothing);
           final loose = find.byKey(PayoutPanel.looseCheck);

@@ -4,6 +4,7 @@ import 'package:robosats/robosats.dart' show FiatAmount, RobosatsCurrency;
 
 import '../../../../public/p2p_wallet_port.dart';
 import '../../trade/payout_breakdown.dart';
+import '../../trade/payout_trace.dart';
 import '../../trade/shown_alerts.dart';
 import '../../trade/trade_payout.dart';
 import '../../trade/trade_status.dart';
@@ -64,11 +65,11 @@ final class CheckPayoutRateUsecase {
   static bool amountsDisagree(TradeStatus status) =>
       PayoutBreakdown.amountsDisagree(status);
 
-  /// For a taker buyer (#249): [amountsDisagree], or the state machine says the order read is not the order taken (`TradeTermsChanged`: its currency, type, bond size, escrow duration, premium, sats of an order priced in sats or amount): nothing is compared, the warning said alone, not even beside the invoice's sats this app kept (design note `docs/design/phase-3-taken-order-price-check.md` § 3).
+  /// For a taker buyer (#249): [amountsDisagree], or the state machine says the order read is not the order taken (`TradeTermsChanged`: its currency, type, bond size, escrow duration, premium, sats of an order priced in sats or amount): nothing is compared, the warning said alone, not even beside the invoice's sats this app kept (design note `docs/design/phase-3-taken-order-price-check.md` § 3); the payout panel says no breakdown either, as for an order made here whose amounts do not agree: one list for both ([PayoutBreakdown.takeDisagrees], #267). At 15 the comparison with the first invoice is still said beside the alert ([PayoutRateMismatch.againstFirst], #285).
   static bool takeDisagrees(TradeStatus status) =>
-      amountsDisagree(status) || status.has<TradeTermsChanged>();
+      PayoutBreakdown.takeDisagrees(status);
 
-  /// Whether the line of [check], of sats coming from [basis], would reassure beside an alert [seen] shows (`ShownAlerts.any`: a warning of the state machine, the trace of terms shown otherwise, #231, or at 9 the trace of a payout not given from this wallet, #204): a comparison within the owner's threshold, with no alert of its own (`PayoutRateTold`, `PayoutRateNotSeen`). Such a line is not drawn: an alert speaks alone (the owner's rule; C1 of the functional review and C1, C2 of the security review of #249, for a taker buyer and a maker buyer alike). A comparison that is itself an alert (red, « rate not checked », a currency not priced, a figure that moved since the invoice, at 15 fewer sats than at 6 or 8, #281) is still drawn beside it.
+  /// Whether the line of [check], of sats coming from [basis], would reassure beside an alert [seen] shows (`ShownAlerts.any`: a warning of the state machine, the trace of terms shown otherwise, #231, or at 9 the trace of a payout not given from this wallet, #204): a comparison within the owner's threshold, with no alert of its own (`PayoutRateTold`, `PayoutRateNotSeen`). Such a line is not drawn: an alert speaks alone (the owner's rule; C1 of the functional review and C1, C2 of the security review of #249, for a taker buyer and a maker buyer alike). A comparison that is itself an alert (red, « rate not checked », a currency not priced, a figure that moved since the invoice, at 15 fewer sats than at 6 or 8, #281, or not compared with the first invoice, an orange alert since #285) is still drawn beside it.
   static bool reassuresBesideAlert(
     TradeSeen seen,
     WalletRateCheck check,
@@ -77,7 +78,36 @@ final class CheckPayoutRateUsecase {
       ShownAlerts.reassuresBeside(seen, check) &&
       basis is! PayoutRateTold &&
       basis is! PayoutRateNotSeen &&
-      basis is! PayoutRateBelowFirst;
+      !againstFirstAlert(basis);
+
+  /// Whether [basis] is one of the alerts of 15 against the first invoice (#281, #285): fewer sats ([PayoutRateBelowFirst], red), or nothing kept to compare with ([PayoutRateFirstUnknown], [PayoutRateFirstNotSeen], orange).
+  static bool againstFirstAlert(PayoutRateBasis basis) =>
+      basis is PayoutRateBelowFirst ||
+      basis is PayoutRateFirstUnknown ||
+      basis is PayoutRateFirstNotSeen;
+
+  /// At 15, the sats [asked] against [first], the largest the payout panel asked at 6 or 8 for the contract, as this run of the app kept it (#281), with no tolerance: fewer is [PayoutRateBelowFirst], as many or more [PayoutRateAskedNow]. With nothing kept, [payout], this device's record of where the payout of the contract came from (schema 9, #204), tells the two cases apart (#285): no payout of this contract given from this device ([PayoutNotGivenHere]: given from another app, or a next contract the coordinator opened that this app never saw at 6 or 8) is [PayoutRateFirstNotSeen]; a payout given from it (the app started again since), a record not known or not read is [PayoutRateFirstUnknown]. Needs nothing of the Bull wallet's price.
+  static PayoutRateBasis againstFirst(
+    Sats asked, {
+    required Sats? first,
+    required PayoutTrace? payout,
+  }) => switch (first) {
+    null when payout is PayoutNotGivenHere => const PayoutRateFirstNotSeen(),
+    null => const PayoutRateFirstUnknown(),
+    // No sat of tolerance: both figures are the coordinator's, from the same function of the same inputs (design note § 3.3 bis, point 4).
+    final first when asked.value < first.value => PayoutRateBelowFirst(first),
+    _ => const PayoutRateAskedNow(),
+  };
+
+  /// The comparison with the first invoice that [subject] carries at 15 when it is an alert (#285): what the screen draws beside the state machine's alert, and while the Bull wallet's price is read; `null` otherwise.
+  static PayoutRateFirstCheck? firstCheckOf(PayoutRateSubject? subject) =>
+      switch (subject) {
+        PayoutRateCompared(:final received, :final basis)
+            when againstFirstAlert(basis) =>
+          PayoutRateFirstCheck(received, basis),
+        PayoutRateMismatch(:final againstFirst) => againstFirst,
+        _ => null,
+      };
 
   /// What the rule compares at [seen] for [terms], a maker's ([subjectAt]) or a taker's ([subjectOfTake]).
   static PayoutRateSubject? subjectFor(
@@ -240,7 +270,7 @@ final class CheckPayoutRateUsecase {
 
   /// What the rule compares at the payout's step, 6, 8 or 15 ([seen]), for a maker buyer and a taker buyer alike: the sats of the invoice the payout panel asks and « Submit » gives (`PayoutAsk.buyerSats`, the order's `trade_satoshis`) for the contract's [amount]; nothing compared while [disagree] (the state machine's alert alone).
   ///
-  /// At 6 and 8 the figures to keep beyond the page: the smallest of the coordinator's figures for 9 (`keep`), and the invoice's sats for 15 (`keepFirst`). At 15 (the payout failed, a new invoice asked) the coordinator asks again `Logics.payout_amount`, the very sum of 6 and 8 for the same contract, to the sat (`api/views.py:470-488`, `api/logics.py:650-669`): nothing is kept there, so that 15 is compared with what 6 and 8 asked and never with itself, and the sats asked are compared with [first], the largest the payout panel asked at 6 or 8 for the contract, kept by this run of the app: fewer by any amount is [PayoutRateBelowFirst], an alert; none kept is [PayoutRateFirstUnknown]; as many or more is as at 6 and 8 (design note `docs/design/phase-3-making-an-order.md` § 3.3 bis, point 4).
+  /// At 6 and 8 the figures to keep beyond the page: the smallest of the coordinator's figures for 9 (`keep`), and the invoice's sats for 15 (`keepFirst`). At 15 (the payout failed, a new invoice asked) the coordinator asks again `Logics.payout_amount`, the very sum of 6 and 8 for the same contract, to the sat (`api/views.py:470-488`, `api/logics.py:650-669`): nothing is kept there, so that 15 is compared with what 6 and 8 asked and never with itself, and the sats asked are compared with [first], the largest the payout panel asked at 6 or 8 for the contract, kept by this run of the app ([againstFirst]): fewer by any amount is [PayoutRateBelowFirst], an alert; none kept is [PayoutRateFirstUnknown] or, for a contract whose payout this device never gave, [PayoutRateFirstNotSeen] (#285); as many or more is as at 6 and 8 (design note `docs/design/phase-3-making-an-order.md` § 3.3 bis, point 4). While the state machine says the amounts do not agree ([disagree]), that comparison is still carried, so that the screen says it beside the state machine's alert ([PayoutRateMismatch.againstFirst], #285).
   static PayoutRateSubject _atPayout(
     TradeRecord record,
     TradeSeen seen, {
@@ -264,19 +294,31 @@ final class CheckPayoutRateUsecase {
             _ => null,
           };
     final keepFirst = again ? null : invoice;
-    if (disagree) return PayoutRateMismatch(keep, keepFirst: keepFirst);
+    // At 15 only: against the first invoice, which needs nothing of the Bull wallet's price nor of the amounts' agreement (#285).
+    final against = switch ((again, invoice)) {
+      (true, final invoice?) => againstFirst(
+        invoice,
+        first: first,
+        payout: seen.payout,
+      ),
+      _ => null,
+    };
+    if (disagree) {
+      return PayoutRateMismatch(
+        keep,
+        keepFirst: keepFirst,
+        againstFirst: switch ((invoice, against)) {
+          (final invoice?, final against?) when againstFirstAlert(against) =>
+            PayoutRateFirstCheck(invoice, against),
+          _ => null,
+        },
+      );
+    }
     if (invoice == null || amount == null) return const PayoutRateNoSats();
     return PayoutRateCompared(
       received: invoice,
       amount: amount,
-      basis: switch ((again, first)) {
-        (false, _) => const PayoutRateAskedNow(),
-        (true, null) => const PayoutRateFirstUnknown(),
-        // No sat of tolerance: both figures are the coordinator's, from the same function of the same inputs (design note § 3.3 bis, point 4).
-        (true, final first?) when invoice.value < first.value =>
-          PayoutRateBelowFirst(first),
-        (true, _) => const PayoutRateAskedNow(),
-      },
+      basis: against ?? const PayoutRateAskedNow(),
       keep: keep,
       keepFirst: keepFirst,
     );
@@ -438,20 +480,46 @@ final class PayoutRateNoSats extends PayoutRateSubject {
   int get hashCode => Object.hash(0, notSeen);
 }
 
-/// The state machine says the contract's amounts do not agree: nothing compared, its warning said alone, but at 9 for a contract seen late whose invoice this app never saw, said with that alert ([notSeen], #207); at 6 and 8 the smallest figure to keep for 9 ([keep]) and the invoice's sats the payout panel still asks, to keep for 15 ([keepFirst], #281).
+/// The state machine says the contract's amounts do not agree: nothing compared with the Bull wallet's price, its warning said alone, but at 9 for a contract seen late whose invoice this app never saw, said with that alert ([notSeen], #207), and at 15 with the comparison with the first invoice when it is an alert ([againstFirst], #285: the two sums kept beside the state machine's alert); at 6 and 8 the smallest figure to keep for 9 ([keep]) and the invoice's sats the payout panel still asks, to keep for 15 ([keepFirst], #281).
 final class PayoutRateMismatch extends PayoutRateSubject {
   final Sats? keep;
   final Sats? keepFirst;
   final bool notSeen;
+  final PayoutRateFirstCheck? againstFirst;
 
-  const PayoutRateMismatch(this.keep, {this.keepFirst, this.notSeen = false});
+  const PayoutRateMismatch(
+    this.keep, {
+    this.keepFirst,
+    this.notSeen = false,
+    this.againstFirst,
+  });
 
   @override
   bool operator ==(Object other) =>
-      other is PayoutRateMismatch && other.notSeen == notSeen;
+      other is PayoutRateMismatch &&
+      other.notSeen == notSeen &&
+      other.againstFirst == againstFirst;
 
   @override
-  int get hashCode => Object.hash(1, notSeen);
+  int get hashCode => Object.hash(1, notSeen, againstFirst);
+}
+
+/// At 15, an alert against the first invoice (#281, #285): the sats [asked] now and what they are against it, [basis] ([PayoutRateBelowFirst], [PayoutRateFirstUnknown] or [PayoutRateFirstNotSeen]), for the screen to draw it where no comparison with the Bull wallet's price is drawn (beside the state machine's alert, or while that price is read).
+@immutable
+final class PayoutRateFirstCheck {
+  final Sats asked;
+  final PayoutRateBasis basis;
+
+  const PayoutRateFirstCheck(this.asked, this.basis);
+
+  @override
+  bool operator ==(Object other) =>
+      other is PayoutRateFirstCheck &&
+      other.asked == asked &&
+      other.basis == basis;
+
+  @override
+  int get hashCode => Object.hash(PayoutRateFirstCheck, asked, basis);
 }
 
 /// Where the sats compared come from.
@@ -544,7 +612,7 @@ final class PayoutRateBelowFirst extends PayoutRateBasis {
   int get hashCode => Object.hash(PayoutRateBelowFirst, first);
 }
 
-/// At 15 with nothing kept of the invoice asked at 6 or 8 for the contract (the app started again since, or the trade screen not shown at 6 or 8 during this run, #281): the invoice the payout panel asks now, compared with the Bull wallet's price only, and said not compared with the first invoice.
+/// At 15 with nothing kept of the invoice asked at 6 or 8 for the contract, while this device recorded that the payout of the contract was given from it, or cannot tell (#281, #285): the app started again since, or the trade screen was not shown at 6 or 8 during this run. The invoice the payout panel asks now, compared with the Bull wallet's price only, and said not compared with the first invoice, in an orange alert (decided on 2026-12-10).
 final class PayoutRateFirstUnknown extends PayoutRateBasis {
   const PayoutRateFirstUnknown();
 
@@ -553,4 +621,15 @@ final class PayoutRateFirstUnknown extends PayoutRateBasis {
 
   @override
   int get hashCode => 8;
+}
+
+/// At 15 with nothing kept of the invoice asked at 6 or 8 for the contract, and no payout of this contract given from this device (`PayoutNotGivenHere`, #285): the invoice of this contract was never seen here (given from another app with the same Garage Key, or a next contract the coordinator opened, `TradeStatus._contractOf`, which this app never saw at 6 or 8). Said as an orange alert of its own, the invoice asked now compared with the Bull wallet's price only.
+final class PayoutRateFirstNotSeen extends PayoutRateBasis {
+  const PayoutRateFirstNotSeen();
+
+  @override
+  bool operator ==(Object other) => other is PayoutRateFirstNotSeen;
+
+  @override
+  int get hashCode => 10;
 }

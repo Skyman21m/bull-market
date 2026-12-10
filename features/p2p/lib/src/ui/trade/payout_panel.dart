@@ -477,16 +477,16 @@ class _PayoutPanelState extends State<PayoutPanel> with WidgetsBindingObserver {
     );
   }
 
-  /// The rule's check when no breakdown draws it ([PayoutBreakdownView.drawnOf] `null` for [breakdown]): an alert (red or orange) or the « not quoted » line, alone above the form; for a comparison within the threshold, which would compare other sats than those shown, nothing but, at 15 with nothing kept of 6 or 8, « Not compared with the first invoice » and its reason (#283: in the app, while a payout given at 15 awaits its answer and a read meanwhile brought other sats).
+  /// The rule's check when no breakdown draws it ([PayoutBreakdownView.drawnOf] `null` for [breakdown]): an alert (red or orange) or the « not quoted » line, alone above the form; for a comparison within the threshold, which would compare other sats than those shown, nothing but, at 15, the alert against the first invoice and its explanation (#283: in the app, while a payout given at 15 awaits its answer and a read meanwhile brought other sats; #285: beside the state machine's alert, where no breakdown is drawn).
   List<Widget>? _looseCheck(PayoutBreakdown? breakdown) {
     final check = widget.request.check;
     if (check == null ||
         PayoutBreakdownView.drawnOf(breakdown, check) != null) {
       return null;
     }
-    // A comparison within the threshold of other sats is not drawn; at 15 with nothing kept of 6 or 8, « Not compared with the first invoice », true of any sats, is still said, alone (#283).
-    final firstOnly = !check.alert && check is! PayoutCheckNotPriced;
-    if (firstOnly && check.first is! PayoutFirstUnknown) return null;
+    // A comparison within the threshold of other sats is not drawn; at 15 the alert against the first invoice is still said, alone (#283, #285).
+    final firstOnly = !check.priceAlert && check is! PayoutCheckNotPriced;
+    if (firstOnly && check.first == null) return null;
     return [
       // No breakdown, so no detail: the alert's explanation said under it (#250).
       PayoutCheckLines(
