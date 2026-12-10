@@ -2489,7 +2489,8 @@ class P2pLocalizationsSw extends P2pLocalizations {
       'The order moved on: your confirmation was not sent.';
 
   @override
-  String get p2pEndTermsChanged => 'The order\'s terms have changed.';
+  String get p2pEndTermsChanged =>
+      'The order\'s terms have changed: your confirmation was not sent.';
 
   @override
   String p2pEndReadFailed(String coordinator) {

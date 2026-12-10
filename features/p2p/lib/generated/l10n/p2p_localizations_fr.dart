@@ -2525,7 +2525,8 @@ class P2pLocalizationsFr extends P2pLocalizations {
       'L’ordre a changé : votre confirmation n’a pas été envoyée.';
 
   @override
-  String get p2pEndTermsChanged => 'Les conditions de l’ordre ont changé.';
+  String get p2pEndTermsChanged =>
+      'Les conditions de l’ordre ont changé : votre confirmation n’a pas été envoyée.';
 
   @override
   String p2pEndReadFailed(String coordinator) {
