@@ -228,6 +228,9 @@ final class _Held {
   final _waiters = <(int, Completer<void>)>[];
   int _arrived = 0;
 
+  /// How many requests have arrived.
+  int get arrived => _arrived;
+
   Future<void> handle(HttpRequest request) async {
     _arrived++;
     for (final (count, waiter) in _waiters) {
@@ -2350,14 +2353,19 @@ void main() {
     test(
       'holds through random requests, connection failures and closes',
       () async {
+        // The run is the same at every pass: only the order of the events of the machine changes.
         final random = Random(41);
         final releases = <Completer<void>>[];
+        // Once the run is over, a held request that reaches the server late, which a close or the order of the events can make arrive after every release (#256), is answered at once: it never waits for a release that will not come.
+        var releasing = false;
         final server = await serve({
           '/api/robot/': _json('{}'),
           '/held': (request) async {
-            final release = Completer<void>();
-            releases.add(release);
-            await release.future;
+            if (!releasing) {
+              final release = Completer<void>();
+              releases.add(release);
+              await release.future;
+            }
             await _json('[]')(request);
           },
         });
@@ -2394,6 +2402,7 @@ void main() {
                 : Duration.zero,
           );
         }
+        releasing = true;
         for (final release in releases) {
           release.complete();
         }
@@ -2406,24 +2415,29 @@ void main() {
         expect(sessions.opened.length, greaterThan(maxRobotSessions));
         expect(sessions.maxOpen, lessThanOrEqualTo(maxRobotSessions));
         expect(sessions.closed, hasLength(sessions.opened.length));
+        // Every place is given back, once.
+        final counts = tor.countsForTesting;
+        expect(counts.places, 0);
+        expect(counts.placesOf, isEmpty);
+        expect(counts.live, 0);
         // Every place is free, and no more: as many robots as there are places hold a request, and one more finds none.
+        // The robots of this step ask a server of their own, so that only their requests are counted there, never one of the run above that would arrive late (#256).
+        final heldServer = _Held();
+        final fresh = await serve({'/held': heldServer.handle});
         final held = [
           for (var robot = 200; robot < 200 + maxRobotSessions; robot++)
-            tor.send(_get(server.url('/held'), robot: _robot(robot))),
+            tor.send(_get(fresh.url('/held'), robot: _robot(robot))),
         ];
-        final watch = Stopwatch()..start();
-        while (releases.length < maxRobotSessions &&
-            watch.elapsed < const Duration(seconds: 3)) {
-          await Future<void>.delayed(const Duration(milliseconds: 10));
-        }
-        expect(releases, hasLength(maxRobotSessions));
+        await heldServer
+            .waiting(maxRobotSessions)
+            .timeout(const Duration(seconds: 3));
         expect(
-          await tor.send(_get(server.url('/api/robot/'), robot: _robot(300))),
+          await tor.send(_get(fresh.url('/held'), robot: _robot(300))),
           _failsWith<CoordinatorTransportBusy>(),
         );
-        for (final release in releases) {
-          release.complete();
-        }
+        expect(heldServer.arrived, maxRobotSessions);
+        expect(sessions.maxOpen, lessThanOrEqualTo(maxRobotSessions));
+        heldServer.release();
         expect(
           await Future.wait(held),
           everyElement(isA<Ok<Object?, Failure>>()),
