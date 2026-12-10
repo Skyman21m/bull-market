@@ -2464,10 +2464,7 @@ void main() {
           cancels: cancels,
           dispute: dispute,
           record: record,
-          state: TradeScreenStatuses.watched(
-            _seenOf('sellerNine'),
-            of: record,
-          ),
+          state: TradeScreenStatuses.watched(_seenOf('sellerNine'), of: record),
         );
         await openOptions(tester);
         expect(on(tester, 'Collaborative Cancel'), isTrue);

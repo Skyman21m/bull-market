@@ -94,6 +94,12 @@ final class BondPaymentState {
     this.refundsUndone = const {},
   });
 
+  /// Whether a payment this wallet was sending ended between [before] and [after]: answered, refused, or found by its follow once it ended. The trade's watch is then asked to read at once (#149), as after the payout ([PayoutPanelState.toldBetween]), the cancel and the actions of the chat step.
+  static bool sendingEndedBetween(
+    BondPaymentState before,
+    BondPaymentState after,
+  ) => before.step is BondPaySending && after.step is! BondPaySending;
+
   BondPaymentState _with({
     Result<Sats, P2pWalletRefusal>? balance,
     Result<void, BondPayRefusal>? offer,

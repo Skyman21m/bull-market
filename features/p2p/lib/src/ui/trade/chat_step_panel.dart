@@ -116,6 +116,9 @@ class _ChatStepPanelState extends State<ChatStepPanel> {
   /// Completes when this panel is gone, the trade out of the chat step: « Order options » and its two confirmations close with it, as the reference's « Order options » goes with its prompt (#163); nothing above them is closed (`ClosesWithPanel`).
   final _gone = Completer<void>();
 
+  /// What « Order options » offers while it is open, given anew for each status this panel shows (#404); `null` while it is closed.
+  ValueNotifier<OrderOptionsOffer>? _offer;
+
   @override
   void dispose() {
     _gone.complete();
@@ -191,7 +194,7 @@ class _ChatStepPanelState extends State<ChatStepPanel> {
     );
   }
 
-  /// Runs [ask] once at a time, for the status seen when the button was pressed, never the one shown when its dialog closes: the cubit and the use cases refuse an action if the order moved meanwhile.
+  /// Runs [ask] once at a time, for the status seen when the button was pressed, never the one shown when its dialog closes: the cubit and the use cases refuse an action if the order moved meanwhile. In « Order options », the button is the dialog's own, and the status the one it showed then (#404).
   Future<void> _once(
     Future<void> Function(TradeCubit cubit, TradeSeen seen) ask,
   ) async {
@@ -244,43 +247,71 @@ class _ChatStepPanelState extends State<ChatStepPanel> {
     }
   });
 
-  Future<void> _options({required bool collaborativeCancel}) => _once((
-    cubit,
-    seen,
-  ) async {
+  /// What « Order options » offers for the status shown: « Collaborative Cancel » at 9 only, from a status marked stored read from an order (`Prompts/Chat.tsx:106-108`, `:133-135`), « Open Dispute » where the status shown offers it, with its time; for either side, as the reference.
+  OrderOptionsOffer _offerNow() {
+    final seen = widget.seen;
     final status = seen.status;
-    final chatOptions = widget.chatOptions?.call();
-    final chosen = await OrderOptionsDialog.show(
-      context,
-      // First, as the reference places them: the chat's « Audit Chat » and « Export ».
-      auditChat: chatOptions?.auditChat,
-      export: chatOptions?.export,
-      collaborativeCancel: collaborativeCancel,
-      // « Open Dispute » where the status shown offers it, with its time; not drawn otherwise.
+    return OrderOptionsOffer(
+      seen: seen,
+      collaborativeCancel:
+          widget.offersCollaborativeCancel &&
+          seen.stored &&
+          seen.order?.status == CoordinatorOrderStatus.sendingFiat &&
+          status is Chatting &&
+          !status.fiatSent,
       disputeOpensAt:
           widget.offersDispute &&
               status is Chatting &&
               ChatStepAction.dispute.offeredAt(seen)
           ? ChatStepAction.disputeOpensAt(status)
           : null,
-      now: widget.now,
-      closeWhen: _gone.future,
     );
-    if (!mounted) return;
-    if (chosen == OrderOption.dispute) {
-      if (await ConfirmDisputeDialog.show(context, closeWhen: _gone.future)) {
-        await cubit.startDispute(seen);
-      }
-      return;
+  }
+
+  /// Gives « Order options », while it is open, what it offers for the status this build shows (#404): after the frame, since a dialog's route cannot be built again while this panel's is.
+  void _followOffer() {
+    final offer = _offer;
+    if (offer == null || offer.value == _offerNow()) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && identical(_offer, offer)) offer.value = _offerNow();
+    });
+  }
+
+  Future<void> _options() => _once((cubit, _) async {
+    final offer = _offer = ValueNotifier(_offerNow());
+    final chatOptions = widget.chatOptions?.call();
+    final OrderOptionChosen? chosen;
+    try {
+      chosen = await OrderOptionsDialog.show(
+        context,
+        // First, as the reference places them: the chat's « Audit Chat » and « Export ».
+        auditChat: chatOptions?.auditChat,
+        export: chatOptions?.export,
+        offer: offer,
+        now: widget.now,
+        closeWhen: _gone.future,
+      );
+    } finally {
+      if (identical(_offer, offer)) _offer = null;
+      offer.dispose();
     }
-    if (chosen != OrderOption.collaborativeCancel) return;
-    // The dialog follows the cubit: a peer's ask that arrives while it is open turns its button into « Accept Cancelation ».
-    if (await ConfirmCollabCancelDialog.show(
-      context,
-      cubit: cubit,
-      closeWhen: _gone.future,
-    )) {
-      await cubit.cancel(seen);
+    if (!mounted || chosen == null) return;
+    // The status « Order options » showed when its button was pressed.
+    final seen = chosen.seen;
+    switch (chosen.option) {
+      case OrderOption.dispute:
+        if (await ConfirmDisputeDialog.show(context, closeWhen: _gone.future)) {
+          await cubit.startDispute(seen);
+        }
+      case OrderOption.collaborativeCancel:
+        // The dialog follows the cubit: a peer's ask that arrives while it is open turns its button into « Accept Cancelation ».
+        if (await ConfirmCollabCancelDialog.show(
+          context,
+          cubit: cubit,
+          closeWhen: _gone.future,
+        )) {
+          await cubit.cancel(seen);
+        }
     }
   });
 
@@ -312,13 +343,7 @@ class _ChatStepPanelState extends State<ChatStepPanel> {
         widget.offersFiatReceived &&
         amount != null &&
         ChatStepAction.confirmFiatReceived.offeredAt(seen);
-    // « Collaborative Cancel » at 9 only, from a status marked stored read from an order (`Prompts/Chat.tsx:108`, `:135`).
-    final collaborative =
-        widget.offersCollaborativeCancel &&
-        seen.stored &&
-        seen.order?.status == CoordinatorOrderStatus.sendingFiat &&
-        status is Chatting &&
-        !status.fiatSent;
+    _followOffer();
     final running = switch (chatStep) {
       ChatStepRunning(:final action) => action,
       _ => null,
@@ -421,11 +446,7 @@ class _ChatStepPanelState extends State<ChatStepPanel> {
           children: [
             if (showOptions)
               _OptionsButton(
-                onPressed: busy
-                    ? null
-                    : () => unawaited(
-                        _options(collaborativeCancel: collaborative),
-                      ),
+                onPressed: busy ? null : () => unawaited(_options()),
               ),
             if (showOptions && (amount != null || undoOffered))
               const Gap(BullSpacing.sm),

@@ -514,7 +514,10 @@ void main() {
         );
 
         /// [seen] stored for [of], from the answer claimed last.
-        Future<TradeReadOrder> storedFrom(TradeRecord of, TradeSeen seen) async {
+        Future<TradeReadOrder> storedFrom(
+          TradeRecord of,
+          TradeSeen seen,
+        ) async {
           final order = TradeReadOrder();
           final times = order.request();
           await order.send(times, tradeNow, () async {});

@@ -792,8 +792,7 @@ void main() {
 
   group('once a payment of this wallet ends, the watch reads at once (#149)', () {
     /// The trade page as `P2pRouter.tradePage` builds it, its watch recording the signals it is told, with the cubits of the bond's and the escrow's payments the test drives.
-    Future<(BondPaymentCubit, EscrowPaymentCubit, List<TradeWatchSignal>)>
-    page(
+    Future<(BondPaymentCubit, EscrowPaymentCubit, List<TradeWatchSignal>)> page(
       WidgetTester tester,
       Payments bondPayments,
       Payments escrowPayments,
@@ -913,11 +912,7 @@ void main() {
       tester,
     ) async {
       final bondPayments = Payments();
-      final (bond, _, signals) = await page(
-        tester,
-        bondPayments,
-        Payments(),
-      );
+      final (bond, _, signals) = await page(tester, bondPayments, Payments());
       await paysThenReads(tester, bond, bondPayments, signals);
     });
 

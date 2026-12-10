@@ -251,7 +251,8 @@ void main() {
         );
 
         /// The watch's answer claimed, then an action's read, which left after it arrived, claimed too: both trails written, neither `stored` called yet.
-        Future<(TradeReadOrder, RequestTimes, RequestTimes)> bothClaimed() async {
+        Future<(TradeReadOrder, RequestTimes, RequestTimes)>
+        bothClaimed() async {
           final order = TradeReadOrder();
           final watch = order.request();
           await order.send(watch, now, () async {});
@@ -271,7 +272,11 @@ void main() {
         // An answer superseded after is given the action's status.
         final older = byAction.request();
         final olderArrives = Completer<void>();
-        final olderAnswer = byAction.send(older, now, () => olderArrives.future);
+        final olderAnswer = byAction.send(
+          older,
+          now,
+          () => olderArrives.future,
+        );
         final newer = byAction.request();
         await byAction.send(newer, now, () async {});
         expect(byAction.claim(record.robot, newer), isNull);

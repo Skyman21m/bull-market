@@ -398,8 +398,9 @@ final class P2pRouter {
       ],
       child: Builder(
         builder: (context) => _toldReads(
-          payouts,
           context,
+          payouts: payouts,
+          walletPayments: P2pLocator.paysBondFromWallet(locator),
           TradeScreen(
             now: locator<P2pClock>().now,
             // The tiles of the read-only map of the order's place (#262), opened only once its « Show tiles » is on and acknowledged; the use case is looked up only then, so that the trade page never needs it to be shown.
@@ -622,15 +623,20 @@ final class P2pRouter {
     );
   }
 
-  /// [screen], under the payout panel's listener when there is one: once a payout given told something, the trade's watch reads at once, whichever tab is shown.
-  static Widget _toldReads(bool payouts, BuildContext context, Widget screen) =>
-      payouts
-      ? PayoutTold(
-          onTold: () =>
-              context.read<TradeCubit>().signal(TradeWatchSignal.readNow),
-          child: screen,
-        )
-      : screen;
+  /// [screen], under the payout panel's listener when there is one, and the listener of the wallet's payments of the bond and the escrow when [walletPayments]: once a payout given told something, or a payment of this wallet ended (#149), the trade's watch reads at once, whichever tab is shown.
+  static Widget _toldReads(
+    BuildContext context,
+    Widget screen, {
+    required bool payouts,
+    required bool walletPayments,
+  }) {
+    void readNow() =>
+        context.read<TradeCubit>().signal(TradeWatchSignal.readNow);
+    final paid = walletPayments
+        ? BondPaymentEnded(onEnded: readNow, child: screen)
+        : screen;
+    return payouts ? PayoutTold(onTold: readNow, child: paid) : paid;
+  }
 
   /// The page of an order the books do not list (#245): its robot reads it, and once read the page is the order's ([_orderPage]'s, with « Password » for a protected order); an order with an open trade here opens that trade in its place, and so does a take sent.
   static Widget _unlistedOrderPage(
