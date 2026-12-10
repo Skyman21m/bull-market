@@ -2489,6 +2489,12 @@ abstract class P2pLocalizations {
   /// **'This take was never sent to {coordinator}.'**
   String p2pTradeTakeNeverSent(String coordinator);
 
+  /// Not in the RoboSats texts: the project's own (decided on 2026-12-10, #267, in English and in French): in the warning colour at the top of the contract's tab of a buyer's trade screen, above the step's title, at the payout steps (6, 8, 15 once a new invoice is asked, 9 before « fiat sent »), once a read of the order was refused because a field of the coordinator's answer was missing, of the wrong type or out of range (huge or negative sats), until a read tells something again, whatever failed in between: the screen keeps the breakdown and the figures of the last valid read. While the last read was so refused, « Cannot reach … » (p2pTradeReadsFailing) is not said beside it: the coordinator answered.
+  ///
+  /// In en, this message translates to:
+  /// **'The coordinator gave invalid figures; the last valid ones are shown.'**
+  String get p2pTradeReadInvalidFigures;
+
   /// Not in the RoboSats texts: the project's own: three reads of the trade failed in a row; the last status read stays shown. {time} is the time of the last read, hours and minutes.
   ///
   /// In en, this message translates to:
@@ -6026,17 +6032,29 @@ abstract class P2pLocalizations {
   /// **'For the same contract, the coordinator must ask the same amount again. You have already sent your payment and no dispute can be opened at this step: contact the coordinator before giving this invoice.'**
   String get p2pPayoutFirstFewerDetail;
 
-  /// Not in the RoboSats texts: the project's own (#281; proposed to the owner, not validated; on the model of the validated p2pPayoutBreakdownNotCompared): a discreet line under the gap to the Bull price in the payout breakdown at 15, when this run of the app kept nothing of the invoice asked at 6 or 8 for the contract (the app started again since, or the trade screen not shown at 6 or 8), so that the sum now asked cannot be compared with it.
+  /// Not in the RoboSats texts: the project's own (#281; the words proposed with #281; its tone decided on 2026-12-10, #285: an orange alert, as « Amount not checked », no longer a grey line): the bold orange line of an alert in the payout breakdown at 15, in the place of the gap to the Bull price, when this run of the app kept nothing of the invoice asked at 6 or 8 for the contract so that the sum now asked cannot be compared with it: the app started again since, the trade screen was not shown at 6 or 8, a payout of this contract was given from this device at 15 (its trace then says « given here » whatever 6 or 8 was), the device cannot tell (a payout recorded before schema 9, records not read), or no payout of this contract was given from this device (then p2pPayoutFirstNotSeenDetail opens the explanation). One title for both cases (decided on 2026-12-10). Its explanation, p2pPayoutFirstUnknownDetail, is behind « Show details ».
   ///
   /// In en, this message translates to:
   /// **'Not compared with the first invoice'**
   String get p2pPayoutFirstUnknown;
 
-  /// Not in the RoboSats texts: the project's own (#281; proposed to the owner, not validated): the explanation of p2pPayoutFirstUnknown, in the breakdown's detail, in place of « A small gap is normal », which this screen can no longer say at 15.
+  /// Not in the RoboSats texts: the project's own (decided on 2026-12-10, #285, in English and in French): at 15, said before p2pPayoutFirstUnknownDetail in the explanation of p2pPayoutFirstUnknown (behind « Show details ») when this run of the app kept nothing of the invoice asked at 6 or 8 for the contract and this device recorded no payout given from it for this contract (given from another app with the same Garage Key, or a next contract the coordinator opened that this app never saw at 6 or 8). The title stays p2pPayoutFirstUnknown.
   ///
   /// In en, this message translates to:
-  /// **'Bull Market knows the first invoice\'s amount only if it saw it since the app last started. Compare it yourself with this one.'**
+  /// **'The app did not see this contract\'s first invoice.'**
+  String get p2pPayoutFirstNotSeenDetail;
+
+  /// Not in the RoboSats texts: the project's own (decided on 2026-12-10, #285, in English and in French): the explanation of p2pPayoutFirstUnknown, after p2pPayoutFirstNotSeenDetail when the first invoice was never given here, in the breakdown's detail or, where no breakdown holds it, under the alert, always behind « Show details »; a sentence the user can act on, in place of « A small gap is normal », which this screen can no longer say at 15.
+  ///
+  /// In en, this message translates to:
+  /// **'If this amount is smaller than the one of your first invoice, contact the coordinator before giving this one.'**
   String get p2pPayoutFirstUnknownDetail;
+
+  /// Not in the RoboSats texts: the project's own (#285, for the to-do « check that an order at 15 does not expire, and if so say that nothing presses »; the words decided on 2026-12-10): said after the explanation of an alert of 15 against the first invoice (p2pPayoutFirstFewerDetail, p2pPayoutFirstUnknownDetail), in the breakdown's detail or, where no breakdown holds it, under the alert, always behind « Show details ». In the reference an order at 15 never expires: the expiry task leaves its status alone (`api/management/commands/clean_orders.py:31-42`, `Logics.order_expires`, `api/logics.py:304-324`).
+  ///
+  /// In en, this message translates to:
+  /// **'No rush: at this step the order does not expire.'**
+  String get p2pPayoutFirstNoRush;
 
   /// Not in the RoboSats texts: the project's own (#237; the wording the owner validated on 2026-11-24 on the page « Textes à valider », section « Monnaie que le portefeuille Bull ne cote pas », after his decision of 2026-11-20; the English is a faithful translation of the French): an orange alert line with the warning icon, under the grey « not quoted » line, only for an order made here in a currency the Bull wallet does not price, when the contract's sats fixed at the take are more than 10 % fewer (a buyer) or more (a seller) than its amount's sats at the rate of the creation; never within the threshold, never in the user's favour, never for an order taken here. {gap} the gap in sats, in percent without its sign, always above 10.00 %.
   ///

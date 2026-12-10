@@ -2,6 +2,7 @@ import 'package:meta/meta.dart';
 import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart' show RoutingBudgetPpm;
 
+import '../trade_record.dart' show TradeOrigin;
 import 'trade_payout.dart';
 import 'trade_status.dart';
 import 'trade_warning.dart';
@@ -10,7 +11,7 @@ import 'trade_warning.dart';
 ///
 /// Built only from one [PayoutAsk] (one read of the order), the routing budget of the form and, for the last two lines, the invoice this wallet made for exactly the invoice's amount: nothing new is read from the coordinator, and every line below the first is a difference of whole sats already kept, so the breakdown adds up to the sat by construction (`given − routingBudget = invoice`, `invoice − swapFee = received`). The roundings are the reference's own, never computed again here: the coordinator's `round` of the payout (`api/logics.py:650-669`) is in `trade_satoshis`, and the budget's truncation (`api/logics.py:869-872`) is [RoutingBudgetPpm.invoiceSats], the very amount the invoice is checked against.
 ///
-/// None while the state machine says the contract's amounts do not agree ([amountsDisagree]) or the order read gives the contract another amount than the one asked here (`TradeSeen.contractAmountMoved`): its alert is then said alone, as the owner's payment rule says nothing then (`PayoutRateMismatch`).
+/// None while the state machine says the contract's amounts do not agree ([amountsDisagree]) or the order read gives the contract another amount than the one asked here (`TradeSeen.contractAmountMoved`), and, for an order taken here, while it says the order read is not the order taken ([takeDisagrees], #267: one path for both): its alert is then said alone, as the owner's payment rule compares nothing with the Bull wallet's price then (`PayoutRateMismatch`).
 @immutable
 final class PayoutBreakdown {
   /// What the coordinator gives the contract for the buyer (`trade_satoshis`, its `invoice_amount`): the trade's sats less the coordinator's fee (`api/logics.py:650-669`).
@@ -39,7 +40,11 @@ final class PayoutBreakdown {
     ({Sats amount, Sats received})? wallet,
   }) {
     final seen = ask.seen;
-    if (amountsDisagree(seen.status) || seen.contractAmountMoved) return null;
+    // An order taken here whose terms read are not those taken: as an order made here whose amounts do not agree (#267).
+    final disagree = ask.record.origin == TradeOrigin.takenHere
+        ? takeDisagrees(seen.status)
+        : amountsDisagree(seen.status);
+    if (disagree || seen.contractAmountMoved) return null;
     final given = ask.buyerSats;
     final last = ask.order.satoshisNow;
     final fee = last == null || last.value < given.value
@@ -89,6 +94,10 @@ final class PayoutBreakdown {
         warning is TradePriceOutsideOrder ||
         warning is InvoiceAmountMismatch,
   );
+
+  /// For an order taken here: [amountsDisagree], or the state machine says the order read is not the order taken (`TradeTermsChanged`), so that its breakdown is not drawn either, its alert said alone, as for an order made here (#267, decided on 2026-12-10; R2 of the security review of #266), and the owner's payment rule compares nothing with the Bull wallet's price (`CheckPayoutRateUsecase.takeDisagrees`, the same list).
+  static bool takeDisagrees(TradeStatus status) =>
+      amountsDisagree(status) || status.has<TradeTermsChanged>();
 
   @override
   bool operator ==(Object other) =>
