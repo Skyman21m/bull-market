@@ -2302,6 +2302,8 @@ class _PublicAgain extends StatelessWidget {
                   takerFee: info?.takerFee ?? 0,
                 ),
                 now: now,
+                // The same map of the order's place as the trade's details, its « Show tiles » the page's (#395).
+                placeMap: placeMap,
               ),
               const Gap(BullSpacing.md),
               OrderMakerRow(

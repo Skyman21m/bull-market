@@ -6626,13 +6626,13 @@ abstract class P2pLocalizations {
   /// **'Protected order: its description and location are shown once you take it.'**
   String get p2pTakeProtectedHidden;
 
-  /// The official client's text (`frontend/static/locales/en.json` at commit ff1998c), the tooltip of the map of an order's place (`components/OrderDetails/index.tsx:411`); on the « Order » tab of a trade of a protected order, once the coordinator gives the place to a participant (#245).
+  /// The official client's text (`frontend/static/locales/en.json` at commit ff1998c), the tooltip of the map of an order's place (`components/OrderDetails/index.tsx:411`); on the « Order » tab of a trade of a protected order, once the coordinator gives the place to a participant (#245); on the page of an order before the take, for a « Cash F2F » order with a place (#395).
   ///
   /// In en, this message translates to:
   /// **'F2F location'**
   String get p2pTradeMeetingPoint;
 
-  /// The official client's text (`frontend/static/locales/en.json` at commit ff1998c), under the map of an order's place (`components/OrderDetails/index.tsx:292-294`), #245.
+  /// The official client's text (`frontend/static/locales/en.json` at commit ff1998c), under the map of an order's place (`components/OrderDetails/index.tsx:292-294`); here under the details of a trade's « Order » tab (#245) and of the page of an order before the take (#395).
   ///
   /// In en, this message translates to:
   /// **'The pinned location is approximate. The exact location for the meeting place must be exchanged in the encrypted chat.'**
