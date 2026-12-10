@@ -1486,6 +1486,10 @@ class P2pLocalizationsFr extends P2pLocalizations {
   }
 
   @override
+  String get p2pTradeReadInvalidFigures =>
+      'Le coordinateur a donné des chiffres invalides ; les derniers chiffres valables sont affichés.';
+
+  @override
   String p2pTradeReadsFailing(String coordinator, String time) {
     return 'Impossible de joindre $coordinator. Ce qui est affiché a été lu à $time.';
   }
@@ -3912,8 +3916,16 @@ class P2pLocalizationsFr extends P2pLocalizations {
   String get p2pPayoutFirstUnknown => 'Non comparé à la première facture';
 
   @override
+  String get p2pPayoutFirstNotSeenDetail =>
+      'L’app n’a pas vu la première facture de ce contrat.';
+
+  @override
   String get p2pPayoutFirstUnknownDetail =>
-      'Bull Market ne connaît le montant de la première facture que s’il l’a vu depuis le dernier démarrage de l’app. Comparez-le vous-même à celui-ci.';
+      'Si ce montant est plus petit que celui de votre première facture, contactez le coordinateur avant de donner celle-ci.';
+
+  @override
+  String get p2pPayoutFirstNoRush =>
+      'Rien ne presse : à cette étape, l’ordre n’expire pas.';
 
   @override
   String p2pRateAgainstSinceMade(String gap) {
