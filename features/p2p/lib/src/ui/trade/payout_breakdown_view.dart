@@ -18,7 +18,7 @@ sealed class PayoutCheck {
   /// The sats the rule compared: the payout panel draws the check in the breakdown only for the very sats the breakdown shows as paid ([PayoutBreakdownView.drawnOf]).
   final Sats given;
 
-  /// At 15 only, what the rule said of [given] against the invoice asked at 6 or 8 for the same contract (#281): fewer sats ([PayoutFirstFewer], a red alert of its own) or nothing kept to compare with ([PayoutFirstUnknown]); `null` at 6 and 8, and at 15 for as many sats or more.
+  /// At 15 only, what the rule said of [given] against the invoice asked at 6 or 8 for the same contract (#281): fewer sats ([PayoutFirstFewer], a red alert of its own) or nothing kept to compare with ([PayoutFirstUnknown], [PayoutFirstNotSeen], orange alerts of their own since #285); `null` at 6 and 8, and at 15 for as many sats or more.
   final PayoutFirstInvoice? first;
 
   const PayoutCheck(this.given, {this.first});
@@ -29,8 +29,8 @@ sealed class PayoutCheck {
   /// Whether at 15 the sats are fewer than at 6 or 8 for the same contract (#281).
   bool get fewer => first is PayoutFirstFewer;
 
-  /// Whether it is an alert ([priceAlert], or [fewer]): drawn above the panel's form when no breakdown can draw it, never left out ([PayoutCheckLines]).
-  bool get alert => priceAlert || fewer;
+  /// Whether it is an alert ([priceAlert], or at 15 any line against the first invoice, #285): drawn above the panel's form when no breakdown can draw it, never left out ([PayoutCheckLines]).
+  bool get alert => priceAlert || first != null;
 }
 
 /// What the rule said at 15 (the payout failed, a new invoice asked) of the sats now asked against the invoice asked at 6 or 8 for the same contract (#281; design note `docs/design/phase-3-making-an-order.md` § 3.3 bis, point 4): in the reference both are the same sum, to the sat.
@@ -53,7 +53,7 @@ final class PayoutFirstFewer extends PayoutFirstInvoice {
   int get hashCode => Object.hash(PayoutFirstFewer, first);
 }
 
-/// Nothing kept of the invoice asked at 6 or 8 for the contract (the app started again since, or the trade screen not shown then): « Not compared with the first invoice », and never « A small gap is normal ».
+/// Nothing kept of the invoice asked at 6 or 8 for the contract, its payout given from this device (the app started again since, or the trade screen not shown then) or not known: « Not compared with the first invoice », an orange alert in the gap's place, its explanation in the detail (decided on 2026-12-10, #285); beside it no line that reassures, and never « A small gap is normal ».
 final class PayoutFirstUnknown extends PayoutFirstInvoice {
   const PayoutFirstUnknown();
 
@@ -62,6 +62,17 @@ final class PayoutFirstUnknown extends PayoutFirstInvoice {
 
   @override
   int get hashCode => 9;
+}
+
+/// Nothing kept of the invoice asked at 6 or 8 for the contract, and no payout of this contract given from this device (#285): « Not compared: this contract's first invoice was not given from Bull Market », an orange alert in the gap's place, the explanation of [PayoutFirstUnknown] in the detail.
+final class PayoutFirstNotSeen extends PayoutFirstInvoice {
+  const PayoutFirstNotSeen();
+
+  @override
+  bool operator ==(Object other) => other is PayoutFirstNotSeen;
+
+  @override
+  int get hashCode => 11;
 }
 
 /// The comparison with the Bull wallet's price: [expected] the sats the contract's amount is worth at it with the order's premium, rounded down; [price] its line (the amount, the price and the premium, written by the trade screen); [gap] the gap of [given] from it, written with its sign; [warns] beyond the owner's threshold ([threshold], written), the red alert; [small] whether the gap is within the threshold both ways (`PriceCheckLines.smallGap`), the only case where « A small gap is normal » is said.
@@ -142,6 +153,26 @@ final class PayoutCheckNotPriced extends PayoutCheck {
 
   @override
   int get hashCode => Object.hash(PayoutCheckNotPriced, given, against, first);
+}
+
+/// At 15, only the alert against the first invoice ([first]), with no comparison with the Bull wallet's price (#285): while that price is read (the comparison with the first invoice needs none), or beside the state machine's alert (amounts that do not agree, terms changed for a taker), where the breakdown is not drawn and the alert goes above the form.
+final class PayoutCheckFirstOnly extends PayoutCheck {
+  const PayoutCheckFirstOnly(
+    super.given, {
+    required PayoutFirstInvoice super.first,
+  });
+
+  @override
+  bool get priceAlert => false;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PayoutCheckFirstOnly &&
+      other.given == given &&
+      other.first == first;
+
+  @override
+  int get hashCode => Object.hash(PayoutCheckFirstOnly, given, first);
 }
 
 /// This device's records of the trade could not be read, so nothing was compared (#237): « Amount not checked », in orange, with « Retry », and its own second line, the Bull wallet's price having never been asked.
@@ -301,7 +332,7 @@ class PayoutCheckLines extends StatelessWidget {
   final PayoutCheck check;
   final VoidCallback? onRetry;
 
-  /// Whether the alert's explanation is said under its two lines: where the check is drawn alone above the form, with no breakdown and so no detail to hold it (#250).
+  /// Whether the alert's explanation is said under its two lines: where the check is drawn alone above the form, with no breakdown and so no detail to hold it (#250), once its own « Show details » opened it (#285).
   final bool explained;
 
   /// Whether only the lines against the invoice of 6 or 8 are drawn, not the comparison with the Bull wallet's price: above the form, for a comparison within the threshold of other sats than the breakdown's, which is never drawn there (#283).
@@ -333,6 +364,24 @@ class PayoutCheckLines extends StatelessWidget {
     'payout-first-unknown-explanation',
   );
 
+  /// The keys of the line of an invoice never given from this device, of its explanation and of « No rush » (#285), for the tests.
+  static const notSeenLine = ValueKey('payout-first-not-seen');
+  static const notSeenExplanation = ValueKey(
+    'payout-first-not-seen-explanation',
+  );
+  static const noRush = ValueKey('payout-first-no-rush');
+
+  /// Whether [check], drawn with [firstOnly], has an explanation to say when [explained]: what « Show details » opens where the check is drawn alone above the form (#285, the owner's rule of 2026-11-25: an alert's explanation is never shown at once).
+  static bool explains(PayoutCheck check, {bool firstOnly = false}) =>
+      check.first != null ||
+      (!firstOnly &&
+          switch (check) {
+            PayoutCheckCompared(:final warns) => warns,
+            PayoutCheckUnverified() || PayoutCheckTermsUnread() => true,
+            PayoutCheckNotPriced(:final against) => against != null,
+            PayoutCheckFirstOnly() => false,
+          });
+
   @override
   Widget build(BuildContext context) {
     final price = firstOnly ? null : _priceLines(context);
@@ -344,7 +393,7 @@ class PayoutCheckLines extends StatelessWidget {
     );
   }
 
-  /// At 15, the lines against the invoice of 6 or 8 (#281): fewer sats, the red alert in two lines (its explanation under them where no detail holds it); nothing kept, the discreet line; `null` otherwise.
+  /// At 15, the lines against the invoice of 6 or 8 (#281): fewer sats, the red alert in two lines; nothing kept, the orange alert in one line (#285); where no detail holds it, the explanation and that nothing presses under them; `null` otherwise.
   Widget? _firstLines(BuildContext context) {
     final l10n = P2pLocalizations.of(context);
     final formats = P2pFormats.of(context);
@@ -379,41 +428,62 @@ class PayoutCheckLines extends StatelessWidget {
               ),
               colors.error,
             ),
-            if (explained)
+            if (explained) ...[
               line(
                 fewerExplanation,
                 l10n.p2pPayoutFirstFewerDetail,
                 colors.error,
               ),
+              line(noRush, l10n.p2pPayoutFirstNoRush, colors.error),
+            ],
           ],
         ),
       ),
-      PayoutFirstUnknown() => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          WordFitText(
-            l10n.p2pPayoutFirstUnknown,
-            key: unknownLine,
-            style: text.bodySmall?.copyWith(color: colors.textMuted),
-          ),
-          if (explained)
-            line(
-              unknownExplanation,
-              l10n.p2pPayoutFirstUnknownDetail,
-              colors.textMuted,
+      // Not compared with the first invoice: an orange alert, as « Amount not checked », its explanation behind « Show details » (decided on 2026-12-10, #285).
+      PayoutFirstUnknown() || PayoutFirstNotSeen() => Semantics(
+        container: true,
+        liveRegion: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // One title for both, « never given here » said in the explanation only (#285, decided on 2026-12-10).
+            AmountRow(
+              key: check.first is PayoutFirstNotSeen
+                  ? notSeenLine
+                  : unknownLine,
+              label: l10n.p2pPayoutFirstUnknown,
+              tone: AmountRowTone.warning,
+              icon: Icons.warning_amber_rounded,
             ),
-        ],
+            if (explained) ...[
+              if (check.first is PayoutFirstNotSeen)
+                line(
+                  notSeenExplanation,
+                  l10n.p2pPayoutFirstNotSeenDetail,
+                  colors.warning,
+                ),
+              line(
+                unknownExplanation,
+                l10n.p2pPayoutFirstUnknownDetail,
+                colors.warning,
+              ),
+              line(noRush, l10n.p2pPayoutFirstNoRush, colors.warning),
+            ],
+          ],
+        ),
       ),
       null => null,
     };
   }
 
-  /// The lines of the comparison with the Bull wallet's price; `null` for a gap within the threshold beside the alert of fewer sats than at 6 or 8, a line « (indicative) » that would reassure beside it (#281).
+  /// The lines of the comparison with the Bull wallet's price; `null` for a gap within the threshold beside an alert against the first invoice (fewer sats than at 6 or 8, #281, or not compared with it, #285), a line « (indicative) » that would reassure beside it, and where no price was compared ([PayoutCheckFirstOnly]).
   Widget? _priceLines(BuildContext context) {
     final l10n = P2pLocalizations.of(context);
     final formats = P2pFormats.of(context);
     return switch (check) {
-      PayoutCheckCompared(:final warns) when !warns && check.fewer => null,
+      PayoutCheckFirstOnly() => null,
+      PayoutCheckCompared(:final warns) when !warns && check.first != null =>
+        null,
       PayoutCheckCompared(:final warns, :final gap) when !warns =>
         PriceCheckLines.gap(gap),
       PayoutCheckCompared(
@@ -526,7 +596,7 @@ class PayoutBreakdownDetail extends StatelessWidget {
         l10n.p2pRateAgainstSinceMadeDetail(currency),
         colors.warning,
       ),
-      PayoutCheckNotPriced() || null => null,
+      PayoutCheckNotPriced() || PayoutCheckFirstOnly() || null => null,
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -586,7 +656,7 @@ class PayoutBreakdownDetail extends StatelessWidget {
             style: text.bodyMedium?.copyWith(color: color),
           ),
         ],
-        // At 15, the explanation of the lines against the invoice of 6 or 8, after the Bull wallet's (#281): an alert never silences another.
+        // At 15, the explanation of the lines against the invoice of 6 or 8, after the Bull wallet's (#281), then that nothing presses (#285: an order at 15 does not expire in the reference): an alert never silences another.
         ...switch (check?.first) {
           PayoutFirstFewer() => [
             const Gap(BullSpacing.xs),
@@ -595,13 +665,29 @@ class PayoutBreakdownDetail extends StatelessWidget {
               key: PayoutCheckLines.fewerExplanation,
               style: text.bodyMedium?.copyWith(color: colors.error),
             ),
+            WordFitText(
+              l10n.p2pPayoutFirstNoRush,
+              key: PayoutCheckLines.noRush,
+              style: text.bodyMedium?.copyWith(color: colors.error),
+            ),
           ],
-          PayoutFirstUnknown() => [
+          PayoutFirstUnknown() || PayoutFirstNotSeen() => [
             const Gap(BullSpacing.xs),
+            if (check?.first is PayoutFirstNotSeen)
+              WordFitText(
+                l10n.p2pPayoutFirstNotSeenDetail,
+                key: PayoutCheckLines.notSeenExplanation,
+                style: text.bodyMedium?.copyWith(color: colors.warning),
+              ),
             WordFitText(
               l10n.p2pPayoutFirstUnknownDetail,
               key: PayoutCheckLines.unknownExplanation,
-              style: text.bodyMedium?.copyWith(color: colors.text),
+              style: text.bodyMedium?.copyWith(color: colors.warning),
+            ),
+            WordFitText(
+              l10n.p2pPayoutFirstNoRush,
+              key: PayoutCheckLines.noRush,
+              style: text.bodyMedium?.copyWith(color: colors.warning),
             ),
           ],
           null => const <Widget>[],

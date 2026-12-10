@@ -46,6 +46,9 @@ final class TradeWatchSession {
   int _failedReads = 0;
   Failure? _lastReadFailure;
 
+  /// Whether a read was refused for invalid figures since the last read that told something ([TradeWatchStatus.invalidSinceValid], #267).
+  bool _invalidSinceValid = false;
+
   /// A [TradeClosedFailure] seen once stays on every later status: the record was closed while the coordinator shows this robot as the taker.
   P2pFailure? _closedButTaken;
 
@@ -311,6 +314,7 @@ final class TradeWatchSession {
     if (_stopped) return;
     _failedReads = 0;
     _lastReadFailure = null;
+    _invalidSinceValid = false;
     final next = step.trade;
     _trade = next;
     // Superseded: an action's answer, accepted while this read flew, is the trade's newest status; nothing to say until the next read, unless it is an end.
@@ -337,6 +341,7 @@ final class TradeWatchSession {
   Future<void> _failed(OpenTrade trade, Failure? failure) async {
     _failedReads++;
     _lastReadFailure = failure;
+    if (TradeWatchStatus.invalidFigures(failure)) _invalidSinceValid = true;
     final newest = _reader.newestStored(trade);
     // The cadence and the next read go on from it.
     _trade = newest;
@@ -368,6 +373,7 @@ final class TradeWatchSession {
       trade.seen,
       failedReads: _failedReads,
       lastReadFailure: _failedReads == 0 ? null : _lastReadFailure,
+      invalidSinceValid: _failedReads > 0 && _invalidSinceValid,
       recordProblem: problem ?? _closedButTaken,
       takePending: trade.record.isPendingTake,
     ),

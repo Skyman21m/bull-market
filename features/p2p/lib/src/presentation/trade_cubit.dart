@@ -493,6 +493,7 @@ class TradeCubit extends Cubit<TradeScreenState> {
       kept,
       failedReads: watch.failedReads,
       lastReadFailure: watch.lastReadFailure,
+      invalidSinceValid: watch.invalidSinceValid,
       takePending: watch.takePending,
     );
   }

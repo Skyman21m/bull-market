@@ -1,5 +1,6 @@
 import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:primitives/primitives.dart';
 
 import '../../../generated/l10n/p2p_localizations.dart';
 import '../../domain/trade/trade_tolerances.dart';
@@ -54,6 +55,14 @@ class PayoutRateLines extends StatelessWidget {
           PayoutCheckUnverified(given, first: first, reading: true),
         final drawn => drawn,
       },
+      // At 15, the alert against the first invoice needs no price: drawn while it is read (#285).
+      PayoutRateReading(:final step, :final againstFirst?)
+          when !step.fiatSent =>
+        firstOnlyOf(againstFirst),
+      // At 15, beside the state machine's alert: the two sums kept (#285).
+      PayoutRateAmountsDisagree(:final step, :final againstFirst?)
+          when !step.fiatSent =>
+        firstOnlyOf(againstFirst),
       PayoutRateTermsUnread(:final step, :final given?) when !step.fiatSent =>
         PayoutCheckTermsUnread(given),
       PayoutRateChecked(:final step, :final check, :final basis, :final against)
@@ -92,20 +101,71 @@ class PayoutRateLines extends StatelessWidget {
     };
   }
 
-  /// Whether [basis] is that of the payout's step (6, 8, 15): the invoice the payout panel asks now, at 15 also against the invoice of 6 or 8 (#281).
+  /// Whether [basis] is that of the payout's step (6, 8, 15): the invoice the payout panel asks now, at 15 also against the invoice of 6 or 8 (#281, #285).
   static bool atPayout(PayoutRateBasis basis) => switch (basis) {
     PayoutRateAskedNow() ||
     PayoutRateBelowFirst() ||
-    PayoutRateFirstUnknown() => true,
+    PayoutRateFirstUnknown() ||
+    PayoutRateFirstNotSeen() => true,
     _ => false,
   };
 
-  /// What [basis] says at 15 against the invoice of 6 or 8 (#281), as the breakdown draws it; `null` at 6 and 8, and at 15 for as many sats or more.
+  /// What [basis] says at 15 against the invoice of 6 or 8 (#281, #285), as the breakdown draws it; `null` at 6 and 8, and at 15 for as many sats or more.
   static PayoutFirstInvoice? firstOf(PayoutRateBasis basis) => switch (basis) {
     PayoutRateBelowFirst(:final first) => PayoutFirstFewer(first),
     PayoutRateFirstUnknown() => const PayoutFirstUnknown(),
+    PayoutRateFirstNotSeen() => const PayoutFirstNotSeen(),
     _ => null,
   };
+
+  /// The alert of [check] against the first invoice alone, with no comparison with the Bull wallet's price (#285): while that price is read, or beside the state machine's alert.
+  static PayoutCheck? firstOnlyOf(PayoutRateFirstCheck check) =>
+      switch (firstOf(check.basis)) {
+        final first? => PayoutCheckFirstOnly(check.asked, first: first),
+        null => null,
+      };
+
+  /// The lines of an alert of 15 against the first invoice ([basis], of the sats [asked] now), where no breakdown draws it: its bold line, at fewer sats its figures, then its explanation and that nothing presses, there being no detail here (#281, #285).
+  static List<TradeDialogLine> againstFirstLines(
+    BuildContext context,
+    PayoutRateBasis basis,
+    Sats asked,
+  ) {
+    final l10n = P2pLocalizations.of(context);
+    final formats = P2pFormats.of(context);
+    return switch (basis) {
+      PayoutRateBelowFirst(:final first) => [
+        (text: l10n.p2pPayoutFirstFewer, tone: TradeDialogTone.alert),
+        (
+          text: l10n.p2pPayoutFirstFewerFigures(
+            formats.bigSats(first.value),
+            formats.bigSats(asked.value),
+          ),
+          tone: TradeDialogTone.alertFigures,
+        ),
+        (
+          text: l10n.p2pPayoutFirstFewerDetail,
+          tone: TradeDialogTone.alertFigures,
+        ),
+        (text: l10n.p2pPayoutFirstNoRush, tone: TradeDialogTone.alertFigures),
+      ],
+      // One title for both, « never given here » said in the explanation only (#285, decided on 2026-12-10).
+      PayoutRateFirstUnknown() || PayoutRateFirstNotSeen() => [
+        (text: l10n.p2pPayoutFirstUnknown, tone: TradeDialogTone.warning),
+        if (basis is PayoutRateFirstNotSeen)
+          (
+            text: l10n.p2pPayoutFirstNotSeenDetail,
+            tone: TradeDialogTone.warningLine,
+          ),
+        (
+          text: l10n.p2pPayoutFirstUnknownDetail,
+          tone: TradeDialogTone.warningLine,
+        ),
+        (text: l10n.p2pPayoutFirstNoRush, tone: TradeDialogTone.warningLine),
+      ],
+      _ => const [],
+    };
+  }
 
   /// The words of [state], each with its tone, for the panel as for the dialog of « Confirm … sent »; empty where the rule says nothing. With [comparisonInBreakdown], the rule's check at 6 and 8 is left to the payout panel's breakdown (#228, #250): its comparison, its alert, « rate not checked » and a currency not priced are said there, not here.
   static List<TradeDialogLine> linesOf(
@@ -120,7 +180,7 @@ class PayoutRateLines extends StatelessWidget {
     return switch (state) {
       PayoutRateNone() => const [],
       // The lines of the check shown before the read, kept in their place while the price is read again (#267), then the read said under them.
-      PayoutRateReading(:final last) => [
+      PayoutRateReading(:final last, :final againstFirst) => [
         if (last != null)
           ...linesOf(
             context,
@@ -128,7 +188,10 @@ class PayoutRateLines extends StatelessWidget {
             coordinator: coordinator,
             amount: amount,
             comparisonInBreakdown: comparisonInBreakdown,
-          ),
+          )
+        // At 15 the alert against the first invoice, which needs no price, where no breakdown says it (#285).
+        else if (againstFirst != null && !comparisonInBreakdown)
+          ...againstFirstLines(context, againstFirst.basis, againstFirst.asked),
         (text: l10n.p2pPayoutRateReading, tone: TradeDialogTone.plain),
       ],
       PayoutRateSatsMissing(:final notSeen) => [
@@ -143,9 +206,12 @@ class PayoutRateLines extends StatelessWidget {
       // The state machine's warning says it alone: no comparison beside amounts that do not agree (security review of #182, C1 bis); for a contract seen late whose invoice was never seen here, its alert beside it (R13, #207).
       // Within the threshold beside an alert of the state machine: the alert alone (C1 of the functional review of #249).
       PayoutRateAlertAlone() => const [],
-      PayoutRateAmountsDisagree(:final notSeen) => [
+      PayoutRateAmountsDisagree(:final notSeen, :final againstFirst) => [
         if (notSeen)
           (text: l10n.p2pPayoutRateNotSeen, tone: TradeDialogTone.alert),
+        // At 15 beside the state machine's alert, where no breakdown's panel says it: the two sums kept (#285).
+        if (againstFirst != null && !comparisonInBreakdown)
+          ...againstFirstLines(context, againstFirst.basis, againstFirst.asked),
       ],
       // At 6, 8 and 15 the payout panel says it ([checkOf]), in its breakdown or alone above its form, where it is drawn.
       PayoutRateTermsUnread(:final step, given: _?)
@@ -180,30 +246,15 @@ class PayoutRateLines extends StatelessWidget {
         // At 9, a contract seen late whose invoice was never seen here: said first, in the alert colour (second security review of #182, R9).
         if (basis is PayoutRateNotSeen)
           (text: l10n.p2pPayoutRateNotSeen, tone: TradeDialogTone.alert),
-        // At 15, fewer sats than at 6 or 8 for the contract (#281), where no breakdown says it: the red alert's two lines and its explanation, there being no detail here.
-        if (basis case PayoutRateBelowFirst(
-          :final first,
-        ) when !comparisonInBreakdown) ...[
-          (text: l10n.p2pPayoutFirstFewer, tone: TradeDialogTone.alert),
-          (
-            text: l10n.p2pPayoutFirstFewerFigures(
-              formats.bigSats(first.value),
-              formats.bigSats(check.asked.value),
-            ),
-            tone: TradeDialogTone.alertFigures,
-          ),
-          (
-            text: l10n.p2pPayoutFirstFewerDetail,
-            tone: TradeDialogTone.alertFigures,
-          ),
-        ],
+        // At 15, fewer sats than at 6 or 8 for the contract (#281), where no breakdown says it: the red alert's two lines, its explanation and that nothing presses, there being no detail here.
+        if (basis is PayoutRateBelowFirst && !comparisonInBreakdown)
+          ...againstFirstLines(context, basis, check.asked),
         // At 6, 8 and 15 the payout panel's breakdown says it, where it is drawn (#250, #281).
         if (!(comparisonInBreakdown && atPayout(basis)))
           ...switch (check) {
             WalletRateCompared(:final price, :final expected, :final gapHundredths) => [
               // At 9, the invoice this app kept compared alone (`PayoutRateAskedOnly`) arises only beside the state machine's alert (a read refused, the coordinator's figures missing or not agreeing): its neutral line is not said beside that alert, on the screen as in « Confirm … sent »; its red alert still is, and the line comes back with the coordinator's figures once the alert goes (#228, the ticket's comment; R4 of the security review of #219). At 15 beside fewer sats than at 6 or 8, not said either (#281).
-              if (basis is! PayoutRateAskedOnly &&
-                  basis is! PayoutRateBelowFirst)
+              if (basis is! PayoutRateAskedOnly && !basis.alertsAgainstFirst)
                 (
                   text: l10n.p2pPayoutRateWallet(
                     formats.orderRate(price),
@@ -270,11 +321,11 @@ class PayoutRateLines extends StatelessWidget {
               ),
             ],
           },
-        // At 15 with nothing kept of 6 or 8 (#281), where no breakdown says it: said, with its explanation, there being no detail here.
-        if (basis is PayoutRateFirstUnknown && !comparisonInBreakdown) ...[
-          (text: l10n.p2pPayoutFirstUnknown, tone: TradeDialogTone.plain),
-          (text: l10n.p2pPayoutFirstUnknownDetail, tone: TradeDialogTone.plain),
-        ],
+        // At 15 with nothing kept of 6 or 8 (#281), where no breakdown says it: the orange alert, with its explanation and that nothing presses, there being no detail here (#285).
+        if ((basis is PayoutRateFirstUnknown ||
+                basis is PayoutRateFirstNotSeen) &&
+            !comparisonInBreakdown)
+          ...againstFirstLines(context, basis, check.asked),
       ],
     };
   }
