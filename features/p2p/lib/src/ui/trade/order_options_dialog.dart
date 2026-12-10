@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../../generated/l10n/p2p_localizations.dart';
 import '../../presentation/trade_l10n.dart';
+import '../garage/closes_with_panel.dart';
 import '../widgets/trade_button.dart';
 import '../widgets/word_fit_text.dart';
 
@@ -40,21 +41,27 @@ class OrderOptionsDialog extends StatefulWidget {
   });
 
   /// What the user chose, or `null` when the dialog was closed.
+  ///
+  /// It closes, as dismissed, when [closeWhen] completes: when the chat step that opened it is gone, as the reference's goes with its prompt (#163).
   static Future<OrderOption?> show(
     BuildContext context, {
     required bool collaborativeCancel,
     required DateTime? disputeOpensAt,
     required DateTime Function() now,
+    required Future<void> closeWhen,
     Widget? auditChat,
     Widget? export,
   }) => BullDialog.show<OrderOption>(
     context: context,
-    builder: (_) => OrderOptionsDialog(
-      collaborativeCancel: collaborativeCancel,
-      disputeOpensAt: disputeOpensAt,
-      now: now,
-      auditChat: auditChat,
-      export: export,
+    builder: (_) => ClosesWithPanel(
+      until: closeWhen,
+      child: OrderOptionsDialog(
+        collaborativeCancel: collaborativeCancel,
+        disputeOpensAt: disputeOpensAt,
+        now: now,
+        auditChat: auditChat,
+        export: export,
+      ),
     ),
   );
 

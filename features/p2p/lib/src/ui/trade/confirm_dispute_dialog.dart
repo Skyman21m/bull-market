@@ -1,6 +1,7 @@
 import 'package:bull_ui/bull_ui.dart';
 
 import '../../../generated/l10n/p2p_localizations.dart';
+import '../garage/closes_with_panel.dart';
 import '../widgets/trade_dialog_body.dart';
 
 /// « Do you want to open a dispute? » (`TradeBox/Dialogs/ConfirmDispute.tsx`, commit ff1998c): the reference's two texts (the staff examines the statements, the winner gets the escrow and the loser loses the bond; export the chat log), « Disagree » (the reference's focus) and « Agree and open dispute ».
@@ -10,10 +11,18 @@ class ConfirmDisputeDialog extends StatelessWidget {
   const ConfirmDisputeDialog({super.key});
 
   /// Whether the user pressed « Agree and open dispute ».
-  static Future<bool> show(BuildContext context) async =>
+  ///
+  /// It closes, as dismissed, when [closeWhen] completes: when the chat step that opened it is gone (#163).
+  static Future<bool> show(
+    BuildContext context, {
+    required Future<void> closeWhen,
+  }) async =>
       await BullDialog.show<bool>(
         context: context,
-        builder: (_) => const ConfirmDisputeDialog(),
+        builder: (_) => ClosesWithPanel(
+          until: closeWhen,
+          child: const ConfirmDisputeDialog(),
+        ),
       ) ??
       false;
 
