@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../generated/l10n/p2p_localizations.dart';
 import '../../domain/trade/trade_status.dart';
 import '../../presentation/trade_cubit.dart';
+import '../garage/closes_with_panel.dart';
 import '../widgets/trade_dialog_body.dart';
 
 /// « Collaborative cancel the order? » (`TradeBox/Dialogs/ConfirmCollabCancel.tsx`, commit ff1998c): « The trade escrow has been posted. The order can be cancelled only if both, maker and taker, agree to cancel. », with « Your peer has asked for cancellation » when the peer asked; « Go back » (the reference's focus) and « Ask for Cancel », or « Accept Cancelation » when the peer asked.
@@ -16,13 +17,19 @@ class ConfirmCollabCancelDialog extends StatelessWidget {
   const ConfirmCollabCancelDialog({super.key, required this.cubit});
 
   /// Whether the user pressed « Ask for Cancel » or « Accept Cancelation ».
+  ///
+  /// It closes, as dismissed, when [closeWhen] completes: when the chat step that opened it is gone (#163).
   static Future<bool> show(
     BuildContext context, {
     required TradeCubit cubit,
+    required Future<void> closeWhen,
   }) async =>
       await BullDialog.show<bool>(
         context: context,
-        builder: (_) => ConfirmCollabCancelDialog(cubit: cubit),
+        builder: (_) => ClosesWithPanel(
+          until: closeWhen,
+          child: ConfirmCollabCancelDialog(cubit: cubit),
+        ),
       ) ??
       false;
 
