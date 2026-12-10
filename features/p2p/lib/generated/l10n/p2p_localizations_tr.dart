@@ -1461,6 +1461,10 @@ class P2pLocalizationsTr extends P2pLocalizations {
   }
 
   @override
+  String get p2pTradeReadInvalidFigures =>
+      'The coordinator gave invalid figures; the last valid ones are shown.';
+
+  @override
   String p2pTradeReadsFailing(String coordinator, String time) {
     return 'Cannot reach $coordinator. What is shown was read at $time.';
   }
@@ -3863,8 +3867,16 @@ class P2pLocalizationsTr extends P2pLocalizations {
   String get p2pPayoutFirstUnknown => 'Not compared with the first invoice';
 
   @override
+  String get p2pPayoutFirstNotSeenDetail =>
+      'The app did not see this contract\'s first invoice.';
+
+  @override
   String get p2pPayoutFirstUnknownDetail =>
-      'Bull Market knows the first invoice\'s amount only if it saw it since the app last started. Compare it yourself with this one.';
+      'If this amount is smaller than the one of your first invoice, contact the coordinator before giving this one.';
+
+  @override
+  String get p2pPayoutFirstNoRush =>
+      'No rush: at this step the order does not expire.';
 
   @override
   String p2pRateAgainstSinceMade(String gap) {
