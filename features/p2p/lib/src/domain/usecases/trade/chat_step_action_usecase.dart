@@ -246,7 +246,7 @@ final class ChatStepActionUsecase {
       () => _reader.duringAction(record, () async {
         final requests = _limiter.open(trade.robot.identity.sessionKey);
         try {
-          return await _send(requests, trade, action, send, tell);
+          return await _send(requests, trade, seen, action, send, tell);
         } finally {
           requests.close();
         }
@@ -257,6 +257,7 @@ final class ChatStepActionUsecase {
   Future<Result<ChatStepOutcome, ChatStepRefusal>> _send(
     RobotRequests requests,
     OpenTrade trade,
+    TradeSeen tapped,
     ChatStepAction action,
     Future<Result<TradeActionOutcome, OrderActionFailure>> Function(
       RobotIdentity identity,
@@ -345,6 +346,11 @@ final class ChatStepActionUsecase {
     }
     final lastRead = fresh.order;
     if (lastRead == null || !action.offeredAt(fresh)) {
+      return Err(ChatStepStatusMoved(fresh, record: current.record));
+    }
+    // The seller's release goes only for the contract the tap was made for, whose amount the dialog said: a read of another (a next contract seen late at 10) is shown with the refusal, and only a new tap confirms it (#235). The request names no contract (`confirm:{order.id}:{short_alias}`), so this read is the only place to tell.
+    if (action == ChatStepAction.confirmFiatReceived &&
+        fresh.status.trail.take != tapped.status.trail.take) {
       return Err(ChatStepStatusMoved(fresh, record: current.record));
     }
     if (_tooEarly(action, fresh) case final opensAt?) {
