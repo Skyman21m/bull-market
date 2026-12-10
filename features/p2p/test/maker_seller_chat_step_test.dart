@@ -387,40 +387,48 @@ void main() {
       ..buyerGivesInvoice(id)
       ..buyerSentFiat(id);
 
+    /// The status a read of [record]'s order now gives over the trail on disk, as the screen would show it, marked stored but never written: the trail on disk stays where it is.
+    Future<TradeSeen> shownNotWritten(
+      MakeHarness app,
+      TradeRecord record,
+    ) async {
+      final open = switch (await app.reader.open(record)) {
+        TradeOpened(:final trade) => trade,
+        final other => fail('not opened: $other'),
+      };
+      final requests = app.limiter.open(open.robot.identity.sessionKey);
+      final read = await app.reader.readOrder(
+        requests,
+        record,
+        open.robot,
+        open.coordinator,
+        times: app.reader.request(),
+      );
+      requests.close();
+      final order = switch (read) {
+        Ok(value: Ok(:final value)) => value,
+        final other => fail('not read: $other'),
+      };
+      final status = TradeStatus.from(
+        previous: open.seen.status,
+        answer: TradeOrderRead(order),
+        terms: open.terms,
+        now: app.now,
+        reader: Bolt11Reader(app.coordinator.decoder),
+      );
+      return TradeSeen(status, order: order, stored: true);
+    }
+
     test(
       'the status the tap was made for is 10 of contract 0; the order read again is 10 of the next contract, seen late: nothing sent, the status read again shown with the refusal; a tap on it confirms once',
       () async {
         final (app, record, _) = await atEight();
         final id = record.orderId;
-        // The status the button was pressed at: 10 of the contract kept (robot 5's), as the state machine gives it over the trail on disk; never written, so that the trail on disk stays at 8.
+        // The status the button was pressed at: 10 of the contract kept (robot 5's), never written, so that the trail on disk stays at 8.
         app.coordinator
           ..buyerGivesInvoice(id)
           ..buyerSentFiat(id);
-        final open = switch (await app.reader.open(record)) {
-          TradeOpened(:final trade) => trade,
-          final other => fail('not opened: $other'),
-        };
-        final requests = app.limiter.open(open.robot.identity.sessionKey);
-        final read = await app.reader.readOrder(
-          requests,
-          record,
-          open.robot,
-          open.coordinator,
-          times: app.reader.request(),
-        );
-        requests.close();
-        final order = switch (read) {
-          Ok(value: Ok(:final value)) => value,
-          final other => fail('not read: $other'),
-        };
-        final status = TradeStatus.from(
-          previous: open.seen.status,
-          answer: TradeOrderRead(order),
-          terms: open.terms,
-          now: app.now,
-          reader: Bolt11Reader(app.coordinator.decoder),
-        );
-        final tapped = TradeSeen(status, order: order, stored: true);
+        final tapped = await shownNotWritten(app, record);
         expect(ChatStepAction.confirmFiatReceived.offeredAt(tapped), isTrue);
         expect(tapped.status.trail.take, 0);
         expect(tapped.status.trail.takerHashId, app.robot(5).hashId.hex);
@@ -455,6 +463,30 @@ void main() {
         };
         expect(again, isA<ChatStepDone>());
         expect(again.seen.status, isA<SendingSats>());
+        expect(app.coordinator.sellerConfirmations, 1);
+        expect(app.coordinator.order(id).status, 13);
+      },
+    );
+
+    test(
+      'the status the tap was made for is already the next contract, seen late, the trail on disk still at 8: the read again of that contract confirms once; the contract compared is the tap\'s, not the one on disk',
+      () async {
+        final (app, record, _) = await atEight();
+        final id = record.orderId;
+        takenAgainToTen(app, id);
+        final tapped = await shownNotWritten(app, record);
+        expect(tapped.status.trail.take, 1);
+        expect(ChatStepAction.confirmFiatReceived.offeredAt(tapped), isTrue);
+        final stored = await app.trailOf(record);
+        expect(stored?.take, 0);
+        final outcome = switch (await app.chat.confirmFiatReceived(
+          record,
+          tapped,
+        )) {
+          Ok(:final value) => value,
+          Err(:final failure) => fail('$failure'),
+        };
+        expect(outcome, isA<ChatStepDone>());
         expect(app.coordinator.sellerConfirmations, 1);
         expect(app.coordinator.order(id).status, 13);
       },
