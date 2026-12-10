@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:p2p/src/domain/p2p_failure.dart';
+import 'package:p2p/src/domain/robot_request_limiter.dart';
 import 'package:p2p/src/domain/trade/bolt11.dart';
 import 'package:p2p/src/domain/trade/trade_answer.dart';
 import 'package:p2p/src/domain/trade/trade_cancel.dart';
@@ -815,6 +817,376 @@ void main() {
         expect(run.lastStatus.seen.status.isTerminal, isTrue);
         expect(await breachOnDisk(app, record), isFalse);
         await run.subscription.cancel();
+      },
+    );
+  });
+
+  group('a read held back, and two supersessions in a row (#149)', () {
+    /// The states [run] emitted from [from] on: none said a read failed.
+    void noFailedRead(WatchRun run, int from) {
+      for (final state in run.states.skip(from)) {
+        if (state is TradeWatchStatus) {
+          expect(state.failedReads, 0, reason: '$state');
+          expect(state.lastReadFailure, isNull, reason: '$state');
+        }
+      }
+    }
+
+    test(
+      'a read of the watch held back by an action makes one attempt: no busy wait, no busy answer counted for the coordinator',
+      () async {
+        final (app, record, _, run) = await watchedAt(8);
+        await run.subscription.cancel();
+        final trade = await opened(app, record);
+        final ends = Completer<void>();
+        final action = app.reader.duringAction(record, () => ends.future);
+        final requests = app.limiter.open(trade.robot.identity.sessionKey);
+        final reads = orderReads(app);
+        // One more than the busy answers that would make the limiter refuse every request to this coordinator.
+        for (var i = 0; i <= RobotRequestLimiter.maxBusyAnswers; i++) {
+          final times = app.reader.request();
+          final read = await app.reader.readOrder(
+            requests,
+            trade.record,
+            trade.robot,
+            trade.coordinator,
+            times: times,
+            watch: true,
+          );
+          expect(times.heldBack, isTrue);
+          expect(
+            read,
+            isA<Ok<Result<CoordinatorOrder, CoordinatorFailure>, P2pFailure>>()
+                .having(
+                  (ok) => ok.value,
+                  'answer',
+                  isA<Err<CoordinatorOrder, CoordinatorFailure>>().having(
+                    (err) => err.failure,
+                    'failure',
+                    isA<CoordinatorTransportBusy>(),
+                  ),
+                ),
+            reason: 'held back $i',
+          );
+        }
+        expect(app.busyWaits, isEmpty);
+        expect(orderReads(app), reads);
+        ends.complete();
+        await action;
+        // None was counted as busy: the next read is sent and answered, not refused as from a coordinator too busy.
+        final times = app.reader.request();
+        final read = await app.reader.readOrder(
+          requests,
+          trade.record,
+          trade.robot,
+          trade.coordinator,
+          times: times,
+          watch: true,
+        );
+        expect(times.heldBack, isFalse);
+        expect(
+          read,
+          isA<Ok<Result<CoordinatorOrder, CoordinatorFailure>, P2pFailure>>()
+              .having(
+                (ok) => ok.value,
+                'answer',
+                isA<Ok<CoordinatorOrder, CoordinatorFailure>>(),
+              ),
+        );
+        expect(orderReads(app), reads + 1);
+        expect(app.busyWaits, isEmpty);
+        requests.close();
+      },
+    );
+
+    test(
+      'the screen asks the watch to read while « fiat sent » runs: nothing leaves, no failed read; the watch reads once it ended',
+      () async {
+        final signals = StreamController<TradeWatchSignal>.broadcast();
+        final (app, record, seen, run) = await watchedAt(
+          9,
+          signals: signals.stream,
+        );
+        app.coordinator.failNext(
+          ScriptedRequest.confirm,
+          ScriptedFault.answerDelayed,
+        );
+        final from = run.states.length;
+        final reads = orderReads(app);
+        final confirmed = app.chat.confirmFiatSent(record, seen);
+        await app.settle();
+        // The action's fresh read only.
+        expect(orderReads(app), reads + 1);
+        signals.add(TradeWatchSignal.readNow);
+        await app.settle();
+        expect(orderReads(app), reads + 1);
+        noFailedRead(run, from);
+        app.coordinator.deliverDelayed();
+        expect(
+          await confirmed,
+          isA<Ok<ChatStepOutcome, ChatStepRefusal>>().having(
+            (ok) => ok.value,
+            'outcome',
+            isA<ChatStepDone>(),
+          ),
+        );
+        await app.settle();
+        // The read after, then the watch's, once the action ended.
+        expect(orderReads(app), reads + 3);
+        noFailedRead(run, from);
+        expect(fiatSentShown(run.lastStatus.seen), isTrue);
+        await run.subscription.cancel();
+        await signals.close();
+      },
+    );
+
+    test(
+      'the screen asks the watch to read while a cancel runs: nothing leaves, no failed read; the watch reads once it ended',
+      () async {
+        final app = await TradeHarness.start();
+        final record = TradeHarness.recordOf(await app.takeShown());
+        final signals = StreamController<TradeWatchSignal>.broadcast();
+        final run = app.watchOf(record, signals: signals.stream);
+        await app.settle();
+        final last = run.lastStatus;
+        expect(last.stored, isTrue);
+        app.coordinator.failNext(
+          ScriptedRequest.cancel,
+          ScriptedFault.answerDelayed,
+        );
+        final from = run.states.length;
+        final reads = orderReads(app);
+        final cancelled = app.cancel.execute(last.record, last.seen);
+        await app.settle();
+        expect(
+          app.coordinator.received.where((k) => k == ScriptedRequest.cancel),
+          hasLength(1),
+        );
+        signals.add(TradeWatchSignal.readNow);
+        await app.settle();
+        expect(orderReads(app), reads);
+        noFailedRead(run, from);
+        app.coordinator.deliverDelayed();
+        expect(
+          await cancelled,
+          isA<Ok<CancelOutcome, CancelRefusal>>().having(
+            (ok) => ok.value,
+            'outcome',
+            isA<CancelDone>(),
+          ),
+        );
+        await app.settle();
+        noFailedRead(run, from);
+        expect(run.lastStatus.seen.status.isTerminal, isTrue);
+        await run.subscription.cancel();
+        await signals.close();
+      },
+    );
+
+    test(
+      'the screen asks the watch of a pending take to read while the take runs: nothing leaves, no failed read; the watch reads once it ended',
+      () async {
+        final app = await TradeHarness.start();
+        app.coordinator.failNext(
+          ScriptedRequest.take,
+          ScriptedFault.answerDelayed,
+        );
+        final taking = app.takeShown();
+        await app.settle();
+        expect(
+          app.coordinator.received.where((k) => k == ScriptedRequest.take),
+          hasLength(1),
+        );
+        final pending = switch (await app.activeRecords()) {
+          [final record] when record.isPendingTake => record,
+          final other => fail('no pending take: $other'),
+        };
+        final signals = StreamController<TradeWatchSignal>.broadcast();
+        final run = app.watchOf(pending, signals: signals.stream);
+        await app.settle();
+        final reads = orderReads(app);
+        signals.add(TradeWatchSignal.readNow);
+        await app.settle();
+        // Neither the watch's first read nor the one the screen asked left while the take runs.
+        expect(orderReads(app), reads);
+        noFailedRead(run, 0);
+        app.coordinator.deliverDelayed();
+        expect(
+          await taking,
+          isA<Ok<TakeOutcome, TakeRefusal>>().having(
+            (ok) => ok.value,
+            'outcome',
+            isA<TakeStarted>(),
+          ),
+        );
+        await app.settle();
+        // The read the screen asked for, once the take ended.
+        expect(orderReads(app), greaterThan(reads));
+        noFailedRead(run, 0);
+        await run.subscription.cancel();
+        await signals.close();
+      },
+    );
+
+    test(
+      'the payout\'s two fresh reads superseded in a row: nothing sent, refused as a read not kept with the newest status stored',
+      () async {
+        final (app, record, seen, run) = await watchedAt(8);
+        await run.subscription.cancel();
+        final trade = await opened(app, record);
+        final shown = shownPayout(app, record, seen);
+        // An other read leaves before the payout's first fresh read and is held by the test.
+        final firstTimes = app.reader.request();
+        final firstArrives = Completer<void>();
+        final first = read(
+          app,
+          record,
+          firstTimes,
+          arrives: firstArrives.future,
+        );
+        await app.settle();
+        final reads = orderReads(app);
+        // The payout's first fresh read leaves; its answer held by the coordinator.
+        app.coordinator.failNext(
+          ScriptedRequest.order,
+          ScriptedFault.answerDelayed,
+        );
+        final given = app.payout.execute(record, shown);
+        await app.settle();
+        expect(orderReads(app), reads + 1);
+        // The other read arrives after it left and is kept.
+        firstArrives.complete();
+        final kept = await app.reader.advance(
+          trade,
+          await first,
+          at: app.now,
+          request: firstTimes,
+          keepsTime: true,
+        );
+        expect(kept.stored, isTrue);
+        // A second other read leaves after that one arrived, and is held by the test.
+        final secondTimes = app.reader.request();
+        final secondArrives = Completer<void>();
+        final second = read(
+          app,
+          record,
+          secondTimes,
+          arrives: secondArrives.future,
+        );
+        await app.settle();
+        // The payout's first answer arrives: superseded; its second fresh read leaves, its answer held too.
+        app.coordinator
+          ..failNext(ScriptedRequest.order, ScriptedFault.answerDelayed)
+          ..deliverDelayed();
+        await app.settle();
+        expect(orderReads(app), reads + 3);
+        // The second other read arrives after it left and is kept.
+        secondArrives.complete();
+        final keptAgain = await app.reader.advance(
+          kept.trade,
+          await second,
+          at: app.now,
+          request: secondTimes,
+          keepsTime: true,
+        );
+        expect(keptAgain.stored, isTrue);
+        // The payout's second answer arrives: superseded too.
+        app.coordinator.deliverDelayed();
+        final outcome = await given;
+        expect(
+          outcome,
+          isA<Err<PayoutSubmission, PayoutNotSent>>().having(
+            (err) => err.failure,
+            'failure',
+            isA<PayoutReadFailed>()
+                .having((f) => f.cause, 'cause', isNull)
+                .having((f) => f.seen, 'seen', same(keptAgain.trade.seen)),
+          ),
+        );
+        // Two fresh reads, never a third, and no payout.
+        expect(orderReads(app), reads + 3);
+        expect(
+          app.coordinator.received.where((k) => k == ScriptedRequest.payout),
+          isEmpty,
+        );
+        expect(app.coordinator.payoutsRecorded, isEmpty);
+        expect(await breachOnDisk(app, record), isFalse);
+      },
+    );
+
+    test(
+      '« fiat sent »\'s two fresh reads superseded in a row: nothing sent, refused as a read not kept with the newest status stored',
+      () async {
+        final (app, record, seen, run) = await watchedAt(9);
+        await run.subscription.cancel();
+        final trade = await opened(app, record);
+        final firstTimes = app.reader.request();
+        final firstArrives = Completer<void>();
+        final first = read(
+          app,
+          record,
+          firstTimes,
+          arrives: firstArrives.future,
+        );
+        await app.settle();
+        final reads = orderReads(app);
+        app.coordinator.failNext(
+          ScriptedRequest.order,
+          ScriptedFault.answerDelayed,
+        );
+        final confirmed = app.chat.confirmFiatSent(record, seen);
+        await app.settle();
+        expect(orderReads(app), reads + 1);
+        firstArrives.complete();
+        final kept = await app.reader.advance(
+          trade,
+          await first,
+          at: app.now,
+          request: firstTimes,
+          keepsTime: true,
+        );
+        expect(kept.stored, isTrue);
+        final secondTimes = app.reader.request();
+        final secondArrives = Completer<void>();
+        final second = read(
+          app,
+          record,
+          secondTimes,
+          arrives: secondArrives.future,
+        );
+        await app.settle();
+        app.coordinator
+          ..failNext(ScriptedRequest.order, ScriptedFault.answerDelayed)
+          ..deliverDelayed();
+        await app.settle();
+        expect(orderReads(app), reads + 3);
+        secondArrives.complete();
+        final keptAgain = await app.reader.advance(
+          kept.trade,
+          await second,
+          at: app.now,
+          request: secondTimes,
+          keepsTime: true,
+        );
+        expect(keptAgain.stored, isTrue);
+        app.coordinator.deliverDelayed();
+        expect(
+          await confirmed,
+          isA<Err<ChatStepOutcome, ChatStepRefusal>>().having(
+            (err) => err.failure,
+            'failure',
+            isA<ChatStepReadFailed>()
+                .having((f) => f.cause, 'cause', isNull)
+                .having((f) => f.seen, 'seen', same(keptAgain.trade.seen)),
+          ),
+        );
+        expect(orderReads(app), reads + 3);
+        expect(
+          app.coordinator.received.where((k) => k == ScriptedRequest.confirm),
+          isEmpty,
+        );
+        expect(fiatSentShown(keptAgain.trade.seen), isFalse);
+        expect(await breachOnDisk(app, record), isFalse);
       },
     );
   });

@@ -113,8 +113,12 @@ class _ChatStepPanelState extends State<ChatStepPanel> {
   /// Rebuilds the panel when « Open Dispute »'s time comes, so that a « too early » notice goes then (review of #156).
   Timer? _disputeOpens;
 
+  /// Completes when this panel is gone, the trade out of the chat step: « Order options » and its two confirmations close with it, as the reference's « Order options » goes with its prompt (#163); nothing above them is closed (`ClosesWithPanel`).
+  final _gone = Completer<void>();
+
   @override
   void dispose() {
+    _gone.complete();
     _disputeOpens?.cancel();
     _undoWait.dispose();
     super.dispose();
@@ -260,17 +264,22 @@ class _ChatStepPanelState extends State<ChatStepPanel> {
           ? ChatStepAction.disputeOpensAt(status)
           : null,
       now: widget.now,
+      closeWhen: _gone.future,
     );
     if (!mounted) return;
     if (chosen == OrderOption.dispute) {
-      if (await ConfirmDisputeDialog.show(context)) {
+      if (await ConfirmDisputeDialog.show(context, closeWhen: _gone.future)) {
         await cubit.startDispute(seen);
       }
       return;
     }
     if (chosen != OrderOption.collaborativeCancel) return;
     // The dialog follows the cubit: a peer's ask that arrives while it is open turns its button into « Accept Cancelation ».
-    if (await ConfirmCollabCancelDialog.show(context, cubit: cubit)) {
+    if (await ConfirmCollabCancelDialog.show(
+      context,
+      cubit: cubit,
+      closeWhen: _gone.future,
+    )) {
       await cubit.cancel(seen);
     }
   });
