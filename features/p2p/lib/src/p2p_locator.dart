@@ -14,6 +14,7 @@ import 'data/garage_key_book_repository_impl.dart';
 import 'data/garage_key_repository_impl.dart';
 import 'data/garage_recovery_note_repository_impl.dart';
 import 'data/isolate_garage_note_compute.dart';
+import 'data/isolate_robot_avatars.dart';
 import 'data/isolate_robot_key_compute.dart';
 import 'data/osm_map_tile_adapter.dart';
 import 'data/p2p_database.dart';
@@ -33,6 +34,7 @@ import 'domain/garage_note_compute_port.dart';
 import 'domain/garage_opening.dart';
 import 'domain/meeting_point.dart';
 import 'domain/map_tiles.dart';
+import 'domain/robot_avatar_port.dart';
 import 'domain/p2p_clock.dart';
 import 'domain/p2p_failure.dart';
 import 'domain/p2p_shuffle.dart';
@@ -146,6 +148,7 @@ import 'presentation/take_order_cubit.dart';
 import 'presentation/trade_cubit.dart';
 import 'presentation/trade_order_page_cubit.dart';
 import 'ui/widgets/garage_key_clipboard.dart';
+import 'ui/widgets/robot_avatar_images.dart';
 
 /// Registers the internals of the feature: one Tor transport, shared by every request to the coordinators, the use-cases and the cubits of the screens.
 final class P2pLocator {
@@ -182,6 +185,8 @@ final class P2pLocator {
       locationDraws: Random.secure().nextDouble,
       // The tiles of the maps (#246): OpenStreetMap's, outside Tor, the one connection the feature opens itself outside Tor (the wallet's price and swap service also leave outside Tor, through the wallet's port); nothing is created before a map's « Show tiles » is on and acknowledged.
       tiles: () => const OsmMapTileAdapter(),
+      // The robots' avatars (#22): the official client's, drawn by the robohash crate compiled into the app, in isolates.
+      avatars: () => const IsolateRobotAvatars(),
     );
     if (garageKeys != null &&
         derivedGarageKeys != null &&
@@ -1147,6 +1152,7 @@ final class P2pLocator {
     required double Function() lotteryDraws,
     required double Function() locationDraws,
     required MapTilePort Function() tiles,
+    required RobotAvatarPort Function() avatars,
     P2pShuffle shuffle = P2pShuffle.random,
   }) {
     locator.registerSingleton<P2pClock>(P2pClock(clock));
@@ -1158,6 +1164,10 @@ final class P2pLocator {
     );
     locator.registerSingleton<P2pShuffle>(shuffle);
     locator.registerSingleton<P2pWaits>(waits);
+    // The robots' avatars (#22), drawn once and kept in memory for every page of the tab, which the routes give them.
+    locator.registerLazySingleton<RobotAvatarImages>(
+      () => RobotAvatarImages(avatars()),
+    );
     // The tiles of the maps (#246, #262): its only callers are the maps, through the routes that build them.
     locator.registerFactory<OpenMapTilesUsecase>(
       () => OpenMapTilesUsecase(tiles()),

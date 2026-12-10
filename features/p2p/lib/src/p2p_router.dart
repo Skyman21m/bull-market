@@ -54,6 +54,7 @@ import 'ui/garage/garage_view.dart';
 import 'ui/order_details_screen.dart';
 import 'ui/p2p_tab_screen.dart';
 import 'ui/unlisted_order_screen.dart';
+import 'ui/widgets/robot_avatar_images.dart';
 import 'ui/trade/active_trades_sheet.dart';
 import 'ui/trade/bond_payment_panel.dart';
 import 'ui/trade/earlier_escrow_lines.dart';
@@ -201,10 +202,13 @@ final class P2pRouter {
   }) => GoRoute(
     name: name,
     path: path,
-    builder: (context, state) => _P2pPage(
-      locator: locator,
-      network: network,
-      reauthenticate: reauthenticate,
+    builder: (context, state) => _withAvatars(
+      locator,
+      _P2pPage(
+        locator: locator,
+        network: network,
+        reauthenticate: reauthenticate,
+      ),
     ),
     routes: [
       GoRoute(
@@ -213,9 +217,12 @@ final class P2pRouter {
         redirect: (context, state) =>
             state.extra is P2pOrderRouteArgs ? null : path,
         builder: (context, state) => switch (state.extra) {
-          final P2pOrderRouteArgs args => GarageKeyBackupScope(
-            backup: _backupOf(locator, reauthenticate),
-            child: _orderPage(locator, args),
+          final P2pOrderRouteArgs args => _withAvatars(
+            locator,
+            GarageKeyBackupScope(
+              backup: _backupOf(locator, reauthenticate),
+              child: _orderPage(locator, args),
+            ),
           ),
           _ => const SizedBox.shrink(),
         },
@@ -227,9 +234,12 @@ final class P2pRouter {
         redirect: (context, state) =>
             state.extra is P2pUnlistedOrderRouteArgs ? null : path,
         builder: (context, state) => switch (state.extra) {
-          final P2pUnlistedOrderRouteArgs args => GarageKeyBackupScope(
-            backup: _backupOf(locator, reauthenticate),
-            child: _unlistedOrderPage(locator, args),
+          final P2pUnlistedOrderRouteArgs args => _withAvatars(
+            locator,
+            GarageKeyBackupScope(
+              backup: _backupOf(locator, reauthenticate),
+              child: _unlistedOrderPage(locator, args),
+            ),
           ),
           _ => const SizedBox.shrink(),
         },
@@ -240,9 +250,12 @@ final class P2pRouter {
         redirect: (context, state) =>
             state.extra is P2pTradeRouteArgs ? null : path,
         builder: (context, state) => switch (state.extra) {
-          final P2pTradeRouteArgs args => GarageKeyBackupScope(
-            backup: _backupOf(locator, reauthenticate),
-            child: tradePage(locator, args),
+          final P2pTradeRouteArgs args => _withAvatars(
+            locator,
+            GarageKeyBackupScope(
+              backup: _backupOf(locator, reauthenticate),
+              child: tradePage(locator, args),
+            ),
           ),
           _ => const SizedBox.shrink(),
         },
@@ -254,7 +267,10 @@ final class P2pRouter {
         redirect: (context, state) =>
             state.extra is P2pFoundOrderRouteArgs ? null : path,
         builder: (context, state) => switch (state.extra) {
-          final P2pFoundOrderRouteArgs args => foundOrderPage(locator, args),
+          final P2pFoundOrderRouteArgs args => _withAvatars(
+            locator,
+            foundOrderPage(locator, args),
+          ),
           _ => const SizedBox.shrink(),
         },
       ),
@@ -265,15 +281,24 @@ final class P2pRouter {
         redirect: (context, state) =>
             state.extra is P2pCreateRouteArgs ? null : path,
         builder: (context, state) => switch (state.extra) {
-          final P2pCreateRouteArgs args => GarageKeyBackupScope(
-            backup: _backupOf(locator, reauthenticate),
-            child: createPage(locator, args),
+          final P2pCreateRouteArgs args => _withAvatars(
+            locator,
+            GarageKeyBackupScope(
+              backup: _backupOf(locator, reauthenticate),
+              child: createPage(locator, args),
+            ),
           ),
           _ => const SizedBox.shrink(),
         },
       ),
     ],
   );
+
+  /// [page] with the robots' avatars of the feature (#22): each page of the tab is a route of its own, so each is given them.
+  static Widget _withAvatars(GetIt locator, Widget page) =>
+      locator.isRegistered<RobotAvatarImages>()
+      ? RobotAvatarScope(images: locator<RobotAvatarImages>(), child: page)
+      : page;
 
   /// What « Back it up! » of « Store your garage key » needs on the pages that make or take (#318): the re-authentication the shell lends the Garage, the Garage's clipboard helper and the reads of the key a trade uses; `null` without that re-authentication, or where the feature has no Garage, and the copy is then disabled.
   static GarageKeyBackup? _backupOf(

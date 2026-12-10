@@ -1,0 +1,22 @@
+# Writes the test vectors of packages/robohash with the ORIGINAL robohash crate of RoboSats/robo-identities, unmodified,
+# at the commit whose sources the official Android app's librobohash.so was built from. Run once, by hand; never built
+# into the app. Usage and output: see src/main.rs.
+[package]
+name = "robohash_vectors"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "robohash_vectors"
+path = "src/main.rs"
+
+[dependencies]
+robohash = { git = "https://github.com/RoboSats/robo-identities", rev = "6ef2059980d9002b56dbe25db9dfe55f24166861" }
+# Cargo.lock started from the Cargo.lock of robo-identities at that commit: image 0.24.9, png 0.17.13, ring 0.16.20...
+base64 = "0.21"
+image = "=0.24.9"
+sha2 = "0.10"
+
+# Not a member of any workspace.
+[workspace]

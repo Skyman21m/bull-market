@@ -21,6 +21,7 @@ workspace:
   - packages/bull_logger
   - packages/bull_pricer
   - packages/robosats
+  - packages/robohash
   - features/logs
   - features/p2p
 

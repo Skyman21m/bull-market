@@ -7,6 +7,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:robosats/robosats.dart';
 
 import '../../../generated/l10n/p2p_localizations.dart';
+import '../../domain/robot_avatar_port.dart';
 import '../../domain/trade/trade_chat_step.dart';
 import '../../domain/trade/trade_watch.dart';
 import '../../presentation/p2p_formats.dart';
@@ -455,7 +456,13 @@ class _TradeSummaryCardState extends State<TradeSummaryCard> {
                       key: const ValueKey('trade-summary-maker'),
                       selected: _view == _SummaryView.maker,
                       onTap: () => setState(() => _view = _SummaryView.maker),
-                      avatar: RobotAvatar(seed: order.maker.hex, size: 20),
+                      avatar: RobotAvatar(
+                        seed: order.maker.hex,
+                        size: 20,
+                        // The official client's trade summary (`TradeSummary.tsx:121`): small, the maker's mirrored by its default class.
+                        resolution: RobotAvatarResolution.small,
+                        mirrored: true,
+                      ),
                       label: l10n.p2pOrderFeeMaker,
                     ),
                   ),
@@ -482,7 +489,12 @@ class _TradeSummaryCardState extends State<TradeSummaryCard> {
                       selected: _view == _SummaryView.taker,
                       onTap: () => setState(() => _view = _SummaryView.taker),
                       avatar: switch (order.taker) {
-                        final taker? => RobotAvatar(seed: taker.hex, size: 20),
+                        final taker? => RobotAvatar(
+                          seed: taker.hex,
+                          size: 20,
+                          // `TradeSummary.tsx:147`: small, the taker's not mirrored (class `smallAvatar`).
+                          resolution: RobotAvatarResolution.small,
+                        ),
                         null => null,
                       },
                       label: l10n.p2pOrderFeeTaker,
