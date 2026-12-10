@@ -228,6 +228,9 @@ final class _Held {
   final _waiters = <(int, Completer<void>)>[];
   int _arrived = 0;
 
+  /// How many requests have arrived.
+  int get arrived => _arrived;
+
   Future<void> handle(HttpRequest request) async {
     _arrived++;
     for (final (count, waiter) in _waiters) {
@@ -2347,89 +2350,97 @@ void main() {
   });
 
   group('the count of the robot sessions', () {
-    test(
-      'holds through random requests, connection failures and closes',
-      () async {
-        final random = Random(41);
-        final releases = <Completer<void>>[];
-        final server = await serve({
-          '/api/robot/': _json('{}'),
-          '/held': (request) async {
+    test('holds through random requests, connection failures and closes', () async {
+      // The run is the same at every pass: only the order of the events of the machine changes.
+      final random = Random(41);
+      final releases = <Completer<void>>[];
+      // Once the run is over, a held request that reaches the server late, which a close or the order of the events can make arrive after every release (#256), is answered at once: it never waits for a release that will not come.
+      var releasing = false;
+      final server = await serve({
+        '/api/robot/': _json('{}'),
+        '/held': (request) async {
+          if (!releasing) {
             final release = Completer<void>();
             releases.add(release);
             await release.future;
-            await _json('[]')(request);
-          },
-        });
-        final tor = transport(
-          placesPerCoordinator: maxRobotSessions,
-          deadline: const Duration(seconds: 4),
-          // A third of the sessions lose their coordinator after one connection.
-          createHttpClient: (endpoint) => _Sessions.indexOf(endpoint) % 3 == 0
-              ? _oneConnectionThenRefused()
-              : HttpClient(),
-        );
-        final requests = <Future<Object?>>[];
-        for (var step = 0; step < 600; step++) {
-          final robot = _robot(1 + random.nextInt(45));
-          switch (random.nextInt(20)) {
-            case < 8:
-              requests.add(
-                tor.send(_get(server.url('/api/robot/'), robot: robot)),
-              );
-            case < 13:
-              requests.add(tor.send(_get(server.url('/held'), robot: robot)));
-            case < 16:
-              if (releases.isNotEmpty) {
-                releases.removeAt(random.nextInt(releases.length)).complete();
-              }
-            case < 19:
-              unawaited(tor.closeRobotSessions(robot));
-            default:
-              if (random.nextInt(6) == 0) unawaited(tor.closeSessions());
           }
-          await Future<void>.delayed(
-            random.nextInt(3) == 0
-                ? Duration(milliseconds: random.nextInt(3))
-                : Duration.zero,
-          );
+          await _json('[]')(request);
+        },
+      });
+      final tor = transport(
+        placesPerCoordinator: maxRobotSessions,
+        deadline: const Duration(seconds: 4),
+        // A third of the sessions lose their coordinator after one connection.
+        createHttpClient: (endpoint) => _Sessions.indexOf(endpoint) % 3 == 0
+            ? _oneConnectionThenRefused()
+            : HttpClient(),
+      );
+      final requests = <Future<Object?>>[];
+      for (var step = 0; step < 600; step++) {
+        final robot = _robot(1 + random.nextInt(45));
+        switch (random.nextInt(20)) {
+          case < 8:
+            requests.add(
+              tor.send(_get(server.url('/api/robot/'), robot: robot)),
+            );
+          case < 13:
+            requests.add(tor.send(_get(server.url('/held'), robot: robot)));
+          case < 16:
+            if (releases.isNotEmpty) {
+              releases.removeAt(random.nextInt(releases.length)).complete();
+            }
+          case < 19:
+            unawaited(tor.closeRobotSessions(robot));
+          default:
+            if (random.nextInt(6) == 0) unawaited(tor.closeSessions());
         }
-        for (final release in releases) {
-          release.complete();
-        }
-        releases.clear();
-        await Future.wait(requests).timeout(const Duration(seconds: 20));
-        await tor.closeSessions();
-        await Future<void>.delayed(const Duration(milliseconds: 300));
+        await Future<void>.delayed(
+          random.nextInt(3) == 0
+              ? Duration(milliseconds: random.nextInt(3))
+              : Duration.zero,
+        );
+      }
+      releasing = true;
+      for (final release in releases) {
+        release.complete();
+      }
+      releases.clear();
+      await Future.wait(requests).timeout(const Duration(seconds: 20));
+      await tor.closeSessions();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
 
-        // Never more sessions than places, and none left open.
-        expect(sessions.opened.length, greaterThan(maxRobotSessions));
-        expect(sessions.maxOpen, lessThanOrEqualTo(maxRobotSessions));
-        expect(sessions.closed, hasLength(sessions.opened.length));
-        // Every place is free, and no more: as many robots as there are places hold a request, and one more finds none.
-        final held = [
-          for (var robot = 200; robot < 200 + maxRobotSessions; robot++)
-            tor.send(_get(server.url('/held'), robot: _robot(robot))),
-        ];
-        final watch = Stopwatch()..start();
-        while (releases.length < maxRobotSessions &&
-            watch.elapsed < const Duration(seconds: 3)) {
-          await Future<void>.delayed(const Duration(milliseconds: 10));
-        }
-        expect(releases, hasLength(maxRobotSessions));
-        expect(
-          await tor.send(_get(server.url('/api/robot/'), robot: _robot(300))),
-          _failsWith<CoordinatorTransportBusy>(),
-        );
-        for (final release in releases) {
-          release.complete();
-        }
-        expect(
-          await Future.wait(held),
-          everyElement(isA<Ok<Object?, Failure>>()),
-        );
-      },
-    );
+      // Never more sessions than places, and none left open.
+      expect(sessions.opened.length, greaterThan(maxRobotSessions));
+      expect(sessions.maxOpen, lessThanOrEqualTo(maxRobotSessions));
+      expect(sessions.closed, hasLength(sessions.opened.length));
+      // Every place is given back, once.
+      final counts = tor.countsForTesting;
+      expect(counts.places, 0);
+      expect(counts.placesOf, isEmpty);
+      expect(counts.live, 0);
+      // Every place is free, and no more: as many robots as there are places hold a request, and one more finds none.
+      // The robots of this step ask a server of their own, so that only their requests are counted there, never one of the run above that would arrive late (#256).
+      final heldServer = _Held();
+      final fresh = await serve({'/held': heldServer.handle});
+      final held = [
+        for (var robot = 200; robot < 200 + maxRobotSessions; robot++)
+          tor.send(_get(fresh.url('/held'), robot: _robot(robot))),
+      ];
+      await heldServer
+          .waiting(maxRobotSessions)
+          .timeout(const Duration(seconds: 3));
+      expect(
+        await tor.send(_get(fresh.url('/held'), robot: _robot(300))),
+        _failsWith<CoordinatorTransportBusy>(),
+      );
+      expect(heldServer.arrived, maxRobotSessions);
+      expect(sessions.maxOpen, lessThanOrEqualTo(maxRobotSessions));
+      heldServer.release();
+      expect(
+        await Future.wait(held),
+        everyElement(isA<Ok<Object?, Failure>>()),
+      );
+    });
   });
 
   group('the counts of the places', () {
