@@ -1239,7 +1239,7 @@ void main() {
         );
 
         test(
-          'while « Submit » reads the price again, the gap since the order was made is not kept once the order tells other sats of its own, the invoice\'s the same (#267, R4 of the functional review)',
+          'while « Submit » reads the price again, the gap since the order was made is not kept once the order tells other sats of its own, the invoice\'s the same and no alert (#267, R4 of the functional review)',
           () async {
             final (harness, record, six) = await takenInGbp(at: 56000);
             final port = wallet(const P2pWalletRateNotPriced());
@@ -1261,9 +1261,10 @@ void main() {
                 same(shown),
               ),
             );
-            // The order's `satoshis_now` alone moves, its `trade_satoshis` (the invoice's) the same: 222,222 sats, no gap against the buyer.
+            // The order's `satoshis_now` alone moves, its `trade_satoshis` (the invoice's) the same: one sat above them, a maker fee of 1 sat, which the state machine allows (`MakerTerms.feeAgrees`), so no alert, and a larger gap since the order was made.
+            final paid = valueOf(PayoutAsk.of(record, six)).buyerSats;
             harness.coordinator.orderChanges[record.orderId] = {
-              'satoshis_now': 222222,
+              'satoshis_now': paid.value.toInt() + 1,
             };
             final moved = await readOf(harness, record);
             expect(
@@ -1277,8 +1278,15 @@ void main() {
               isA<PayoutRateReading>().having((s) => s.last, 'last', isNull),
             );
             held.complete();
-            expect(await pressed, isFalse);
-            expect(cubit.state, notPricedWith(null));
+            // The same verdict after the read, the gap of now: the press goes on, as before.
+            expect(await pressed, isTrue);
+            expect(
+              cubit.state,
+              isA<PayoutRateChecked>()
+                  .having((s) => s.check, 'check', isA<WalletRateNotPriced>())
+                  .having((s) => s.against, 'against', isNotNull)
+                  .having((s) => s.against, 'against', isNot(shown.against)),
+            );
           },
         );
 

@@ -506,7 +506,9 @@ class PayoutRateCubit extends Cubit<PayoutRateState> {
   Future<void> _read(PayoutRateTerms terms, PayoutRateSubject? subject) {
     final step = _step;
     if (step != null && !isClosed) {
-      emit(PayoutRateReading(step, last: _lastFor(step, terms, subject, _seen)));
+      emit(
+        PayoutRateReading(step, last: _lastFor(step, terms, subject, _seen)),
+      );
     }
     return _reading ??= () async {
       P2pWalletBitcoinRate price;
