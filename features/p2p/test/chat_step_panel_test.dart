@@ -948,10 +948,11 @@ void main() {
               matching: find.byType(RobotAvatar),
             ),
           );
-          expect((robot.resolution, robot.mirrored), (
-            RobotAvatarResolution.small,
-            mirrored,
-          ), reason: key);
+          expect(
+            (robot.resolution, robot.mirrored),
+            (RobotAvatarResolution.small, mirrored),
+            reason: key,
+          );
         }
         for (final text in [
           'Buyer',

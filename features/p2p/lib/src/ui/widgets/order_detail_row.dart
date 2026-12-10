@@ -480,11 +480,11 @@ class OrderMakerRow extends StatelessWidget {
         return Row(
           children: [
             RobotAvatar(
-                seed: maker.hex,
-                size: _avatarSize,
-                // The official client's order page (`OrderDetails/index.tsx:359`): large, its two mirrorings cancelling out.
-                resolution: RobotAvatarResolution.large,
-              ),
+              seed: maker.hex,
+              size: _avatarSize,
+              // The official client's order page (`OrderDetails/index.tsx:359`): large, its two mirrorings cancelling out.
+              resolution: RobotAvatarResolution.large,
+            ),
             const Gap(BullSpacing.sm),
             Expanded(child: names),
           ],

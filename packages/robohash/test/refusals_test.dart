@@ -2,7 +2,8 @@ import 'package:robohash/robohash.dart';
 import 'package:robohash/src/native.dart';
 import 'package:test/test.dart';
 
-const _valid = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+const _valid =
+    '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
 void main() {
   group('the Dart side refuses', () {
@@ -51,52 +52,57 @@ void main() {
 
     test('a hash id of another length, empty included', () {
       expect(call([]), (status: NativeStatus.invalidHashId, hasBytes: false));
-      expect(
-        call(_valid.substring(1).codeUnits),
-        (status: NativeStatus.invalidHashId, hasBytes: false),
-      );
-      expect(
-        call('${_valid}0'.codeUnits),
-        (status: NativeStatus.invalidHashId, hasBytes: false),
-      );
+      expect(call(_valid.substring(1).codeUnits), (
+        status: NativeStatus.invalidHashId,
+        hasBytes: false,
+      ));
+      expect(call('${_valid}0'.codeUnits), (
+        status: NativeStatus.invalidHashId,
+        hasBytes: false,
+      ));
     });
 
     test('a hash id with a byte that is not lowercase hexadecimal', () {
-      for (final byte in [0x00, 0x20, 0x2f, 0x3a, 0x41, 0x46, 0x60, 0x67, 0xc3, 0xff]) {
+      for (final byte in [
+        0x00,
+        0x20,
+        0x2f,
+        0x3a,
+        0x41,
+        0x46,
+        0x60,
+        0x67,
+        0xc3,
+        0xff,
+      ]) {
         final bytes = [..._valid.codeUnits]..[17] = byte;
-        expect(
-          call(bytes),
-          (status: NativeStatus.invalidHashId, hasBytes: false),
-          reason: 'byte $byte',
-        );
+        expect(call(bytes), (
+          status: NativeStatus.invalidHashId,
+          hasBytes: false,
+        ), reason: 'byte $byte');
       }
     });
 
     test('a size other than 80 and 256', () {
       for (final size in [0, 1, 79, 81, 128, 255, 257, 512, 0xffffffff]) {
-        expect(
-          call(_valid.codeUnits, size: size),
-          (status: NativeStatus.invalidSize, hasBytes: false),
-          reason: 'size $size',
-        );
+        expect(call(_valid.codeUnits, size: size), (
+          status: NativeStatus.invalidSize,
+          hasBytes: false,
+        ), reason: 'size $size');
       }
     });
 
     test('a format other than RGBA and PNG', () {
       for (final format in [2, 3, 0xffffffff]) {
-        expect(
-          call(_valid.codeUnits, format: format),
-          (status: NativeStatus.invalidFormat, hasBytes: false),
-          reason: 'format $format',
-        );
+        expect(call(_valid.codeUnits, format: format), (
+          status: NativeStatus.invalidFormat,
+          hasBytes: false,
+        ), reason: 'format $format');
       }
     });
 
     test('and draws what is valid', () {
-      expect(
-        call(_valid.codeUnits),
-        (status: NativeStatus.ok, hasBytes: true),
-      );
+      expect(call(_valid.codeUnits), (status: NativeStatus.ok, hasBytes: true));
       expect(
         renderNative(_valid.codeUnits, 256, NativeFormat.rgba).bytes,
         hasLength(256 * 256 * 4),

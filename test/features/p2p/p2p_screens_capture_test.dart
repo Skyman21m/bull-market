@@ -1101,7 +1101,7 @@ void main() {
             : '${locale.languageCode}-clair';
 
         Future<void> capture(String name) async {
-        await _avatarsDrawn(tester);
+          await _avatarsDrawn(tester);
           await tester.pump(const Duration(milliseconds: 50));
           await tester.runAsync(() async {
             final boundary =
@@ -1405,7 +1405,7 @@ void main() {
         );
 
         Future<void> capture(String name) async {
-        await _avatarsDrawn(tester);
+          await _avatarsDrawn(tester);
           await tester.pump(const Duration(milliseconds: 50));
           await tester.runAsync(() async {
             final boundary =
@@ -1768,7 +1768,7 @@ void main() {
         );
 
         Future<void> capture(String name) async {
-        await _avatarsDrawn(tester);
+          await _avatarsDrawn(tester);
           await tester.pump(const Duration(milliseconds: 50));
           await tester.runAsync(() async {
             final boundary =
@@ -1997,7 +1997,7 @@ void main() {
         );
 
         Future<void> capture(String name) async {
-        await _avatarsDrawn(tester);
+          await _avatarsDrawn(tester);
           await tester.pump(const Duration(milliseconds: 50));
           await tester.runAsync(() async {
             final boundary =
@@ -2198,7 +2198,7 @@ void main() {
           );
 
           Future<void> capture(String name) async {
-        await _avatarsDrawn(tester);
+            await _avatarsDrawn(tester);
             await tester.pump(const Duration(milliseconds: 50));
             await tester.runAsync(() async {
               final boundary =
@@ -2541,7 +2541,7 @@ void main() {
           );
 
           Future<void> capture(String name) async {
-        await _avatarsDrawn(tester);
+            await _avatarsDrawn(tester);
             await tester.pump(const Duration(milliseconds: 50));
             await tester.runAsync(() async {
               final boundary =
@@ -2809,7 +2809,7 @@ void main() {
           );
 
           Future<void> capture(String name) async {
-        await _avatarsDrawn(tester);
+            await _avatarsDrawn(tester);
             await tester.pump(const Duration(milliseconds: 50));
             await tester.runAsync(() async {
               final boundary =
@@ -3199,7 +3199,7 @@ void main() {
           );
 
           Future<void> capture(String name) async {
-        await _avatarsDrawn(tester);
+            await _avatarsDrawn(tester);
             await tester.pump(const Duration(milliseconds: 50));
             await tester.runAsync(() async {
               final boundary =
@@ -3450,7 +3450,7 @@ void main() {
           );
 
           Future<void> capture(String name) async {
-        await _avatarsDrawn(tester);
+            await _avatarsDrawn(tester);
             await tester.pump(const Duration(milliseconds: 50));
             await tester.runAsync(() async {
               final boundary =
@@ -3726,7 +3726,7 @@ void main() {
           );
 
           Future<void> capture(String name) async {
-        await _avatarsDrawn(tester);
+            await _avatarsDrawn(tester);
             await tester.pump(const Duration(milliseconds: 50));
             await tester.runAsync(() async {
               final boundary =
@@ -3996,7 +3996,7 @@ void main() {
         );
 
         Future<void> capture(String name) async {
-        await _avatarsDrawn(tester);
+          await _avatarsDrawn(tester);
           await tester.pump(const Duration(milliseconds: 50));
           await tester.runAsync(() async {
             final boundary =
@@ -5009,7 +5009,7 @@ void main() {
         );
 
         Future<void> capture(String name) async {
-        await _avatarsDrawn(tester);
+          await _avatarsDrawn(tester);
           await tester.pump(const Duration(milliseconds: 50));
           await tester.runAsync(() async {
             final boundary =
@@ -5149,7 +5149,7 @@ void main() {
         addTearDown(tester.view.reset);
 
         Future<void> capture(String name) async {
-        await _avatarsDrawn(tester);
+          await _avatarsDrawn(tester);
           await tester.pump(const Duration(milliseconds: 50));
           await tester.runAsync(() async {
             final boundary =
@@ -5830,7 +5830,7 @@ void main() {
         }
 
         Future<void> capture(String name) async {
-        await _avatarsDrawn(tester);
+          await _avatarsDrawn(tester);
           await settle();
           await tester.runAsync(() async {
             final boundary =
@@ -6006,7 +6006,7 @@ void main() {
           );
 
           Future<void> capture(String name) async {
-        await _avatarsDrawn(tester);
+            await _avatarsDrawn(tester);
             await tester.pump(const Duration(milliseconds: 50));
             await tester.runAsync(() async {
               final boundary =
@@ -6313,7 +6313,7 @@ void main() {
           );
 
           Future<void> capture(String name) async {
-        await _avatarsDrawn(tester);
+            await _avatarsDrawn(tester);
             await tester.pump(const Duration(milliseconds: 50));
             await tester.runAsync(() async {
               final boundary =
