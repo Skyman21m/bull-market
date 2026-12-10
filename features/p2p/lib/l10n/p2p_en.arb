@@ -3515,7 +3515,7 @@
   },
   "p2pEndMovedOn": "The order moved on: your confirmation was not sent.",
   "@p2pEndMovedOn": {
-    "description": "Not in the RoboSats texts: the project's own: the read just before sending, or the coordinator, shows another status than the one the user confirmed at (#95)."
+    "description": "Not in the RoboSats texts: the project's own: the read just before sending, or the coordinator, shows another status than the one the user confirmed at (#95) For the seller's « Confirm … received » refused because the order read again keeps the take but gives other trade sats, p2pEndTermsChanged instead (decided on 2026-12-10, #235)."
   },
   "p2pEndTermsChanged": "The order's terms have changed.",
   "@p2pEndTermsChanged": {

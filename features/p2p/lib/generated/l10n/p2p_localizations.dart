@@ -3937,7 +3937,7 @@ abstract class P2pLocalizations {
   /// **'Wait until the order is read again.'**
   String get p2pEndNeedsRead;
 
-  /// Not in the RoboSats texts: the project's own: the read just before sending, or the coordinator, shows another status than the one the user confirmed at (#95).
+  /// Not in the RoboSats texts: the project's own: the read just before sending, or the coordinator, shows another status than the one the user confirmed at (#95) For the seller's « Confirm … received » refused because the order read again keeps the take but gives other trade sats, p2pEndTermsChanged instead (decided on 2026-12-10, #235).
   ///
   /// In en, this message translates to:
   /// **'The order moved on: your confirmation was not sent.'**
