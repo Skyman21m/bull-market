@@ -631,7 +631,11 @@ void main() {
           (text: l10n.p2pPayoutFirstNoRush, tone: TradeDialogTone.warningLine),
         ], reason: '$locale');
         expect(notSeenLines, [
-          (text: l10n.p2pPayoutFirstNotSeen, tone: TradeDialogTone.warning),
+          (text: l10n.p2pPayoutFirstUnknown, tone: TradeDialogTone.warning),
+          (
+            text: l10n.p2pPayoutFirstNotSeenDetail,
+            tone: TradeDialogTone.warningLine,
+          ),
           (
             text: l10n.p2pPayoutFirstUnknownDetail,
             tone: TradeDialogTone.warningLine,
@@ -873,7 +877,7 @@ void main() {
           );
 
       testWidgets(
-        'the invoice never given here: its own orange line, the explanation of the first case and that nothing presses in the detail; the figure paid not in red',
+        'the invoice never given here: the same orange line as the first case (decided on 2026-12-10), its own sentence before the explanation of the first case and « No rush » in the detail; the figure paid not in red',
         (tester) async {
           await draw(
             tester,
@@ -891,16 +895,27 @@ void main() {
           final row = tester.widget<AmountRow>(
             find.byKey(PayoutCheckLines.notSeenLine),
           );
-          expect(
-            row.label,
-            'Not compared: this contract\'s first invoice was not given from Bull Market',
-          );
+          expect(row.label, 'Not compared with the first invoice');
           expect(row.tone, AmountRowTone.warning);
           expect(find.byKey(PayoutCheckLines.unknownLine), findsNothing);
           expect(find.byKey(PayoutCheckLines.gapRow), findsNothing);
           expect(
+            find.text('The app did not see this contract\'s first invoice.'),
+            findsOneWidget,
+          );
+          expect(
             find.byKey(PayoutCheckLines.unknownExplanation),
             findsOneWidget,
+          );
+          expect(
+            tester
+                .getTopLeft(find.byKey(PayoutCheckLines.notSeenExplanation))
+                .dy,
+            lessThan(
+              tester
+                  .getTopLeft(find.byKey(PayoutCheckLines.unknownExplanation))
+                  .dy,
+            ),
           );
           expect(find.byKey(PayoutCheckLines.noRush), findsOneWidget);
           expect(find.textContaining('A small gap is normal'), findsNothing);
@@ -961,6 +976,53 @@ void main() {
             findsOneWidget,
           );
           expect(find.byKey(PayoutCheckLines.noRush), findsOneWidget);
+        },
+      );
+
+      testWidgets(
+        'while the price is read again at 15, the check shown before it stays drawn: the red alert of the Bull wallet\'s price with fewer sats, never the comparison with the first invoice alone (functional review of #285, C6)',
+        (tester) async {
+          final maker = switch (madeTerms().side) {
+            MadeSide(:final maker) => maker,
+          };
+          final paid = Sats.fromInt(90000);
+          final warns = WalletRateCheck.ofMakerPayout(
+            maker,
+            amount: FiatAmount.tryCreate(100) ?? (throw StateError('100')),
+            received: paid,
+            wallet: P2pWalletRateRead(91711.15),
+          );
+          expect((warns as WalletRateCompared).warns, isTrue);
+          const fifteen = PayoutRateStep(0, fiatSent: false);
+          late PayoutCheck? check;
+          await tester.pumpWidget(
+            harness(
+              Builder(
+                builder: (context) {
+                  check = PayoutRateLines.checkOf(
+                    context,
+                    PayoutRateReading(
+                      fifteen,
+                      last: PayoutRateChecked(
+                        fifteen,
+                        warns,
+                        basis: PayoutRateBelowFirst(first),
+                      ),
+                      againstFirst: PayoutRateFirstCheck(
+                        paid,
+                        PayoutRateBelowFirst(first),
+                      ),
+                    ),
+                    amount: '100',
+                  );
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          );
+          expect(check, isA<PayoutCheckCompared>());
+          expect(check?.priceAlert, isTrue);
+          expect(check?.first, PayoutFirstFewer(first));
         },
       );
 

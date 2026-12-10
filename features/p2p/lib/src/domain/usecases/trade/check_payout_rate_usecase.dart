@@ -78,15 +78,9 @@ final class CheckPayoutRateUsecase {
       ShownAlerts.reassuresBeside(seen, check) &&
       basis is! PayoutRateTold &&
       basis is! PayoutRateNotSeen &&
-      !againstFirstAlert(basis);
+      !basis.alertsAgainstFirst;
 
-  /// Whether [basis] is one of the alerts of 15 against the first invoice (#281, #285): fewer sats ([PayoutRateBelowFirst], red), or nothing kept to compare with ([PayoutRateFirstUnknown], [PayoutRateFirstNotSeen], orange).
-  static bool againstFirstAlert(PayoutRateBasis basis) =>
-      basis is PayoutRateBelowFirst ||
-      basis is PayoutRateFirstUnknown ||
-      basis is PayoutRateFirstNotSeen;
-
-  /// At 15, the sats [asked] against [first], the largest the payout panel asked at 6 or 8 for the contract, as this run of the app kept it (#281), with no tolerance: fewer is [PayoutRateBelowFirst], as many or more [PayoutRateAskedNow]. With nothing kept, [payout], this device's record of where the payout of the contract came from (schema 9, #204), tells the two cases apart (#285): no payout of this contract given from this device ([PayoutNotGivenHere]: given from another app, or a next contract the coordinator opened that this app never saw at 6 or 8) is [PayoutRateFirstNotSeen]; a payout given from it (the app started again since), a record not known or not read is [PayoutRateFirstUnknown]. Needs nothing of the Bull wallet's price.
+  /// At 15, the sats [asked] against [first], the largest the payout panel asked at 6 or 8 for the contract, as this run of the app kept it (#281), with no tolerance: fewer is [PayoutRateBelowFirst], as many or more [PayoutRateAskedNow]. With nothing kept, [payout], this device's record of where the payout of the contract came from (schema 9, #204), tells the two cases apart (#285): no payout of this contract given from this device ([PayoutNotGivenHere]: given from another app, or a next contract the coordinator opened that this app never saw at 6 or 8) is [PayoutRateFirstNotSeen]; a payout given from it, a record not known or not read is [PayoutRateFirstUnknown] (the app started again since 6 or 8, the trade screen was not shown there, or a payout given from this device at 15 of the same contract wrote its trace: the trace then says « given here » whatever 6 or 8 was, security review of #285, R2). Needs nothing of the Bull wallet's price.
   static PayoutRateBasis againstFirst(
     Sats asked, {
     required Sats? first,
@@ -103,7 +97,7 @@ final class CheckPayoutRateUsecase {
   static PayoutRateFirstCheck? firstCheckOf(PayoutRateSubject? subject) =>
       switch (subject) {
         PayoutRateCompared(:final received, :final basis)
-            when againstFirstAlert(basis) =>
+            when basis.alertsAgainstFirst =>
           PayoutRateFirstCheck(received, basis),
         PayoutRateMismatch(:final againstFirst) => againstFirst,
         _ => null,
@@ -308,7 +302,7 @@ final class CheckPayoutRateUsecase {
         keep,
         keepFirst: keepFirst,
         againstFirst: switch ((invoice, against)) {
-          (final invoice?, final against?) when againstFirstAlert(against) =>
+          (final invoice?, final against?) when against.alertsAgainstFirst =>
             PayoutRateFirstCheck(invoice, against),
           _ => null,
         },
@@ -526,6 +520,9 @@ final class PayoutRateFirstCheck {
 @immutable
 sealed class PayoutRateBasis {
   const PayoutRateBasis();
+
+  /// Whether this is one of the alerts of 15 against the first invoice (#281, #285): fewer sats ([PayoutRateBelowFirst], red), or nothing kept to compare with ([PayoutRateFirstUnknown], [PayoutRateFirstNotSeen], orange). A fact of the basis, read by the use case, the cubit and the screen alike.
+  bool get alertsAgainstFirst => false;
 }
 
 /// At 6 and 8: the invoice the payout panel asks now; at 15 the same, when it is not fewer sats than the largest asked at 6 or 8 for the contract (#281).
@@ -605,6 +602,9 @@ final class PayoutRateBelowFirst extends PayoutRateBasis {
   const PayoutRateBelowFirst(this.first);
 
   @override
+  bool get alertsAgainstFirst => true;
+
+  @override
   bool operator ==(Object other) =>
       other is PayoutRateBelowFirst && other.first == first;
 
@@ -612,9 +612,12 @@ final class PayoutRateBelowFirst extends PayoutRateBasis {
   int get hashCode => Object.hash(PayoutRateBelowFirst, first);
 }
 
-/// At 15 with nothing kept of the invoice asked at 6 or 8 for the contract, while this device recorded that the payout of the contract was given from it, or cannot tell (#281, #285): the app started again since, or the trade screen was not shown at 6 or 8 during this run. The invoice the payout panel asks now, compared with the Bull wallet's price only, and said not compared with the first invoice, in an orange alert (decided on 2026-12-10).
+/// At 15 with nothing kept of the invoice asked at 6 or 8 for the contract, while this device recorded that the payout of the contract was given from it, or cannot tell (#281, #285): the app started again since, the trade screen was not shown at 6 or 8 during this run, or a payout given from this device at 15 of the same contract wrote the trace (a second failure at 15: the trace then says « given here » even when 6 or 8 was not, security review of #285, R2). The invoice the payout panel asks now, compared with the Bull wallet's price only, and said not compared with the first invoice, in an orange alert (decided on 2026-12-10).
 final class PayoutRateFirstUnknown extends PayoutRateBasis {
   const PayoutRateFirstUnknown();
+
+  @override
+  bool get alertsAgainstFirst => true;
 
   @override
   bool operator ==(Object other) => other is PayoutRateFirstUnknown;
@@ -626,6 +629,9 @@ final class PayoutRateFirstUnknown extends PayoutRateBasis {
 /// At 15 with nothing kept of the invoice asked at 6 or 8 for the contract, and no payout of this contract given from this device (`PayoutNotGivenHere`, #285): the invoice of this contract was never seen here (given from another app with the same Garage Key, or a next contract the coordinator opened, `TradeStatus._contractOf`, which this app never saw at 6 or 8). Said as an orange alert of its own, the invoice asked now compared with the Bull wallet's price only.
 final class PayoutRateFirstNotSeen extends PayoutRateBasis {
   const PayoutRateFirstNotSeen();
+
+  @override
+  bool get alertsAgainstFirst => true;
 
   @override
   bool operator ==(Object other) => other is PayoutRateFirstNotSeen;

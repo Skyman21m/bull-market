@@ -149,13 +149,14 @@ class PayoutRateLines extends StatelessWidget {
         ),
         (text: l10n.p2pPayoutFirstNoRush, tone: TradeDialogTone.alertFigures),
       ],
+      // One title for both, « never given here » said in the explanation only (#285, decided on 2026-12-10).
       PayoutRateFirstUnknown() || PayoutRateFirstNotSeen() => [
-        (
-          text: basis is PayoutRateFirstNotSeen
-              ? l10n.p2pPayoutFirstNotSeen
-              : l10n.p2pPayoutFirstUnknown,
-          tone: TradeDialogTone.warning,
-        ),
+        (text: l10n.p2pPayoutFirstUnknown, tone: TradeDialogTone.warning),
+        if (basis is PayoutRateFirstNotSeen)
+          (
+            text: l10n.p2pPayoutFirstNotSeenDetail,
+            tone: TradeDialogTone.warningLine,
+          ),
         (
           text: l10n.p2pPayoutFirstUnknownDetail,
           tone: TradeDialogTone.warningLine,
@@ -253,8 +254,7 @@ class PayoutRateLines extends StatelessWidget {
           ...switch (check) {
             WalletRateCompared(:final price, :final expected, :final gapHundredths) => [
               // At 9, the invoice this app kept compared alone (`PayoutRateAskedOnly`) arises only beside the state machine's alert (a read refused, the coordinator's figures missing or not agreeing): its neutral line is not said beside that alert, on the screen as in « Confirm … sent »; its red alert still is, and the line comes back with the coordinator's figures once the alert goes (#228, the ticket's comment; R4 of the security review of #219). At 15 beside fewer sats than at 6 or 8, not said either (#281).
-              if (basis is! PayoutRateAskedOnly &&
-                  !CheckPayoutRateUsecase.againstFirstAlert(basis))
+              if (basis is! PayoutRateAskedOnly && !basis.alertsAgainstFirst)
                 (
                   text: l10n.p2pPayoutRateWallet(
                     formats.orderRate(price),

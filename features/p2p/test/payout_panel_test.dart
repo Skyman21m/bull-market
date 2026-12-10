@@ -782,7 +782,7 @@ void main() {
       );
 
       testWidgets(
-        'no form at all (a status where nothing is asked yet, the payout panel drawing no breakdown): a red alert, « Amount not checked » and « not quoted » said alone, the alert with its explanation, there being no detail to hold it',
+        'no form at all (a status where nothing is asked yet, the payout panel drawing no breakdown): a red alert, « Amount not checked » and « not quoted » said alone, the alert\'s explanation behind its own « Show details » there being no breakdown to hold it, never shown at once (#285)',
         (tester) async {
           for (final (check, words, explanation) in [
             (
@@ -802,7 +802,15 @@ void main() {
             expect(find.byKey(PayoutPanel.looseCheck), findsOneWidget);
             expect(find.text(words), findsOneWidget);
             if (explanation != null) {
+              expect(find.text(explanation), findsNothing);
+              await tester.ensureVisible(
+                find.byKey(PayoutPanel.looseCheckToggle),
+              );
+              await tester.tap(find.byKey(PayoutPanel.looseCheckToggle));
+              await tester.pumpAndSettle();
               expect(find.text(explanation), findsOneWidget);
+            } else {
+              expect(find.byKey(PayoutPanel.looseCheckToggle), findsNothing);
             }
           }
         },

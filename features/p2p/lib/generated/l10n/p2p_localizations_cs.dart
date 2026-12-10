@@ -3858,16 +3858,16 @@ class P2pLocalizationsCs extends P2pLocalizations {
   String get p2pPayoutFirstUnknown => 'Not compared with the first invoice';
 
   @override
+  String get p2pPayoutFirstNotSeenDetail =>
+      'The app did not see this contract\'s first invoice.';
+
+  @override
   String get p2pPayoutFirstUnknownDetail =>
       'If this amount is smaller than the one of your first invoice, contact the coordinator before giving this one.';
 
   @override
-  String get p2pPayoutFirstNotSeen =>
-      'Not compared: this contract\'s first invoice was not given from Bull Market';
-
-  @override
   String get p2pPayoutFirstNoRush =>
-      'Nothing presses: at this step the order does not expire.';
+      'No rush: at this step the order does not expire.';
 
   @override
   String p2pRateAgainstSinceMade(String gap) {

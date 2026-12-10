@@ -1670,7 +1670,7 @@ void main() {
           );
           expect(
             PayoutRateCubit.verdictOf(cubit.state),
-            PayoutRateVerdict.warns,
+            PayoutRateVerdict.fewer,
           );
           // 15 keeps nothing: neither the smallest for 9 nor the first for 15.
           expect(memory.firstOf(record, 0), first);
@@ -1954,18 +1954,9 @@ void main() {
             const PayoutRateFirstUnknown(),
             const PayoutRateFirstNotSeen(),
           ]) {
-            expect(
-              CheckPayoutRateUsecase.againstFirstAlert(basis),
-              isTrue,
-              reason: '$basis',
-            );
+            expect(basis.alertsAgainstFirst, isTrue, reason: '$basis');
           }
-          expect(
-            CheckPayoutRateUsecase.againstFirstAlert(
-              const PayoutRateAskedNow(),
-            ),
-            isFalse,
-          );
+          expect(const PayoutRateAskedNow().alertsAgainstFirst, isFalse);
         },
       );
 
@@ -2054,7 +2045,7 @@ void main() {
           );
           expect(
             PayoutRateCubit.verdictOf(cubit.state),
-            PayoutRateVerdict.warns,
+            PayoutRateVerdict.disagreeFewer,
           );
         },
       );
@@ -2102,6 +2093,37 @@ void main() {
             ),
           );
           expect(port.ratesAsked, hasLength(2));
+          // Other sats while the price is still held: the comparison made again from each read, never the one of the read before (security review of #285, R4). As many sats as at 6: no alert.
+          harness.coordinator.order(record.orderId).lastSatoshis = last;
+          final same = await readOf(harness, record);
+          expect(askedAt(record, same), first);
+          await cubit.show(same);
+          await harness.settle();
+          expect(
+            cubit.state,
+            isA<PayoutRateReading>().having(
+              (s) => s.againstFirst,
+              'againstFirst',
+              isNull,
+            ),
+          );
+          // Still fewer sats: the new figure.
+          harness.coordinator.order(record.orderId).lastSatoshis =
+              last * 90 ~/ 100;
+          final fewer = await readOf(harness, record);
+          final lower = askedAt(record, fewer);
+          expect(lower.value < asked.value, isTrue);
+          await cubit.show(fewer);
+          await harness.settle();
+          expect(
+            cubit.state,
+            isA<PayoutRateReading>().having(
+              (s) => s.againstFirst,
+              'againstFirst',
+              PayoutRateFirstCheck(lower, PayoutRateBelowFirst(first)),
+            ),
+          );
+          expect(port.ratesAsked, hasLength(2));
           price.complete();
           await harness.settle();
           expect(
@@ -2112,7 +2134,54 @@ void main() {
       );
 
       test(
-        '#285, the verdicts: not compared with the first invoice is an alert of its own beside a gap within the threshold (orange), never « within »; the red one stays « warns »; and it is not silenced as « reassuring » beside an alert of the screen',
+        '#285, « Submit » at 15 with nothing kept, during the first read of the Bull wallet\'s price: the press goes on once « Not compared with the first invoice » is said beside a gap within the threshold, as before #285 (functional review of #285, C5); amounts that stop agreeing during the read that follows a press stop it (security review of #285, R1)',
+        () async {
+          final (harness, record, _) = await taken();
+          await givenHere(harness, record);
+          final fifteen = await toFifteen(harness, record);
+          // Another run of the app: nothing kept of 6.
+          final port = wallet(P2pWalletRateRead(91711.15));
+          final cubit = cubitOf(harness, record, port);
+          final first = port.rateHeld = Completer<void>();
+          unawaited(cubit.show(fifteen, appeared: true));
+          await harness.settle();
+          expect(
+            cubit.state,
+            isA<PayoutRateReading>().having(
+              (s) => s.againstFirst?.basis,
+              'basis',
+              const PayoutRateFirstUnknown(),
+            ),
+          );
+          final pressed = cubit.beforeAct();
+          first.complete();
+          expect(await pressed, isTrue);
+          expect(
+            PayoutRateCubit.verdictOf(cubit.state),
+            PayoutRateVerdict.firstUnknown,
+          );
+          // The price old: a press reads it again; meanwhile the coordinator's amounts stop agreeing.
+          harness.setClockOnly(const Duration(minutes: 4));
+          final again = port.rateHeld = Completer<void>();
+          final next = cubit.beforeAct();
+          await harness.settle();
+          harness.coordinator.orderChanges[record.orderId] = {
+            'invoice_amount': 150000,
+          };
+          await cubit.show(await readOf(harness, record));
+          await harness.settle();
+          again.complete();
+          expect(await next, isFalse);
+          expect(
+            PayoutRateCubit.verdictOf(cubit.state),
+            PayoutRateVerdict.disagreeFirstUnknown,
+          );
+          expect(await cubit.beforeAct(), isTrue);
+        },
+      );
+
+      test(
+        '#285, the verdicts: not compared with the first invoice is an alert of its own beside a gap within the threshold (orange), never « within »; the red one is « fewer »; and it is not silenced as « reassuring » beside an alert of the screen',
         () async {
           final (harness, record, six) = await taken();
           final maker = await termsOf(harness, record);
@@ -2168,7 +2237,32 @@ void main() {
                 ),
               ),
             ),
-            PayoutRateVerdict.firstUnknown,
+            PayoutRateVerdict.disagreeFirstUnknown,
+          );
+          // Each alert of 15 beside the state machine's a verdict of its own, so that a press stops when one becomes the other (security review of #285, R1).
+          expect(
+            PayoutRateCubit.verdictOf(
+              PayoutRateAmountsDisagree(
+                step,
+                againstFirst: PayoutRateFirstCheck(
+                  asked,
+                  const PayoutRateFirstNotSeen(),
+                ),
+              ),
+            ),
+            PayoutRateVerdict.disagreeFirstNotSeen,
+          );
+          expect(
+            PayoutRateCubit.verdictOf(
+              PayoutRateAmountsDisagree(
+                step,
+                againstFirst: PayoutRateFirstCheck(
+                  asked,
+                  PayoutRateBelowFirst(Sats(asked.value + BigInt.one)),
+                ),
+              ),
+            ),
+            PayoutRateVerdict.disagreeFewer,
           );
           expect(
             PayoutRateCubit.verdictOf(const PayoutRateAmountsDisagree(step)),

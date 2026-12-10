@@ -128,6 +128,9 @@ final class TradeWatchStatus extends TradeWatchState {
   /// Why the last read failed, when [failedReads] is not zero: a `CoordinatorFailure` or a `P2pFailure`, never a coordinator's text.
   final Failure? lastReadFailure;
 
+  /// Whether a read was refused for invalid figures (`CoordinatorResponseMalformed`: a field of the coordinator's answer missing, of the wrong type or out of range, huge or negative sats) since the last read that told something (#267): [seen] is then still the last valid read, even when a later read failed otherwise (no answer in time, security review of #285, R3), which the screen says.
+  final bool invalidSinceValid;
+
   /// A write of the trade's records that failed after the coordinator answered (the trail, the confirmation, the close), or a [TradeClosedFailure] when the record was closed and the coordinator now shows this robot as the taker: shown, never dropped (#87).
   ///
   /// Its causes are told apart by [stored]: a trail that could not be stored leaves [seen] unmarked, at the trail on disk's own status (no invoice); a failed confirmation or close, and a [TradeClosedFailure], leave [seen] as the read gave it.
@@ -144,6 +147,7 @@ final class TradeWatchStatus extends TradeWatchState {
     this.seen, {
     this.failedReads = 0,
     this.lastReadFailure,
+    this.invalidSinceValid = false,
     this.recordProblem,
     required this.takePending,
     this.endReread,
@@ -152,9 +156,13 @@ final class TradeWatchStatus extends TradeWatchState {
   /// Whether [seen]'s status is the one this read stored ([TradeSeen.stored]): show an invoice, or offer a payment, only when it is.
   bool get stored => seen.stored;
 
-  /// Whether the last read was refused for invalid figures (#267): a field of the coordinator's answer missing, of the wrong type or out of range (`CoordinatorResponseMalformed`: huge or negative sats), so that [seen] stays the last valid read, which the screen says.
+  /// Whether the last read was refused for invalid figures (#267): the coordinator answered, so the screen does not say it cannot be reached (functional review of #285, C1).
   bool get lastReadInvalid =>
-      failedReads > 0 && lastReadFailure is CoordinatorResponseMalformed;
+      failedReads > 0 && invalidFigures(lastReadFailure);
+
+  /// Whether [failure] refused a read for invalid figures (`CoordinatorResponseMalformed`, #267).
+  static bool invalidFigures(Failure? failure) =>
+      failure is CoordinatorResponseMalformed;
 
   @override
   String toString() =>

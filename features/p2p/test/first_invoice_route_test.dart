@@ -329,8 +329,40 @@ final class _App {
 
   ScriptedMadeOrder get order => coordinator.order(record.orderId);
 
-  /// The line of an invoice never given from this app at 15 (#285).
-  Finder get notSeen => find.text(l10n.p2pPayoutFirstNotSeen);
+  /// The orange line of an invoice never given from this app at 15, under the same words as « Not compared with the first invoice » (#285), and its own sentence in the explanation.
+  Finder get notSeenLine => find.byKey(PayoutCheckLines.notSeenLine);
+  Finder get notSeenDetail => find.text(l10n.p2pPayoutFirstNotSeenDetail);
+
+  /// « Cannot reach … » (#87), whatever the coordinator and the time.
+  Finder get cannotReach => find.textContaining(
+    l10n.p2pTradeReadsFailing('\u0001', '\u0002').split('\u0001').first,
+  );
+
+  /// How many reads of the order the coordinator received.
+  int get orderReads => coordinator.requests
+      .where(
+        (request) =>
+            request.method == CoordinatorHttpMethod.get &&
+            request.url.path == '/api/order/',
+      )
+      .length;
+
+  /// Lets the watch read the order [count] more times, at its cadence.
+  Future<void> nextReads(int count) async {
+    final target = orderReads + count;
+    for (var i = 0; i < 960 && orderReads < target; i++) {
+      advance(const Duration(milliseconds: 250));
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    expect(orderReads, greaterThanOrEqualTo(target));
+    await settle();
+  }
+
+  /// Opens the explanation of the rule's check drawn alone above the form (#285).
+  Future<void> openLooseDetail() async {
+    await tap(find.byKey(PayoutPanel.looseCheckToggle));
+    await settle();
+  }
 
   /// That nothing presses at 15 (#285).
   Finder get noRush => find.text(l10n.p2pPayoutFirstNoRush);
@@ -801,7 +833,7 @@ void main() {
       );
 
       testWidgets(
-        'the app started again between 13 and 15 (nothing kept), the invoice of 6 never given from this app (no record of this contract\'s payout here): no comparison invented, a lower sum not said as fewer; « Not compared: this contract\'s first invoice was not given from Bull Market » as an orange alert in the gap\'s place, no gap « (indicative) », never « A small gap is normal »; behind « Show details » the decided explanation and that nothing presses (#285)',
+        'the app started again between 13 and 15 (nothing kept), the invoice of 6 never given from this app (no record of this contract\'s payout here): no comparison invented, a lower sum not said as fewer; « Not compared with the first invoice » as an orange alert in the gap\'s place, no gap « (indicative) », never « A small gap is normal »; behind « Show details » « The app did not see this contract\'s first invoice. », then the decided explanation and « No rush » (#285)',
         (tester) async {
           final app = await _App.start(tester, locale: locale);
           await app.openTrade();
@@ -813,13 +845,14 @@ void main() {
             ..last = 190000
             ..coordinator.failPayout(app.record.orderId);
           await app.openTrade();
-          await app.waitFor(app.notSeen);
+          await app.waitFor(app.notSeenLine);
           await app.settle();
           expect(
-            app.inBreakdown(app.orangeAlert(app.l10n.p2pPayoutFirstNotSeen)),
+            app.inBreakdown(app.orangeAlert(app.l10n.p2pPayoutFirstUnknown)),
             findsOneWidget,
           );
-          expect(app.unknown, findsNothing);
+          expect(find.byKey(PayoutCheckLines.unknownLine), findsNothing);
+          expect(app.notSeenDetail, findsNothing);
           expect(app.indicative, findsNothing);
           expect(app.fewer, findsNothing);
           expect(app.givenTone, AmountRowTone.plain);
@@ -827,9 +860,10 @@ void main() {
           await app.shot('15-facture-pas-donnee-ici', app.breakdown);
           await app.openDetail();
           expect(app.smallGap, findsNothing);
+          expect(app.inBreakdown(app.notSeenDetail), findsOneWidget);
           expect(app.inBreakdown(app.unknownDetail), findsOneWidget);
           expect(app.inBreakdown(app.noRush), findsOneWidget);
-          await app.shot('15-facture-pas-donnee-ici-detail', app.notSeen);
+          await app.shot('15-facture-pas-donnee-ici-detail', app.notSeenLine);
           await app.close();
         },
       );
@@ -868,7 +902,7 @@ void main() {
             app.inBreakdown(app.orangeAlert(app.l10n.p2pPayoutFirstUnknown)),
             findsOneWidget,
           );
-          expect(app.notSeen, findsNothing);
+          expect(app.notSeenLine, findsNothing);
           expect(app.indicative, findsNothing);
           expect(app.fewer, findsNothing);
           expect(app.givenTone, AmountRowTone.plain);
@@ -878,6 +912,7 @@ void main() {
           expect(app.smallGap, findsNothing);
           expect(app.inBreakdown(app.unknownDetail), findsOneWidget);
           expect(app.inBreakdown(app.noRush), findsOneWidget);
+          expect(app.notSeenDetail, findsNothing);
           await app.shot('15-non-compare-detail', app.unknown);
           await app.close();
         },
@@ -946,6 +981,12 @@ void main() {
             find.descendant(of: loose, matching: app.figures(199950, 189952)),
             findsOneWidget,
           );
+          // No breakdown, so its explanation behind its own « Show details », never shown at once (#285).
+          expect(app.fewerDetail, findsNothing);
+          expect(app.noRush, findsNothing);
+          expect(app.indicative, findsNothing);
+          await app.shot('15-moins-de-sats-montants-discordants', loose);
+          await app.openLooseDetail();
           expect(
             find.descendant(of: loose, matching: app.fewerDetail),
             findsOneWidget,
@@ -954,14 +995,13 @@ void main() {
             find.descendant(of: loose, matching: app.noRush),
             findsOneWidget,
           );
-          expect(app.indicative, findsNothing);
-          await app.shot('15-moins-de-sats-montants-discordants', loose);
+          await app.shot('15-moins-de-sats-montants-discordants-detail', loose);
           await app.close();
         },
       );
 
       testWidgets(
-        'a read refused for invalid figures (`trade_satoshis` negative) at 6: « The coordinator gave invalid figures; the last valid ones are shown. », the breakdown of the last valid read kept under it; the next valid read takes the line away',
+        'a read refused for invalid figures (`trade_satoshis` negative) at 6: « The coordinator gave invalid figures; the last valid ones are shown. », the breakdown of the last valid read kept under it; three such reads never say « Cannot reach … », the coordinator answers (functional review of #285, C1); a read that then times out keeps the line, the figures shown being still the last valid ones (security review of #285, R3); the next valid read takes the line away',
         (tester) async {
           final app = await _App.start(tester, locale: locale);
           await app.openTrade();
@@ -982,7 +1022,27 @@ void main() {
             findsOneWidget,
           );
           await app.shot('chiffres-invalides', app.invalidFigures);
+          await app.nextReads(3);
+          expect(app.invalidFigures, findsOneWidget);
+          expect(app.cannotReach, findsNothing);
+          await app.shot(
+            'chiffres-invalides-trois-lectures',
+            app.invalidFigures,
+          );
           app.coordinator.orderChanges.remove(app.record.orderId);
+          app.coordinator.failNext(
+            ScriptedMakerRequest.order,
+            ScriptedFault.timedOut,
+          );
+          await app.nextReads(1);
+          expect(app.invalidFigures, findsOneWidget);
+          expect(
+            find.descendant(
+              of: app.breakdown,
+              matching: find.textContaining(app.sats(199950)),
+            ),
+            findsOneWidget,
+          );
           for (
             var i = 0;
             i < 240 && app.invalidFigures.evaluate().isNotEmpty;
@@ -993,6 +1053,26 @@ void main() {
           }
           expect(app.invalidFigures, findsNothing);
           expect(app.inBreakdown(app.indicative), findsOneWidget);
+          await app.close();
+        },
+      );
+
+      testWidgets(
+        'reads refused for invalid figures outside the buyer\'s payout steps (13, the payout sending): no line of invalid figures, « Cannot reach … » after three as before (functional review of #285, C6)',
+        (tester) async {
+          final app = await _App.start(tester, locale: locale);
+          await app.openTrade();
+          await app.waitFor(app.indicative);
+          await app.giveInvoice();
+          await app.toSending();
+          app.coordinator.orderChanges[app.record.orderId] = {
+            'trade_satoshis': -5,
+          };
+          await app.nextReads(1);
+          expect(app.invalidFigures, findsNothing);
+          await app.nextReads(2);
+          await app.waitFor(app.cannotReach);
+          expect(app.invalidFigures, findsNothing);
           await app.close();
         },
       );
@@ -1055,6 +1135,8 @@ void main() {
             ),
             findsOneWidget,
           );
+          expect(find.text(l10n.p2pPayoutFirstFewerDetail), findsNothing);
+          expect(find.byKey(PayoutPanel.looseCheckToggle), findsOneWidget);
           expect(taker.wallet.paid, isEmpty);
           await _shot(tester, '$code-pris-15-moins-de-sats-conditions', loose);
           await tester.pumpWidget(const SizedBox.shrink());

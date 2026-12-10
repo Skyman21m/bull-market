@@ -195,11 +195,23 @@ enum PayoutRateVerdict {
   /// Nothing drawn beside an alert of the state machine ([PayoutRateAlertAlone]).
   alertAlone,
 
-  /// At 15, not compared with the first invoice, the app having started again (#285): an orange alert of its own.
+  /// At 15, not compared with the first invoice, nothing kept in this run (#285): an orange alert of its own, beside a gap within the threshold (never drawn beside it). The press goes on to it as to [within], which it was before #285 (functional review of #285, C5).
   firstUnknown,
 
-  /// At 15, not compared with the first invoice, never given from this device (#285): an orange alert of its own.
+  /// At 15, not compared with the first invoice, never given from this device (#285): as [firstUnknown], its explanation saying so.
   firstNotSeen,
+
+  /// At 15, fewer sats than the invoice of 6 or 8 (#281), the Bull wallet's price within the threshold or not: told apart from a warning of the price, so that a press stops when one becomes the other (security review of #285, R1).
+  fewer,
+
+  /// At 15, the state machine's alert beside fewer sats than the invoice of 6 or 8 (#285): told apart from [disagree] and [fewer] (security review of #285, R1).
+  disagreeFewer,
+
+  /// At 15, the state machine's alert beside « Not compared with the first invoice » (#285): told apart from [firstUnknown] and [disagree] (security review of #285, R1).
+  disagreeFirstUnknown,
+
+  /// As [disagreeFirstUnknown], the first invoice never given from this device.
+  disagreeFirstNotSeen,
 }
 
 /// The owner's payment rule on a buyer's side (#182, design note § 3.3), on the trade screen: the only caller of [CheckPayoutRateUsecase], for an order made here whose user buys and, since #249, for an order taken here whose user buys ([CheckPayoutRateUsecase.termsOf]; a seller's trade never sees it, not even « reading »).
@@ -362,8 +374,14 @@ class PayoutRateCubit extends Cubit<PayoutRateState> {
     }
     if (isClosed) return false;
     final after = verdictOf(state);
-    return after == before || after == PayoutRateVerdict.within;
+    return after == before || _goesOn(after);
   }
+
+  /// The lines a press goes on to whatever was shown before: « within the margin », and at 15 « Not compared with the first invoice » beside it, which was « within the margin » before #285 and is drawn the same while the price is read (functional review of #285, C5: « Submit » as before).
+  static bool _goesOn(PayoutRateVerdict verdict) =>
+      verdict == PayoutRateVerdict.within ||
+      verdict == PayoutRateVerdict.firstUnknown ||
+      verdict == PayoutRateVerdict.firstNotSeen;
 
   /// What the line of [state] says.
   static PayoutRateVerdict verdictOf(PayoutRateState state) => switch (state) {
@@ -373,21 +391,22 @@ class PayoutRateCubit extends Cubit<PayoutRateState> {
     PayoutRateSatsMissing(notSeen: true) ||
     PayoutRateAmountsDisagree(notSeen: true) => PayoutRateVerdict.warns,
     PayoutRateSatsMissing() => PayoutRateVerdict.satsMissing,
-    // At 15, beside the state machine's alert, the alert against the first invoice (#285).
-    PayoutRateAmountsDisagree(:final againstFirst?) => _againstFirstVerdict(
-      againstFirst.basis,
-      PayoutRateVerdict.disagree,
-    ),
+    // At 15, beside the state machine's alert, the alert against the first invoice (#285), a verdict of its own (security review of #285, R1).
+    PayoutRateAmountsDisagree(:final againstFirst?) =>
+      switch (againstFirst.basis) {
+        PayoutRateBelowFirst() => PayoutRateVerdict.disagreeFewer,
+        PayoutRateFirstUnknown() => PayoutRateVerdict.disagreeFirstUnknown,
+        PayoutRateFirstNotSeen() => PayoutRateVerdict.disagreeFirstNotSeen,
+        _ => PayoutRateVerdict.disagree,
+      },
     PayoutRateAmountsDisagree() => PayoutRateVerdict.disagree,
     PayoutRateAlertAlone() => PayoutRateVerdict.alertAlone,
     PayoutRateTermsUnread() => PayoutRateVerdict.termsUnread,
     PayoutRateChecked(:final check, :final basis, :final against) =>
       switch (check) {
-        // A coordinator's figure that moved since the invoice is an alert of its own, whatever the price says; at 15, fewer sats than at 6 or 8 too (#281).
-        _
-            when basis is PayoutRateTold ||
-                basis is PayoutRateNotSeen ||
-                basis is PayoutRateBelowFirst =>
+        // A coordinator's figure that moved since the invoice is an alert of its own, whatever the price says; at 15, fewer sats than at 6 or 8 too (#281), told apart (security review of #285, R1).
+        _ when basis is PayoutRateBelowFirst => PayoutRateVerdict.fewer,
+        _ when basis is PayoutRateTold || basis is PayoutRateNotSeen =>
           PayoutRateVerdict.warns,
         // Within the threshold, not compared with the first invoice: an orange alert of its own (#285).
         WalletRateCompared(warns: false) => _againstFirstVerdict(
@@ -402,12 +421,11 @@ class PayoutRateCubit extends Cubit<PayoutRateState> {
       },
   };
 
-  /// The verdict of an alert of 15 against the first invoice ([basis], #285), [otherwise] for any other basis.
+  /// The verdict of « Not compared with the first invoice » beside a gap within the threshold ([basis], #285), [otherwise] for any other basis.
   static PayoutRateVerdict _againstFirstVerdict(
     PayoutRateBasis basis,
     PayoutRateVerdict otherwise,
   ) => switch (basis) {
-    PayoutRateBelowFirst() => PayoutRateVerdict.warns,
     PayoutRateFirstUnknown() => PayoutRateVerdict.firstUnknown,
     PayoutRateFirstNotSeen() => PayoutRateVerdict.firstNotSeen,
     _ => otherwise,

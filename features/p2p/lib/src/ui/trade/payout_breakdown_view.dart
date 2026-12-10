@@ -332,7 +332,7 @@ class PayoutCheckLines extends StatelessWidget {
   final PayoutCheck check;
   final VoidCallback? onRetry;
 
-  /// Whether the alert's explanation is said under its two lines: where the check is drawn alone above the form, with no breakdown and so no detail to hold it (#250).
+  /// Whether the alert's explanation is said under its two lines: where the check is drawn alone above the form, with no breakdown and so no detail to hold it (#250), once its own « Show details » opened it (#285).
   final bool explained;
 
   /// Whether only the lines against the invoice of 6 or 8 are drawn, not the comparison with the Bull wallet's price: above the form, for a comparison within the threshold of other sats than the breakdown's, which is never drawn there (#283).
@@ -364,9 +364,23 @@ class PayoutCheckLines extends StatelessWidget {
     'payout-first-unknown-explanation',
   );
 
-  /// The keys of the line of an invoice never given from this device and of « Nothing presses » (#285), for the tests.
+  /// The keys of the line of an invoice never given from this device, of its explanation and of « No rush » (#285), for the tests.
   static const notSeenLine = ValueKey('payout-first-not-seen');
+  static const notSeenExplanation = ValueKey(
+    'payout-first-not-seen-explanation',
+  );
   static const noRush = ValueKey('payout-first-no-rush');
+
+  /// Whether [check], drawn with [firstOnly], has an explanation to say when [explained]: what « Show details » opens where the check is drawn alone above the form (#285, the owner's rule of 2026-11-25: an alert's explanation is never shown at once).
+  static bool explains(PayoutCheck check, {bool firstOnly = false}) =>
+      check.first != null ||
+      (!firstOnly &&
+          switch (check) {
+            PayoutCheckCompared(:final warns) => warns,
+            PayoutCheckUnverified() || PayoutCheckTermsUnread() => true,
+            PayoutCheckNotPriced(:final against) => against != null,
+            PayoutCheckFirstOnly() => false,
+          });
 
   @override
   Widget build(BuildContext context) {
@@ -432,17 +446,22 @@ class PayoutCheckLines extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // One title for both, « never given here » said in the explanation only (#285, decided on 2026-12-10).
             AmountRow(
               key: check.first is PayoutFirstNotSeen
                   ? notSeenLine
                   : unknownLine,
-              label: check.first is PayoutFirstNotSeen
-                  ? l10n.p2pPayoutFirstNotSeen
-                  : l10n.p2pPayoutFirstUnknown,
+              label: l10n.p2pPayoutFirstUnknown,
               tone: AmountRowTone.warning,
               icon: Icons.warning_amber_rounded,
             ),
             if (explained) ...[
+              if (check.first is PayoutFirstNotSeen)
+                line(
+                  notSeenExplanation,
+                  l10n.p2pPayoutFirstNotSeenDetail,
+                  colors.warning,
+                ),
               line(
                 unknownExplanation,
                 l10n.p2pPayoutFirstUnknownDetail,
@@ -654,6 +673,12 @@ class PayoutBreakdownDetail extends StatelessWidget {
           ],
           PayoutFirstUnknown() || PayoutFirstNotSeen() => [
             const Gap(BullSpacing.xs),
+            if (check?.first is PayoutFirstNotSeen)
+              WordFitText(
+                l10n.p2pPayoutFirstNotSeenDetail,
+                key: PayoutCheckLines.notSeenExplanation,
+                style: text.bodyMedium?.copyWith(color: colors.warning),
+              ),
             WordFitText(
               l10n.p2pPayoutFirstUnknownDetail,
               key: PayoutCheckLines.unknownExplanation,

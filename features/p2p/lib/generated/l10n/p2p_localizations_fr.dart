@@ -3916,12 +3916,12 @@ class P2pLocalizationsFr extends P2pLocalizations {
   String get p2pPayoutFirstUnknown => 'Non comparé à la première facture';
 
   @override
-  String get p2pPayoutFirstUnknownDetail =>
-      'Si ce montant est plus petit que celui de votre première facture, contactez le coordinateur avant de donner celle-ci.';
+  String get p2pPayoutFirstNotSeenDetail =>
+      'L’app n’a pas vu la première facture de ce contrat.';
 
   @override
-  String get p2pPayoutFirstNotSeen =>
-      'Non comparé : la première facture de ce contrat n’a pas été donnée depuis Bull Market';
+  String get p2pPayoutFirstUnknownDetail =>
+      'Si ce montant est plus petit que celui de votre première facture, contactez le coordinateur avant de donner celle-ci.';
 
   @override
   String get p2pPayoutFirstNoRush =>

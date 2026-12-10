@@ -646,11 +646,19 @@ class _TradeScreenState extends State<TradeScreen> with WidgetsBindingObserver {
       TradeWatchTakeNeverSent(:final recordProblem) => recordProblem,
       _ => null,
     };
+    // A read refused for invalid figures at a buyer's payout steps, where the breakdown and the rule's lines keep the last valid read's figures (#267, decided on 2026-12-10), at the top of the contract's tab; said until a read tells something, whatever failed after it (security review of #285, R3).
+    final invalid = switch (watch) {
+      TradeWatchStatus(:final seen, invalidSinceValid: true) =>
+        PayoutRateStep.of(seen.status) != null,
+      _ => false,
+    };
     return [
+      // The coordinator answered, with invalid figures: not « Cannot reach … » beside their line (functional review of #285, C1).
       if (watch case TradeWatchStatus(
         :final failedReads,
         :final seen,
-      ) when failedReads >= 3)
+        :final lastReadInvalid,
+      ) when failedReads >= 3 && !(invalid && lastReadInvalid))
         _Line(
           l10n.p2pTradeReadsFailing(
             coordinator,
@@ -658,11 +666,7 @@ class _TradeScreenState extends State<TradeScreen> with WidgetsBindingObserver {
           ),
           color: colors.warning,
         ),
-      // A read refused for invalid figures at a buyer's payout steps, where the breakdown and the rule's lines keep the last valid read's figures (#267, decided on 2026-12-10).
-      if (watch case TradeWatchStatus(
-        :final seen,
-        lastReadInvalid: true,
-      ) when PayoutRateStep.of(seen.status) != null)
+      if (invalid)
         _Line(l10n.p2pTradeReadInvalidFigures, color: colors.warning),
       if (problem != null)
         _Line(

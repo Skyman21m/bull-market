@@ -19,6 +19,7 @@ import '../../presentation/p2p_formats.dart';
 import '../../presentation/payout_cubit.dart';
 import '../../presentation/payout_l10n.dart';
 import '../widgets/coordinator_link_sheet.dart';
+import '../widgets/detail_toggle.dart';
 import '../widgets/order_detail_row.dart';
 import '../widgets/trade_button.dart';
 import 'bond_panel.dart';
@@ -156,6 +157,7 @@ class PayoutPanel extends StatefulWidget {
   static const detailToggle = PayoutBreakdownView.detailToggle;
   static const detail = PayoutBreakdownView.detail;
   static const looseCheck = ValueKey('payout-loose-check');
+  static const looseCheckToggle = ValueKey('payout-loose-check-toggle');
 
   @override
   State<PayoutPanel> createState() => _PayoutPanelState();
@@ -488,12 +490,10 @@ class _PayoutPanelState extends State<PayoutPanel> with WidgetsBindingObserver {
     final firstOnly = !check.priceAlert && check is! PayoutCheckNotPriced;
     if (firstOnly && check.first == null) return null;
     return [
-      // No breakdown, so no detail: the alert's explanation said under it (#250).
-      PayoutCheckLines(
-        key: PayoutPanel.looseCheck,
+      // No breakdown, so no detail: the alert's explanation under it, behind its own « Show details » (#250; #285, an alert's explanation is never shown at once).
+      _LooseCheck(
         check: check,
         onRetry: widget.request.onRetry,
-        explained: true,
         firstOnly: firstOnly,
       ),
       const Gap(BullSpacing.md),
@@ -1093,6 +1093,52 @@ class _Text extends StatelessWidget {
                 Expanded(child: line),
               ],
             ),
+    );
+  }
+}
+
+/// The rule's check drawn alone above the form ([PayoutPanel.looseCheck]), its explanation folded behind « Show details » ([PayoutPanel.looseCheckToggle]), closed at first (#285: an alert's explanation is never shown at once, there being no breakdown to hold it).
+class _LooseCheck extends StatefulWidget {
+  final PayoutCheck check;
+  final VoidCallback? onRetry;
+  final bool firstOnly;
+
+  const _LooseCheck({
+    required this.check,
+    required this.onRetry,
+    required this.firstOnly,
+  });
+
+  @override
+  State<_LooseCheck> createState() => _LooseCheckState();
+}
+
+class _LooseCheckState extends State<_LooseCheck> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final explains = PayoutCheckLines.explains(
+      widget.check,
+      firstOnly: widget.firstOnly,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PayoutCheckLines(
+          key: PayoutPanel.looseCheck,
+          check: widget.check,
+          onRetry: widget.onRetry,
+          explained: explains && _open,
+          firstOnly: widget.firstOnly,
+        ),
+        if (explains)
+          DetailToggle(
+            key: PayoutPanel.looseCheckToggle,
+            open: _open,
+            onPressed: () => setState(() => _open = !_open),
+          ),
+      ],
     );
   }
 }
