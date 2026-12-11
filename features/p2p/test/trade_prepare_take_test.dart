@@ -1770,10 +1770,9 @@ void main() {
             orderChanged: true,
           ),
         );
-        expect(
-          TakeChanges.listed(third, previous: again, orderChanged: true),
-          [TakeChangedFromRead(TakeTerm.sats, again)],
-        );
+        expect(TakeChanges.listed(third, previous: again, orderChanged: true), [
+          TakeChangedFromRead(TakeTerm.sats, again),
+        ]);
         expect(third.seenSats?.value.toInt(), 104869);
         expect(
           await app.take.confirm(third),

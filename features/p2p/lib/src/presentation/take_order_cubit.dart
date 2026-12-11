@@ -102,6 +102,14 @@ final class TakePriceReading extends TakePrice {
   MakePriceCheck? get shownCheck => shown;
 }
 
+/// Nothing compared, and nothing to read again: the coordinator's price gives no figure ([TakenPriceCheck.coordinatorPrice] is `null`: a premium of −100 % or below, or a price outside `TradePriceBounds`), so the dialog says it in a sentence of its own, without « Retry » (#270, Q9, decided on 2026-12-10); « Continue » stays offered.
+final class TakePriceUnusable extends TakePrice {
+  const TakePriceUnusable();
+
+  @override
+  MakePriceCheck? get shownCheck => null;
+}
+
 /// The comparison of the read.
 final class TakePriceChecked extends TakePrice {
   final MakePriceCheck check;
@@ -194,8 +202,10 @@ final class TakeReady extends TakeOrderState {
   bool get changed => orderChanged || changes.isNotEmpty;
 
   /// What the comparison with the Bull wallet's price says to the taker ([TakenPriceShown]): nothing within the threshold or on the taker's side.
-  TakenPriceShown get priceShown =>
-      TakenPriceCheck.shownOf(price.shownCheck, prepared.terms.role);
+  TakenPriceShown get priceShown => switch (price) {
+    TakePriceUnusable() => TakenPriceShown.unusable,
+    _ => TakenPriceCheck.shownOf(price.shownCheck, prepared.terms.role),
+  };
 
   /// The maker's description, `null` when the read has none or one that draws nothing once shown: only spaces, or characters drawn as nothing such as U+200B, U+2060 or U+3164 ([ShownText.showsNothing], #323).
   String? get description => switch (prepared.description) {
@@ -450,7 +460,7 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
     emit(shown._withPrice(price));
   }
 
-  /// The comparison of [prepared] with the Bull wallet's price, where the wallet's port was lent ([TakePriceNone] otherwise): from the last read for its currency when it is less than [staleAfter] old, by this page or another one, or by the create form (nothing is sent then), else read; [again] (« Retry ») always reads. A coordinator's price that gives no figure (a premium of −100 %) is « Price not checked », nothing read.
+  /// The comparison of [prepared] with the Bull wallet's price, where the wallet's port was lent ([TakePriceNone] otherwise): from the last read for its currency when it is less than [staleAfter] old, by this page or another one, or by the create form (nothing is sent then), else read; [again] (« Retry ») always reads. A coordinator's price that gives no figure (a premium of −100 % or below, a price out of bounds) is [TakePriceUnusable], nothing read, its sentence without « Retry » (#270, Q9).
   Future<TakePrice> _priceOf(
     PreparedTake prepared, {
     bool again = false,
@@ -460,15 +470,7 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
     final terms = prepared.terms;
     final currency = terms.currency;
     final coordinatorPrice = TakenPriceCheck.coordinatorPrice(terms);
-    if (coordinatorPrice == null) {
-      return TakePriceChecked(
-        MakePriceCheck.of(
-          currency: currency,
-          coordinatorPrice: 0,
-          wallet: const P2pWalletRateUnavailable(),
-        ),
-      );
-    }
+    if (coordinatorPrice == null) return const TakePriceUnusable();
     final last = _prices.lastOf(network, currency, _now());
     if (!again && last != null) {
       final kept = MakePriceSeen.of(

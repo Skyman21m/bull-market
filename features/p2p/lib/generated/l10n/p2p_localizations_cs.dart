@@ -4346,6 +4346,17 @@ class P2pLocalizationsCs extends P2pLocalizations {
       'Without this price, it cannot compare the coordinator\'s price. You can try again, or take the order without this check.';
 
   @override
+  String get p2pTakePriceUnusable => 'Price not usable';
+
+  @override
+  String get p2pTakePriceUnusableLine =>
+      'This order\'s price is zero or out of bounds. Do not take this order.';
+
+  @override
+  String get p2pTakePriceUnusableDetail =>
+      'Bull Wallet compares the coordinator\'s price, premium excluded, with its own price. With a premium of −100% or less, or a price out of bounds, there is nothing to compare, and reading it again would change nothing.';
+
+  @override
   String get p2pHistoryShow => 'See history';
 
   @override

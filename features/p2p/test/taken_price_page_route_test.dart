@@ -324,6 +324,7 @@ final class _Journey {
       l10n.p2pTakePriceAgainst,
       l10n.p2pTakePriceFarBelow,
       l10n.p2pTakePriceUnverified,
+      l10n.p2pTakePriceUnusable,
       l10n.p2pPayoutBreakdownGap,
       l10n.p2pPayoutBreakdownGapNotPriced,
       l10n.p2pPayoutBreakdownSmallGap,
@@ -632,6 +633,51 @@ void main() {
       );
 
       testWidgets(
+        'a premium of −100 %: « Price not usable », its own sentence saying not to take the order, without « Retry » (reading again would change nothing), its explanation behind « Show details »; the Bull wallet\'s price never read; « Continue » still goes on (#270, Q9)',
+        (tester) async {
+          // An order priced in sats whose robot's read gives a premium of −100 %: its coordinator's price without the premium has no figure.
+          final journey = await _Journey.start(
+            tester,
+            locale,
+            sats: 100000,
+            explicit: 100000,
+          );
+          journey.coordinator.robotView
+            ..['price_now'] = null
+            ..['premium_now'] = -100;
+          await journey.open(byUrl: false);
+          await journey.prepare();
+          final l10n = journey.l10n;
+          expect(journey.dialog, findsOneWidget);
+          expect(
+            journey.lines(),
+            [
+              l10n.p2pTakePriceUnusable,
+              l10n.p2pTakePriceUnusableLine,
+              l10n.p2pDetailShow,
+            ].join(' | '),
+          );
+          expect(find.byKey(PriceCheckLines.retryButton), findsNothing);
+          expect(find.text(l10n.p2pCommonRetry), findsNothing);
+          expect(find.text(l10n.p2pTakePriceUnverified), findsNothing);
+          expect(
+            find.text(l10n.p2pPayoutBreakdownUnverifiedLine),
+            findsNothing,
+          );
+          expect(journey.wallet.ratesAsked, isEmpty);
+          // Its explanation folded, opened and folded again by taps that never open the take.
+          await journey.openAndFold(l10n.p2pTakePriceUnusableDetail);
+          // The premium moved from the book's: « The order changed. » too.
+          expect(find.text(l10n.p2pTakeOrderChangedRead), findsOneWidget);
+          // Never a lock: « Continue » goes on.
+          await journey.send();
+          expect(journey.takes, hasLength(1));
+          expect(journey.wallet.ratesAsked, isEmpty);
+          await journey.close();
+        },
+      );
+
+      testWidgets(
         'an honest order priced in sats: nothing to read, no dialog, no « The order changed. »; the take goes on (#319)',
         (tester) async {
           final journey = await _Journey.start(
@@ -869,6 +915,36 @@ void main() {
           await settle(tester);
           expect(journey.wallet.ratesAsked, hasLength(2));
           journey.expectFolded(l10n.p2pTakePriceUnverifiedDetail);
+          await journey.close();
+        },
+      );
+
+      testWidgets(
+        '« Retry » that fails again: « Price not checked » again with « Retry » offered, and « Continue » goes on: never a lock, as the create form (#270, Q15)',
+        (tester) async {
+          final journey = await _Journey.start(
+            tester,
+            locale,
+            rate: const P2pWalletRateUnavailable(),
+          );
+          final l10n = journey.l10n;
+          await journey.open(byUrl: false);
+          await journey.prepare();
+          expect(find.text(l10n.p2pTakePriceUnverified), findsOneWidget);
+          await journey.tap(find.byKey(PriceCheckLines.retryButton));
+          await settle(tester);
+          expect(journey.wallet.ratesAsked, hasLength(2));
+          // Failed again: the same alert, « Retry » offered again, « Continue » not busy.
+          expect(find.text(l10n.p2pTakePriceUnverified), findsOneWidget);
+          final retry = tester.widget<TextButton>(
+            find.byKey(PriceCheckLines.retryButton),
+          );
+          expect(retry.onPressed, isNotNull);
+          expect(journey.takes, isEmpty);
+          await tester.pump(MovedTapGuard.afterMove);
+          await journey.send();
+          expect(journey.takes, hasLength(1));
+          expect(journey.wallet.ratesAsked, hasLength(2));
           await journey.close();
         },
       );

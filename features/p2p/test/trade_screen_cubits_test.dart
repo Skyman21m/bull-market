@@ -142,7 +142,7 @@ void main() {
                 garageRobot,
                 shownTakerFee,
                 previous,
-                orderChanged,
+                orderChanged = false,
               }) {
                 prepares++;
                 return take.prepare(

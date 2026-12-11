@@ -133,16 +133,24 @@ void main() {
     });
 
     test(
-      'a premium of −100 %: « Price not checked », nothing read, « Retry » reads nothing either',
+      'a premium of −100 %: « Price not usable », its own sentence, nothing read, no « Retry » to offer (it reads nothing either); « Continue » still sends the take (#270, Q9)',
       () async {
         take = _Take([Ok(readFree)]);
         cubit = build();
         await cubit.take();
         expect(prices.asked, isEmpty);
-        expect(shown(), TakenPriceShown.unverified);
+        expect(TakenPriceCheck.coordinatorPrice(readFree.terms), isNull);
+        final state = cubit.state as TakeReady;
+        expect(state.price, isA<TakePriceUnusable>());
+        expect(state.price.shownCheck, isNull);
+        expect(shown(), TakenPriceShown.unusable);
+        expect(state.somethingToRead, isTrue);
         await cubit.retryPrice();
         expect(prices.asked, isEmpty);
-        expect(shown(), TakenPriceShown.unverified);
+        expect(shown(), TakenPriceShown.unusable);
+        // Never a lock.
+        await cubit.confirm();
+        expect(take.confirmed, hasLength(1));
       },
     );
 
@@ -626,6 +634,24 @@ void main() {
     );
 
     test(
+      '« Retry » that fails again: « Price not checked » again, « Retry » offered again, and « Continue » sends the take, as the create form lets « Create order » go (#270, Q15)',
+      () async {
+        prices.rate = const P2pWalletRateUnavailable();
+        await cubit.take();
+        expect(shown(), TakenPriceShown.unverified);
+        await cubit.retryPrice();
+        expect(prices.asked, hasLength(2));
+        final state = cubit.state as TakeReady;
+        expect(state.price, isA<TakePriceChecked>());
+        expect(shown(), TakenPriceShown.unverified);
+        await cubit.retryPrice();
+        expect(prices.asked, hasLength(3));
+        await cubit.confirm();
+        expect(take.confirmed, hasLength(1));
+      },
+    );
+
+    test(
       'a comparison never stops the take: « Continue » sends it, red or not checked',
       () async {
         prices.rate = const P2pWalletRateUnavailable();
@@ -800,7 +826,7 @@ final class _Take {
           garageRobot,
           shownTakerFee,
           previous,
-          orderChanged,
+          orderChanged = false,
         }) async {
           shownFees.add(shownTakerFee);
           final waiting = preparing;
