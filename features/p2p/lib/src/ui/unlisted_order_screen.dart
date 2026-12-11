@@ -116,16 +116,13 @@ class _Reading extends StatelessWidget {
                       ],
                     ],
                     final UnlistedOrderRefused refused => [
-                      line(
-                        switch (refused.refusal) {
-                          // The records of the trades could not be read, before any robot and any request ([TakeOrderUsecase.readUnlisted]'s first step, its only [TakeNotRecorded]): said as a read that failed, never as « could not write … The order was not taken » for an order only searched for (#260, decided on 2026-12-10).
-                          TakeNotRecorded() => l10n.p2pRobotRecordsUnreadable,
-                          final refusal => TakeWasRefused(
-                            refusal,
-                          ).toText(context, coordinator: coordinator),
-                        },
-                        color: colors.error,
-                      ),
+                      line(switch (refused.refusal) {
+                        // The records of the trades could not be read, before any robot and any request ([TakeOrderUsecase.readUnlisted]'s first step, its only [TakeNotRecorded]): said as a read that failed, never as « could not write … The order was not taken » for an order only searched for (#260, decided on 2026-12-10).
+                        TakeNotRecorded() => l10n.p2pRobotRecordsUnreadable,
+                        final refusal => TakeWasRefused(
+                          refusal,
+                        ).toText(context, coordinator: coordinator),
+                      }, color: colors.error),
                       if (refused.canRetry) ...[
                         const Gap(BullSpacing.md),
                         TradeButton(

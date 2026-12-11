@@ -707,13 +707,10 @@ void main() {
           await app.tap(app.seeHistory);
           final unreadable = find.text(app.l10n.p2pHistoryOrderUnreadable);
           expect(unreadable, findsOneWidget);
-          expect(
-            app.lines(),
-            [
-              for (final record in app.finished)
-                if (record != damaged) record.orderId,
-            ],
-          );
+          expect(app.lines(), [
+            for (final record in app.finished)
+              if (record != damaged) record.orderId,
+          ]);
           expect(app.title(damaged), findsNothing);
           // Said first, above the orders read.
           expect(

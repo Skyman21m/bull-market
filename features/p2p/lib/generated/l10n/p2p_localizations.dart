@@ -6768,6 +6768,12 @@ abstract class P2pLocalizations {
   /// **'See more'**
   String get p2pHistorySeeMore;
 
+  /// Not in the RoboSats texts: the project's own (#273, decided on 2026-12-10; the reference has no history): a line of the Garage's history in place of an order whose record on this device cannot be read, one line per such record, so that it is never left out in silence while the other orders are shown.
+  ///
+  /// In en, this message translates to:
+  /// **'This order cannot be read on this device.'**
+  String get p2pHistoryOrderUnreadable;
+
   /// Not in the RoboSats texts: the project's own (#253, an addition of Bull Market: the reference has no history; the words of the mock-up the owner validated on 2026-11-25; the English is composed on the model of the French): the first line of an order of the history, in bold: its number and its coordinator's name. {orderId} is the number of the order, {coordinator} the coordinator's name.
   ///
   /// In en, this message translates to:

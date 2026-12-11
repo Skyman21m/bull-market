@@ -611,10 +611,10 @@ void main() {
           Ok(:final value) => value,
           Err(:final failure) => fail('$failure'),
         };
-        expect([for (final order in history.orders) order.record.orderId], [
-          9,
-          7,
-        ]);
+        expect(
+          [for (final order in history.orders) order.record.orderId],
+          [9, 7],
+        );
         expect(history.unreadable, 1);
         expect('$history', isNot(contains('9')));
       },
@@ -675,17 +675,17 @@ void main() {
 
     FinishedOrders orders(int count, {int unreadable = 0}) => FinishedOrders(
       OrderHistory.of([
-      for (var i = 0; i < count; i++)
-        ClosedTrade(
-          recordForTests(
-            robot: RobotSlot(testnet, key, i),
-            orderId: 1000 + i,
-            origin: TradeOrigin.takenHere,
-            confirmedAt: DateTime.utc(2026, 11, 1),
-            closedAt: DateTime.utc(2026, 11, 1).add(Duration(minutes: i)),
+        for (var i = 0; i < count; i++)
+          ClosedTrade(
+            recordForTests(
+              robot: RobotSlot(testnet, key, i),
+              orderId: 1000 + i,
+              origin: TradeOrigin.takenHere,
+              confirmedAt: DateTime.utc(2026, 11, 1),
+              closedAt: DateTime.utc(2026, 11, 1).add(Duration(minutes: i)),
+            ),
+            TradePosition.succeeded,
           ),
-          TradePosition.succeeded,
-        ),
       ], key),
       unreadable: unreadable,
     );

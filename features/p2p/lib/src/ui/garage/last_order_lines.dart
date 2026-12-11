@@ -279,9 +279,7 @@ class _LastOrderLinesState extends State<LastOrderLines> {
                         ),
                         child: Text(
                           l10n.p2pHistoryOrderUnreadable,
-                          style: text.bodyMedium?.copyWith(
-                            color: colors.error,
-                          ),
+                          style: text.bodyMedium?.copyWith(color: colors.error),
                         ),
                       ),
                     ],

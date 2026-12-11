@@ -4415,6 +4415,10 @@ class P2pLocalizationsFr extends P2pLocalizations {
   String get p2pHistorySeeMore => 'Voir plus';
 
   @override
+  String get p2pHistoryOrderUnreadable =>
+      'Cet ordre ne peut pas être lu sur cet appareil.';
+
+  @override
   String p2pHistoryTitle(String orderId, String coordinator) {
     return '#$orderId · $coordinator';
   }
