@@ -77,7 +77,7 @@ class ConfirmFiatSentDialog extends StatelessWidget {
       backFirst: true,
       // The rule's lines follow its state while the dialog is open: one that comes or goes moves « Confirm », the tap that cannot be undone, which then ignores a tap for a moment (#283).
       guardsGo: this.lines != null,
-      // A button of money: a return from a window of the system starts the delay too, where the button is guarded (#299).
+      // A button of money: a return from a window of the system starts the delay, with its lines or without them, at that return only then (#299, review of its first pull request, C3).
       guardsGoOnResume: true,
       onGo: () => Navigator.of(context).pop(true),
     );

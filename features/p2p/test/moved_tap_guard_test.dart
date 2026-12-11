@@ -11,15 +11,17 @@ void main() {
   var taps = 0;
   setUp(() => taps = 0);
 
-  Widget button({bool armsWhenShown = true, bool armsOnResume = false}) =>
-      MovedTapGuard(
-        armsWhenShown: armsWhenShown,
-        armsOnResume: armsOnResume,
-        builder: (context, guard) => TextButton(
-          onPressed: guard(() => taps++),
-          child: const Text('Pay'),
-        ),
-      );
+  Widget button({
+    bool armsWhenShown = true,
+    bool armsOnResume = false,
+    bool armsOnMove = true,
+  }) => MovedTapGuard(
+    armsWhenShown: armsWhenShown,
+    armsOnResume: armsOnResume,
+    armsOnMove: armsOnMove,
+    builder: (context, guard) =>
+        TextButton(onPressed: guard(() => taps++), child: const Text('Pay')),
+  );
 
   Widget app(Widget body) => MaterialApp(home: Scaffold(body: body));
 
@@ -994,6 +996,44 @@ void main() {
           );
           await tester.pump();
           expect(taps, 1);
+        },
+      );
+
+      testWidgets(
+        'at the return only (`armsOnMove: false`: « Take Order », the plain « Confirm … sent »; review of #299\'s first pull request, C1 and C3): just shown or just moved, a tap counts at once; 100 ms after a return it is ignored, the delay after it counts',
+        (tester) async {
+          final above = ValueNotifier(0.0);
+          addTearDown(above.dispose);
+          await tester.pumpWidget(
+            app(
+              ValueListenableBuilder<double>(
+                valueListenable: above,
+                builder: (_, height, _) => Column(
+                  children: [
+                    SizedBox(height: height),
+                    button(armsOnResume: true, armsOnMove: false),
+                  ],
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.tap(find.text('Pay'));
+          expect(taps, 1, reason: 'just shown');
+          above.value = 120;
+          await tester.pump();
+          await tester.pump();
+          await tester.tap(find.text('Pay'));
+          expect(taps, 2, reason: 'just moved');
+          await returnFromSystemWindow(tester, hidden: true);
+          await tester.pump(const Duration(milliseconds: 100));
+          await tester.tap(find.text('Pay'));
+          await tester.pump();
+          expect(taps, 2, reason: 'just back to the foreground');
+          await tester.pump(MovedTapGuard.afterMove);
+          await tester.tap(find.text('Pay'));
+          await tester.pump();
+          expect(taps, 3);
         },
       );
 

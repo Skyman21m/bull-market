@@ -444,6 +444,31 @@ void main() {
       );
     }
 
+    for (final hidden in const [false, true]) {
+      testWidgets(
+        '« Take Order », whose one tap sends the take, after ${hidden ? 'the app switcher' : 'the notification shade'} (#299, review of its first pull request, C1): a tap 100 ms after the return is ignored, nothing read or sent; the next one after the delay sends the take',
+        (tester) async {
+          final take = _Take(prepared: [Ok(_readInternal)]);
+          final (taken, _) = await _show(tester, await _order(), take: take);
+          await _reveal(tester, _takeButton);
+          await returnFromSystemWindow(tester, hidden: hidden);
+          await tester.pump(const Duration(milliseconds: 100));
+          await tester.tap(_takeButton);
+          await settle(tester);
+          expect(take.amounts, isEmpty);
+          expect(take.confirmed, isEmpty);
+          expect(taken, isEmpty);
+          expect(_takeButton, findsOneWidget);
+          await tester.pump(MovedTapGuard.afterMove);
+          await tester.tap(_takeButton);
+          await settle(tester);
+          expect(take.amounts, [null]);
+          expect(take.confirmed, [_readInternal]);
+          expect(taken, hasLength(1));
+        },
+      );
+    }
+
     testWidgets('« Take Order » tapped twice: one read, one take', (
       tester,
     ) async {
@@ -539,7 +564,7 @@ void main() {
     );
 
     testWidgets(
-      'after a window of the system closed over the dialog (#299): « Continue » 100 ms after the return is ignored, the dialog stays, the next one after the delay goes on; « Done » of « Store your garage key », no button of money, takes a tap 100 ms after a return',
+      'after a window of the system closed over the dialog (#299): « Continue » 100 ms after the return is ignored, the dialog stays, the next one after the delay goes on; « Done » of « Store your garage key », which sends the take, a button of money too (review of #299\'s first pull request, C1): a tap 100 ms after a return is ignored, nothing sent, the next one after the delay sends the take',
       (tester) async {
         final take = _Take();
         final (taken, _) = await _show(tester, await _order(), take: take);
@@ -562,6 +587,12 @@ void main() {
         await tester.pump(MovedTapGuard.afterMove);
         await returnFromSystemWindow(tester);
         await tester.pump(const Duration(milliseconds: 100));
+        await tester.tap(done);
+        await settle(tester);
+        expect(find.byType(StoreTokenDialog), findsOneWidget);
+        expect(take.confirmed, isEmpty);
+        expect(taken, isEmpty);
+        await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(done);
         await settle(tester);
         expect(take.confirmed, [_read]);
