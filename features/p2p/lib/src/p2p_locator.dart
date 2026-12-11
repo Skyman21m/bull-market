@@ -529,6 +529,8 @@ final class P2pLocator {
         noteReading: locator.isRegistered<WordsNoteSync>()
             ? locator<WordsNoteSync>().readingUnderway
             : null,
+        // Its 40 s counted from the first panel that said that reading (#352).
+        now: clock,
         // A robot the note of the words places at several coordinators, read at each of them, where the relays were lent (#349).
         readAtNamed: locator.isRegistered<ReadRobotAtNamedCoordinatorsUsecase>()
             ? locator()

@@ -65,6 +65,9 @@ final class GarageWithKey extends GarageState {
   /// Whether the Garage Key card says « Reading your robots' backup… » (#364, decided on 2026-12-03): the key selected is key 0 as the first opening wrote it, a default nobody chose, and a reading of the note of the words runs, whose end may move the selection to the key its note gives.
   final bool noteReading;
 
+  /// Whether the robot shown is there because the Garage moved by itself while shown (#275): the rule applied again after a write of the records ([GarageCubit] on new records), not a gesture of the user nor the opening of the Garage. Its panel waits a few seconds before it reads anything (`RobotCoordinatorCubit.load`), so that a coordinator does not see two robots of the key read one after the other; kept until the robot shown changes.
+  final bool movedByItself;
+
   const GarageWithKey(
     super.network, {
     required this.key,
@@ -80,6 +83,7 @@ final class GarageWithKey extends GarageState {
     this.failure,
     this.ordersNotServed = const {},
     this.noteReading = false,
+    this.movedByItself = false,
   });
 
   /// Whether the key shown is the external Garage Key.
@@ -102,7 +106,7 @@ final class GarageWithKey extends GarageState {
     Err() => false,
   };
 
-  /// This state with the fields given changed; [failure] is the outcome of the action that leads to the copy, so it is replaced, by nothing when it is not given.
+  /// This state with the fields given changed; [failure] is the outcome of the action that leads to the copy, so it is replaced, by nothing when it is not given. [movedByItself] is kept while the robot shown stays, and cleared when another one is given without it.
   GarageWithKey copyWith({
     GarageRobotFace? robot,
     Set<(String, int)>? ordersNotServed,
@@ -111,6 +115,7 @@ final class GarageWithKey extends GarageState {
     bool? externalNoticeDue,
     bool? deletionNeedsPin,
     bool? noteReading,
+    bool? movedByItself,
     P2pFailure? failure,
   }) => GarageWithKey(
     network,
@@ -127,6 +132,8 @@ final class GarageWithKey extends GarageState {
     failure: failure,
     ordersNotServed: ordersNotServed ?? this.ordersNotServed,
     noteReading: noteReading ?? this.noteReading,
+    movedByItself:
+        movedByItself ?? (robot == null ? this.movedByItself : false),
   );
 }
 

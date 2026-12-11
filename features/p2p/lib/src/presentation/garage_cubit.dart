@@ -357,13 +357,17 @@ class GarageCubit extends Cubit<GarageState> {
     }
   }
 
-  /// [current] showing [robot], with what the records say of its orders; the failure of the last action cleared.
-  GarageWithKey _showing(GarageWithKey current, NetworkRobot robot) =>
-      current.copyWith(
-        robot: GarageRobotFace.of(robot),
-        ordersNotServed: _ordersNotServedOf(robot.slot),
-        failure: null,
-      );
+  /// [current] showing [robot], with what the records say of its orders; the failure of the last action cleared. [byItself] for a move of the rule while the Garage is shown (#275), never for a gesture.
+  GarageWithKey _showing(
+    GarageWithKey current,
+    NetworkRobot robot, {
+    bool byItself = false,
+  }) => current.copyWith(
+    robot: GarageRobotFace.of(robot),
+    ordersNotServed: _ordersNotServedOf(robot.slot),
+    movedByItself: byItself,
+    failure: null,
+  );
 
   /// What the last records read say of the orders of [robot] that have not served; nothing before they were read, or when they cannot be.
   Set<(String, int)> _ordersNotServedOf(RobotSlot robot) => switch (_records) {
@@ -372,6 +376,8 @@ class GarageCubit extends Cubit<GarageState> {
   };
 
   /// New records of [key] while the Garage shows it: the robot the rule gives now, when it is not the one shown, as the reference's Garage moves after each poll on its page (`contexts/GarageContext.tsx:143-149`); records that cannot be read move nothing.
+  ///
+  /// The robot moved to is shown [GarageWithKey.movedByItself] (#275): its panel reads it a few seconds later, not just after the read that moved the Garage.
   void _onRecords(
     NetworkGarageKey key,
     Result<GarageRecords, P2pFailure> records,
@@ -403,6 +409,7 @@ class GarageCubit extends Cubit<GarageState> {
             inProgressUnread: false,
           ),
           target,
+          byItself: true,
         ),
       );
       return;

@@ -165,8 +165,9 @@ class _GarageProfileState extends State<GarageProfile> {
           // One cubit per robot shown and per key: moving to another robot closes it, which releases the robot.
           BlocProvider<RobotCoordinatorCubit>(
             key: ValueKey((state.key, robot.index)),
-            create: (_) =>
-                widget.robotCoordinator(state.key, robot.index)..load(),
+            // A robot the Garage moved to by itself is read a few seconds later (#275); one shown by a gesture or at the opening, at once.
+            create: (_) => widget.robotCoordinator(state.key, robot.index)
+              ..load(movedByItself: state.movedByItself),
             // The panel's read with no active order: the Garage may read the order of the record of the robot it opened on, once (#251, step 0).
             child: BlocListener<RobotCoordinatorCubit, RobotCoordinatorState>(
               listenWhen: (_, next) => switch (next) {
