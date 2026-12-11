@@ -200,17 +200,22 @@ void main() {
       );
       final fresh = P2pDatabase.forTesting(NativeDatabase.memory());
       expect(await namesOf(migrated), await namesOf(fresh));
-      for (final name in ['trade_payout_firsts', ...schema16Triggers]) {
+      // The new table is checked by `validateDatabaseSchema` (drift's runtime and its versioned schema write its text differently); its triggers are the `.drift` file's, as a new file holds them.
+      for (final name in schema16Triggers) {
         expect(
           await sqlOf(migrated, name),
           await sqlOf(fresh, name),
           reason: name,
         );
       }
-      // The terms' table is schema 15's, the column added at its end with its own CHECK, as a new file writes it.
+      // The terms' table is schema 15's, the column added after its last column, before its constraints, with its own CHECK, as a new file writes it.
+      expect(', PRIMARY KEY'.allMatches(termsBefore), hasLength(1));
       expect(
         await sqlOf(migrated, 'maker_terms'),
-        '${termsBefore.substring(0, termsBefore.length - 1)}, $_shownPriceColumn)',
+        termsBefore.replaceFirst(
+          ', PRIMARY KEY',
+          ', $_shownPriceColumn, PRIMARY KEY',
+        ),
       );
       expect(await sqlOf(fresh, 'maker_terms'), contains(_shownPriceColumn));
       await fresh.close();
