@@ -1,7 +1,6 @@
 import 'package:drift/drift.dart' show Variable;
 import 'package:p2p/src/domain/p2p_failure.dart';
 import 'package:p2p/src/domain/trade/trade_make.dart';
-import 'package:p2p/src/domain/trade/trade_status.dart';
 import 'package:p2p/src/domain/trade_record.dart';
 import 'package:primitives/primitives.dart';
 import 'package:test/test.dart';
@@ -36,11 +35,17 @@ void main() {
     return (harness, record);
   }
 
-  Future<Sats?> keptOf(MakeHarness harness, TradeRecord record, int take) async =>
-      valueOf(await harness.payouts.firstAskedOf(record, take: take));
+  Future<Sats?> keptOf(
+    MakeHarness harness,
+    TradeRecord record,
+    int take,
+  ) async => valueOf(await harness.payouts.firstAskedOf(record, take: take));
 
   /// The robot of [record] as the tables key it, then [more].
-  List<Variable<Object>> keyOf(TradeRecord record, [List<Variable<Object>> more = const []]) => [
+  List<Variable<Object>> keyOf(
+    TradeRecord record, [
+    List<Variable<Object>> more = const [],
+  ]) => [
     Variable.withString(record.robot.keyFingerprint.hex),
     Variable.withInt(record.robot.accountIndex),
     ...more,
@@ -154,7 +159,8 @@ void main() {
             throwsA(anything),
             reason: sql,
           );
-      const where = 'WHERE key_fingerprint = ? AND robot_index = ? AND take = 0';
+      const where =
+          'WHERE key_fingerprint = ? AND robot_index = ? AND take = 0';
       await refused('DELETE FROM trade_payout_firsts $where', keyOf(record));
       await refused(
         'UPDATE trade_payout_firsts SET sats = 189952 $where',

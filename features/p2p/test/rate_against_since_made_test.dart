@@ -170,10 +170,7 @@ void main() {
         () {
           final seen = terms(sell: true, shownPrice: 52000);
           expect(against(seen, TradeRole.seller, 215053), BigInt.from(1183));
-          expect(
-            against(terms(sell: true), TradeRole.seller, 215053),
-            isNull,
-          );
+          expect(against(terms(sell: true), TradeRole.seller, 215053), isNull);
           expect(against(seen, TradeRole.seller, 211539), BigInt.from(1001));
           expect(against(seen, TradeRole.seller, 211538), isNull);
         },
@@ -182,7 +179,11 @@ void main() {
       test(
         'the premium of the creation counts at the price seen too: at +5 % and shown 50,000 while read again 40,000, 171,428 sats are just beyond 10 % fewer, 171,429 just within (as at a creation of 50,000)',
         () {
-          final seen = terms(premium: 5, createdPrice: 40000, shownPrice: 50000);
+          final seen = terms(
+            premium: 5,
+            createdPrice: 40000,
+            shownPrice: 50000,
+          );
           expect(against(seen, TradeRole.buyer, 171428), BigInt.from(1001));
           expect(against(seen, TradeRole.buyer, 171429), isNull);
         },
@@ -220,10 +221,16 @@ void main() {
             );
           }
           final gapSeen = some(
-            seen.rateGap(rangeAmount: null, tradeSatoshis: Sats.fromInt(185185)),
+            seen.rateGap(
+              rangeAmount: null,
+              tradeSatoshis: Sats.fromInt(185185),
+            ),
           );
           final gapRead = some(
-            read.rateGap(rangeAmount: null, tradeSatoshis: Sats.fromInt(185185)),
+            read.rateGap(
+              rangeAmount: null,
+              tradeSatoshis: Sats.fromInt(185185),
+            ),
           );
           expect(gapSeen.createdRate, gapRead.createdRate);
           expect(gapSeen.percent, gapRead.percent);
@@ -255,13 +262,10 @@ void main() {
             Ok(:final value) => value.shownPrice,
             Err() => -1,
           }, 48000);
-          expect(
-            switch (MakerTerms.restore(terms().record)) {
-              Ok(:final value) => value.shownPrice,
-              Err() => -1,
-            },
-            isNull,
-          );
+          expect(switch (MakerTerms.restore(terms().record)) {
+            Ok(:final value) => value.shownPrice,
+            Err() => -1,
+          }, isNull);
         },
       );
     },

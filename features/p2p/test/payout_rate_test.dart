@@ -1582,14 +1582,17 @@ void main() {
   group(
     '#281: at 15, the new invoice against the one asked at 6 or 8 (design note § 3.3 bis, point 4)',
     () {
-      /// [record]'s trade moved from where it stands to 15 (8, 9, 10, 13, then 15, the failed invoice expired), each read in turn; [last] the coordinator's `last_satoshis` from 13 on, when given (a coordinator that lowers the contract's sats before 15).
+      /// [record]'s trade moved from where it stands to 15 (8, 9, 10, 13, then 15, the failed invoice expired), each read in turn; [last] the coordinator's `last_satoshis` from 13 on, when given (a coordinator that lowers the contract's sats before 15); [atEight] when the trade already stands at 8, its escrow locked.
       Future<TradeSeen> toFifteen(
         MakeHarness harness,
         TradeRecord record, {
         int? last,
+        bool atEight = false,
       }) async {
-        harness.coordinator.lockEscrow(record.orderId);
-        await readOf(harness, record);
+        if (!atEight) {
+          harness.coordinator.lockEscrow(record.orderId);
+          await readOf(harness, record);
+        }
         for (final status in const [9, 10, 13]) {
           harness.coordinator.order(record.orderId).status = status;
           await readOf(harness, record);
@@ -2313,7 +2316,10 @@ void main() {
             await before.show(six, appeared: true);
             await harness.settle();
             final first = askedAt(record, six);
-            expect(valueOf(await harness.payouts.firstAskedOf(record, take: 0)), first);
+            expect(
+              valueOf(await harness.payouts.firstAskedOf(record, take: 0)),
+              first,
+            );
             final last = harness.coordinator.order(record.orderId).lastSatoshis;
             final fifteen = await toFifteen(
               harness,
@@ -2373,8 +2379,11 @@ void main() {
             expect(askedAt(record, eight).value, lessThan(first.value));
             await cubit.show(eight);
             await harness.settle();
-            expect(valueOf(await harness.payouts.firstAskedOf(record, take: 0)), first);
-            final fifteen = await toFifteen(harness, record);
+            expect(
+              valueOf(await harness.payouts.firstAskedOf(record, take: 0)),
+              first,
+            );
+            final fifteen = await toFifteen(harness, record, atEight: true);
             final restarted = harness.restart();
             final after = cubitOf(
               restarted,
@@ -2405,7 +2414,10 @@ void main() {
             await cubit.show(six, appeared: true);
             await harness.settle();
             final first = askedAt(record, six);
-            expect(valueOf(await harness.payouts.firstAskedOf(record, take: 0)), first);
+            expect(
+              valueOf(await harness.payouts.firstAskedOf(record, take: 0)),
+              first,
+            );
             await cubit.close();
             // Back in the book, taken again: contract 1, its 6 read by the watch only, never by the rule.
             harness.coordinator.backToBook(record.orderId);

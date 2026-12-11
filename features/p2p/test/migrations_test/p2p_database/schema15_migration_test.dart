@@ -296,9 +296,9 @@ void main() {
             file,
             setup: (raw) {
               for (final statement in [
-                ...schema15Removed(replaced).where(
-                  (statement) => statement != schema15Column,
-                ),
+                ...schema15Removed(
+                  replaced,
+                ).where((statement) => statement != schema15Column),
                 for (final name in dropped) 'DROP TRIGGER $name',
                 'PRAGMA user_version = 14',
               ]) {

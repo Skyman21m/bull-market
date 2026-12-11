@@ -121,20 +121,23 @@ void main() {
   }
 
   /// [steppedFile] made a file of schema 15 again (its objects of schema 16 removed, its version set back to 15), checked against the generated schema 15.
-  Future<File> schema15File([List<String> removed = schema16Removed]) async {
+  Future<File> schema15File([List<String>? removed]) async {
     final file = await steppedFile('fifteen');
     final fifteen = v15.DatabaseAtV15(
       NativeDatabase(
         file,
         setup: (raw) {
-          for (final statement in [...removed, 'PRAGMA user_version = 15']) {
+          for (final statement in [
+            ...(removed ?? schema16Removed),
+            'PRAGMA user_version = 15',
+          ]) {
             raw.execute(statement);
           }
         },
       ),
     );
     expect(await versionOf(fifteen), 15);
-    if (identical(removed, schema16Removed)) {
+    if (removed == null) {
       await fifteen.validateDatabaseSchema();
     }
     await fifteen.close();
@@ -200,7 +203,11 @@ void main() {
         'trade_payout_firsts',
         ...schema16Triggers,
       ]) {
-        expect(await sqlOf(migrated, name), await sqlOf(fresh, name), reason: name);
+        expect(
+          await sqlOf(migrated, name),
+          await sqlOf(fresh, name),
+          reason: name,
+        );
       }
       await fresh.close();
       await migrated.close();
@@ -243,7 +250,8 @@ void main() {
       final fresh = P2pDatabase.forTesting(NativeDatabase.memory());
       final names = await namesOf(fresh);
       final texts = {
-        for (final name in names) name: await sqlOf(fresh, name.split(' ').last),
+        for (final name in names)
+          name: await sqlOf(fresh, name.split(' ').last),
       };
       await fresh.close();
       // What the step had made when it stopped: the column, then the table, then its triggers one by one; the rest removed.
@@ -288,7 +296,9 @@ void main() {
         await database.customStatement(
           "INSERT INTO trade_payout_firsts VALUES ('$buyer', 0, 0, 1000)",
         );
-        expect(await kept(), ["text:'$buyer' | integer:0 | integer:0 | integer:1000"], reason: reason);
+        expect(await kept(), [
+          "text:'$buyer' | integer:0 | integer:0 | integer:1000",
+        ], reason: reason);
         for (final statement in [
           "INSERT INTO trade_payout_firsts VALUES ('$buyer', 0, 1, 1000)",
           "UPDATE trade_payout_firsts SET sats = 999 WHERE key_fingerprint = '$buyer'",
@@ -308,7 +318,9 @@ void main() {
         await database.customStatement(
           "UPDATE trade_payout_firsts SET sats = 1001 WHERE key_fingerprint = '$buyer'",
         );
-        expect(await kept(), ["text:'$buyer' | integer:0 | integer:0 | integer:1001"], reason: reason);
+        expect(await kept(), [
+          "text:'$buyer' | integer:0 | integer:0 | integer:1001",
+        ], reason: reason);
         await database.close();
         await file.delete();
       }

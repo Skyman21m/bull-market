@@ -1555,7 +1555,9 @@ class RobotCoordinatorCubit {
       });
       // Its rules, as written in `trade_payout_firsts.drift`.
       expect(
-        _drifted(File('lib/src/data/trade_payout_firsts.drift').readAsStringSync()),
+        _drifted(
+          File('lib/src/data/trade_payout_firsts.drift').readAsStringSync(),
+        ),
         '${_payoutFirstTriggers.join(';')};',
       );
     },
@@ -1651,6 +1653,8 @@ class RobotCoordinatorCubit {
       'addColumn(schema.selectedGarageKeys, schema.selectedGarageKeys.byDefault)',
       // Schema 15 (#359, third pull request): a maker's range's smallest amount, a column of the terms of a take-over.
       'addColumn(schema.foundTerms, schema.foundTerms.minAmount)',
+      // Schema 16 (#282): the coordinator's price the form showed, a column of a maker's terms.
+      'addColumn(schema.makerTerms, schema.makerTerms.shownPrice)',
     ]);
     // Every call of the migrator, in order: nothing else changes a table; schema 3 adds the table of the trades, the unique index its foreign key needs on the bindings, and its two triggers.
     expect(database.qualifiedCalls.where((call) => call.startsWith('m.')), [
@@ -1786,6 +1790,13 @@ class RobotCoordinatorCubit {
       'm.createTrigger(schema.tradeTrailsOfTheirTrade)',
       'm.createTrigger(schema.tradeTrailsForward)',
       'm.createTrigger(schema.tradePaymentsOfTheirTrade)',
+      // Schema 16 (#282, #285): the price a maker's form showed, a column of its terms, and the table of the first invoices asked of a buyer, with its four triggers, the insert's `IGNORE` last.
+      'm.addColumn(schema.makerTerms, schema.makerTerms.shownPrice)',
+      'm.createTable(schema.tradePayoutFirsts)',
+      'm.createTrigger(schema.tradePayoutFirstsNeverDeleted)',
+      'm.createTrigger(schema.tradePayoutFirstsForward)',
+      'm.createTrigger(schema.tradePayoutFirstsOfTheirTrade)',
+      'm.createTrigger(schema.tradePayoutFirstsInsertedOnce)',
     ]);
     // The `customStatement`s the database runs itself: the rebuild of the payments in the step to schema 7 (#97), which names the payments' table and its copy only; the rebuild of the trades, their trails and their payments in the step to schema 8 (#176), which names those tables, their copies and their triggers and the trigger it replaces on `trade_terms` only, and turns the foreign keys off when a connection has them on; and the foreign keys of the trades, on, at each opening.
     expect(database.calls.where((call) => call.startsWith('customStatement(')), [
@@ -4189,6 +4200,7 @@ final _driftTriggers = {
   ..._makerTermsTriggers,
   ..._payoutTriggers,
   ..._foundTermsTriggers,
+  ..._payoutFirstTriggers,
 };
 
 /// The triggers schema 8 replaced, squeezed: an exemption for the generated migration steps only, which keep them in the schemas of their versions.

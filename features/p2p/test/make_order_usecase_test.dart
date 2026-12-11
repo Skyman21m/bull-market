@@ -256,7 +256,10 @@ void main() {
         await refusedWithoutRobot(
           harness,
           isA<MakePriceCheckChanged>(),
-          seen: MakePriceSeen.of(currency: currency, coordinatorPrice: read * 0.8),
+          seen: MakePriceSeen.of(
+            currency: currency,
+            coordinatorPrice: read * 0.8,
+          ),
         );
         expect(await harness.pendingMakes(), isEmpty);
         // 3 % away, the line still the same: made, the price seen kept, the price read again too.
