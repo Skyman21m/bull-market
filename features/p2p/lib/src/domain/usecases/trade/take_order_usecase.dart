@@ -120,7 +120,7 @@ final class TakeOrderUsecase {
     RobotSlot? garageRobot,
     double? shownTakerFee,
     PreparedTake? previous,
-    bool orderChanged = false,
+    required bool orderChanged,
   }) => _prepareLocked(
     shown,
     network: network,
@@ -169,7 +169,7 @@ final class TakeOrderUsecase {
     RobotSlot? garageRobot,
     double? shownTakerFee,
     PreparedTake? previous,
-    bool orderChanged = false,
+    required bool orderChanged,
   }) => _prepareLocked(
     shown.order,
     network: shown.network,

@@ -27,7 +27,7 @@ typedef PrepareTake =
       RobotSlot? garageRobot,
       double? shownTakerFee,
       PreparedTake? previous,
-      bool orderChanged,
+      required bool orderChanged,
     });
 
 /// [TakeOrderUsecase.prepareUnlisted], which the locator gives the cubit (#245).
@@ -39,7 +39,7 @@ typedef PrepareUnlistedTake =
       RobotSlot? garageRobot,
       double? shownTakerFee,
       PreparedTake? previous,
-      bool orderChanged,
+      required bool orderChanged,
     });
 
 /// [TakeOrderUsecase.confirm], which the locator gives the cubit.

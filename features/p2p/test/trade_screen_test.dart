@@ -122,7 +122,7 @@ TakeOrderCubit _neverTaken(PublicOrder order) => TakeOrderCubit(
           garageRobot,
           shownTakerFee,
           previous,
-          orderChanged = false,
+          required orderChanged,
         }) => throw StateError('not prepared'),
     confirm: (prepared, {password, onStep}) => throw StateError('not taken'),
     abandon: (prepared) {},
@@ -1091,7 +1091,7 @@ void main() {
                     garageRobot,
                     shownTakerFee,
                     previous,
-                    orderChanged = false,
+                    required orderChanged,
                   }) async {
                     takes.add(shown);
                     return Ok(_prepared);
@@ -1156,7 +1156,7 @@ void main() {
                       garageRobot,
                       shownTakerFee,
                       previous,
-                      orderChanged = false,
+                      required orderChanged,
                     }) {
                       onStep?.call(TakeStep.checkingOrder);
                       onStep?.call(TakeStep.creatingRobot);
@@ -1414,7 +1414,7 @@ void main() {
                     garageRobot,
                     shownTakerFee,
                     previous,
-                    orderChanged = false,
+                    required orderChanged,
                   }) async => Err(TakeOrderAlreadyTraded(_record)),
               confirm: (prepared, {password, onStep}) =>
                   throw StateError('not taken'),

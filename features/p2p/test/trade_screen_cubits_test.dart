@@ -142,7 +142,7 @@ void main() {
                 garageRobot,
                 shownTakerFee,
                 previous,
-                orderChanged = false,
+                required orderChanged,
               }) {
                 prepares++;
                 return take.prepare(
@@ -151,6 +151,7 @@ void main() {
                   amount: amount,
                   onStep: onStep,
                   previous: previous,
+                  orderChanged: orderChanged,
                 );
               },
           confirm: (prepared, {password, onStep}) {
@@ -555,8 +556,9 @@ void main() {
         const page = ScriptedCoordinator.bookSats;
         // Read at +1.9 % of the page (nothing listed), the confirmation's read at +3.8 % (refused), the read made again at [back] of the page.
         Future<(TradeHarness, PublicOrder, TakeOrderCubit, PreparedTake)> run(
-          int back,
-        ) async {
+          int back, {
+          String? paymentMethod,
+        }) async {
           final harness = await TradeHarness.start();
           final shown = await harness.shownOrder();
           final cubit = _takeCubit(harness, shown);
@@ -573,6 +575,9 @@ void main() {
                 request.url.path == '/api/order/' &&
                 ++reads == 2) {
               harness.coordinator.robotView['satoshis_now'] = back;
+              if (paymentMethod != null) {
+                harness.coordinator.robotView['payment_method'] = paymentMethod;
+              }
             }
           };
           await cubit.confirm();
@@ -642,6 +647,42 @@ void main() {
             await cubit.confirm();
             expect(cubit.state, isA<TakeSent>());
             expect(_requestsOf(harness, ScriptedRequest.take), 1);
+            await cubit.close();
+          },
+        );
+
+        test(
+          'a read made again with another term listed and the sats back within the tolerance of the page, not shown: the figure the confirmation is held to stays the page\'s (#331), a confirmation\'s read beyond it never sent',
+          () async {
+            final (harness, shown, cubit, _) = await run(
+              108800,
+              paymentMethod: 'Wise',
+            );
+            expect(
+              cubit.state,
+              isA<TakeReady>()
+                  .having((s) => s.orderChanged, 'found changed', isTrue)
+                  .having(
+                    (s) => s.changes.map((change) => change.term),
+                    'terms listed',
+                    [TakeTerm.paymentMethods],
+                  ),
+            );
+            final shownAgain = _readOf(cubit);
+            expect(shownAgain.satsSeen, SatsSeenOnPage(shown));
+            expect(shownAgain.seenSats?.value.toInt(), page);
+            // 110,300: +1.4 % of the read whose sats were not shown, +3.2 % of the page.
+            harness.coordinator.robotView['satoshis_now'] = 110300;
+            await cubit.confirm();
+            expect(_requestsOf(harness, ScriptedRequest.take), 0);
+            expect(
+              cubit.state,
+              isA<TakeReady>()
+                  .having((s) => s.orderChanged, 'found changed', isTrue)
+                  .having((s) => s.changes, 'changes', [
+                    TakeChangedFromShown(TakeTerm.sats, shown),
+                  ]),
+            );
             await cubit.close();
           },
         );
