@@ -47,6 +47,8 @@ class ConfirmCancelDialog extends StatelessWidget {
       note: note,
       // The tap that loses the bond: a second tap on « Cancel » can land on it as the dialog opens, with a large text (#298).
       guardsGo: true,
+      // A button of money, which loses the bond: a return from a window of the system starts the delay too (#299, review of its first pull request, C2).
+      guardsGoOnResume: true,
       onGo: () => Navigator.of(
         context,
       ).pop(BondLossAcknowledged.fromConfirmationDialog(record, seen)),
