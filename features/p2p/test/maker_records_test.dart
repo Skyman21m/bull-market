@@ -835,7 +835,7 @@ void main() {
         await insertTerms(0);
         await insertTerms(0, {'amount': 200.0});
         await database.customStatement(
-          'INSERT OR REPLACE INTO maker_terms SELECT key_fingerprint, robot_index, version, network, coordinator_alias, role, order_type, currency_id, 300.0, min_amount, max_amount, premium_percent, payment_method, bond_size_percent, public_seconds, escrow_seconds, description, has_password, latitude, longitude, created_price, maker_fee FROM maker_terms',
+          'INSERT OR REPLACE INTO maker_terms SELECT key_fingerprint, robot_index, version, network, coordinator_alias, role, order_type, currency_id, 300.0, min_amount, max_amount, premium_percent, payment_method, bond_size_percent, public_seconds, escrow_seconds, description, has_password, latitude, longitude, created_price, maker_fee, shown_price FROM maker_terms',
         );
         expect(
           (await database

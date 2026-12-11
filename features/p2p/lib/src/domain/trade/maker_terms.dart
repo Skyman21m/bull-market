@@ -58,16 +58,18 @@ final class TradeRateGap {
   /// How far [fixedRate] is from [createdRate], in percent of [createdRate]: positive when the coordinator fixed a higher rate, so fewer sats for the same amount (less for a buyer to receive, less for a seller to lock).
   final double percent;
 
-  /// The contract's sats fixed at the take (`last_satoshis`) and the contract's amount in sats at the rate of the creation, exactly ([MakerTerms.createdSatoshis]): what [againstFor] compares.
+  /// The contract's sats fixed at the take (`last_satoshis`) and the contract's amount in sats at the rate the user saw when the order was made, exactly ([MakerTerms.madeSatoshis]): what [againstFor] compares.
+  ///
+  /// The rate seen is the price the create form showed with the premium ([MakerTerms.shownPrice], #282); for terms made before schema 16, which have none, the rate of the creation, as before ([MakerTerms.createdSatoshis]).
   final Sats _tradeSatoshis;
-  final ExactRatio _createdSatoshis;
+  final ExactRatio _madeSatoshis;
 
   const TradeRateGap._({
     required this.fixedRate,
     required this.createdRate,
     required this.percent,
     required this._tradeSatoshis,
-    required this._createdSatoshis,
+    required this._madeSatoshis,
   });
 
   /// For a currency the Bull wallet does not price, an order made here (#237, the owner's decision of 2026-11-20; design note `docs/design/phase-3-making-an-order.md` § 3.3 bis): how far the contract's sats fixed at the take are from its amount's sats at the rate of the creation, in hundredths of a percent of the latter without their sign, rounded away from zero, **only when** they are more than [TradeTolerances.walletRateGap] against a maker of [role] (fewer sats for a buyer to receive, more for a seller to lock), compared exactly; `null` otherwise, within the threshold or in the maker's favour, so that no figure is ever said there.
@@ -75,7 +77,7 @@ final class TradeRateGap {
   /// The sats, as the owner's threshold is on the sats that cost the user (§ 3.3), not the rate: a buyer is warned when its rate is more than 11.11 % higher, a seller when it is more than 9.09 % lower. Rounded away from zero, a figure said is always above 10.00 %.
   BigInt? againstFor(TradeRole role) {
     final trade = ExactRatio.bigInt(_tradeSatoshis.value);
-    final created = _createdSatoshis;
+    final created = _madeSatoshis;
     final against = switch (role) {
       TradeRole.buyer => trade < created * (_one - _gap),
       TradeRole.seller => trade > created * (_one + _gap),
@@ -109,7 +111,7 @@ final class TradeRateGap {
       other.createdRate == createdRate &&
       other.percent == percent &&
       other._tradeSatoshis == _tradeSatoshis &&
-      other._createdSatoshis == _createdSatoshis;
+      other._madeSatoshis == _madeSatoshis;
 
   @override
   int get hashCode => Object.hash(
@@ -117,7 +119,7 @@ final class TradeRateGap {
     createdRate,
     percent,
     _tradeSatoshis,
-    _createdSatoshis,
+    _madeSatoshis,
   );
 
   /// Never an amount nor a rate.
@@ -159,25 +161,32 @@ final class MakerTerms {
   /// The maker's fee as a fraction of the trade, as `/api/info/` of [coordinator] announced it (`maker_fee`, `FEE` × `MAKER_FEE_SPLIT`, `api/views.py:1042`): 0.00025 with the reference's defaults.
   final double makerFee;
 
+  /// The coordinator's price of a bitcoin in the order's currency that the create form showed when « Create order » was pressed (`MakePriceSeen.coordinatorPrice`, schema 16, #282, decided on 2026-12-10: option 2): what the alert since the make of a currency the Bull wallet does not price is measured from ([rateGap], [TradeRateGap.againstFor]), so that the gap the make accepts between it and [createdPrice] does not add up with the alert's threshold. Never what the maker bond is checked or capped with ([expectedBond], [bondCeiling], [bondAgrees]), which stay on [createdPrice].
+  ///
+  /// `null` for terms made before schema 16, whose alert keeps measuring from [createdPrice].
+  final double? shownPrice;
+
   const MakerTerms._({
     required this.network,
     required this.coordinator,
     required this.request,
     required this.createdPrice,
     required this.makerFee,
+    required this.shownPrice,
   });
 
-  /// The terms of making [request] on [coordinator] and [network], at the [createdPrice] of `/api/limits/` and with the [makerFee] of `/api/info/`, both read just before the make.
+  /// The terms of making [request] on [coordinator] and [network], at the [createdPrice] of `/api/limits/` and with the [makerFee] of `/api/info/`, both read just before the make, the create form having shown [shownPrice] (#282; `null` only for terms restored from before schema 16).
   ///
   /// The terms keep [request] without its password's hash ([MakeOrderRequest.kept]).
   ///
-  /// Refused with [MakerFeeTooHigh] above [TradeTolerances.makerFeeCeiling], and with [MakerTermsUnusable] for a fee that is not finite or is negative, a price that is not finite, below [minCreatedPrice] or not below [maxCreatedPrice], or a coordinator that is not on [network]. A fee of minus zero is kept as zero.
+  /// Refused with [MakerFeeTooHigh] above [TradeTolerances.makerFeeCeiling], and with [MakerTermsUnusable] for a fee that is not finite or is negative, a price ([createdPrice], or [shownPrice] when given) that is not finite, below [minCreatedPrice] or not below [maxCreatedPrice], or a coordinator that is not on [network]. A fee of minus zero is kept as zero.
   static Result<MakerTerms, MakerTermsRefusal> create({
     required RobosatsNetwork network,
     required Coordinator coordinator,
     required MakeOrderRequest request,
     required double createdPrice,
     required double makerFee,
+    double? shownPrice,
   }) {
     if (!makerFee.isFinite || makerFee < 0) {
       return const Err(MakerTermsUnusable());
@@ -185,9 +194,8 @@ final class MakerTerms {
     if (makerFee > TradeTolerances.makerFeeCeiling) {
       return const Err(MakerFeeTooHigh());
     }
-    if (!createdPrice.isFinite ||
-        createdPrice < minCreatedPrice ||
-        createdPrice >= maxCreatedPrice ||
+    if (!_isPrice(createdPrice) ||
+        (shownPrice != null && !_isPrice(shownPrice)) ||
         !coordinator.isOn(network)) {
       return const Err(MakerTermsUnusable());
     }
@@ -198,9 +206,14 @@ final class MakerTerms {
         request: request.kept,
         createdPrice: createdPrice,
         makerFee: makerFee == 0 ? 0.0 : makerFee,
+        shownPrice: shownPrice,
       ),
     );
   }
+
+  /// Whether [price] is one these terms take: finite, at least [minCreatedPrice], below [maxCreatedPrice].
+  static bool _isPrice(double price) =>
+      price.isFinite && price >= minCreatedPrice && price < maxCreatedPrice;
 
   /// The terms [record] holds, or why not: [TradeCoordinatorGone] when its coordinator is no longer in the federation list on its network, [TradeRecordMalformed] when it is not one [record] wrote (an unknown version or network, a role that does not follow from the order's type, any value `MakeOrderRequest.tryCreate` or [create] refuses, a latitude without its longitude or the reverse).
   ///
@@ -289,6 +302,7 @@ final class MakerTerms {
       request: request,
       createdPrice: record.createdPrice,
       makerFee: record.makerFee,
+      shownPrice: record.shownPrice,
     )) {
       Ok(:final value) => Ok(value),
       Err() => refused,
@@ -320,6 +334,7 @@ final class MakerTerms {
       longitude: request.location?.longitude,
       createdPrice: createdPrice,
       makerFee: makerFee,
+      shownPrice: shownPrice,
     );
   }
 
@@ -345,6 +360,17 @@ final class MakerTerms {
   /// The sats of [amount] at the rate of the creation, exactly and before any rounding: `amount / (price × (1 + premium / 100)) × 10^8`, the coordinator's own formula (`Logics.calc_sats`, `api/logics.py:256-259`), which it truncates to the sat (`Logics.satoshis_now`, `:262-275`).
   ExactRatio createdSatoshis(FiatAmount amount) =>
       _exact(amount.value) * _satsPerBitcoin / _createdRate;
+
+  /// The sats of [amount] at the rate the user saw when the order was made, exactly: [shownPrice] with the premium (#282), or [createdSatoshis] for terms made before schema 16, which have no [shownPrice]. What the alert since the make compares ([TradeRateGap.againstFor]), never the bond.
+  ExactRatio madeSatoshis(FiatAmount amount) => switch (shownPrice) {
+    final shown? =>
+      _exact(amount.value) *
+          _satsPerBitcoin /
+          (_exact(shown) *
+              (_hundred + _exact(request.premium.percent)) /
+              _hundred),
+    null => createdSatoshis(amount),
+  };
 
   /// The maker bond the order implies at the rate of the creation, exactly: its bond size of the sats of its largest amount, the maximum of a range (`Logics.gen_maker_hold_invoice`, `api/logics.py:1266-1268`: `int(last_satoshis × bond_size / 100)`, `last_satoshis` being the sats of the largest amount at the coordinator's price when the maker's first read makes the invoice).
   ExactRatio get _expectedBond =>
@@ -422,7 +448,7 @@ final class MakerTerms {
 
   /// How far the rate the coordinator fixed for the contract of [rangeAmount] ([contractAmount]) is from [createdRate], when the take fixed [tradeSatoshis] sats (`last_satoshis`): `null` when the contract's amount is not one of these terms or [tradeSatoshis] is 0.
   ///
-  /// Shown before the escrow of a maker seller and before the payout and « Confirm … sent » of a maker buyer (design note § 3.3), where the owner's payment rule is not on the page; information only. For a currency the Bull wallet does not price, its [TradeRateGap.againstFor] is the alert of #237 (§ 3.3 bis).
+  /// Shown before the escrow of a maker seller and before the payout and « Confirm … sent » of a maker buyer (design note § 3.3), where the owner's payment rule is not on the page; information only. For a currency the Bull wallet does not price, its [TradeRateGap.againstFor] is the alert of #237 (§ 3.3 bis), measured since #282 from the price the create form showed ([madeSatoshis]); the line's own figures ([TradeRateGap.createdRate], [TradeRateGap.percent]) stay those of [createdRate].
   /// Call it only with sats `package:robosats` has already bounded (an order's `satoshis_now`, at most `CoordinatorReadBounds.maxSats`): its exact arithmetic grows with the size of the figures, and a huge number makes it very slow (security review of #177). The state machine calls it so, from the order it reads (`TradeStatus`, #178), and so does the owner's payment rule on a buyer's side, from the order of the status it compares (`CheckPayoutRateUsecase.againstOf`, #237); nothing else in the feature calls it.
   TradeRateGap? rateGap({
     required FiatAmount? rangeAmount,
@@ -440,7 +466,7 @@ final class MakerTerms {
       createdRate: created.toDouble(),
       percent: ((fixed - created) / created * _hundred).toDouble(),
       tradeSatoshis: tradeSatoshis,
-      createdSatoshis: createdSatoshis(amount),
+      madeSatoshis: madeSatoshis(amount),
     );
   }
 

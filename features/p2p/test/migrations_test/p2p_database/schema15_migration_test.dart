@@ -187,7 +187,8 @@ void main() {
       expect(kept['maker_terms'], isNotEmpty);
 
       final migrated = P2pDatabase.forTesting(NativeDatabase(file));
-      expect(await versionOf(migrated), 15);
+      // Stepped on to the current schema: the step from 15 to 16 (#282, #285) is checked in `schema16_migration_test.dart`.
+      expect(await versionOf(migrated), P2pDatabase.schema);
       await migrated.validateDatabaseSchema();
       for (final MapEntry(key: table, value: rows) in kept.entries) {
         expect(
@@ -195,11 +196,18 @@ void main() {
           table == 'found_terms'
               // The terms of a taker keep their values, without a range's smallest amount.
               ? [for (final row in rows) '$row | null:NULL']
+              : table == 'maker_terms'
+              // A make's terms gain the price the create form showed (schema 16, #282), empty: every order made before keeps its alert measured from the price of the creation.
+              ? [for (final row in rows) '$row | null:NULL']
               : rows,
           reason: table,
         );
       }
-      expect(await tablesOf(migrated), kept.keys.toList()..sort());
+      expect(
+        await tablesOf(migrated),
+        // The first invoices of each contract (schema 16, #285), empty.
+        [...kept.keys, 'trade_payout_firsts']..sort(),
+      );
       final fresh = P2pDatabase.forTesting(NativeDatabase.memory());
       expect(await namesOf(migrated), await namesOf(fresh));
       await fresh.close();
@@ -225,7 +233,7 @@ void main() {
         setup: (raw) => raw.execute('PRAGMA user_version = 14'),
       ),
     );
-    expect(await versionOf(again), 15);
+    expect(await versionOf(again), P2pDatabase.schema);
     for (final MapEntry(key: table, value: rows) in once.entries) {
       expect(await rowsOf(again, table), rows, reason: table);
     }
@@ -282,13 +290,15 @@ void main() {
           ],
           _ => <String>[],
         };
-        // The file of schema 14 with its column of schema 15 kept (the step's first write), then the triggers the step had dropped when it stopped.
+        // The file of schema 14 with its column of schema 15 kept (the step's first write), then the triggers the step had dropped when it stopped; the objects of schema 16 removed (`schema16Removed`).
         final halfway = v14.DatabaseAtV14(
           NativeDatabase(
             file,
             setup: (raw) {
               for (final statement in [
-                ...schema15Removed(replaced).skip(1),
+                ...schema15Removed(
+                  replaced,
+                ).where((statement) => statement != schema15Column),
                 for (final name in dropped) 'DROP TRIGGER $name',
                 'PRAGMA user_version = 14',
               ]) {
@@ -300,7 +310,7 @@ void main() {
         expect(await versionOf(halfway), 14, reason: stop);
         await halfway.close();
         final migrated = P2pDatabase.forTesting(NativeDatabase(file));
-        expect(await versionOf(migrated), 15, reason: stop);
+        expect(await versionOf(migrated), P2pDatabase.schema, reason: stop);
         await migrated.validateDatabaseSchema();
         expect(await namesOf(migrated), names, reason: stop);
         for (final MapEntry(key: name, value: text) in texts.entries) {
@@ -428,7 +438,7 @@ void main() {
           final database = P2pDatabase.forTesting(
             file == null ? NativeDatabase.memory() : NativeDatabase(file),
           );
-          expect(await versionOf(database), 15);
+          expect(await versionOf(database), P2pDatabase.schema);
           await database.customStatement(
             'PRAGMA recursive_triggers = ${recursive ? 'ON' : 'OFF'}',
           );
@@ -456,7 +466,7 @@ void main() {
             "INSERT INTO trades (network, key_fingerprint, robot_index, coordinator_alias, coordinator_onion, order_id, role, origin, taken_at, confirmed_at, closed_at) VALUES ('mainnet', '$key', 5, 'temple', '$onion', NULL, 'seller', 'madeHere', 5, NULL, NULL)",
           );
           await database.customStatement(
-            "INSERT INTO maker_terms VALUES ('$key', 5, 1, 'mainnet', 'temple', 'seller', 1, 2, 100.0, NULL, NULL, 2.0, 'Revolut', 3.0, 86340, 10800, NULL, 0, NULL, NULL, 91711.15, 0.00025)",
+            "INSERT INTO maker_terms VALUES ('$key', 5, 1, 'mainnet', 'temple', 'seller', 1, 2, 100.0, NULL, NULL, 2.0, 'Revolut', 3.0, 86340, 10800, NULL, 0, NULL, NULL, 91711.15, 0.00025, NULL)",
           );
           await database.customStatement(
             "UPDATE trades SET order_id = 4305, confirmed_at = 6 WHERE key_fingerprint = '$key' AND robot_index = 5",

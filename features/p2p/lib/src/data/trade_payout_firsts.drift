@@ -1,0 +1,33 @@
+-- The rules of the first invoice of each contract of a buyer's trade that the database keeps itself (schema 16, #285): see `StoredTradePayoutFirsts` in `p2p_tables.dart`.
+import 'p2p_tables.dart';
+
+-- The first invoice of a contract is never deleted: it is what 15 is compared with, after any restart.
+CREATE TRIGGER IF NOT EXISTS trade_payout_firsts_never_deleted BEFORE DELETE ON trade_payout_firsts
+BEGIN
+  SELECT RAISE(ABORT, 'the first invoice of a contract is kept');
+END;
+
+-- The first invoice of a contract only grows: its trade and its contract never change, its sats never go down nor stay, and it is written again only for an open trade of a buyer whose trail stands at its contract.
+CREATE TRIGGER IF NOT EXISTS trade_payout_firsts_forward BEFORE UPDATE ON trade_payout_firsts
+WHEN NEW.key_fingerprint IS NOT OLD.key_fingerprint
+  OR NEW.robot_index IS NOT OLD.robot_index
+  OR NEW.take IS NOT OLD.take
+  OR NEW.sats <= OLD.sats
+  OR NOT EXISTS (SELECT 1 FROM trades JOIN trade_trails ON trade_trails.key_fingerprint = trades.key_fingerprint AND trade_trails.robot_index = trades.robot_index WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.closed_at IS NULL AND trades.role = 'buyer' AND trade_trails.take = NEW.take)
+BEGIN
+  SELECT RAISE(ABORT, 'a first invoice only grows');
+END;
+
+-- A first invoice belongs to an open trade of a buyer whose trail stands at its contract.
+CREATE TRIGGER IF NOT EXISTS trade_payout_firsts_of_their_trade BEFORE INSERT ON trade_payout_firsts
+WHEN NOT EXISTS (SELECT 1 FROM trades JOIN trade_trails ON trade_trails.key_fingerprint = trades.key_fingerprint AND trade_trails.robot_index = trades.robot_index WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.closed_at IS NULL AND trades.role = 'buyer' AND trade_trails.take = NEW.take)
+BEGIN
+  SELECT RAISE(ABORT, 'a first invoice of no open trade');
+END;
+
+-- A first invoice is written once per trade and contract, then only raised: a second insert, `INSERT OR REPLACE` included, writes nothing. The newest trigger of the insert, so that SQLite fires it first.
+CREATE TRIGGER IF NOT EXISTS trade_payout_firsts_inserted_once BEFORE INSERT ON trade_payout_firsts
+WHEN EXISTS (SELECT 1 FROM trade_payout_firsts WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index AND take = NEW.take)
+BEGIN
+  SELECT RAISE(IGNORE);
+END;

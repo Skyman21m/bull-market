@@ -246,6 +246,40 @@ void main() {
       },
     );
 
+    test(
+      'the terms keep the price the create form showed beside the price read again at the make (#282): a make refused for another check writes nothing, the next press keeps the price it showed',
+      () async {
+        final harness = await MakeHarness.start();
+        final read = harness.coordinator.prices[2] ?? 0;
+        final currency = MakeHarness.request().currency;
+        // 20 % away: another check than the one seen, nothing written, no robot.
+        await refusedWithoutRobot(
+          harness,
+          isA<MakePriceCheckChanged>(),
+          seen: MakePriceSeen.of(
+            currency: currency,
+            coordinatorPrice: read * 0.8,
+          ),
+        );
+        expect(await harness.pendingMakes(), isEmpty);
+        // 3 % away, the line still the same: made, the price seen kept, the price read again too.
+        final shown = read * 0.97;
+        final made = valueOf(
+          await harness.makeOrder(
+            null,
+            MakePriceSeen.of(currency: currency, coordinatorPrice: shown),
+          ),
+        );
+        final record = switch (made) {
+          MakeStarted(:final record) => record,
+          final other => throw StateError('$other'),
+        };
+        final stored = valueOf(await harness.trails.makerTermsOf(record.robot));
+        expect(stored?.shownPrice, shown);
+        expect(stored?.createdPrice, read);
+      },
+    );
+
     test('when the amount is outside the limits of the form', () async {
       for (final amount in [19, 5000]) {
         final harness = await MakeHarness.start();

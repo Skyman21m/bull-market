@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' show Variable;
 import 'package:drift/native.dart';
 
 import 'generated/schema_v13.dart' as v13;
+import 'schema16_objects.dart';
 
 /// The triggers the steps to schema 14 and 15 make again, whose texts up to schema 13 are restored: the terms of a take's, narrowed, and the trails' first, widened (schema 14, #354, #359); the trails' update trigger and the payments' insert trigger, a maker's contracts by the side (schema 15, #359, third pull request), whose texts of schema 14 are those of schema 13.
 const _replaced = [
@@ -11,8 +12,10 @@ const _replaced = [
   'trade_payments_of_their_trade',
 ];
 
-/// What a test of an older step removes from a file the app's own steps brought to the current schema, to make it a file of an older schema than 14 again: the column that says a selection is the default of a first opening (#364), the terms of a take-over (#354, PR A; their column of schema 15 with them) and their five triggers, then the four triggers schemas 14 and 15 replaced, made again with [triggersOf13], their texts up to schema 13.
+/// What a test of an older step removes from a file the app's own steps brought to the current schema, to make it a file of an older schema than 14 again: the objects of schema 16 ([schema16Removed]), the column that says a selection is the default of a first opening (#364), the terms of a take-over (#354, PR A; their column of schema 15 with them) and their five triggers, then the four triggers schemas 14 and 15 replaced, made again with [triggersOf13], their texts up to schema 13.
 List<String> schema14Removed(List<String> triggersOf13) => [
+  // Schema 16's objects first (#282, #285): no object of an older schema refers to them.
+  ...schema16Removed,
   'ALTER TABLE selected_garage_keys DROP COLUMN by_default',
   'DROP TRIGGER found_terms_never_deleted',
   'DROP TRIGGER found_terms_set_once',

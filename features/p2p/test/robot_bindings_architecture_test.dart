@@ -1501,6 +1501,18 @@ class RobotCoordinatorCubit {
         '_traceSql':
             'SELECT source, kind, submitted_at FROM trade_payouts '
             'WHERE key_fingerprint = ? AND robot_index = ? AND take = ?',
+        // The first invoice of each contract (schema 16, #285): raised only, inserted once, read by contract.
+        '_raiseFirstSql':
+            'UPDATE trade_payout_firsts SET sats = ? '
+            'WHERE key_fingerprint = ? AND robot_index = ? AND take = ? AND sats < ? '
+            'RETURNING robot_index',
+        '_insertFirstSql':
+            'INSERT INTO trade_payout_firsts (key_fingerprint, robot_index, take, '
+            'sats) VALUES (?, ?, ?, ?) '
+            'RETURNING robot_index',
+        '_firstSql':
+            'SELECT sats FROM trade_payout_firsts '
+            'WHERE key_fingerprint = ? AND robot_index = ? AND take = ?',
       });
       expect(
         payouts.strings.where(
@@ -1515,6 +1527,39 @@ class RobotCoordinatorCubit {
       expect(where((facts) => facts.invoked.contains('traceOf')), {
         'lib/src/domain/usecases/trade/trade_reader.dart',
       });
+    },
+  );
+
+  test(
+    'the first invoices of each contract are written by the payouts\' repository alone, one statement each, never deleted, and read and kept only by the payment rule\'s use case (schema 16, #285)',
+    () {
+      // No other file holds SQL that writes them, but their triggers as drift copies them.
+      expect(
+        where(
+          (facts) => facts.strings.any(
+            (text) =>
+                RegExp(
+                  r'\b(into|update|delete\s+from)\s+"?trade_payout_firsts\b',
+                  caseSensitive: false,
+                ).hasMatch(text) &&
+                !isDriftTrigger(facts, text),
+          ),
+        ),
+        {'lib/src/data/trade_payout_repository_impl.dart'},
+      );
+      expect(where((facts) => facts.invoked.contains('keepFirstAsked')), {
+        'lib/src/domain/usecases/trade/check_payout_rate_usecase.dart',
+      });
+      expect(where((facts) => facts.invoked.contains('firstAskedOf')), {
+        'lib/src/domain/usecases/trade/check_payout_rate_usecase.dart',
+      });
+      // Its rules, as written in `trade_payout_firsts.drift`.
+      expect(
+        _drifted(
+          File('lib/src/data/trade_payout_firsts.drift').readAsStringSync(),
+        ),
+        '${_payoutFirstTriggers.join(';')};',
+      );
     },
   );
 
@@ -1566,6 +1611,10 @@ class RobotCoordinatorCubit {
         }
         // The steps to schema 7 and 8 rebuild the payments, the trades and their trails (#97, #176), never a binding: their drops, of tables and of triggers, pinned as written below.
         if (identical(facts, database) && _rebuildDrops.contains(text)) {
+          continue;
+        }
+        // The step to schema 16 adds one column to a maker's terms by a statement of its own (#282), pinned as written below; nothing else alters a table.
+        if (identical(facts, database) && _addShownPriceTexts.contains(text)) {
           continue;
         }
         expect(
@@ -1743,6 +1792,12 @@ class RobotCoordinatorCubit {
       'm.createTrigger(schema.tradeTrailsOfTheirTrade)',
       'm.createTrigger(schema.tradeTrailsForward)',
       'm.createTrigger(schema.tradePaymentsOfTheirTrade)',
+      // Schema 16 (#285): the table of the first invoices asked of a buyer, with its four triggers, the insert's `IGNORE` last; the column of #282 is added by a pinned statement (below).
+      'm.createTable(schema.tradePayoutFirsts)',
+      'm.createTrigger(schema.tradePayoutFirstsNeverDeleted)',
+      'm.createTrigger(schema.tradePayoutFirstsForward)',
+      'm.createTrigger(schema.tradePayoutFirstsOfTheirTrade)',
+      'm.createTrigger(schema.tradePayoutFirstsInsertedOnce)',
     ]);
     // The `customStatement`s the database runs itself: the rebuild of the payments in the step to schema 7 (#97), which names the payments' table and its copy only; the rebuild of the trades, their trails and their payments in the step to schema 8 (#176), which names those tables, their copies and their triggers and the trigger it replaces on `trade_terms` only, and turns the foreign keys off when a connection has them on; and the foreign keys of the trades, on, at each opening.
     expect(database.calls.where((call) => call.startsWith('customStatement(')), [
@@ -1800,6 +1855,8 @@ class RobotCoordinatorCubit {
       'customStatement(_dropTradeTrailsOfTheirTrade)',
       'customStatement(_dropTradeTrailsForward)',
       'customStatement(_dropTradePaymentsOfTheirTrade)',
+      // The step to schema 16 (#282): the price a maker's form showed, a column of its terms, added by a statement of its own, which writes it as a new file does.
+      'customStatement(_addShownPrice)',
       'customStatement(_foreignKeysOn)',
     ]);
     // The step to schema 8, call by call, in its order (#176): the foreign keys found off before anything, or turned off and read again, each rebuilt table copied aside only while it is schema 7's, made again only while missing, filled again from its copy only while the copy exists, `trades` first; then the maker's terms, the triggers (each replaced one dropped first), the foreign keys of the file checked, and only then the copies dropped.
@@ -1963,6 +2020,14 @@ class RobotCoordinatorCubit {
       'createTrigger(schema.tradeTrailsForward)',
       'customStatement(_dropTradePaymentsOfTheirTrade)',
       'createTrigger(schema.tradePaymentsOfTheirTrade)',
+      // Schema 16 (#282, #285): the price a maker's form showed, added only while missing, then the table of the first invoices and its four triggers, made new; no row written, nothing dropped.
+      '_hasColumn(\'maker_terms\', \'shown_price\')',
+      'customStatement(_addShownPrice)',
+      'createTable(schema.tradePayoutFirsts)',
+      'createTrigger(schema.tradePayoutFirstsNeverDeleted)',
+      'createTrigger(schema.tradePayoutFirstsForward)',
+      'createTrigger(schema.tradePayoutFirstsOfTheirTrade)',
+      'createTrigger(schema.tradePayoutFirstsInsertedOnce)',
       'customStatement(_foreignKeysOn)',
     ]);
     // What the two checks read (an invocation is listed before the one it is made on).
@@ -2059,6 +2124,8 @@ class RobotCoordinatorCubit {
           'DROP TRIGGER IF EXISTS found_terms_side_known',
       '_dropFoundTermsInsertedOnce':
           'DROP TRIGGER IF EXISTS found_terms_inserted_once',
+      // Schema 16 (#282): the column of the price a maker's form showed, added to its terms as a new file writes it, the one column it adds.
+      '_addShownPrice': _addShownPriceAsWritten,
       // Schema 9 (#204): the triggers of the payouts, dropped while the step writes the marks of the contracts under way, and the statement that writes them, the one row it writes being a mark of a buyer's contract under way, each once.
       '_dropTradePayoutsNeverDeleted':
           'DROP TRIGGER IF EXISTS trade_payouts_never_deleted',
@@ -2444,8 +2511,10 @@ class RobotCoordinatorCubit {
         'network, coordinator_alias, role, order_type, currency_id, amount, '
         'min_amount, max_amount, premium_percent, payment_method, '
         'bond_size_percent, public_seconds, escrow_seconds, description, '
-        'has_password, latitude, longitude, created_price, maker_fee) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
+        'has_password, latitude, longitude, created_price, maker_fee, '
+        'shown_price) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
+        '?) '
         'ON CONFLICT (key_fingerprint, robot_index) DO NOTHING '
         'RETURNING robot_index',
       );
@@ -2455,7 +2524,8 @@ class RobotCoordinatorCubit {
         'currency_id, amount, min_amount, max_amount, premium_percent, '
         'payment_method, bond_size_percent, public_seconds, escrow_seconds, '
         'description, has_password, latitude, longitude, created_price, '
-        'maker_fee FROM maker_terms WHERE key_fingerprint = ? AND robot_index = ?',
+        'maker_fee, shown_price FROM maker_terms '
+        'WHERE key_fingerprint = ? AND robot_index = ?',
       );
       expect(
         trails.constants['_recordTermsSql'],
@@ -4043,6 +4113,19 @@ final _payoutTriggers = [
   for (final trigger in _payoutTriggersAsWritten) _squeezed(trigger),
 ];
 
+/// The statements of `trade_payout_firsts.drift` (schema 16, #285), as written: the largest invoice asked at 6 or 8 for a buyer's contract, written for an open trade whose trail stands at its contract, never deleted, raised only, inserted once.
+const _payoutFirstTriggersAsWritten = [
+  "CREATE TRIGGER IF NOT EXISTS trade_payout_firsts_never_deleted BEFORE DELETE ON trade_payout_firsts BEGIN SELECT RAISE(ABORT, 'the first invoice of a contract is kept'); END",
+  "CREATE TRIGGER IF NOT EXISTS trade_payout_firsts_forward BEFORE UPDATE ON trade_payout_firsts WHEN NEW.key_fingerprint IS NOT OLD.key_fingerprint OR NEW.robot_index IS NOT OLD.robot_index OR NEW.take IS NOT OLD.take OR NEW.sats <= OLD.sats OR NOT EXISTS (SELECT 1 FROM trades JOIN trade_trails ON trade_trails.key_fingerprint = trades.key_fingerprint AND trade_trails.robot_index = trades.robot_index WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.closed_at IS NULL AND trades.role = 'buyer' AND trade_trails.take = NEW.take) BEGIN SELECT RAISE(ABORT, 'a first invoice only grows'); END",
+  "CREATE TRIGGER IF NOT EXISTS trade_payout_firsts_of_their_trade BEFORE INSERT ON trade_payout_firsts WHEN NOT EXISTS (SELECT 1 FROM trades JOIN trade_trails ON trade_trails.key_fingerprint = trades.key_fingerprint AND trade_trails.robot_index = trades.robot_index WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.closed_at IS NULL AND trades.role = 'buyer' AND trade_trails.take = NEW.take) BEGIN SELECT RAISE(ABORT, 'a first invoice of no open trade'); END",
+  "CREATE TRIGGER IF NOT EXISTS trade_payout_firsts_inserted_once BEFORE INSERT ON trade_payout_firsts WHEN EXISTS (SELECT 1 FROM trade_payout_firsts WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index AND take = NEW.take) BEGIN SELECT RAISE(IGNORE); END",
+];
+
+/// The triggers of `trade_payout_firsts.drift`, squeezed.
+final _payoutFirstTriggers = [
+  for (final trigger in _payoutFirstTriggersAsWritten) _squeezed(trigger),
+];
+
 /// The triggers of the keys of the words (schema 10, #81), as `garage_keys.drift` writes them.
 const _garageKeyTriggersAsWritten = [
   "CREATE TRIGGER IF NOT EXISTS derived_garage_keys_never_deleted BEFORE DELETE ON derived_garage_keys BEGIN SELECT RAISE(ABORT, 'an activated Garage Key is kept'); END",
@@ -4130,6 +4213,7 @@ final _driftTriggers = {
   ..._makerTermsTriggers,
   ..._payoutTriggers,
   ..._foundTermsTriggers,
+  ..._payoutFirstTriggers,
 };
 
 /// The triggers schema 8 replaced, squeezed: an exemption for the generated migration steps only, which keep them in the schemas of their versions.
@@ -4170,6 +4254,18 @@ const _rebuildDrops = {
   'DROP TRIGGER IF EXISTS trade_payouts_of_their_trade',
   'DROP TRIGGER IF EXISTS trade_payouts_inserted_once',
 };
+
+/// The statement of the step to schema 16 (#282) that adds the column of the price a maker's form showed, as `P2pDatabase` writes it, in the literals it is written with: the column's text in a new file (`p2p_tables.dart`), nothing dropped, no row written.
+const _addShownPriceParts = [
+  'ALTER TABLE "maker_terms" ADD COLUMN "shown_price" REAL NULL ',
+  "CHECK (shown_price IS NULL OR (typeof(shown_price) = 'real' AND shown_price > 0 AND shown_price < 1000000000000000))",
+];
+
+/// That statement whole.
+final _addShownPriceAsWritten = _addShownPriceParts.join();
+
+/// The texts that statement may be seen as: whole, and each literal it is written with; an exemption for `p2p_database.dart` only.
+final _addShownPriceTexts = {_addShownPriceAsWritten, ..._addShownPriceParts};
 
 /// The statements of the step to schema 8 (#176) that copy the rows of the trades, their trails and their payments aside and back, as `P2pDatabase` writes them (pinned there by value), each as the literals its constant is written with.
 const _schema8RebuildParts = [

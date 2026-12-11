@@ -184,6 +184,9 @@ void main() {
           table == 'selected_garage_keys'
               // The selection of schema 13 keeps its values, and comes a choice (#364): the column's default.
               ? [for (final row in rows) '$row | integer:0']
+              : table == 'maker_terms'
+              // A make's terms gain the price the create form showed (schema 16, #282), empty: every order made before keeps its alert measured from the price of the creation.
+              ? [for (final row in rows) '$row | null:NULL']
               : rows,
           reason: table,
         );
@@ -192,7 +195,11 @@ void main() {
         "text:'mainnet' | integer:0 | integer:0",
       ]);
       expect(await rowsOf(migrated, 'found_terms'), isEmpty);
-      expect(await tablesOf(migrated), [...kept.keys, 'found_terms']..sort());
+      expect(
+        await tablesOf(migrated),
+        // The first invoices of each contract (schema 16, #285), empty.
+        [...kept.keys, 'found_terms', 'trade_payout_firsts']..sort(),
+      );
       final newTrigger = await sqlOf(migrated, 'trade_trails_of_their_trade');
       expect(newTrigger, isNot(oldTrigger));
       expect(newTrigger, contains('found_terms'));

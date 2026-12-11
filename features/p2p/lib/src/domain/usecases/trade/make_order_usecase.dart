@@ -485,6 +485,8 @@ final class MakeOrderUsecase {
       request: request,
       createdPrice: limit.price,
       makerFee: makerFee,
+      // The price the form showed at the press, from the same check the user saw (#282): never a price read since, which `createdPrice` holds.
+      shownPrice: seen.coordinatorPrice,
     )) {
       case Ok(:final value):
         maker = value;

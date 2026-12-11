@@ -279,6 +279,9 @@ final class MakerTermsRecord {
   final double createdPrice;
   final double makerFee;
 
+  /// The coordinator's price of a bitcoin in the currency that the create form showed at the press (schema 16, #282); `null` for terms written before schema 16.
+  final double? shownPrice;
+
   const MakerTermsRecord({
     required this.version,
     required this.network,
@@ -300,6 +303,7 @@ final class MakerTermsRecord {
     required this.longitude,
     required this.createdPrice,
     required this.makerFee,
+    this.shownPrice,
   });
 
   List<Object?> get _fields => [
@@ -323,6 +327,7 @@ final class MakerTermsRecord {
     longitude,
     createdPrice,
     makerFee,
+    shownPrice,
   ];
 
   @override

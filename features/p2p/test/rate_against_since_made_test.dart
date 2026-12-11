@@ -12,11 +12,12 @@ import 'support/fakes.dart' show coordinator;
 void main() {
   T some<T>(T? value) => value ?? (throw StateError('missing'));
 
-  /// The terms of a make of 100 GBP (or the range 50 to [max]) at [premium] %, bought (or [sell] sold), made at the coordinator's [createdPrice].
+  /// The terms of a make of 100 GBP (or the range 50 to [max]) at [premium] %, bought (or [sell] sold), made at the coordinator's [createdPrice], the create form having shown [shownPrice] (#282; none for terms made before schema 16).
   MakerTerms terms({
     bool sell = false,
     double premium = 0,
     double createdPrice = 50000,
+    double? shownPrice,
     double? max,
   }) {
     final request = some(
@@ -44,6 +45,7 @@ void main() {
       request: request,
       createdPrice: createdPrice,
       makerFee: 0.00025,
+      shownPrice: shownPrice,
     )) {
       Ok(:final value) => value,
       Err(:final failure) => throw StateError('$failure'),
@@ -135,6 +137,137 @@ void main() {
         BigInt.from(1001),
       );
       expect(against(maker, TradeRole.buyer, 216000, range: 120), isNull);
+    },
+  );
+
+  group(
+    '#282 (decided on 2026-12-10, option 2): measured from the price the create form showed, the bond still from the price read at the make',
+    () {
+      test(
+        'a buyer: shown 48,000 (208,333.33… sats), read again 50,000 (200,000): 185,185 sats are 11.112 % fewer than seen, said 11.12; 7.41 % from the price read again, which said nothing before',
+        () {
+          expect(
+            against(terms(shownPrice: 48000), TradeRole.buyer, 185185),
+            BigInt.from(1112),
+          );
+          expect(against(terms(), TradeRole.buyer, 185185), isNull);
+        },
+      );
+
+      test(
+        'a buyer: shown 52,000 (192,307.69… sats): 178,571 sats are 7.14 % fewer than seen, nothing, where the price read again (50,000) says 10.72; the threshold at the price seen, 173,076.92… sats: 173,076 warns, 173,077 not',
+        () {
+          final seen = terms(shownPrice: 52000);
+          expect(against(seen, TradeRole.buyer, 178571), isNull);
+          expect(against(terms(), TradeRole.buyer, 178571), BigInt.from(1072));
+          expect(against(seen, TradeRole.buyer, 173076), BigInt.from(1001));
+          expect(against(seen, TradeRole.buyer, 173077), isNull);
+        },
+      );
+
+      test(
+        'a seller: shown 52,000, 215,053 sats to lock are 11.83 % more than seen; 7.53 % from 50,000, nothing; the threshold at the price seen, 211,538.46… sats: 211,539 warns, 211,538 not',
+        () {
+          final seen = terms(sell: true, shownPrice: 52000);
+          expect(against(seen, TradeRole.seller, 215053), BigInt.from(1183));
+          expect(against(terms(sell: true), TradeRole.seller, 215053), isNull);
+          expect(against(seen, TradeRole.seller, 211539), BigInt.from(1001));
+          expect(against(seen, TradeRole.seller, 211538), isNull);
+        },
+      );
+
+      test(
+        'the premium of the creation counts at the price seen too: at +5 % and shown 50,000 while read again 40,000, 171,428 sats are just beyond 10 % fewer, 171,429 just within (as at a creation of 50,000)',
+        () {
+          final seen = terms(
+            premium: 5,
+            createdPrice: 40000,
+            shownPrice: 50000,
+          );
+          expect(against(seen, TradeRole.buyer, 171428), BigInt.from(1001));
+          expect(against(seen, TradeRole.buyer, 171429), isNull);
+        },
+      );
+
+      test(
+        'terms made before schema 16 (no price shown kept): exactly the gap of the price of the creation, as before',
+        () {
+          final old = terms();
+          expect(old.shownPrice, isNull);
+          for (final sats in [178571, 179999, 180000, 200000, 222222]) {
+            expect(
+              against(old, TradeRole.buyer, sats),
+              against(terms(shownPrice: 50000), TradeRole.buyer, sats),
+              reason: '$sats',
+            );
+          }
+          expect(against(old, TradeRole.buyer, 178571), BigInt.from(1072));
+        },
+      );
+
+      test(
+        'the bond, its ceiling, its check and the line\'s own figures stay those of the price read again: a price shown changes none of them',
+        () {
+          final seen = terms(shownPrice: 48000);
+          final read = terms();
+          expect(seen.expectedBond, read.expectedBond);
+          expect(seen.bondCeiling, read.bondCeiling);
+          expect(seen.createdRate, read.createdRate);
+          for (final bond in [5880, 6000, 6121, 6122, 6250]) {
+            expect(
+              seen.bondAgrees(Sats.fromInt(bond)),
+              read.bondAgrees(Sats.fromInt(bond)),
+              reason: '$bond',
+            );
+          }
+          final gapSeen = some(
+            seen.rateGap(
+              rangeAmount: null,
+              tradeSatoshis: Sats.fromInt(185185),
+            ),
+          );
+          final gapRead = some(
+            read.rateGap(
+              rangeAmount: null,
+              tradeSatoshis: Sats.fromInt(185185),
+            ),
+          );
+          expect(gapSeen.createdRate, gapRead.createdRate);
+          expect(gapSeen.percent, gapRead.percent);
+          expect(gapSeen, isNot(gapRead));
+        },
+      );
+
+      test(
+        'a price shown that the terms would not take as a price is refused, as the price read again is; the record keeps the price shown, and restores it',
+        () {
+          for (final shown in [double.nan, double.infinity, 0.0, -1.0, 1e15]) {
+            expect(
+              MakerTerms.create(
+                network: RobosatsNetwork.mainnet,
+                coordinator: coordinator('temple'),
+                request: terms().request,
+                createdPrice: 50000,
+                makerFee: 0.00025,
+                shownPrice: shown,
+              ),
+              isA<Err<MakerTerms, MakerTermsRefusal>>(),
+              reason: '$shown',
+            );
+          }
+          final seen = terms(shownPrice: 48000);
+          expect(seen.record.shownPrice, 48000);
+          expect(terms().record.shownPrice, isNull);
+          expect(switch (MakerTerms.restore(seen.record)) {
+            Ok(:final value) => value.shownPrice,
+            Err() => -1,
+          }, 48000);
+          expect(switch (MakerTerms.restore(terms().record)) {
+            Ok(:final value) => value.shownPrice,
+            Err() => -1,
+          }, isNull);
+        },
+      );
     },
   );
 

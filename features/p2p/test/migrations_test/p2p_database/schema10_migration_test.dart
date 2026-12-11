@@ -168,6 +168,9 @@ void main() {
           // The trails gain the column of schema 12 that says whether a take's bond never locked (#273), empty; the trades the column of schema 13, a found order's end (#354), empty.
           table == 'trade_trails' || table == 'trades'
               ? [for (final row in rows) '$row | null:NULL']
+              : table == 'maker_terms'
+              // A make's terms gain the price the create form showed (schema 16, #282), empty: every order made before keeps its alert measured from the price of the creation.
+              ? [for (final row in rows) '$row | null:NULL']
               : rows,
           reason: table,
         );
@@ -189,6 +192,8 @@ void main() {
         await tablesOf(migrated),
         [
           ...kept.keys,
+          // The first invoices of each contract (schema 16, #285), empty.
+          'trade_payout_firsts',
           // The terms of a take-over (schema 14, #354), empty.
           'found_terms',
           'derived_garage_keys',

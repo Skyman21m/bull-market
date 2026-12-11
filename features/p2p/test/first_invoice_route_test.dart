@@ -7,6 +7,7 @@ import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:p2p/generated/l10n/p2p_localizations.dart';
 import 'package:p2p/p2p.dart';
+import 'package:p2p/src/data/p2p_database.dart';
 import 'package:p2p/src/domain/garage_key_fingerprint.dart';
 import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/repositories/robot_binding_repository.dart';
@@ -157,12 +158,27 @@ final class _App {
     await settle(12);
   }
 
-  /// What a restart does to the rule's memory: a new one (in memory only, never on disk, #204).
+  /// What a restart does to the rule's memory: a new one; the records on the device (`p2p.sqlite`, its first invoices since schema 16, #285) stay.
   void restart() {
     locator
       ..unregister<PayoutRateMemory>()
       ..registerLazySingleton<PayoutRateMemory>(PayoutRateMemory.new);
   }
+
+  /// The first invoices the device kept forgotten, as for a trade whose 6 or 8 was seen by a build before schema 16, which kept none (#285): the rows deleted by the test's own statements, the trigger that keeps them dropped then made again as it was.
+  Future<void> forgetFirsts() => wait(() async {
+    final database = locator<P2pDatabase>();
+    final trigger = await database
+        .customSelect(
+          "SELECT sql FROM sqlite_master WHERE name = 'trade_payout_firsts_never_deleted'",
+        )
+        .getSingle();
+    await database.customStatement(
+      'DROP TRIGGER trade_payout_firsts_never_deleted',
+    );
+    await database.customStatement('DELETE FROM trade_payout_firsts');
+    await database.customStatement(trigger.read<String>('sql'));
+  });
 
   /// The order of the tests made in [currency] at 50,000 and bought, its bond locked and taken by robot 5 at the same price: at 6.
   static Future<_App> start(
@@ -815,6 +831,52 @@ void main() {
       );
 
       testWidgets(
+        '#285, point c (decided on 2026-12-10): the app started again between 13 and 15, 5 % fewer at 15: the sum of 6 kept on the device, compared: the red alert with both figures, never « Not compared with the first invoice »',
+        (tester) async {
+          final app = await _App.start(tester, locale: locale);
+          await app.openTrade();
+          await app.waitFor(app.indicative);
+          await app.toSending();
+          await app.closeTrade();
+          app
+            ..restart()
+            ..last = 190000
+            ..coordinator.failPayout(app.record.orderId);
+          await app.openTrade();
+          await app.waitFor(app.fewer);
+          await app.settle();
+          expect(app.inBreakdown(app.figures(199950, 189952)), findsOneWidget);
+          expect(app.givenTone, AmountRowTone.alert);
+          expect(app.unknown, findsNothing);
+          expect(app.notSeenLine, findsNothing);
+          expect(app.indicative, findsNothing);
+          await app.close();
+        },
+      );
+
+      testWidgets(
+        '#285, point c: the invoice given from this app at 6, the app started again between 13 and 15, the same sum at 15: compared, nothing more than before #281 (the gap « (indicative) »), never « Not compared with the first invoice »',
+        (tester) async {
+          final app = await _App.start(tester, locale: locale);
+          await app.openTrade();
+          await app.waitFor(app.indicative);
+          await app.giveInvoice();
+          await app.toSending();
+          await app.closeTrade();
+          app
+            ..restart()
+            ..coordinator.failPayout(app.record.orderId);
+          await app.openTrade();
+          await app.waitFor(app.indicative);
+          await app.settle();
+          expect(app.fewer, findsNothing);
+          expect(app.unknown, findsNothing);
+          expect(app.givenTone, AmountRowTone.plain);
+          await app.close();
+        },
+      );
+
+      testWidgets(
         'the page closed at 13 and opened again at 15: the sum of 6 still kept, compared',
         (tester) async {
           final app = await _App.start(tester, locale: locale);
@@ -833,13 +895,14 @@ void main() {
       );
 
       testWidgets(
-        'the app started again between 13 and 15 (nothing kept), the invoice of 6 never given from this app (no record of this contract\'s payout here): no comparison invented, a lower sum not said as fewer; « Not compared with the first invoice » as an orange alert in the gap\'s place, no gap « (indicative) », never « A small gap is normal »; behind « Show details » « The app did not see this contract\'s first invoice. », then the decided explanation and « No rush » (#285)',
+        'the app started again between 13 and 15, nothing kept of 6 (seen by a build before schema 16), the invoice of 6 never given from this app (no record of this contract\'s payout here): no comparison invented, a lower sum not said as fewer; « Not compared with the first invoice » as an orange alert in the gap\'s place, no gap « (indicative) », never « A small gap is normal »; behind « Show details » « The app did not see this contract\'s first invoice. », then the decided explanation and « No rush » (#285)',
         (tester) async {
           final app = await _App.start(tester, locale: locale);
           await app.openTrade();
           await app.waitFor(app.indicative);
           await app.toSending();
           await app.closeTrade();
+          await app.forgetFirsts();
           app
             ..restart()
             ..last = 190000
@@ -871,7 +934,7 @@ void main() {
 
     group('#285 and #267, an order made here, $code', () {
       testWidgets(
-        'the invoice given from this app at 6, the app started again between 13 and 15, 5 % fewer at 15: « Not compared with the first invoice » as an orange alert in the gap\'s place, drawn already while the Bull wallet\'s price is read; no gap « (indicative) », never the line of an invoice not given here; behind « Show details » the decided explanation and that nothing presses',
+        'the invoice given from this app at 6, the app started again between 13 and 15, nothing kept of 6 (seen by a build before schema 16), 5 % fewer at 15: « Not compared with the first invoice » as an orange alert in the gap\'s place, drawn already while the Bull wallet\'s price is read; no gap « (indicative) », never the line of an invoice not given here; behind « Show details » the decided explanation and that nothing presses',
         (tester) async {
           final app = await _App.start(tester, locale: locale);
           await app.openTrade();
@@ -879,6 +942,7 @@ void main() {
           await app.giveInvoice();
           await app.toSending();
           await app.closeTrade();
+          await app.forgetFirsts();
           final held = Completer<void>();
           app
             ..restart()

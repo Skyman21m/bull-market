@@ -88,8 +88,13 @@ void main() {
     List<Object>? reads,
     PayoutRateMemory? memory,
     Future<P2pWalletBitcoinRate> Function()? held,
+    bool kept = false,
   }) {
-    final usecase = CheckPayoutRateUsecase(harness.reader, port);
+    final usecase = CheckPayoutRateUsecase(
+      harness.reader,
+      port,
+      payouts: kept ? harness.payouts : null,
+    );
     final cubit = PayoutRateCubit(
       record,
       terms: usecase.termsOf,
@@ -99,6 +104,8 @@ void main() {
       },
       memory: memory ?? PayoutRateMemory(),
       now: () => harness.now,
+      firstOf: kept ? usecase.firstAskedOf : null,
+      keepFirst: kept ? usecase.keepFirstAsked : null,
     );
     addTearDown(cubit.close);
     return cubit;
@@ -1575,14 +1582,17 @@ void main() {
   group(
     '#281: at 15, the new invoice against the one asked at 6 or 8 (design note § 3.3 bis, point 4)',
     () {
-      /// [record]'s trade moved from where it stands to 15 (8, 9, 10, 13, then 15, the failed invoice expired), each read in turn; [last] the coordinator's `last_satoshis` from 13 on, when given (a coordinator that lowers the contract's sats before 15).
+      /// [record]'s trade moved from where it stands to 15 (8, 9, 10, 13, then 15, the failed invoice expired), each read in turn; [last] the coordinator's `last_satoshis` from 13 on, when given (a coordinator that lowers the contract's sats before 15); [atEight] when the trade already stands at 8, its escrow locked.
       Future<TradeSeen> toFifteen(
         MakeHarness harness,
         TradeRecord record, {
         int? last,
+        bool atEight = false,
       }) async {
-        harness.coordinator.lockEscrow(record.orderId);
-        await readOf(harness, record);
+        if (!atEight) {
+          harness.coordinator.lockEscrow(record.orderId);
+          await readOf(harness, record);
+        }
         for (final status in const [9, 10, 13]) {
           harness.coordinator.order(record.orderId).status = status;
           await readOf(harness, record);
@@ -2295,6 +2305,284 @@ void main() {
           expect(six.status, isA<WaitingForBoth>());
         },
       );
+
+      group('#285, point c: the first invoice kept on the device (schema 16)', () {
+        test(
+          'the sum of 6 kept by the cubit, the app started again (new records\' run, new memory, new cubit), 15 asks 9 % fewer: compared with the sum of 6, the red alert, as before the restart',
+          () async {
+            final (harness, record, six) = await taken();
+            final port = wallet(P2pWalletRateRead(91711.15));
+            final before = cubitOf(harness, record, port, kept: true);
+            await before.show(six, appeared: true);
+            await harness.settle();
+            final first = askedAt(record, six);
+            expect(
+              valueOf(await harness.payouts.firstAskedOf(record, take: 0)),
+              first,
+            );
+            final last = harness.coordinator.order(record.orderId).lastSatoshis;
+            final fifteen = await toFifteen(
+              harness,
+              record,
+              last: last * 91 ~/ 100,
+            );
+            final restarted = harness.restart();
+            final memory = PayoutRateMemory();
+            expect(memory.firstOf(record, 0), isNull);
+            final after = cubitOf(
+              restarted,
+              record,
+              port,
+              memory: memory,
+              kept: true,
+            );
+            await after.show(fifteen, appeared: true);
+            await restarted.settle();
+            expect(
+              after.state,
+              isA<PayoutRateChecked>().having(
+                (s) => s.basis,
+                'basis',
+                PayoutRateBelowFirst(first),
+              ),
+            );
+            // The same without the records kept: nothing to compare with, as before schema 16.
+            final forgetful = cubitOf(restarted, record, port);
+            await forgetful.show(fifteen, appeared: true);
+            await restarted.settle();
+            expect(
+              forgetful.state,
+              isA<PayoutRateChecked>().having(
+                (s) => s.basis,
+                'basis',
+                const PayoutRateFirstNotSeen(),
+              ),
+            );
+          },
+        );
+
+        test(
+          'the largest of 6 and 8 is kept, never lowered: a smaller sum at 8 writes nothing, and 15 asking it again after a restart is said as fewer',
+          () async {
+            final (harness, record, six) = await taken();
+            final port = wallet(P2pWalletRateRead(91711.15));
+            final cubit = cubitOf(harness, record, port, kept: true);
+            await cubit.show(six, appeared: true);
+            await harness.settle();
+            final first = askedAt(record, six);
+            final order = harness.coordinator.order(record.orderId);
+            final last = order.lastSatoshis;
+            harness.coordinator.lockEscrow(record.orderId);
+            order.lastSatoshis = last * 95 ~/ 100;
+            final eight = await readOf(harness, record);
+            expect(eight.status, isA<WaitingForPayout>());
+            expect(askedAt(record, eight).value, lessThan(first.value));
+            await cubit.show(eight);
+            await harness.settle();
+            expect(
+              valueOf(await harness.payouts.firstAskedOf(record, take: 0)),
+              first,
+            );
+            final fifteen = await toFifteen(harness, record, atEight: true);
+            final restarted = harness.restart();
+            final after = cubitOf(
+              restarted,
+              record,
+              port,
+              memory: PayoutRateMemory(),
+              kept: true,
+            );
+            await after.show(fifteen, appeared: true);
+            await restarted.settle();
+            expect(
+              after.state,
+              isA<PayoutRateChecked>().having(
+                (s) => s.basis,
+                'basis',
+                PayoutRateBelowFirst(first),
+              ),
+            );
+          },
+        );
+
+        test(
+          'the next contract (`take` + 1) inherits nothing: contract 0 kept, the order back in the book and taken again, contract 1 never shown at 6 here, its 15 after a restart is not compared with contract 0\'s sum',
+          () async {
+            final (harness, record, six) = await taken();
+            final port = wallet(P2pWalletRateRead(91711.15));
+            final cubit = cubitOf(harness, record, port, kept: true);
+            await cubit.show(six, appeared: true);
+            await harness.settle();
+            final first = askedAt(record, six);
+            expect(
+              valueOf(await harness.payouts.firstAskedOf(record, take: 0)),
+              first,
+            );
+            await cubit.close();
+            // Back in the book, taken again: contract 1, its 6 read by the watch only, never by the rule.
+            harness.coordinator.backToBook(record.orderId);
+            await readOf(harness, record);
+            await harness.elapse(const Duration(minutes: 1));
+            harness.coordinator.take(record.orderId, harness.robot(5));
+            final sixAgain = await readOf(harness, record);
+            expect(sixAgain.status.trail.take, 1);
+            final last = harness.coordinator.order(record.orderId).lastSatoshis;
+            final fifteen = await toFifteen(
+              harness,
+              record,
+              last: last * 91 ~/ 100,
+            );
+            expect(fifteen.status.trail.take, 1);
+            expect(
+              valueOf(await harness.payouts.firstAskedOf(record, take: 1)),
+              isNull,
+            );
+            final restarted = harness.restart();
+            final after = cubitOf(
+              restarted,
+              record,
+              port,
+              memory: PayoutRateMemory(),
+              kept: true,
+            );
+            await after.show(fifteen, appeared: true);
+            await restarted.settle();
+            expect(
+              after.state,
+              isA<PayoutRateChecked>().having(
+                (s) => s.basis,
+                'basis',
+                const PayoutRateFirstNotSeen(),
+              ),
+            );
+          },
+        );
+
+        test(
+          'records of the first invoice that cannot be read: compared as before schema 16 (nothing kept, the orange alert), read again at the next status shown',
+          () async {
+            final (harness, record, six) = await taken();
+            final port = wallet(P2pWalletRateRead(91711.15));
+            final before = cubitOf(harness, record, port, kept: true);
+            await before.show(six, appeared: true);
+            await harness.settle();
+            final first = askedAt(record, six);
+            final last = harness.coordinator.order(record.orderId).lastSatoshis;
+            final fifteen = await toFifteen(
+              harness,
+              record,
+              last: last * 91 ~/ 100,
+            );
+            final restarted = harness.restart();
+            // The table gone from the file (a test's own statement): every read of it fails.
+            await restarted.database.customStatement(
+              'ALTER TABLE trade_payout_firsts RENAME TO trade_payout_firsts_gone',
+            );
+            final after = cubitOf(
+              restarted,
+              record,
+              port,
+              memory: PayoutRateMemory(),
+              kept: true,
+            );
+            await after.show(fifteen, appeared: true);
+            await restarted.settle();
+            expect(
+              after.state,
+              isA<PayoutRateChecked>().having(
+                (s) => s.basis,
+                'basis',
+                const PayoutRateFirstNotSeen(),
+              ),
+            );
+            await restarted.database.customStatement(
+              'ALTER TABLE trade_payout_firsts_gone RENAME TO trade_payout_firsts',
+            );
+            await after.show(fifteen);
+            await restarted.settle();
+            expect(
+              after.state,
+              isA<PayoutRateChecked>().having(
+                (s) => s.basis,
+                'basis',
+                PayoutRateBelowFirst(first),
+              ),
+            );
+          },
+        );
+
+        test(
+          'a write of the first invoice that failed is tried again at the next status shown, until the device keeps it, then no more; a sum read from the device is not written again',
+          () async {
+            final (harness, record, six) = await taken();
+            final port = wallet(P2pWalletRateRead(91711.15));
+            final writes = <Sats>[];
+            PayoutRateCubit counted(
+              MakeHarness harness,
+              PayoutRateMemory memory,
+            ) {
+              final usecase = CheckPayoutRateUsecase(
+                harness.reader,
+                port,
+                payouts: harness.payouts,
+              );
+              final cubit = PayoutRateCubit(
+                record,
+                terms: usecase.termsOf,
+                price: usecase.priceOf,
+                memory: memory,
+                now: () => harness.now,
+                firstOf: usecase.firstAskedOf,
+                keepFirst: (record, take, sats) {
+                  writes.add(sats);
+                  return usecase.keepFirstAsked(record, take, sats);
+                },
+              );
+              addTearDown(cubit.close);
+              return cubit;
+            }
+
+            // The table gone from the file while 6 is shown (a test's own statement): its read and its write fail.
+            await harness.database.customStatement(
+              'ALTER TABLE trade_payout_firsts RENAME TO trade_payout_firsts_gone',
+            );
+            final cubit = counted(harness, PayoutRateMemory());
+            await cubit.show(six, appeared: true);
+            await harness.settle();
+            final first = askedAt(record, six);
+            // One write per check of the step (the step shown, then the price read), each failed.
+            expect(writes, isNotEmpty);
+            expect(writes, everyElement(first));
+            final failed = writes.length;
+            await harness.database.customStatement(
+              'ALTER TABLE trade_payout_firsts_gone RENAME TO trade_payout_firsts',
+            );
+            expect(
+              valueOf(await harness.payouts.firstAskedOf(record, take: 0)),
+              isNull,
+            );
+            // The same status read again, at the watch's cadence: the sum the memory keeps is written again, and kept.
+            await cubit.show(six);
+            await harness.settle();
+            expect(writes.length, greaterThan(failed));
+            expect(writes, everyElement(first));
+            expect(
+              valueOf(await harness.payouts.firstAskedOf(record, take: 0)),
+              first,
+            );
+            final kept = writes.length;
+            await cubit.show(six);
+            await harness.settle();
+            expect(writes, hasLength(kept));
+            // The app started again: the sum read from the device is kept there already, and not written again.
+            final restarted = harness.restart();
+            final after = counted(restarted, PayoutRateMemory());
+            await after.show(six, appeared: true);
+            await restarted.settle();
+            expect(writes, hasLength(kept));
+          },
+        );
+      });
     },
   );
 }
