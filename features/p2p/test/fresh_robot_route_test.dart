@@ -469,6 +469,7 @@ void main() {
           // The newer one cancelled at the coordinator, the app reading nothing: the Garage opens on its robot, reads it, reads its order once (step 0), and moves to the robot of the older trade.
           app.coordinator.order(newer.orderId).status = 4;
           final before = robotReads(first);
+          final sentBefore = app.transport.sent.length;
           await tester.tap(find.text(app.l10n.p2pNavOffers));
           await app.settle();
           await tester.tap(find.text(app.l10n.p2pNavGarage));
@@ -485,20 +486,22 @@ void main() {
 
           const step = Duration(milliseconds: 50);
           var elapsed = Duration.zero;
-          var sawSecond = false;
           Duration? movedAt;
           Duration? readAt;
           for (var i = 0; i < 400 && readAt == null; i++) {
             await tester.pump(step);
             elapsed += step;
-            final shown = shownNow();
-            if (shown == second) sawSecond = true;
-            if (movedAt == null && sawSecond && shown == first) {
-              movedAt = elapsed;
-            }
+            if (movedAt == null && shownNow() == first) movedAt = elapsed;
             if (robotReads(first) > before) readAt = elapsed;
           }
-          expect(sawSecond, isTrue);
+          String nameOf(CoordinatorRequest request) =>
+              '${request.method.name} ${request.url.path} ${robots.indexWhere((robot) => robot.sessionKey == request.robot)}';
+          // The Garage opened on the robot of the newer trade, read it and its order, then moved: the robot of the older trade read last.
+          expect(app.transport.sent.skip(sentBefore).map(nameOf).toList(), [
+            'get /api/robot/ $second',
+            'get /api/order/ $second',
+            'get /api/robot/ $first',
+          ]);
           expect(movedAt, isNotNull);
           expect(readAt, isNotNull);
           final waited = (readAt ?? Duration.zero) - (movedAt ?? Duration.zero);
