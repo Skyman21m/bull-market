@@ -274,7 +274,7 @@ void main() {
       ),
     ]) {
       testWidgets(
-        '$label of the port: the provisional robot stays, one line in the log, without the hash id',
+        '$label of the port: the provisional robot stays, nothing printed',
         (tester) async {
           final printed = <String>[];
           final original = debugPrint;
@@ -299,13 +299,7 @@ void main() {
               findsOneWidget,
             );
             expect(tester.takeException(), isNull);
-            final lines = printed
-                .where((line) => line.contains('P2P robot avatar'))
-                .toList();
-            expect(lines, hasLength(1));
-            for (final seed in [_a, _b, _c]) {
-              expect(printed.join('\n'), isNot(contains(seed)));
-            }
+            expect(printed, isEmpty);
           } finally {
             debugPrint = original;
           }

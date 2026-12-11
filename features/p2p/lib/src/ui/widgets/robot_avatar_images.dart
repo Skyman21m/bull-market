@@ -3,7 +3,6 @@ import 'dart:collection';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:bull_logger/bull_logger.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../domain/robot_avatar_port.dart';
@@ -14,7 +13,7 @@ typedef _Key = ({String hashId, RobotAvatarResolution resolution});
 ///
 /// A drawing is asked once for any number of avatars showing it; at most [concurrency] drawings run at a time, the others wait in the order asked, and one no avatar shows any more is dropped before it starts.
 /// The [capacity] images drawn last stay in memory, so that a robot seen again shows at once; one dropped from memory is left to the garbage collector, an avatar still showing it keeping it alive.
-/// Pixels that are not `side × side × 4` bytes are never handed to the engine, and whatever the port or the decoding throws, an [Error] included (a native library missing for an ABI), ends the drawing with `null`: the avatars keep the provisional robot, and the first such failure writes one line in the log, with the failure's type only, never the hash id (review of #22, a declared exception of rule 11 of AGENTS.md, so that an optional drawing never floods the log with unhandled errors).
+/// Pixels that are not `side × side × 4` bytes are never handed to the engine, and whatever the port or the decoding throws, an [Error] included (a native library missing for an ABI), ends the drawing with `null`: the avatars keep the provisional robot, and nothing is written in the log, this file being one that handles a robot and may log nothing (`garage_key_output_test.dart`) (review of #22, a declared exception of rule 11 of AGENTS.md, so that an optional drawing never floods the log with unhandled errors).
 final class RobotAvatarImages {
   final RobotAvatarPort _port;
   final int capacity;
@@ -35,9 +34,6 @@ final class RobotAvatarImages {
   final Queue<_Key> _queue = Queue();
 
   int _running = 0;
-
-  /// Whether a drawing has failed already: only the first failure is written in the log.
-  bool _failureLogged = false;
 
   /// Whether [seed] is a hash id, the only seed drawn: 64 lowercase hexadecimal characters.
   static bool isHashId(String seed) => _hashId.hasMatch(seed);
@@ -111,14 +107,8 @@ final class RobotAvatarImages {
           }
         }
       }
-    } on Object catch (failure) {
-      // The declared exception of the class's doc comment, an [Error] included: a drawing is optional, the provisional robot stays.
-      if (!_failureLogged) {
-        _failureLogged = true;
-        log.warning(
-          'P2P robot avatar: not drawn (${failure.runtimeType}), the provisional robot stays',
-        );
-      }
+    } on Object {
+      // The declared exception of the class's doc comment, an [Error] included: a drawing is optional, the provisional robot stays, and nothing is logged.
     } finally {
       _running--;
       final listeners = _waiting.remove(key) ?? const {};
