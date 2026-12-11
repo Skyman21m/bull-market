@@ -155,13 +155,12 @@ class _ChatStepPanelState extends State<ChatStepPanel> {
         _ => null,
       };
 
-  /// The figure of the buttons, of their dialogs and of the seller's prompt at 9: « Confirm … received » (#405) and « Confirm … sent » (#410), both decided on 2026-12-10, as the official client, whose buttons, dialogs and prompt write the order's `amount` and `currency` from its last read (`Prompts/Chat.tsx:81-84`, `:125-128`, `:223`, `:248`, `Dialogs/ConfirmFiatSent.tsx:32-40`, `Dialogs/ConfirmFiatReceived.tsx:34-37`, babf62e). The coordinator's current figure: the amount and currency of the order read with the status shown ([TradeSeen.order], the read the tap hands to the use case, which refuses the tap when the order read again no longer offers the action, and the seller's when it is of another contract, #403); the terms' figure ([_amount]) with no order read, a range read without its amount, or an order made here whose read moved from the amount asked here ([TradeSeen.contractAmountMoved], #183). The coordinator's line ([_amountDiffers]) still compares the read with the terms.
+  /// The figure of the buttons, of their dialogs and of the seller's prompt at 9: « Confirm … received » (#405) and « Confirm … sent » (#410), both decided on 2026-12-10, as the official client, whose buttons, dialogs and prompt write the order's `amount` and `currency` from its last read (`Prompts/Chat.tsx:81-84`, `:125-128`, `:223`, `:248`, `Dialogs/ConfirmFiatSent.tsx:32-40`, `Dialogs/ConfirmFiatReceived.tsx:34-37`, babf62e). The coordinator's current figure: the amount and currency of the order read with the status shown ([TradeSeen.order], the read the tap hands to the use case, which refuses the tap when the order read again no longer offers the action, and the seller's when it is of another contract, #403); the terms' figure ([_amount]) with no order read or a range read without its amount. The coordinator's line ([_amountDiffers]) still compares the read with the terms.
   (String, String)? _figure(BuildContext context) {
     final terms = _amount(context);
     if (terms == null) return null;
     final order = widget.seen.order;
-    // An order made here whose read gives another amount than the one asked here: no figure from a read alone (#183's rule, `TradeSeen.contractAmountMoved`, security review of #183, C4), the state machine's alert speaks.
-    if (order == null || widget.seen.contractAmountMoved) return terms;
+    if (order == null) return terms;
     final read = _readAmount(order);
     return read == null ? terms : _worded(context, read, order.currency);
   }
