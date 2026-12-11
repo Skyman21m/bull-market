@@ -6,7 +6,9 @@ import 'package:robosats/robosats.dart';
 
 import '../../../generated/l10n/p2p_localizations.dart';
 import '../../domain/bond_warning.dart';
+import '../../presentation/coordinator_text.dart';
 import '../../presentation/p2p_formats.dart';
+import 'coordinators_row.dart';
 import 'expiry_ring.dart';
 import 'maker_avatar.dart';
 
@@ -20,15 +22,34 @@ class OfferRow extends StatelessWidget {
   /// Opens the order; `null` while it cannot be opened (« Existing orders match yours! » while the form is locked, #186).
   final VoidCallback? onTap;
 
+  /// Whether its coordinator is being asked again for its book, the offer kept from its last one (#78, decided on 2026-12-10): the row is dimmed as the coordinator's image in the row above ([CoordinatorsRow.dimmed]), still opened by [onTap], and a screen reader hears « {coordinator}, awaited », the text of that image.
+  final bool awaited;
+
   const OfferRow({
     super.key,
     required this.order,
     required this.now,
     required this.onTap,
+    this.awaited = false,
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Opacity(
+    opacity: awaited ? CoordinatorsRow.dimmed : 1,
+    child: Semantics(
+      hint: awaited
+          ? P2pLocalizations.of(context).p2pBookCoordinatorAwaited(
+              CoordinatorText.of(
+                order.coordinator.longAlias,
+                maxCodePoints: CoordinatorText.name,
+              ),
+            )
+          : null,
+      child: _row(context),
+    ),
+  );
+
+  Widget _row(BuildContext context) {
     final colors = context.bull;
     final text = Theme.of(context).textTheme;
     final l10n = P2pLocalizations.of(context);

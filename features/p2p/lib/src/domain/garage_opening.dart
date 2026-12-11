@@ -192,13 +192,16 @@ final class GarageNavigation {
     _ => null,
   };
 
-  /// The user moved the Garage of [key] to [robot] by hand, the records being [records] then (`null` when not read yet).
+  /// The user moved the Garage of [key] to [robot] by hand, the records being [records] then (`null` when not read yet); with [arrows], by the arrows rather than a tap on « Last order #N ».
+  ///
+  /// Left with the arrows, the Garage no longer moves by itself to another robot (#275, decided on 2026-12-10): a trade of another robot of the key whose bond is seen locked, or that ends in a trade or a dispute, keeps it; only the end in a trade or a dispute of a trade of [robot] itself gives it back to the rule, as the reference does (`contexts/GarageContext.tsx:128-160` reads the active order of the robot shown only), where #251 moves the Garage away from a robot that served (open in #275).
   void leave(
     NetworkGarageKey key,
     RobotSlot robot,
-    Result<GarageRecords, P2pFailure>? records,
-  ) {
-    _left[key.network] = _LeftByHand(robot)..seen(key, records);
+    Result<GarageRecords, P2pFailure>? records, {
+    bool arrows = false,
+  }) {
+    _left[key.network] = _LeftByHand(robot, arrows: arrows)..seen(key, records);
   }
 
   /// Forgets where the Garage of [network] was left: its key was deleted.
@@ -208,10 +211,13 @@ final class GarageNavigation {
 /// A robot left by hand, and what the records held when it was: the trades ended in a trade or a dispute, and the trades in progress whose bond was locked.
 final class _LeftByHand {
   final RobotSlot robot;
+
+  /// Whether it was left with the arrows (#275).
+  final bool arrows;
   Set<RobotSlot>? _ended;
   Set<RobotSlot>? _locked;
 
-  _LeftByHand(this.robot);
+  _LeftByHand(this.robot, {required this.arrows});
 
   /// Takes what [records] hold as what was known when the robot was left, unless it was taken already.
   void seen(NetworkGarageKey key, Result<GarageRecords, P2pFailure>? records) {
@@ -222,7 +228,7 @@ final class _LeftByHand {
     }
   }
 
-  /// Whether [records] hold a trade ended in a trade or a dispute, or a trade whose bond was locked, that was not there when the robot was left; the first records read since it was left, when none were then, are taken as those.
+  /// Whether [records] hold a trade ended in a trade or a dispute, or a trade whose bond was locked, that was not there when the robot was left; left with the arrows, only a trade of [robot] itself ended in a trade or a dispute (#275). The first records read since it was left, when none were then, are taken as those.
   bool givesWayTo(NetworkGarageKey key, GarageRecords records) {
     final ended = _ended;
     final locked = _locked;
@@ -230,7 +236,9 @@ final class _LeftByHand {
       seen(key, Ok(records));
       return false;
     }
-    return !ended.containsAll(GarageOpening.endedInTradeOf(key, records)) ||
+    final endedNow = GarageOpening.endedInTradeOf(key, records);
+    if (arrows) return endedNow.contains(robot) && !ended.contains(robot);
+    return !ended.containsAll(endedNow) ||
         !locked.containsAll(GarageOpening.lockedOf(key, records));
   }
 }

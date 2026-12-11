@@ -31,7 +31,7 @@ typedef GarageReauthenticator = Future<bool> Function();
 /// An action started while another is running is ignored, and a closed cubit reads nothing again.
 ///
 /// The robot shown follows the device's records of the key shown (#227, #251, [FollowTradesUsecase], design note `docs/design/phase-3-fresh-robot.md` § 4.1), as the reference's Garage does (`Garage.ensureReusableSlot`, `models/Garage.model.ts:233-298`, commit babf62e): it opens on [GarageNavigation.robotOf] over the records (the robot of the newest trade in progress whose bond was locked, made or taken here; else the robot of the « Last order #N » line under it, or the fresh robot when that order has served; else the first usable robot), and applies it again after each write of the records while it is shown, so that a trade that ends served moves it to the fresh robot. Nothing is sent when it moves.
-/// The arrows and a tap on « Last order #N » ([showOrderRobot]) leave it on a robot by hand, kept in [GarageNavigation] for the run of the app: the rule applies again after a restart, once a trade of the key ends in a trade or a dispute, or once a trade of the key has its bond seen locked (the owner's decisions of 2026-11-19, #227).
+/// The arrows and a tap on « Last order #N » ([showOrderRobot]) leave it on a robot by hand, kept in [GarageNavigation] for the run of the app: after a tap on « Last order #N », the rule applies again after a restart, once a trade of the key ends in a trade or a dispute, or once a trade of the key has its bond seen locked (the owner's decisions of 2026-11-19, #227); after the arrows, only after a restart or once a trade of the robot shown ends in a trade or a dispute, no trade of another robot moving it (#275, decided on 2026-12-10).
 ///
 /// While it is shown, a reading of the note of the words that activated keys or moved the selection makes it read its keys and its selection again, with no navigation and without the wait between them (#364, decided on 2026-12-03): the arrows reach the keys activated, the card the key of the note, and the robot shown is that key's, as for any key; an action of the user running then is followed by that read once it ends. While the key selected is the default of a first opening and a reading of the note runs, the Garage Key card says « Reading your robots' backup… », until that reading ends.
 class GarageCubit extends Cubit<GarageState> {
@@ -504,7 +504,7 @@ class GarageCubit extends Cubit<GarageState> {
     if (isClosed || current is! GarageWithKey) return;
     switch (step(current.key, current.robot.index)) {
       case Ok(value: final robot):
-        _navigation.leave(current.key, robot.slot, _records);
+        _navigation.leave(current.key, robot.slot, _records, arrows: true);
         emit(_showing(current, robot));
       case Err(:final failure):
         emit(current.copyWith(failure: failure));

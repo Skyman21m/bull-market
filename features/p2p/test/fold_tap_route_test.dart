@@ -1373,6 +1373,8 @@ void main() {
           tester.binding.handleAppLifecycleStateChanged(state);
           await tester.pump();
         }
+        // The return itself starts the delay of « Pay », a button of money (#299, decided on 2026-12-10; `money_dialogs_resume_test.dart`): what follows is the screen built again after it.
+        await tester.pump(MovedTapGuard.afterMove);
         await tester.pump(const Duration(milliseconds: 16));
         // A read of the coordinator, answered with nothing new.
         final before = confirmation.requests();

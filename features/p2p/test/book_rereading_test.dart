@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
@@ -41,7 +42,10 @@ void main() {
     await locator.reset();
   });
 
-  Future<void> openBook(WidgetTester tester, {Locale locale = const Locale('en')}) async {
+  Future<void> openBook(
+    WidgetTester tester, {
+    Locale locale = const Locale('en'),
+  }) async {
     setUpP2pForTesting(
       locator,
       transport: transport,
@@ -69,14 +73,18 @@ void main() {
   /// The opacity the row of [alias]'s order [id] is drawn with, its outermost [Opacity]: 1 when it is not dimmed.
   double opacityOf(WidgetTester tester, String alias, int id) => tester
       .widget<Opacity>(
-        find.descendant(of: row(alias, id), matching: find.byType(Opacity)).first,
+        find
+            .descendant(of: row(alias, id), matching: find.byType(Opacity))
+            .first,
       )
       .opacity;
 
   /// Asks every coordinator again, as a pull does, with temple's answer held.
   Future<void> refreshHoldingTemple(WidgetTester tester) async {
     transport.held.add('temple');
-    unawaited(tester.element(find.byType(BookView)).read<BookCubit>().refresh());
+    unawaited(
+      tester.element(find.byType(BookView)).read<BookCubit>().refresh(),
+    );
     await settle(tester);
   }
 
