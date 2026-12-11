@@ -103,12 +103,13 @@ final class PayoutRateMemory {
   }
 
   /// The largest of [firstOf] for contract [take] of [record] that the device is known to keep (#285): written by this run, or read from the device. A larger [firstOf] is still to be written.
-  Sats? firstOnDeviceOf(TradeRecord record, int take) => _firstOnDevice[(
-    record.robot,
-    record.coordinatorAlias,
-    record.orderId,
-    take,
-  )];
+  Sats? firstOnDeviceOf(TradeRecord record, int take) =>
+      _firstOnDevice[(
+        record.robot,
+        record.coordinatorAlias,
+        record.orderId,
+        take,
+      )];
 
   /// [sats] of contract [take] of [record] known kept on the device: raises [firstOnDeviceOf] only.
   void keptFirstOnDevice(TradeRecord record, int take, Sats sats) {

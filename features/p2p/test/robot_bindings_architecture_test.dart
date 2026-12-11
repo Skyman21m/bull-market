@@ -1614,8 +1614,7 @@ class RobotCoordinatorCubit {
           continue;
         }
         // The step to schema 16 adds one column to a maker's terms by a statement of its own (#282), pinned as written below; nothing else alters a table.
-        if (identical(facts, database) &&
-            _addShownPriceTexts.contains(text)) {
+        if (identical(facts, database) && _addShownPriceTexts.contains(text)) {
           continue;
         }
         expect(

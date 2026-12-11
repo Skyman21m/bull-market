@@ -2517,7 +2517,10 @@ void main() {
             final (harness, record, six) = await taken();
             final port = wallet(P2pWalletRateRead(91711.15));
             final writes = <Sats>[];
-            PayoutRateCubit counted(MakeHarness harness, PayoutRateMemory memory) {
+            PayoutRateCubit counted(
+              MakeHarness harness,
+              PayoutRateMemory memory,
+            ) {
               final usecase = CheckPayoutRateUsecase(
                 harness.reader,
                 port,
