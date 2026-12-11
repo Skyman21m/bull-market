@@ -1053,7 +1053,7 @@ void main() {
 
       for (final shown in ['1000.00000000', '10.00000000']) {
         testWidgets(
-          'an order made here for 100 EUR read with ${shown.split('.').first} EUR at 6, 8 and 9: the alert alone, no figure read, no comparison nor gap, « Confirm 100 EUR sent » from the terms (security review of #183, C4, a defect of #182)',
+          'an order made here for 100 EUR read with ${shown.split('.').first} EUR at 6, 8 and 9: the alert alone, no comparison nor gap (security review of #183, C4, a defect of #182); since #410 (as the official client, decided on 2026-12-11 under the rule of 2026-12-03), « Confirm … sent » and its dialog say the coordinator\'s figure read, as the seller\'s « Confirm … received » since #405',
           (tester) async {
             final start = [
               makerOrderJson(0),
@@ -1111,12 +1111,23 @@ void main() {
                 expect(find.textContaining('send $other'), findsNothing);
                 expect(find.textContaining('send 100 EUR'), findsNothing);
               } else {
-                final confirm = find.textContaining('Confirm 100 EUR sent');
+                expect(
+                  find.textContaining('Confirm 100 EUR sent'),
+                  findsNothing,
+                );
+                final confirm = find.textContaining('Confirm $other sent');
                 await _reveal(tester, confirm);
                 await tester.tap(confirm);
                 await tester.pumpAndSettle();
                 final dialog = find.byType(ConfirmFiatSentDialog);
                 expect(dialog, findsOneWidget);
+                expect(
+                  find.descendant(
+                    of: dialog,
+                    matching: find.textContaining('Confirm you sent $other?'),
+                  ),
+                  findsOneWidget,
+                );
                 for (final text in [
                   'are worth',
                   'from the rate when you made it',
