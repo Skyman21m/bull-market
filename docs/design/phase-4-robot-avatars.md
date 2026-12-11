@@ -40,6 +40,8 @@ Not built, as in the study: the Garage's drop-down list of robots, the onboardin
 
 - `tool/vectors` (Rust, run once by hand) draws with the **original** crate, unmodified, as a git dependency at `6ef2059`, the way the official Android app calls it: edge cases, every part, background and some hues, then 1000 hash ids from a counter, at both sizes. It writes `test/fixtures/vectors.txt` (hash id, size, SHA-256 of the RGBA pixels, SHA-256 of the PNG) and four whole PNG images; `--check` tells whether the committed files are what it writes.
 - `test/vectors_test.dart`, run by the CI, pins the SHA-256 of `vectors.txt` and checks that our crate gives the same pixels and the same PNG bytes for every line, and the same four images.
+- `tool/vectors --check`, run again on 2026-12-11: the committed files are what the original crate writes.
+- In the P2P feature, `robot_avatar_test.dart` tests the cache, the queue and the placeholder with a recording port, each screen's test checks its resolution and mirroring, and the trade summary's test (`chat_step_panel_test.dart`) draws its two robots for real, through the isolate and the crate.
 - Proven: our crate equals the original crate, on the Linux host of the tests, for those inputs. Not proven: equality bit for bit on an Android phone (same code and same `image`, but `sinf` comes from the phone's libc, as for the official app), nor with the official web app (`image` 0.24.6 compiled to wasm, its own `libm`); the study (§ 3.1) expects at most ±1 on rare channel values there.
 
 ## 5. Costs
