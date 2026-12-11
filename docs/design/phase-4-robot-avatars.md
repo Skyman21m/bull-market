@@ -44,4 +44,15 @@ Not built, as in the study: the Garage's drop-down list of robots, the onboardin
 
 ## 5. Costs
 
-Measured in the pull request: the size added to the APK and the build time added (see its description).
+Measured on 2026-12-11 in the reproducible container (16 cores, Rust 1.85.1, release profile, NDK 29), by building the crate alone for each ABI of the APK:
+
+| Target | Build | `.so` stripped |
+|---|---|---|
+| `aarch64-linux-android` | 15 s | 853 KB |
+| `armv7-linux-androideabi` | 14 s | 682 KB |
+| `x86_64-linux-android` | 14 s | 944 KB |
+| `x86_64-unknown-linux-gnu` (host, tests) | 15 s | 920 KB |
+
+- APK: about 2.5 MB more for the APK with the three ABIs (native libraries are stored uncompressed), about 0.85 MB for an arm64 device. Not measured on a built APK.
+- Build: about 45 s more for a release APK on a cold cache, about 15 s more for each CI job that builds the host library, nothing when the hook's cache is warm. The vectors test adds about 2 minutes to the `packages` test shard.
+- At run time: one drawing in an isolate per robot and size, two at a time, 128 images kept (at most 32 MiB of pixels, if all were at 256 pixels).

@@ -255,33 +255,33 @@ Future<TradeCubit> _show(
       home: _withAvatars(
         avatars,
         Scaffold(
-        body: MultiBlocProvider(
-          providers: [
-            BlocProvider.value(value: cubit),
-            BlocProvider.value(value: page),
-            // The chat's cubit above the screen, as the route provides it (`P2pRouter.tradePage`).
-            if (chatCubit != null) BlocProvider.value(value: chatCubit),
-            // « Rate your host »'s cubit, as the route provides it.
-            if (hostRating != null) BlocProvider.value(value: hostRating),
-          ],
-          child: TradeScreen(
-            now: now ?? () => tradeNow,
-            coordinatorDetails: (_) => throw StateError('not opened'),
-            moneyActionRunning: (_) => moneyActionRunning,
-            chat:
-                chat ??
-                (chatCubit == null
-                    ? null
-                    : (context, request) => ChatPanel(request: request)),
-            // As the route gives them.
-            chatOptions: chatCubit == null ? null : chatOptionsOf,
-            hostRating: hostRating == null
-                ? null
-                : (context, seen, coordinator) =>
-                      HostRatingSection(seen: seen, coordinator: coordinator),
+          body: MultiBlocProvider(
+            providers: [
+              BlocProvider.value(value: cubit),
+              BlocProvider.value(value: page),
+              // The chat's cubit above the screen, as the route provides it (`P2pRouter.tradePage`).
+              if (chatCubit != null) BlocProvider.value(value: chatCubit),
+              // « Rate your host »'s cubit, as the route provides it.
+              if (hostRating != null) BlocProvider.value(value: hostRating),
+            ],
+            child: TradeScreen(
+              now: now ?? () => tradeNow,
+              coordinatorDetails: (_) => throw StateError('not opened'),
+              moneyActionRunning: (_) => moneyActionRunning,
+              chat:
+                  chat ??
+                  (chatCubit == null
+                      ? null
+                      : (context, request) => ChatPanel(request: request)),
+              // As the route gives them.
+              chatOptions: chatCubit == null ? null : chatOptionsOf,
+              hostRating: hostRating == null
+                  ? null
+                  : (context, seen, coordinator) =>
+                        HostRatingSection(seen: seen, coordinator: coordinator),
+            ),
           ),
         ),
-      ),
       ),
     ),
   );
@@ -303,7 +303,10 @@ Widget _withAvatars(RobotAvatarImages? avatars, Widget page) => avatars == null
       );
 
 /// Lets the real time pass while [avatars] draw: the isolate and the decoding of the pixels run outside the test's fake time.
-Future<void> _avatarsDrawn(WidgetTester tester, RobotAvatarImages avatars) async {
+Future<void> _avatarsDrawn(
+  WidgetTester tester,
+  RobotAvatarImages avatars,
+) async {
   for (var i = 0; i < 2000 && avatars.isDrawing; i++) {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 5)),
