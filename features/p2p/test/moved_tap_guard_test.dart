@@ -953,6 +953,30 @@ void main() {
       );
 
       testWidgets(
+        'a guard is no button of money unless it says so: built without `armsOnResume`, a tap 100 ms after the return counts',
+        (tester) async {
+          await tester.pumpWidget(
+            app(
+              Center(
+                child: MovedTapGuard(
+                  builder: (context, guard) => TextButton(
+                    onPressed: guard(() => taps++),
+                    child: const Text('Pay'),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump(MovedTapGuard.afterMove);
+          await returnFromSystemWindow(tester);
+          await tester.pump(const Duration(milliseconds: 100));
+          await tester.tap(find.text('Pay'));
+          await tester.pump();
+          expect(taps, 1);
+        },
+      );
+
+      testWidgets(
         'a window of the system opened and not yet closed sets nothing off: a tap while inactive counts (only the return arms)',
         (tester) async {
           await tester.pumpWidget(
