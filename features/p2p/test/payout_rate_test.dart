@@ -2510,6 +2510,70 @@ void main() {
             );
           },
         );
+
+        test(
+          'a write of the first invoice that failed is tried again at the next status shown, until the device keeps it, then no more; a sum read from the device is not written again',
+          () async {
+            final (harness, record, six) = await taken();
+            final port = wallet(P2pWalletRateRead(91711.15));
+            final writes = <Sats>[];
+            PayoutRateCubit counted(MakeHarness harness, PayoutRateMemory memory) {
+              final usecase = CheckPayoutRateUsecase(
+                harness.reader,
+                port,
+                payouts: harness.payouts,
+              );
+              final cubit = PayoutRateCubit(
+                record,
+                terms: usecase.termsOf,
+                price: usecase.priceOf,
+                memory: memory,
+                now: () => harness.now,
+                firstOf: usecase.firstAskedOf,
+                keepFirst: (record, take, sats) {
+                  writes.add(sats);
+                  return usecase.keepFirstAsked(record, take, sats);
+                },
+              );
+              addTearDown(cubit.close);
+              return cubit;
+            }
+
+            // The table gone from the file while 6 is shown (a test's own statement): its read and its write fail.
+            await harness.database.customStatement(
+              'ALTER TABLE trade_payout_firsts RENAME TO trade_payout_firsts_gone',
+            );
+            final cubit = counted(harness, PayoutRateMemory());
+            await cubit.show(six, appeared: true);
+            await harness.settle();
+            final first = askedAt(record, six);
+            expect(writes, [first]);
+            await harness.database.customStatement(
+              'ALTER TABLE trade_payout_firsts_gone RENAME TO trade_payout_firsts',
+            );
+            expect(
+              valueOf(await harness.payouts.firstAskedOf(record, take: 0)),
+              isNull,
+            );
+            // The same status read again, at the watch's cadence: the sum the memory keeps is written again, and kept.
+            await cubit.show(six);
+            await harness.settle();
+            expect(writes, [first, first]);
+            expect(
+              valueOf(await harness.payouts.firstAskedOf(record, take: 0)),
+              first,
+            );
+            await cubit.show(six);
+            await harness.settle();
+            expect(writes, [first, first]);
+            // The app started again: the sum read from the device is kept there already, and not written again.
+            final restarted = harness.restart();
+            final after = counted(restarted, PayoutRateMemory());
+            await after.show(six, appeared: true);
+            await restarted.settle();
+            expect(writes, [first, first]);
+          },
+        );
       });
     },
   );

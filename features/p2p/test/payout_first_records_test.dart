@@ -142,6 +142,112 @@ void main() {
   );
 
   test(
+    'two writes of the same contract in flight at once keep the larger, whether the first record or a raise (security review of PR 420, finding 1)',
+    () async {
+      for (final existing in [null, 100000]) {
+        for (final sums in [
+          [150000, 199950],
+          [199950, 150000],
+        ]) {
+          final (harness, record) = await taken();
+          if (existing != null) {
+            expect(
+              valueOf(
+                await harness.payouts.keepFirstAsked(
+                  record,
+                  take: 0,
+                  sats: Sats.fromInt(existing),
+                ),
+              ),
+              isTrue,
+            );
+          }
+          final written = await Future.wait([
+            for (final sats in sums)
+              harness.payouts.keepFirstAsked(
+                record,
+                take: 0,
+                sats: Sats.fromInt(sats),
+              ),
+          ]);
+          final reason = 'kept before: $existing, written at once: $sums';
+          expect(
+            [for (final result in written) valueOf(result)],
+            contains(isTrue),
+            reason: reason,
+          );
+          expect(
+            await keptOf(harness, record, 0),
+            Sats.fromInt(199950),
+            reason: reason,
+          );
+        }
+      }
+    },
+  );
+
+  test(
+    'refused by the database once the trade is closed: no first record, no raise of the one kept, whatever the code',
+    () async {
+      // Closed before anything was kept.
+      final (closedHarness, closed) = await taken();
+      expect(
+        await closedHarness.records.closeTrade(closed),
+        isA<Ok<TradeRecord, P2pFailure>>(),
+      );
+      expect(
+        await closedHarness.payouts.keepFirstAsked(
+          closed,
+          take: 0,
+          sats: Sats.fromInt(100000),
+        ),
+        isA<Err<bool, P2pFailure>>(),
+      );
+      await expectLater(
+        closedHarness.database.customStatement(
+          'INSERT INTO trade_payout_firsts VALUES (?, ?, 0, 100000)',
+          [for (final variable in keyOf(closed)) variable.value],
+        ),
+        throwsA(anything),
+      );
+      expect(await keptOf(closedHarness, closed, 0), isNull);
+      // Closed after a sum was kept: it stays as it was.
+      final (harness, record) = await taken();
+      expect(
+        valueOf(
+          await harness.payouts.keepFirstAsked(
+            record,
+            take: 0,
+            sats: Sats.fromInt(150000),
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        await harness.records.closeTrade(record),
+        isA<Ok<TradeRecord, P2pFailure>>(),
+      );
+      expect(
+        await harness.payouts.keepFirstAsked(
+          record,
+          take: 0,
+          sats: Sats.fromInt(199950),
+        ),
+        isA<Err<bool, P2pFailure>>(),
+      );
+      await expectLater(
+        harness.database.customStatement(
+          'UPDATE trade_payout_firsts SET sats = 199950 '
+          'WHERE key_fingerprint = ? AND robot_index = ? AND take = 0',
+          [for (final variable in keyOf(record)) variable.value],
+        ),
+        throwsA(anything),
+      );
+      expect(await keptOf(harness, record, 0), Sats.fromInt(150000));
+    },
+  );
+
+  test(
     'whatever the code: a row is never deleted, never lowered nor left equal by an update, never moved to another contract or robot; a second insert, `INSERT OR REPLACE` included, writes nothing',
     () async {
       final (harness, record) = await taken();

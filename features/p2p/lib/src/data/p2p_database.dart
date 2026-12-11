@@ -148,6 +148,11 @@ final class P2pDatabase extends _$P2pDatabase {
   static const String _dropFoundTermsInsertedOnce =
       'DROP TRIGGER IF EXISTS found_terms_inserted_once';
 
+  /// The column of the price the create form showed, added by the step to schema 16 (#282) with the very text of the column in a new file (`StoredMakerTerms.shownPrice` in `p2p_tables.dart`), so that a file converted and a new file hold the same table: drift's `addColumn` writes the column of the generated schema 16, whose constraint drift_dev prints again without the space before `(typeof`. Frozen: schema 16's step never changes once a build of it is given out.
+  static const String _addShownPrice =
+      'ALTER TABLE "maker_terms" ADD COLUMN "shown_price" REAL NULL '
+      "CHECK (shown_price IS NULL OR (typeof(shown_price) = 'real' AND shown_price > 0 AND shown_price < 1000000000000000))";
+
   /// The table, the triggers and the statement of the step to schema 9 (#204, #231, #233; design note `docs/design/phase-3-making-an-order.md` § 3.5 bis), pinned as written by `robot_bindings_architecture_test.dart`: none names a binding, and none changes or deletes a row of a table older than schema 9.
   ///
   /// The triggers of the new table of the payouts are dropped before its marks are written and made again after, in the order a new file has them, so that a step run again over a file it left writes them as the first run did.
@@ -520,9 +525,9 @@ final class P2pDatabase extends _$P2pDatabase {
         await m.createTrigger(schema.tradePaymentsOfTheirTrade);
       },
       from15To16: (m, schema) async {
-        // Two references of the payment rule kept on the device (#282, #285; design note `docs/design/phase-3-making-an-order.md` § 3.3 bis): the price the create form showed, one column of a make's terms added in place with its own constraint, while missing (every order made before keeps it absent, its alert measured as before from the price of the creation); then the largest invoice asked at 6 or 8 per contract of a buyer's trade, one new table and its four triggers, each made only when missing, so that a step that stopped after any of them runs again over the file it left. The step writes no row: no row is copied, changed or deleted, and no trigger of schema 15 is replaced.
+        // Two references of the payment rule kept on the device (#282, #285; design note `docs/design/phase-3-making-an-order.md` § 3.3 bis): the price the create form showed, one column of a make's terms added in place with its own constraint, while missing, by a frozen statement that writes it as a new file does (`_addShownPrice`) (every order made before keeps it absent, its alert measured as before from the price of the creation); then the largest invoice asked at 6 or 8 per contract of a buyer's trade, one new table and its four triggers, each made only when missing, so that a step that stopped after any of them runs again over the file it left. The step writes no row: no row is copied, changed or deleted, and no trigger of schema 15 is replaced.
         if (!await _hasColumn('maker_terms', 'shown_price')) {
-          await m.addColumn(schema.makerTerms, schema.makerTerms.shownPrice);
+          await customStatement(_addShownPrice);
         }
         await m.createTable(schema.tradePayoutFirsts);
         await m.createTrigger(schema.tradePayoutFirstsNeverDeleted);

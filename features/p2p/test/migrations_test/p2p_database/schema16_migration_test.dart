@@ -294,7 +294,7 @@ void main() {
   );
 
   test(
-    'on a file of schema 15 migrated, recursive triggers off then on: a first invoice is kept for an open buyer\'s trade at its trail\'s contract only, raised only, never deleted, inserted once',
+    'on a file of schema 15 migrated, recursive triggers off then on: a first invoice is kept for an open buyer\'s trade at its trail\'s contract only, raised only and no longer once the trade is closed, never deleted, inserted once',
     () async {
       for (final recursive in [false, true]) {
         final file = await schema15File();
@@ -332,6 +332,20 @@ void main() {
         );
         await database.customStatement(
           "UPDATE trade_payout_firsts SET sats = 1001 WHERE key_fingerprint = '$buyer'",
+        );
+        expect(await kept(), [
+          "text:'$buyer' | integer:0 | integer:0 | integer:1001",
+        ], reason: reason);
+        // The trade closed: its first invoice is no longer raised.
+        await database.customStatement(
+          "UPDATE trades SET closed_at = 10 WHERE key_fingerprint = '$buyer'",
+        );
+        await expectLater(
+          database.customStatement(
+            "UPDATE trade_payout_firsts SET sats = 2000 WHERE key_fingerprint = '$buyer'",
+          ),
+          throwsA(isA<Exception>()),
+          reason: '$reason: closed',
         );
         expect(await kept(), [
           "text:'$buyer' | integer:0 | integer:0 | integer:1001",

@@ -113,7 +113,7 @@ void main() {
 
       final migrated = P2pDatabase.forTesting(NativeDatabase(file));
       expect(await _versionOf(migrated), P2pDatabase.schema);
-      // Schema 10 (#81) adds three tables after this step, schema 11 (#81) one more, schema 12 (#81) two, schema 13 (#354) a column of the trades, schema 14 (#354) the terms of a take-over schema 15 (#359) a column of them and schema 16 (#282, #285) a column of a make's terms and the first invoices of each contract, which change no row of it: `schema10_migration_test.dart` to `schema15_migration_test.dart` play them.
+      // Schema 10 (#81) adds three tables after this step, schema 11 (#81) one more, schema 12 (#81) two, schema 13 (#354) a column of the trades, schema 14 (#354) the terms of a take-over, schema 15 (#359) a column of them, and schema 16 (#282, #285) a column of a make's terms and the first invoices of each contract, which change no row of it: `schema10_migration_test.dart` to `schema16_migration_test.dart` play them.
       expect(P2pDatabase.schema, 16);
       await migrated.validateDatabaseSchema();
       expect(await _rowsOf(migrated, _schema8Columns), before);

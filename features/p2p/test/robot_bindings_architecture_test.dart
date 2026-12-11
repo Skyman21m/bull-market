@@ -1613,6 +1613,11 @@ class RobotCoordinatorCubit {
         if (identical(facts, database) && _rebuildDrops.contains(text)) {
           continue;
         }
+        // The step to schema 16 adds one column to a maker's terms by a statement of its own (#282), pinned as written below; nothing else alters a table.
+        if (identical(facts, database) &&
+            _addShownPriceTexts.contains(text)) {
+          continue;
+        }
         expect(
           RegExp(
             r'\b(delete|update|drop|replace|alter)\b',
@@ -1653,8 +1658,6 @@ class RobotCoordinatorCubit {
       'addColumn(schema.selectedGarageKeys, schema.selectedGarageKeys.byDefault)',
       // Schema 15 (#359, third pull request): a maker's range's smallest amount, a column of the terms of a take-over.
       'addColumn(schema.foundTerms, schema.foundTerms.minAmount)',
-      // Schema 16 (#282): the coordinator's price the form showed, a column of a maker's terms.
-      'addColumn(schema.makerTerms, schema.makerTerms.shownPrice)',
     ]);
     // Every call of the migrator, in order: nothing else changes a table; schema 3 adds the table of the trades, the unique index its foreign key needs on the bindings, and its two triggers.
     expect(database.qualifiedCalls.where((call) => call.startsWith('m.')), [
@@ -1790,8 +1793,7 @@ class RobotCoordinatorCubit {
       'm.createTrigger(schema.tradeTrailsOfTheirTrade)',
       'm.createTrigger(schema.tradeTrailsForward)',
       'm.createTrigger(schema.tradePaymentsOfTheirTrade)',
-      // Schema 16 (#282, #285): the price a maker's form showed, a column of its terms, and the table of the first invoices asked of a buyer, with its four triggers, the insert's `IGNORE` last.
-      'm.addColumn(schema.makerTerms, schema.makerTerms.shownPrice)',
+      // Schema 16 (#285): the table of the first invoices asked of a buyer, with its four triggers, the insert's `IGNORE` last; the column of #282 is added by a pinned statement (below).
       'm.createTable(schema.tradePayoutFirsts)',
       'm.createTrigger(schema.tradePayoutFirstsNeverDeleted)',
       'm.createTrigger(schema.tradePayoutFirstsForward)',
@@ -1854,6 +1856,8 @@ class RobotCoordinatorCubit {
       'customStatement(_dropTradeTrailsOfTheirTrade)',
       'customStatement(_dropTradeTrailsForward)',
       'customStatement(_dropTradePaymentsOfTheirTrade)',
+      // The step to schema 16 (#282): the price a maker's form showed, a column of its terms, added by a statement of its own, which writes it as a new file does.
+      'customStatement(_addShownPrice)',
       'customStatement(_foreignKeysOn)',
     ]);
     // The step to schema 8, call by call, in its order (#176): the foreign keys found off before anything, or turned off and read again, each rebuilt table copied aside only while it is schema 7's, made again only while missing, filled again from its copy only while the copy exists, `trades` first; then the maker's terms, the triggers (each replaced one dropped first), the foreign keys of the file checked, and only then the copies dropped.
@@ -2019,7 +2023,7 @@ class RobotCoordinatorCubit {
       'createTrigger(schema.tradePaymentsOfTheirTrade)',
       // Schema 16 (#282, #285): the price a maker's form showed, added only while missing, then the table of the first invoices and its four triggers, made new; no row written, nothing dropped.
       '_hasColumn(\'maker_terms\', \'shown_price\')',
-      'addColumn(schema.makerTerms, schema.makerTerms.shownPrice)',
+      'customStatement(_addShownPrice)',
       'createTable(schema.tradePayoutFirsts)',
       'createTrigger(schema.tradePayoutFirstsNeverDeleted)',
       'createTrigger(schema.tradePayoutFirstsForward)',
@@ -2121,6 +2125,8 @@ class RobotCoordinatorCubit {
           'DROP TRIGGER IF EXISTS found_terms_side_known',
       '_dropFoundTermsInsertedOnce':
           'DROP TRIGGER IF EXISTS found_terms_inserted_once',
+      // Schema 16 (#282): the column of the price a maker's form showed, added to its terms as a new file writes it, the one column it adds.
+      '_addShownPrice': _addShownPriceAsWritten,
       // Schema 9 (#204): the triggers of the payouts, dropped while the step writes the marks of the contracts under way, and the statement that writes them, the one row it writes being a mark of a buyer's contract under way, each once.
       '_dropTradePayoutsNeverDeleted':
           'DROP TRIGGER IF EXISTS trade_payouts_never_deleted',
@@ -4249,6 +4255,18 @@ const _rebuildDrops = {
   'DROP TRIGGER IF EXISTS trade_payouts_of_their_trade',
   'DROP TRIGGER IF EXISTS trade_payouts_inserted_once',
 };
+
+/// The statement of the step to schema 16 (#282) that adds the column of the price a maker's form showed, as `P2pDatabase` writes it, in the literals it is written with: the column's text in a new file (`p2p_tables.dart`), nothing dropped, no row written.
+const _addShownPriceParts = [
+  'ALTER TABLE "maker_terms" ADD COLUMN "shown_price" REAL NULL ',
+  "CHECK (shown_price IS NULL OR (typeof(shown_price) = 'real' AND shown_price > 0 AND shown_price < 1000000000000000))",
+];
+
+/// That statement whole.
+final _addShownPriceAsWritten = _addShownPriceParts.join();
+
+/// The texts that statement may be seen as: whole, and each literal it is written with; an exemption for `p2p_database.dart` only.
+final _addShownPriceTexts = {_addShownPriceAsWritten, ..._addShownPriceParts};
 
 /// The statements of the step to schema 8 (#176) that copy the rows of the trades, their trails and their payments aside and back, as `P2pDatabase` writes them (pinned there by value), each as the literals its constant is written with.
 const _schema8RebuildParts = [
