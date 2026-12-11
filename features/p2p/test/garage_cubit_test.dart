@@ -532,7 +532,7 @@ void main() {
       );
 
       test(
-        'the arrows leave it by hand: kept when the Garage is left and opened again, a read of the vault included, until a trade of the key ends at 14',
+        'the arrows leave it by hand: kept when the Garage is left and opened again, a read of the vault included, a trade of another robot ending at 14 or locking its bond included (#275), until the app restarts',
         () async {
           final navigation = GarageNavigation();
           final start = recordsOf(ended: [(3, TradePosition.succeeded)]);
@@ -572,7 +572,7 @@ void main() {
           );
           await next.load();
           expect(shown(next), 3);
-          // Another trade of the key ends at 14: the rule again.
+          // Another trade of the key ends at 14, then another one has its bond locked: it stays (#275, decided on 2026-12-10; before, the rule again).
           again.records.add(
             recordsOf(
               ended: [
@@ -582,7 +582,18 @@ void main() {
             ),
           );
           await pumpEventQueue();
-          expect(shown(next), 9);
+          expect(shown(next), 3);
+          again.records.add(
+            recordsOf(
+              locked: [7],
+              ended: [
+                (3, TradePosition.succeeded),
+                (5, TradePosition.succeeded),
+              ],
+            ),
+          );
+          await pumpEventQueue();
+          expect(shown(next), 3);
           await next.close();
           await again.records.close();
 

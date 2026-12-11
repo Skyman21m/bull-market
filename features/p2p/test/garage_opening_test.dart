@@ -515,6 +515,57 @@ void main() {
     );
 
     test(
+      'left with the arrows (#275, decided on 2026-12-10): no trade of another robot moves it, neither a bond locked nor an end at 14, 17 or 18',
+      () {
+        final navigation = GarageNavigation()
+          ..leave(key, slot(1), Ok(served), arrows: true);
+        final locked = recordsOf(
+          active: [inProgress(9, TradePosition.waitingForBoth)],
+          closed: served.closed,
+          fresh: 10,
+        );
+        expect(navigation.robotOf(key, Ok(locked)), slot(1));
+        for (final position in [
+          TradePosition.succeeded,
+          TradePosition.makerLostDispute,
+          TradePosition.takerLostDispute,
+        ]) {
+          final ended = recordsOf(
+            closed: [...served.closed, finished(5, position, at: 300)],
+          );
+          expect(
+            navigation.robotOf(key, Ok(ended)),
+            slot(1),
+            reason: position.name,
+          );
+        }
+        expect(navigation.leftByHand(key), slot(1));
+      },
+    );
+
+    test(
+      'left with the arrows on the robot of a trade in progress, that trade ending at 14: the rule again, as before #275 (the fresh robot of #251; open in #275)',
+      () {
+        final running = recordsOf(
+          active: [inProgress(5, TradePosition.chatting)],
+          closed: served.closed,
+        );
+        final navigation = GarageNavigation()
+          ..leave(key, slot(5), Ok(running), arrows: true);
+        expect(navigation.robotOf(key, Ok(running)), slot(5));
+        final ended = recordsOf(
+          closed: [
+            ...served.closed,
+            finished(5, TradePosition.succeeded, at: 300),
+          ],
+          fresh: 10,
+        );
+        expect(navigation.robotOf(key, Ok(ended)), slot(10));
+        expect(navigation.leftByHand(key), isNull);
+      },
+    );
+
+    test(
       'a trade already in progress when it was left, and its end without a trade, keep it',
       () {
         final running = recordsOf(
