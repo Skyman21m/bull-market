@@ -20,6 +20,7 @@ import '../../presentation/payout_cubit.dart';
 import '../../presentation/payout_l10n.dart';
 import '../widgets/coordinator_link_sheet.dart';
 import '../widgets/detail_toggle.dart';
+import '../widgets/moved_tap_guard.dart';
 import '../widgets/order_detail_row.dart';
 import '../widgets/trade_button.dart';
 import 'bond_panel.dart';
@@ -822,12 +823,19 @@ class _PayoutPanelState extends State<PayoutPanel> with WidgetsBindingObserver {
     final cancelling = widget.request.cancelling;
     // The payout this frame shows: the tap gives it, and the cubit sends it only if it is still the one offered (no frame between what is drawn and what is sent).
     final payout = state.submittable(kind);
-    final button = TradeButton(
-      label: l10n.p2pPayoutSubmit,
-      busy: sending || _checking,
-      onPressed: cancelling || payout == null || _checking
-          ? null
-          : () => unawaited(_press(kind, payout)),
+    // A button of money, which confirms a step of the trade (the invoice or the address where the buyer is paid): a return from a window of the system starts the delay; at that return only, the guard of a move having been refused to it, its ordinary gestures moving it just before its natural tap (review of #283, C2; #421).
+    final button = MovedTapGuard(
+      armsOnMove: false,
+      armsOnResume: true,
+      builder: (context, guard) => TradeButton(
+        label: l10n.p2pPayoutSubmit,
+        busy: sending || _checking,
+        onPressed: guard(
+          cancelling || payout == null || _checking
+              ? null
+              : () => unawaited(_press(kind, payout)),
+        ),
+      ),
     );
     return cancelling
         ? Tooltip(message: l10n.p2pPayoutSubmitWhileCancelling, child: button)

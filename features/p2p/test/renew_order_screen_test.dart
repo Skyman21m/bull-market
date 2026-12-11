@@ -51,6 +51,7 @@ import 'support/make_form.dart';
 import 'support/make_harness.dart';
 import 'support/maker_orders.dart';
 import 'support/map_tiles.dart';
+import 'support/system_window.dart';
 import 'support/trade_harness.dart' show tradeKey;
 import 'support/trade_orders.dart';
 import 'support/trade_screens.dart';
@@ -848,6 +849,29 @@ void main() {
         await settle(tester);
         expect(opened, hasLength(1));
         _noInternalNames(tester);
+      },
+    );
+
+    testWidgets(
+      '« Create order » of a renewal, whose one tap sends the make, after the app switcher (#421): a tap 100 ms after the return is ignored, nothing sent; the next one after the delay sends the kept request',
+      (tester) async {
+        final renewal = _Renewal();
+        await _showRenewal(tester, renewal);
+        expect(_enabled(tester, _create), isTrue);
+        await tester.ensureVisible(_create);
+        await tester.pump();
+        await returnFromSystemWindow(tester, hidden: true);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tap(_create);
+        await settle(tester);
+        expect(renewal.made, isEmpty);
+        expect(_enabled(tester, _create), isTrue);
+        await tester.pump(MovedTapGuard.afterMove);
+        await tester.tap(_create);
+        await settle(tester);
+        expect(find.byType(StoreTokenDialog), findsNothing);
+        expect(renewal.made, hasLength(1));
+        expect(renewal.made.single.$1, _kept);
       },
     );
 
