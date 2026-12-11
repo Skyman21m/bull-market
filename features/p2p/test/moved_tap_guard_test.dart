@@ -4,13 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
 
+import 'support/system_window.dart';
+
 /// The guard of « Pay » (security review of #268, C1 and C2), alone: whatever the structure around the button, a move on the screen that is not a scroll sets it off, and no scroll does; since #288, the page brought back by the layout too (its content under the button that shrinks at its end, its viewport that grows), while a scroll of the user's, an animation's or a jump's never does; and a button that appears ignores taps for the delay, a button built again in place does not (security review of #291, B1).
 void main() {
   var taps = 0;
   setUp(() => taps = 0);
 
-  Widget button({bool armsWhenShown = true}) => MovedTapGuard(
+  Widget button({bool armsWhenShown = true, bool armsOnResume = false}) =>
+      MovedTapGuard(
     armsWhenShown: armsWhenShown,
+    armsOnResume: armsOnResume,
     builder: (context, guard) =>
         TextButton(onPressed: guard(() => taps++), child: const Text('Pay')),
   );
@@ -871,6 +875,122 @@ void main() {
           ).position.jumpTo(-2),
         );
         expect(counted, [0, 0, 0, 1]);
+      },
+    );
+  });
+
+  group('the return from a window of the system (#299, decided on 2026-12-10: the buttons of money only)', () {
+    /// « Pay » shown, its delay over, then a window of the system closed over it, and a tap [after] the return; how many taps counted.
+    Future<int> tapAfterReturn(
+      WidgetTester tester, {
+      required bool armsOnResume,
+      required Duration after,
+      bool hidden = false,
+    }) async {
+      await tester.pumpWidget(
+        app(Center(child: button(armsOnResume: armsOnResume))),
+      );
+      await tester.pump(MovedTapGuard.afterMove);
+      await tester.tap(find.text('Pay'));
+      expect(taps, 1, reason: 'a tap once the delay is over counts');
+      await returnFromSystemWindow(tester, hidden: hidden);
+      await tester.pump(after);
+      await tester.tap(find.text('Pay'));
+      await tester.pump();
+      return taps - 1;
+    }
+
+    for (final hidden in const [false, true]) {
+      final window = hidden
+          ? 'the app switcher (hidden, paused)'
+          : 'the notification shade (inactive)';
+      testWidgets(
+        'a button of money: after $window, a tap 100 ms after the return is ignored',
+        (tester) async {
+          expect(
+            await tapAfterReturn(
+              tester,
+              armsOnResume: true,
+              after: const Duration(milliseconds: 100),
+              hidden: hidden,
+            ),
+            0,
+          );
+        },
+      );
+    }
+
+    testWidgets(
+      'a button of money: a tap the delay after the return counts, the button stayed enabled',
+      (tester) async {
+        expect(
+          await tapAfterReturn(
+            tester,
+            armsOnResume: true,
+            after: MovedTapGuard.afterMove,
+          ),
+          1,
+        );
+      },
+    );
+
+    testWidgets('any other guarded button: a tap 100 ms after the return counts', (
+      tester,
+    ) async {
+      expect(
+        await tapAfterReturn(
+          tester,
+          armsOnResume: false,
+          after: const Duration(milliseconds: 100),
+        ),
+        1,
+      );
+    });
+
+    testWidgets(
+      'a window of the system opened and not yet closed sets nothing off: a tap while inactive counts (only the return arms)',
+      (tester) async {
+        await tester.pumpWidget(
+          app(Center(child: button(armsOnResume: true))),
+        );
+        await tester.pump(MovedTapGuard.afterMove);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tap(find.text('Pay'));
+        await tester.pump();
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+        expect(taps, 1);
+      },
+    );
+
+    testWidgets(
+      'a guard built with the rule then without it no longer arms at the return',
+      (tester) async {
+        final arms = ValueNotifier(true);
+        addTearDown(arms.dispose);
+        await tester.pumpWidget(
+          app(
+            Center(
+              child: ValueListenableBuilder<bool>(
+                valueListenable: arms,
+                builder: (_, value, _) => button(armsOnResume: value),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(MovedTapGuard.afterMove);
+        arms.value = false;
+        await tester.pump();
+        await returnFromSystemWindow(tester);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tap(find.text('Pay'));
+        await tester.pump();
+        expect(taps, 1);
       },
     );
   });
