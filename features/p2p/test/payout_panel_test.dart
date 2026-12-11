@@ -16,6 +16,7 @@ import 'package:p2p/src/domain/trade_record.dart';
 import 'package:p2p/src/presentation/payout_cubit.dart';
 import 'package:p2p/src/ui/trade/payout_breakdown_view.dart';
 import 'package:p2p/src/ui/trade/payout_panel.dart';
+import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
 import 'package:p2p/src/ui/widgets/trade_button.dart';
 import 'package:p2p/testing.dart' show Bolt11TestDecoder, Bolt11TestInvoice;
 import 'package:primitives/primitives.dart';
@@ -23,6 +24,7 @@ import 'package:robosats/robosats.dart';
 
 import 'support/harness.dart';
 import 'support/key_output.dart';
+import 'support/system_window.dart';
 import 'support/trade_orders.dart';
 import 'support/trade_screens.dart';
 
@@ -615,6 +617,61 @@ void main() {
         expect(sender.sent, hasLength(1));
         // Received: « Submit » is not offered again.
         expect(enabled(tester, submitButton()), isFalse);
+      },
+    );
+
+    for (final hidden in const [false, true]) {
+      testWidgets(
+        '« Submit », which gives the coordinator where the buyer is paid, after ${hidden ? 'the app switcher' : 'the notification shade'} (#421): a tap 100 ms after the return is ignored, nothing given; the next one after the delay gives the invoice',
+        (tester) async {
+          final sender = _Sender()
+            ..answer = (shown) => Ok(PayoutGiven(record, seven));
+          final cubit = cubitOf(sender);
+          await show(tester, cubit, six);
+          await tester.enterText(
+            find.byKey(PayoutPanel.invoiceField),
+            invoice.text,
+          );
+          await tester.pump();
+          await reveal(tester, submitButton());
+          await returnFromSystemWindow(tester, hidden: hidden);
+          await tester.pump(const Duration(milliseconds: 100));
+          await tester.tap(submitButton());
+          for (var i = 0; i < 4; i++) {
+            await tester.pump();
+          }
+          expect(sender.sent, isEmpty);
+          expect(enabled(tester, submitButton()), isTrue);
+          await tester.pump(MovedTapGuard.afterMove);
+          await tester.tap(submitButton());
+          for (var i = 0; i < 4; i++) {
+            await tester.pump();
+          }
+          expect(sender.sent, hasLength(1));
+          expect(sender.sent.single.text, invoice.text);
+        },
+      );
+    }
+
+    testWidgets(
+      '« Submit » guarded at the return only (#421; its guard of a move refused in the review of #283, C2): a tap at once after the invoice is pasted gives it, as before',
+      (tester) async {
+        final sender = _Sender()
+          ..answer = (shown) => Ok(PayoutGiven(record, seven));
+        final cubit = cubitOf(sender);
+        await show(tester, cubit, six);
+        await tester.enterText(
+          find.byKey(PayoutPanel.invoiceField),
+          invoice.text,
+        );
+        await tester.pump();
+        // Brought into view by a scroll, no time passed since the paste moved it.
+        await reveal(tester, submitButton());
+        await tester.tap(submitButton());
+        for (var i = 0; i < 4; i++) {
+          await tester.pump();
+        }
+        expect(sender.sent, hasLength(1));
       },
     );
 

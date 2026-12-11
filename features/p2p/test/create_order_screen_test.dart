@@ -34,6 +34,7 @@ import 'support/fakes.dart' show bookOrder, parseOrders;
 import 'support/harness.dart';
 import 'support/make_form.dart';
 import 'support/map_tiles.dart';
+import 'support/system_window.dart';
 import 'support/trade_harness.dart' show tradeKey;
 import 'support/trade_screens.dart';
 
@@ -47,6 +48,9 @@ final class _Form {
 
   /// Whether a Garage Key is stored.
   Result<bool, P2pFailure> keys = const Ok(true);
+
+  /// Whether the make would take the external Garage Key: `false` for a key of the wallet's words, whose make is sent at the press (#318); `null` lends no reader, « Store your garage key » shown.
+  bool? externalKey;
 
   /// The coordinators whose limits are unreadable.
   final Set<String> unreadable = {};
@@ -157,6 +161,10 @@ final class _Form {
       final held = Completer<MakePriceCheck>();
       heldPrices.add(held);
       return held.future;
+    },
+    usesExternalKey: switch (externalKey) {
+      final bool external => (_) async => external,
+      null => null,
     },
   );
 }
@@ -1226,6 +1234,44 @@ void main() {
         await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(find.text('Done'));
         await settle(tester);
+        expect(form.made, hasLength(1));
+      },
+    );
+
+    for (final hidden in const [false, true]) {
+      testWidgets(
+        '« Create order » with a key of the wallet\'s words, whose one tap sends the make, after ${hidden ? 'the app switcher' : 'the notification shade'} (#421): a tap 100 ms after the return is ignored, the vault not even asked; the next one after the delay sends it',
+        (tester) async {
+          final form = _Form()..externalKey = false;
+          await _show(tester, form);
+          await _fill(tester);
+          await returnFromSystemWindow(tester, hidden: hidden);
+          await tester.pump(const Duration(milliseconds: 100));
+          await tester.tap(_create);
+          await settle(tester);
+          expect(form.keysAsked, 0);
+          expect(form.made, isEmpty);
+          expect(find.text('Creating your order…'), findsNothing);
+          expect(_createEnabled(tester), isTrue);
+          await tester.pump(MovedTapGuard.afterMove);
+          await tester.tap(_create);
+          await settle(tester);
+          expect(find.byType(StoreTokenDialog), findsNothing);
+          expect(form.made, hasLength(1));
+          expect(find.text('Creating your order…'), findsOneWidget);
+        },
+      );
+    }
+
+    testWidgets(
+      '« Create order » with a key of the wallet\'s words and no return (#421): the make sent at the first tap, as before',
+      (tester) async {
+        final form = _Form()..externalKey = false;
+        await _show(tester, form);
+        await _fill(tester);
+        await tester.tap(_create);
+        await settle(tester);
+        expect(find.byType(StoreTokenDialog), findsNothing);
         expect(form.made, hasLength(1));
       },
     );

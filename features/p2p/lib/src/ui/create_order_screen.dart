@@ -35,6 +35,7 @@ import 'widgets/coordinator_avatar.dart';
 import 'widgets/filter_choice.dart';
 import 'widgets/filter_sheet.dart';
 import 'widgets/garage_key_backup.dart';
+import 'widgets/moved_tap_guard.dart';
 import 'widgets/no_robot_dialog.dart';
 import 'widgets/offer_row.dart';
 import 'widgets/order_detail_row.dart';
@@ -1746,10 +1747,15 @@ class _CreateButton extends StatelessWidget {
         !pendingFirst &&
         !renewalMismatch &&
         !renewalNeedsPassword;
-    final button = TradeButton(
-      label: submits ? l10n.p2pMakeSubmit : l10n.p2pMakeCreateOrder,
-      busy: asking || progress is MakeSending,
-      onPressed: ready ? onPressed : null,
+    // A button of money: with a key of the wallet's words, or for a renewal, its one tap sends the make, so that a return from a window of the system starts the delay; at that return only, as it has no guard for a move (#421). Whatever the press turns out to open: at the tap, the key is not read yet, and « Done » of « Store your garage key » is guarded too. « Submit », the same button while orders match (#186), keeps the guard: a book read again at the return can turn it into « Create order » under the tap.
+    final button = MovedTapGuard(
+      armsOnMove: false,
+      armsOnResume: true,
+      builder: (context, guard) => TradeButton(
+        label: submits ? l10n.p2pMakeSubmit : l10n.p2pMakeCreateOrder,
+        busy: asking || progress is MakeSending,
+        onPressed: guard(ready ? onPressed : null),
+      ),
     );
     final formats = P2pFormats.of(context);
     // A range refused says why, as its box does (#225); every other reason in the reference's words.
