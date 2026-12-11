@@ -373,14 +373,23 @@ void main() {
           // The app left with the dialog open and back 4 minutes later: the step appears anew with a price 3 minutes old, read again (held), and the dialog's lines, which follow the rule's state, say « Reading… ».
           final again = Completer<void>();
           app.wallet.rateHeld = again;
-          tester.binding.handleAppLifecycleStateChanged(
+          // Through the states the engine tells, as a phone does (an `AppLifecycleListener` asserts them since #299).
+          for (final state in const [
+            AppLifecycleState.inactive,
+            AppLifecycleState.hidden,
             AppLifecycleState.paused,
-          );
+          ]) {
+            tester.binding.handleAppLifecycleStateChanged(state);
+          }
           await tester.pump();
           app.advance(const Duration(minutes: 4));
-          tester.binding.handleAppLifecycleStateChanged(
+          for (final state in const [
+            AppLifecycleState.hidden,
+            AppLifecycleState.inactive,
             AppLifecycleState.resumed,
-          );
+          ]) {
+            tester.binding.handleAppLifecycleStateChanged(state);
+          }
           await tester.pump();
           await tester.pump();
           expect(

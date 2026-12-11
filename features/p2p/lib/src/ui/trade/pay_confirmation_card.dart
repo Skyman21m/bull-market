@@ -323,6 +323,8 @@ class _PayConfirmationCardState extends State<PayConfirmationCard> {
           child: MovedTapGuard(
             // A maker seller's collateral asked to confirm again (« The amounts have changed »): a new contract, so a new guard, which ignores a tap for a moment from its first measure as when the card appears, even where « Pay » did not move; the second tap of a double tap is no read of the new figures (#267). The same contract (« Retry » of the price, the order taken again) keeps it.
             key: ObjectKey(confirming.contract),
+            // A button of money: a return from a window of the system starts the delay too (#299).
+            armsOnResume: true,
             builder: (context, guard) => TradeButton(
               label: l10n.p2pPayConfirm(
                 formats.sats(walletQuote.total.value.toInt()),

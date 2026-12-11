@@ -39,6 +39,8 @@ class ConfirmDisputeDialog extends StatelessWidget {
       backFirst: true,
       // The tap that settles the escrow and both bonds at the coordinator at once: no second tap on « Open Dispute » was seen landing on it (#301), yet a tap within a moment of the dialog's showing, or of a move of its layout, is ignored, at no cost, as on the four dialogs of #298.
       guardsGo: true,
+      // A button of money: a return from a window of the system starts the delay too (#299).
+      guardsGoOnResume: true,
       onGo: () => Navigator.of(context).pop(true),
     );
   }

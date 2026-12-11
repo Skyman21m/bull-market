@@ -539,6 +539,24 @@ void main() {
       await settle();
       await capture('offres-tous-repondu');
 
+      // A pull while Temple of Sats does not answer again: its offers, kept from its last book, dimmed until it answers (#78).
+      final rereading = <String>{};
+      tor = await show(
+        RobosatsNetwork.mainnet,
+        empty: {'gumpellite'},
+        held: rereading,
+      );
+      tor.add(P2pTorState.ready);
+      await settle();
+      rereading.add('temple');
+      await tester.fling(
+        find.byType(RefreshIndicator).first,
+        const Offset(0, 400),
+        1000,
+      );
+      await settle();
+      await capture('offres-relecture');
+
       // The recorded mainnet books, Gumpellite offline once asked again.
       tor = await show(RobosatsNetwork.mainnet);
       tor.add(P2pTorState.ready);

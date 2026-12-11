@@ -257,8 +257,13 @@ void main() {
     await push(second);
     await back();
     if (garage != _Garage.neverOpened) {
-      // The Garage, under A's page, moved to B: A's panel closed.
-      expect(shown(), second.robot.accountIndex);
+      // The Garage, under A's page: opened on A by the rule, it moved to B (A's panel closed); left on A with the arrows, it keeps A, as B is another robot's trade (#275, decided on 2026-12-10).
+      expect(
+        shown(),
+        garage == _Garage.leftByHand
+            ? first.robot.accountIndex
+            : second.robot.accountIndex,
+      );
     }
 
     // A moves on at its coordinator, then two minutes of A's page.
@@ -308,7 +313,7 @@ void main() {
   for (final takenHere in [false, true]) {
     final what = takenHere ? 'taken here' : 'made here';
     testWidgets(
-      'an order $what, its page open above the Garage: the Garage moving to another order\'s robot, after it opened on it or was left on it by hand, the page reads on as often as without the Garage and shows the trade moved on, never « Cannot reach »',
+      'an order $what, its page open above the Garage: the Garage moving to another order\'s robot after it opened on it, or kept on it with the arrows (#275), the page reads on as often as without the Garage and shows the trade moved on, never « Cannot reach »',
       (tester) async {
         final witness = await journey(
           tester,

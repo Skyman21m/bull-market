@@ -277,6 +277,11 @@ class _BookViewState extends State<BookView> {
   List<Widget> _content(BuildContext context, BookState state) {
     final colors = context.bull;
     if (state.orders.isNotEmpty) {
+      // The coordinators asked again, their offers kept from their last book: dimmed (#78).
+      final awaited = {
+        for (final coordinator in state.loadingCoordinators)
+          coordinator.shortAlias,
+      };
       return [
         SliverList.separated(
           itemCount: state.orders.length,
@@ -287,6 +292,7 @@ class _BookViewState extends State<BookView> {
               order: order,
               now: _now,
               onTap: () => widget.onOpenOrder(order),
+              awaited: awaited.contains(order.coordinator.shortAlias),
             );
           },
           separatorBuilder: (_, _) =>
