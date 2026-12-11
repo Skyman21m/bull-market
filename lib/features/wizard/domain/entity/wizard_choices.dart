@@ -44,9 +44,9 @@ class WizardChoices {
   final Language language;
   final AppThemeMode themeMode;
   final String defaultCurrency;
-  // `null` means the user has not yet answered the error-reporting question.
-  // Page 3 of the wizard requires an explicit Yes/No before the wizard can
-  // be completed via Next/Skip/Get started.
+  // `null` means the user has not answered the error-reporting question.
+  // This fork never asks it (#278: it sends no error report), so it stays
+  // `null` and no consent is written.
   final bool? reportingConsent;
 
   /// Tracks which fields the user explicitly picked via the wizard's UI

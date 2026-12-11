@@ -33,7 +33,7 @@ import 'order_options_dialog.dart';
 class ChatStepPanel extends StatefulWidget {
   final TradeSeen seen;
 
-  /// The order the status comes from, whose amount and currency are compared with the trade's terms (the buttons are worded from the terms, `Chatting.amount`).
+  /// The order the status comes from, whose amount and currency are compared with the trade's terms (« Confirm … sent » is worded from the terms, `Chatting.amount`; « Confirm … received » from the order read, #405).
   final CoordinatorOrder? order;
 
   /// The long alias of the trade's coordinator, which the waits name.
@@ -144,7 +144,7 @@ class _ChatStepPanelState extends State<ChatStepPanel> {
     return true;
   }
 
-  /// The trade's amount and currency as the button and the dialog write them, from the trade's terms (`Chatting.amount`, `Chatting.currency`), never from a read: an amount in bitcoin in sats, as the payout's prompt.
+  /// The trade's amount and currency as « Confirm … sent », its dialog and the seller's prompt write them, from the trade's terms (`Chatting.amount`, `Chatting.currency`), never from a read: an amount in bitcoin in sats, as the payout's prompt.
   (String, String)? _amount(BuildContext context) =>
       switch (widget.seen.status) {
         Chatting(:final amount, :final currency) => _worded(
@@ -153,6 +153,24 @@ class _ChatStepPanelState extends State<ChatStepPanel> {
           currency,
         ),
         _ => null,
+      };
+
+  /// The seller's « Confirm … received » and its dialog (#405, decided on 2026-12-10, as the official client, whose button and dialog write the order's `amount` and `currency` from its last read, `Prompts/Chat.tsx:81-84`, `Dialogs/ConfirmFiatReceived.tsx:34-37`, babf62e): the coordinator's current figure, the amount and currency of the order read with the status shown ([TradeSeen.order], the read the tap hands to the use case, which refuses it when the order read again is of another contract); the terms' figure ([_amount]) with no order read or a range read without its amount. The coordinator's line ([_amountDiffers]) still compares the read with the terms.
+  (String, String)? _received(BuildContext context) {
+    final terms = _amount(context);
+    if (terms == null) return null;
+    final order = widget.seen.order;
+    if (order == null) return terms;
+    final read = _readAmount(order);
+    return read == null ? terms : _worded(context, read, order.currency);
+  }
+
+  /// The amount [order] gives: a range's amount taken, or its fixed amount; `null` for a range read without its amount.
+  static FiatAmount? _readAmount(CoordinatorOrder order) =>
+      order.takenAmount ??
+      switch (order.amount) {
+        FixedOrderAmount(:final amount) => amount,
+        RangeOrderAmount() => null,
       };
 
   /// [amount] in [currency] as the button writes it.
@@ -168,17 +186,12 @@ class _ChatStepPanelState extends State<ChatStepPanel> {
     );
   }
 
-  /// When the order read gives another amount or currency than the trade's terms, which the button keeps (a warning informs, it does not block): the coordinator's figure and the terms', in few words; `null` when they agree, or with no order read.
+  /// When the order read gives another amount or currency than the trade's terms (a warning informs, it does not block): the coordinator's figure and the terms', in few words; `null` when they agree, or with no order read. Said beside either button, « Confirm … received » saying the coordinator's figure since #405.
   String? _amountDiffers(BuildContext context, (String, String) stored) {
     final order = widget.order;
     final status = widget.seen.status;
     if (order == null || status is! Chatting) return null;
-    final read =
-        order.takenAmount ??
-        switch (order.amount) {
-          FixedOrderAmount(:final amount) => amount,
-          RangeOrderAmount() => null,
-        };
+    final read = _readAmount(order);
     final l10n = P2pLocalizations.of(context);
     if (read == null) {
       return l10n.p2pEndAmountMissing(widget.coordinator, stored.$1, stored.$2);
@@ -331,6 +344,8 @@ class _ChatStepPanelState extends State<ChatStepPanel> {
     final busy =
         chatStep is ChatStepRunning || cancelling || widget.otherActionRunning;
     final amount = _amount(context);
+    // The figure of « Confirm … received » and of its dialog: the coordinator's (#405).
+    final received = _received(context);
     final confirmOffered =
         widget.offersFiatSent &&
         amount != null &&
@@ -450,16 +465,16 @@ class _ChatStepPanelState extends State<ChatStepPanel> {
               ),
             if (showOptions && (amount != null || undoOffered))
               const Gap(BullSpacing.sm),
-            if (amount != null &&
+            if (received != null &&
                 (sellerButton || running == ChatStepAction.confirmFiatReceived))
               Expanded(
                 child: TradeButton(
-                  label: l10n.p2pEndConfirmReceived(amount.$1, amount.$2),
+                  label: l10n.p2pEndConfirmReceived(received.$1, received.$2),
                   busy: running == ChatStepAction.confirmFiatReceived,
                   onPressed: !receivedOffered || busy
                       ? null
                       : () => unawaited(
-                          _confirmFiatReceived(amount.$1, amount.$2),
+                          _confirmFiatReceived(received.$1, received.$2),
                         ),
                 ),
               )

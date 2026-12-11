@@ -76,6 +76,7 @@ void main() {
     FakeTransport? reads,
     double textScale = 1,
     Size size = const Size(390, 844),
+    _Watch? watch,
   }) async {
     tester.view
       ..physicalSize = size * 3
@@ -83,7 +84,7 @@ void main() {
     addTearDown(tester.view.reset);
     final asked = <TradeSeen>[];
     final cancels = <TradeSeen>[];
-    final watch = _Watch();
+    watch ??= _Watch();
     final cubit = TradeCubit(
       record,
       watch.call,
@@ -337,21 +338,118 @@ void main() {
   }
 
   testWidgets(
-    '10, the coordinator giving another amount: the button and the dialog keep the trade\'s terms, and a line gives both figures',
+    '10, the coordinator giving another amount for the same contract: the button and the dialog say the coordinator\'s figure, the line still gives both figures; « Confirm » asks for the status read with that figure (#405)',
     (tester) async {
-      await show(tester, 'ten200');
-      expect(find.text(received), findsOneWidget);
-      expect(find.text('Confirm 200 EUR received'), findsNothing);
+      final answer = Completer<Result<ChatStepOutcome, ChatStepRefusal>>();
+      final (_, asked, _) = await show(tester, 'ten200', received: answer);
+      const now = 'Confirm 200 EUR received';
+      expect(find.text(now), findsOneWidget);
+      expect(find.text(received), findsNothing);
       expect(
         find.text(
           'Temple of Sats now gives 200 EUR; the order was taken for 100 EUR.',
         ),
         findsOneWidget,
       );
+      await reveal(tester, find.text(now));
+      expect(button(tester, now).onPressed, isNotNull);
+      await tester.tap(find.text(now));
+      await tester.pumpAndSettle();
+      expect(find.text('✅ Confirm you received 200 EUR?'), findsOneWidget);
+      expect(
+        find.text('Only confirm after 200 EUR have arrived to your account.'),
+        findsOneWidget,
+      );
+      expect(find.text('✅ Confirm you received 100 EUR?'), findsNothing);
+      await reveal(tester, find.text('Confirm'));
+      await tester.tap(find.text('Confirm'));
+      await tester.pump();
+      await tester.pump();
+      // The status handed to the use case, which compares its contract with the order read again, is the one whose read gives the figure shown.
+      expect(asked, hasLength(1));
+      expect(identical(asked.single, at('ten200')), isTrue);
+      expect(asked.single.order?.amount, isA<FixedOrderAmount>());
+      expect(
+        (asked.single.order?.amount as FixedOrderAmount?)?.amount.value,
+        200,
+      );
+      answer.complete(Ok(ChatStepDone(record, at('thirteen'))));
+      await tester.pump();
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'the coordinator\'s figure moving while the dialog is open: the button follows the read, the dialog keeps the figure it opened with, and « Confirm » asks for the status read with that figure, which the use case compares (#405)',
+    (tester) async {
+      final watch = _Watch();
+      final answer = Completer<Result<ChatStepOutcome, ChatStepRefusal>>();
+      final (_, asked, _) = await show(
+        tester,
+        'ten',
+        watch: watch,
+        received: answer,
+      );
       await reveal(tester, find.text(received));
       await tester.tap(find.text(received));
       await tester.pumpAndSettle();
       expect(find.text('✅ Confirm you received 100 EUR?'), findsOneWidget);
+      // A read meanwhile gives 200: the screen under the dialog says it.
+      watch.emit(TradeScreenStatuses.watched(at('ten200'), of: record));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Confirm 200 EUR received'), findsOneWidget);
+      expect(find.text('✅ Confirm you received 100 EUR?'), findsOneWidget);
+      await reveal(tester, find.text('Confirm'));
+      // Past the tap guard of the dialog (#293).
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.text('Confirm'));
+      await tester.pump();
+      await tester.pump();
+      expect(asked, hasLength(1));
+      expect(identical(asked.single, at('ten')), isTrue);
+      answer.complete(Ok(ChatStepDone(record, at('thirteen'))));
+      await tester.pump();
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
+    '10, a read in another currency, or a range read without its amount: the button says the read\'s currency, or the terms\' figure when the read gives none; the coordinator\'s line as before (#405)',
+    (tester) async {
+      final ten = at('ten');
+      for (final (name, range, changes, label, line) in [
+        (
+          'tenUsd',
+          false,
+          {'currency': 1},
+          'Confirm 100 USD received',
+          'Temple of Sats now gives 100 USD; the order was taken for 100 EUR.',
+        ),
+        (
+          'tenNoAmount',
+          true,
+          {'amount': null},
+          received,
+          'Temple of Sats gives no amount for this order; it was taken for 100 EUR.',
+        ),
+      ]) {
+        seen[name] = TradeSeen(
+          ten.status,
+          order: await readOrder(
+            orderJson(
+              10,
+              role: TradeRole.seller,
+              range: range,
+              changes: changes,
+            ),
+          ),
+          stored: true,
+        );
+        await show(tester, name);
+        expect(find.text(label), findsOneWidget, reason: name);
+        expect(find.text(line), findsOneWidget, reason: name);
+      }
     },
   );
 
@@ -597,6 +695,19 @@ void main() {
     );
     await show(tester, 'ten', locale: const Locale('fr'));
     expect(find.text('Confirmer la réception de 100 EUR'), findsOneWidget);
+    // The coordinator's figure (#405), and its line.
+    await show(tester, 'ten200', locale: const Locale('fr'));
+    expect(find.text('Confirmer la réception de 200 EUR'), findsOneWidget);
+    expect(
+      find.text(
+        'Temple of Sats indique maintenant 200 EUR\u00a0; l’ordre a été pris pour 100 EUR.',
+      ),
+      findsOneWidget,
+    );
+    await reveal(tester, find.text('Confirmer la réception de 200 EUR'));
+    await tester.tap(find.text('Confirmer la réception de 200 EUR'));
+    await tester.pumpAndSettle();
+    expect(find.text('✅ Confirmez-vous avoir reçu 200 EUR?'), findsOneWidget);
   });
 
   for (final locale in const [Locale('en'), Locale('fr')]) {
