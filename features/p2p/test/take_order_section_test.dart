@@ -1764,6 +1764,8 @@ void main() {
           find.descendant(of: block, matching: find.text(_description)),
         );
         expect(old.style?.decoration, TextDecoration.lineThrough);
+        // The maker's old words in their frame too, the label outside it (#270, Q10, functional review of PR 415, C5).
+        _expectOldWordsFramed(tester, block);
         expect(take.confirmed, [_read]);
       },
     );
@@ -1786,6 +1788,8 @@ void main() {
           find.descendant(of: block, matching: find.text(_description)),
         );
         expect(old.style?.decoration, TextDecoration.lineThrough);
+        // The maker's old words in their frame too, the label outside it (#270, Q10, functional review of PR 415, C5).
+        _expectOldWordsFramed(tester, block);
         expect(
           find.descendant(of: block, matching: find.text('Pay first.')),
           findsNothing,
@@ -2105,4 +2109,25 @@ void main() {
       );
     }
   });
+}
+
+/// The old description, struck through in [block], alone in a [MakerTextFrame], the kit's bordered surface; its label « Order description » outside any frame (#270, Q10).
+void _expectOldWordsFramed(WidgetTester tester, Finder block) {
+  final frame = find.ancestor(
+    of: find.descendant(of: block, matching: find.text(_description)),
+    matching: find.byType(MakerTextFrame),
+  );
+  expect(frame, findsOneWidget);
+  expect(
+    find.descendant(of: frame, matching: find.byType(BullBorderedTile)),
+    findsOneWidget,
+  );
+  expect(_textsIn(tester, frame), [_description]);
+  expect(
+    find.ancestor(
+      of: find.descendant(of: block, matching: find.text('Order description')),
+      matching: find.byType(MakerTextFrame),
+    ),
+    findsNothing,
+  );
 }

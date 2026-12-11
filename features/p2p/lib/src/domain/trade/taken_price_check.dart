@@ -85,6 +85,6 @@ enum TakenPriceShown {
   /// The Bull wallet does not price the currency: the grey « not quoted » line, nothing else (the owner's decision of 2026-11-24, § 7, question 2).
   notPriced,
 
-  /// The coordinator's price gives no figure ([TakenPriceCheck.coordinatorPrice] is `null`: a premium of −100 % or below, a price out of bounds): « Price not usable » in orange, its sentence saying not to take the order, without « Retry », since reading again would change nothing (#270, Q9, decided on 2026-12-10); never a lock.
+  /// The coordinator's price gives no figure ([TakenPriceCheck.coordinatorPrice] is `null`: a premium of −100 % or below, a price out of bounds): « Price not usable » in the red of « Price against you », its sentence saying not to take the order, without « Retry », since reading again would change nothing (#270, Q9, decided on 2026-12-10; its words and its colour on 2026-12-11); never a lock.
   unusable,
 }

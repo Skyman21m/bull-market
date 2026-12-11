@@ -4410,11 +4410,11 @@ class P2pLocalizationsFr extends P2pLocalizations {
 
   @override
   String get p2pTakePriceUnusableLine =>
-      'Le prix de cet ordre est nul ou hors limites. Ne prenez pas cet ordre.';
+      'Le prix de cet ordre est nul ou invalide. Ne prenez pas cet ordre.';
 
   @override
   String get p2pTakePriceUnusableDetail =>
-      'Bull Wallet compare le prix du coordinateur, hors prime, à son propre prix. Avec une prime de −100 % ou moins, ou un prix hors limites, il n’y a rien à comparer, et le relire n’y changerait rien.';
+      'Bull Wallet compare le prix du coordinateur, hors prime, à son propre prix. Avec une prime de −100 % ou moins, ou un prix invalide, il n’y a rien à comparer.';
 
   @override
   String get p2pHistoryShow => 'Voir l’historique';

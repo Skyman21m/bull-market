@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:bull_ui/bull_ui.dart' show BullSpacing, BullTheme;
+import 'package:bull_ui/bull_ui.dart' show BullSpacing, BullTheme, BullThemeX;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -316,6 +316,34 @@ final class _Journey {
     ))
       text.data ?? '',
   ].join(' | ');
+
+  /// The colour of the comparison's line that says [text].
+  Color? colorOf(String text) {
+    final found = find.descendant(of: alert, matching: find.text(text));
+    expect(found, findsOneWidget);
+    return tester.widget<Text>(found).style?.color;
+  }
+
+  /// « Price not usable », its sentence and, once opened, its explanation, all in the red of « Price against you », the strongest alert of the dialog, never the orange of « Price not checked » (#270, Q9, decided on 2026-12-11).
+  Future<void> expectUnusableInRed() async {
+    final colors = tester.element(alert).bull;
+    expect(colors.error, isNot(colors.warning));
+    for (final text in [
+      l10n.p2pTakePriceUnusable,
+      l10n.p2pTakePriceUnusableLine,
+    ]) {
+      expect(colorOf(text), colors.error, reason: text);
+    }
+    await tap(link);
+    expect(
+      colorOf(l10n.p2pTakePriceUnusableDetail),
+      colors.error,
+      reason: 'its explanation',
+    );
+    await tap(link);
+    expectFolded(l10n.p2pTakePriceUnusableDetail);
+    await tester.pump(MovedTapGuard.afterMove);
+  }
 
   /// No line of the comparison, never a reassuring one.
   void expectNothing() {
@@ -667,8 +695,40 @@ void main() {
           expect(journey.wallet.ratesAsked, isEmpty);
           // Its explanation folded, opened and folded again by taps that never open the take.
           await journey.openAndFold(l10n.p2pTakePriceUnusableDetail);
+          await journey.expectUnusableInRed();
           // The premium moved from the book's: « The order changed. » too.
           expect(find.text(l10n.p2pTakeOrderChangedRead), findsOneWidget);
+          // Never a lock: « Continue » goes on.
+          await journey.send();
+          expect(journey.takes, hasLength(1));
+          expect(journey.wallet.ratesAsked, isEmpty);
+          await journey.close();
+        },
+      );
+
+      testWidgets(
+        'a price out of bounds at an ordinary premium: « Price not usable » as for a premium of −100 %, in red, without « Retry »; the Bull wallet\'s price never read; « Continue » still goes on (#270, Q9)',
+        (tester) async {
+          // The robot's read gives 0.00000001 for the order's sats: a price of about 0.00001 per bitcoin, below the lowest a coordinator can give (`TradePriceBounds.lowest`).
+          final journey = await _Journey.start(tester, locale);
+          journey.coordinator.robotView['amount'] = '0.00000001';
+          await journey.open(byUrl: false);
+          await journey.prepare();
+          final l10n = journey.l10n;
+          expect(journey.dialog, findsOneWidget);
+          expect(
+            journey.lines(),
+            [
+              l10n.p2pTakePriceUnusable,
+              l10n.p2pTakePriceUnusableLine,
+              l10n.p2pDetailShow,
+            ].join(' | '),
+          );
+          expect(find.byKey(PriceCheckLines.retryButton), findsNothing);
+          expect(find.text(l10n.p2pCommonRetry), findsNothing);
+          expect(find.text(l10n.p2pTakePriceUnverified), findsNothing);
+          expect(journey.wallet.ratesAsked, isEmpty);
+          await journey.expectUnusableInRed();
           // Never a lock: « Continue » goes on.
           await journey.send();
           expect(journey.takes, hasLength(1));

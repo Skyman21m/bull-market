@@ -4350,11 +4350,11 @@ class P2pLocalizationsHy extends P2pLocalizations {
 
   @override
   String get p2pTakePriceUnusableLine =>
-      'This order\'s price is zero or out of bounds. Do not take this order.';
+      'This order\'s price is zero or invalid. Do not take this order.';
 
   @override
   String get p2pTakePriceUnusableDetail =>
-      'Bull Wallet compares the coordinator\'s price, premium excluded, with its own price. With a premium of −100% or less, or a price out of bounds, there is nothing to compare, and reading it again would change nothing.';
+      'Bull Wallet compares the coordinator\'s price, premium excluded, with its own price. With a premium of −100% or less, or an invalid price, there is nothing to compare.';
 
   @override
   String get p2pHistoryShow => 'See history';

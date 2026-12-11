@@ -6293,15 +6293,15 @@
   },
   "p2pTakePriceUnusable": "Price not usable",
   "@p2pTakePriceUnusable": {
-    "description": "Not in the RoboSats texts: the project's own (#270, Q9, decided on 2026-12-10: a sentence of its own, without « Retry », for a premium of −100% or below or a price outside the bounds the app takes, where reading the Bull wallet's price again would change nothing; the English is composed on the model of the French, of the same form as « Price not checked »): the bold line of the orange block in the dialog shown before a take, in place of « Price not checked », with no « Retry »."
+    "description": "Not in the RoboSats texts: the project's own (#270, Q9, decided on 2026-12-10: a sentence of its own, without « Retry », for a premium of −100% or below or a price outside the bounds the app takes, where reading the Bull wallet's price again would change nothing; the English is composed on the model of the French, of the same form as « Price not checked »; its words and its red, that of « Price against you », decided on 2026-12-11): the bold line of the red block in the dialog shown before a take, in place of « Price not checked », with no « Retry »."
   },
-  "p2pTakePriceUnusableLine": "This order's price is zero or out of bounds. Do not take this order.",
+  "p2pTakePriceUnusableLine": "This order's price is zero or invalid. Do not take this order.",
   "@p2pTakePriceUnusableLine": {
-    "description": "Not in the RoboSats texts: the project's own (#270, Q9, decided on 2026-12-10: a sentence of its own, without « Retry », for a premium of −100% or below or a price outside the bounds the app takes, where reading the Bull wallet's price again would change nothing; the English is composed on the model of the French, of the same form as « Price not checked »): its second line, drawn without a tap: what the user can do. « Continue » stays offered (never a lock)."
+    "description": "Not in the RoboSats texts: the project's own (#270, Q9, decided on 2026-12-10: a sentence of its own, without « Retry », for a premium of −100% or below or a price outside the bounds the app takes, where reading the Bull wallet's price again would change nothing; the English is composed on the model of the French, of the same form as « Price not checked »; its words and its red, that of « Price against you », decided on 2026-12-11): its second line, drawn without a tap: what the user can do. « Continue » stays offered (never a lock)."
   },
-  "p2pTakePriceUnusableDetail": "Bull Wallet compares the coordinator's price, premium excluded, with its own price. With a premium of −100% or less, or a price out of bounds, there is nothing to compare, and reading it again would change nothing.",
+  "p2pTakePriceUnusableDetail": "Bull Wallet compares the coordinator's price, premium excluded, with its own price. With a premium of −100% or less, or an invalid price, there is nothing to compare.",
   "@p2pTakePriceUnusableDetail": {
-    "description": "Not in the RoboSats texts: the project's own (#270, Q9, decided on 2026-12-10: a sentence of its own, without « Retry », for a premium of −100% or below or a price outside the bounds the app takes, where reading the Bull wallet's price again would change nothing; the English is composed on the model of the French, of the same form as « Price not checked »): its explanation, behind « Show details »."
+    "description": "Not in the RoboSats texts: the project's own (#270, Q9, decided on 2026-12-10: a sentence of its own, without « Retry », for a premium of −100% or below or a price outside the bounds the app takes, where reading the Bull wallet's price again would change nothing; the English is composed on the model of the French, of the same form as « Price not checked »; its words and its red, that of « Price against you », decided on 2026-12-11): its explanation, behind « Show details »."
   },
   "p2pHistoryShow": "See history",
   "@p2pHistoryShow": {
