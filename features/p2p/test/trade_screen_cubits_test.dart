@@ -142,6 +142,7 @@ void main() {
                 garageRobot,
                 shownTakerFee,
                 previous,
+                orderChanged,
               }) {
                 prepares++;
                 return take.prepare(
@@ -580,7 +581,7 @@ void main() {
         }
 
         test(
-          'a read made again back within the tolerance of the page: the sats said against the page, the confirmation still held to it, nothing sent before « Continue »',
+          'a read made again back within the tolerance of the page: the sats said against the page, the figure shown then the one the confirmation is held to (#331), nothing sent before « Continue »',
           () async {
             final (harness, shown, cubit, _) = await run(
               (page * 1.005).round(),
@@ -595,9 +596,49 @@ void main() {
                     TakeChangedFromShown(TakeTerm.sats, shown),
                   ]),
             );
-            // Information only: the sats seen are still the page's.
-            expect(_readOf(cubit).satsSeen, SatsSeenOnPage(shown));
+            // The figure shown and accepted with « Continue »: the read's own (decided on 2026-12-10, #331).
+            expect(_readOf(cubit).satsSeen, const SatsSeenOwn());
+            expect(
+              _readOf(cubit).seenSats?.value.toInt(),
+              (page * 1.005).round(),
+            );
             expect(_requestsOf(harness, ScriptedRequest.take), 0);
+            await cubit.confirm();
+            expect(cubit.state, isA<TakeSent>());
+            expect(_requestsOf(harness, ScriptedRequest.take), 1);
+            await cubit.close();
+          },
+        );
+
+        test(
+          'the example of #331: the line says 106,900 → 107,434, « Continue », and the confirmation\'s read at 104,869 (−2.4 % of 107,434) is not taken: read again, said against 107,434, sent only after a new « Continue »',
+          () async {
+            expect(page, 106900);
+            final (harness, shown, cubit, _) = await run(107434);
+            final ready = cubit.state;
+            expect(
+              ready,
+              isA<TakeReady>()
+                  .having((s) => s.orderChanged, 'found changed', isTrue)
+                  .having((s) => s.changes, 'changes', [
+                    TakeChangedFromShown(TakeTerm.sats, shown),
+                  ]),
+            );
+            final accepted = _readOf(cubit);
+            expect(accepted.seenSats?.value.toInt(), 107434);
+            harness.coordinator.robotView['satoshis_now'] = 104869;
+            // « Continue »: refused at the confirmation, never sent at 104,869 on the figure seen first.
+            await cubit.confirm();
+            expect(_requestsOf(harness, ScriptedRequest.take), 0);
+            expect(
+              cubit.state,
+              isA<TakeReady>()
+                  .having((s) => s.orderChanged, 'found changed', isTrue)
+                  .having((s) => s.changes, 'changes', [
+                    TakeChangedFromRead(TakeTerm.sats, accepted),
+                  ]),
+            );
+            expect(_readOf(cubit).seenSats?.value.toInt(), 104869);
             await cubit.confirm();
             expect(cubit.state, isA<TakeSent>());
             expect(_requestsOf(harness, ScriptedRequest.take), 1);

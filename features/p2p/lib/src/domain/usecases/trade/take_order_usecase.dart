@@ -111,7 +111,7 @@ final class TakeOrderUsecase {
   /// An order protected by a password is not in the public book, and its robot's read is refused here ([TakeOrderGone]): [prepareUnlisted] prepares it, as an order reached by its URL that no book received (#245).
   /// [garageRobot] is the robot the Garage showed before this call, as the take's screen read it (#251, § 4.2): only kept with a robot reserved here, to say on [PreparedTake.freshRobot] whether the two differ; the robot of the take never comes from it.
   /// [shownTakerFee] is the taker fee the order page showed, `null` when it showed none: a take whose fee read again differs from it lists that change ([TakeTerm.takerFee], #319).
-  /// [previous] is the read of the same order the user was shown before, when the order is read again after the confirmation found it changed or its preparation gone, `null` at « Take Order »: where the user saw the sats ([PreparedTake.satsSeen], #323) carries on from it.
+  /// [previous] is the read of the same order the user was shown before, when the order is read again after the confirmation found it changed or its preparation gone, `null` at « Take Order »: where the user saw the sats ([PreparedTake.satsSeen], #323) carries on from it. [orderChanged] says that the confirmation found it changed (`TakeOrderChanged`), the read then shown under « The order changed. » ([TakeChanges.listed]): where the user saw the sats is read from the very list the take's dialog shows, so that the figure last shown and accepted is the one the confirmation is held to (#331).
   Future<Result<PreparedTake, TakeRefusal>> prepare(
     PublicOrder shown, {
     required RobosatsNetwork network,
@@ -120,6 +120,7 @@ final class TakeOrderUsecase {
     RobotSlot? garageRobot,
     double? shownTakerFee,
     PreparedTake? previous,
+    bool orderChanged = false,
   }) => _prepareLocked(
     shown,
     network: network,
@@ -129,6 +130,7 @@ final class TakeOrderUsecase {
     garageRobot: garageRobot,
     shownTakerFee: shownTakerFee,
     previous: previous,
+    orderChanged: orderChanged,
   );
 
   /// Reads order [orderId] of [coordinator] on [network] with the robot that will take it, for an order no book received (#245): a password-protected one, which every book leaves out (`api/views.py:788-790`) and a coordinator shows only to an authenticated robot (`:232-233`), or a public one the book in memory does not hold yet; what the reference's order page does with the user's robot (`basic/OrderPage/index.tsx:75-96`).
@@ -159,7 +161,7 @@ final class TakeOrderUsecase {
   /// Prepares a take of [shown], an order no book received that its robot read ([readUnlisted]), for [amount] when it has a range (#245): [prepare]'s steps and checks, with [shown] in place of the book's read.
   ///
   /// No open trade of the order here; the taker fee read again, anonymously ([TakeStep.checkingOrder]); the terms of [shown] checked as [prepare] checks the book's read (the taker fee under its ceiling, sats known, the amount in the range); then the robot kept for the order, or a fresh one; then its read again, which must still be public, with a password exactly when [shown] has one ([TakeOrderGone] otherwise), and agree with [shown] as [prepare]'s read agrees with the book's (type, currency, amount or range, payment methods, maker, bond size, escrow duration, sats of an order priced in sats, premium of an order priced against the market, sats at the current price within `TradeTolerances.price`: [TakeOrderChanged] otherwise); the terms built from that read. None of [prepare]'s protections is lifted; [confirm] then reads the order a third time and sends the take, with the password's hash for a protected order. The book is not read again: a coordinator caches its book for 10 s (`api/views.py:85`, `:824`), and the robot's read of the page stands for it.
-  /// [garageRobot], [shownTakerFee] and [previous] as for [prepare].
+  /// [garageRobot], [shownTakerFee], [previous] and [orderChanged] as for [prepare].
   Future<Result<PreparedTake, TakeRefusal>> prepareUnlisted(
     UnlistedOrder shown, {
     TakeAmount? amount,
@@ -167,6 +169,7 @@ final class TakeOrderUsecase {
     RobotSlot? garageRobot,
     double? shownTakerFee,
     PreparedTake? previous,
+    bool orderChanged = false,
   }) => _prepareLocked(
     shown.order,
     network: shown.network,
@@ -176,6 +179,7 @@ final class TakeOrderUsecase {
     garageRobot: garageRobot,
     shownTakerFee: shownTakerFee,
     previous: previous,
+    orderChanged: orderChanged,
   );
 
   Future<Result<PreparedTake, TakeRefusal>> _prepareLocked(
@@ -187,6 +191,7 @@ final class TakeOrderUsecase {
     required RobotSlot? garageRobot,
     required double? shownTakerFee,
     required PreparedTake? previous,
+    required bool orderChanged,
   }) async {
     // A read shown before is of this very order: anything else is a bug of the caller.
     if (previous != null &&
@@ -206,6 +211,7 @@ final class TakeOrderUsecase {
         garageRobot: garageRobot,
         shownTakerFee: shownTakerFee,
         previous: previous,
+        orderChanged: orderChanged,
       );
       if (prepared case Err(
         failure: TakeOrderGone() ||
@@ -281,6 +287,7 @@ final class TakeOrderUsecase {
     required RobotSlot? garageRobot,
     required double? shownTakerFee,
     required PreparedTake? previous,
+    required bool orderChanged,
   }) async {
     final coordinator = shown.coordinator;
     if (await _noOpenTrade(network, coordinator, shown.id) case Err(
@@ -392,8 +399,16 @@ final class TakeOrderUsecase {
       readAt: _reader.now(),
       externalKey: reserved.externalKey,
       changes: changes,
-      // Where the user will have seen the sats once this read is shown: what the confirmation holds the take to (#323).
-      satsSeen: TakeChanges.satsSeen(shown, read, changes, previous: previous),
+      // Where the user will have seen the sats once this read is shown, read from the list the dialog shows: what the confirmation holds the take to (#323, #331).
+      satsSeen: TakeChanges.satsSeen(
+        shown,
+        read,
+        terms,
+        changes,
+        amount: amount,
+        previous: previous,
+        orderChanged: orderChanged,
+      ),
       // Kept with the robot when it was reserved, never computed again (#251, § 4.2).
       freshRobot:
           _prepared.changedRobotFor(network, coordinator.shortAlias, shown.id)

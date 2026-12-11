@@ -85,7 +85,7 @@ final class TakeChangedFromRead extends TakeChange {
 
 /// Where the user saw the sats at the price now that a take is held to once its read is shown, until the take is sent (#323): what the confirmation's read is compared with, within [TradeTolerances.price] ([TakeChanges.stillAsSeen]), so that the tolerance never counts twice.
 ///
-/// The order page's ([SatsSeenOnPage]) while no change of the sats was listed; the read's own ([SatsSeenOwn]) once one was listed for it; an earlier read's ([SatsSeenOnRead]) when a read made again was within the tolerance of what was seen and listed no change of the sats.
+/// The order page's ([SatsSeenOnPage]) while no change of the sats was listed; the read's own ([SatsSeenOwn]) once one was listed for it, beyond the tolerance or as the row of information after « The order changed. » (#331); an earlier read's ([SatsSeenOnRead]) when a read made again listed no change of the sats.
 @immutable
 sealed class SatsSeen {
   const SatsSeen();
@@ -125,7 +125,7 @@ final class SatsSeenOnRead extends SatsSeen {
   String toString() => 'SatsSeenOnRead';
 }
 
-/// The read's own sats: a change of the sats was listed for it.
+/// The read's own sats: a change of the sats was listed for it, the last figure shown and accepted with « Continue » (#331).
 final class SatsSeenOwn extends SatsSeen {
   const SatsSeenOwn();
 
@@ -139,7 +139,7 @@ final class SatsSeenOwn extends SatsSeen {
   String toString() => 'SatsSeenOwn';
 }
 
-/// The one place that says what of an order may change before a take and what may not (#319): `TakeOrderUsecase` refuses a read that is not [sameOrder], lists the rest with [ofFirstRead], says where the user saw its sats with [satsSeen], and holds the confirmation's read to them with [stillAsSeen]; `TakeOrderCubit` compares a read made again with [afterRead], or [afterOrderChanged] once the confirmation found the order changed. A term the take may go out on otherwise than the user saw is always listed, so that the user is shown it before « Continue ».
+/// The one place that says what of an order may change before a take and what may not (#319): `TakeOrderUsecase` refuses a read that is not [sameOrder], lists the rest with [ofFirstRead], says where the user saw its sats with [satsSeen], and holds the confirmation's read to them with [stillAsSeen]; what the take's dialog lists is [listed] (a read made again compared with [afterRead], or [afterOrderChanged] once the confirmation found the order changed), the very list [satsSeen] reads. A term the take may go out on otherwise than the user saw is always listed, so that the user is shown it before « Continue ».
 abstract final class TakeChanges {
   /// Whether [fresh] is still the order of [shown]: the same coordinator, number, type, currency, maker, bond size and escrow duration, with a range exactly when [shown] has one, and priced in sats exactly when [shown] is. Anything else would change the nature of the trade, or is something the book could not show honestly: the take is refused (`TakeOrderChanged`).
   static bool sameOrder(OrderFacts shown, OrderFacts fresh) =>
@@ -187,7 +187,9 @@ abstract final class TakeChanges {
   static List<TakeChange> afterRead(
     PreparedTake previous,
     PreparedTake prepared,
-  ) {
+  ) => _afterRead(previous, _readOf(prepared));
+
+  static List<TakeChange> _afterRead(PreparedTake previous, _Read prepared) {
     final before = previous.order;
     final now = prepared.order;
     bool differs(TakeTerm term) => switch (term) {
@@ -212,7 +214,7 @@ abstract final class TakeChanges {
       TakeTerm.expiry => now.expiresAt != before.expiresAt,
       TakeTerm.takerFee => prepared.terms.takerFee != previous.terms.takerFee,
       TakeTerm.description =>
-        ShownText.shownOrNone(prepared.description) !=
+        ShownText.shownOrNone(now.description) !=
             ShownText.shownOrNone(previous.description),
     };
     TakeChange? changeOf(TakeTerm term) {
@@ -227,20 +229,50 @@ abstract final class TakeChanges {
     return [for (final term in TakeTerm.values) ?changeOf(term)];
   }
 
-  /// Where the user saw the sats of [read], the read of a take of [shown] whose terms differ from [shown] by [changes] ([ofFirstRead]), once what it changes is shown (#323): at a first read, its own when [changes] lists the sats, else the order page's; at a read made again after [previous], its own when [satsChangeAfter] lists the sats, else where they were seen before.
+  /// What the user is shown of [prepared] before « Continue », the one choice of the list the take's dialog draws ([TakeOrderCubit]) and of where the user then saw the sats ([satsSeen], #331): at a first read ([previous] `null`), its changes from the order page ([PreparedTake.changes]); at a read made again after the confirmation found the order changed ([orderChanged]), [afterOrderChanged]; at one made again after its preparation was gone, [afterRead].
+  static List<TakeChange> listed(
+    PreparedTake prepared, {
+    required PreparedTake? previous,
+    required bool orderChanged,
+  }) => _listed(
+    _readOf(prepared),
+    previous: previous,
+    orderChanged: orderChanged,
+  );
+
+  static List<TakeChange> _listed(
+    _Read read, {
+    required PreparedTake? previous,
+    required bool orderChanged,
+  }) => switch (previous) {
+    null => read.changes,
+    final before when orderChanged => _afterOrderChanged(before, read),
+    final before => _afterRead(before, read),
+  };
+
+  /// Where the user saw the sats of [read], the read of a take of [shown] with [terms] and [amount], whose terms differ from [shown] by [changes] ([ofFirstRead]), once what the dialog lists for it is shown ([listed], #323): its own as soon as that list says the sats, a change beyond [TradeTolerances.price] or the row of information said with « The order changed. » ([afterOrderChanged]) alike, since the last figure shown and accepted with « Continue » is the one the confirmation is held to (#331, decided on 2026-12-10); else where they were seen before: the order page's at a first read, where they were seen once [previous] was shown ([seenBy]) at a read made again.
   static SatsSeen satsSeen(
     PublicOrder shown,
     CoordinatorOrder read,
+    TradeTerms<TakenSide> terms,
     List<TakeChange> changes, {
+    required TakeAmount? amount,
     required PreparedTake? previous,
-  }) => switch (previous) {
-    null when changes.any((change) => change.term == TakeTerm.sats) =>
-      const SatsSeenOwn(),
-    null => SatsSeenOnPage(shown),
-    final before when satsChangeAfter(before, read.satoshisNow) != null =>
-      const SatsSeenOwn(),
-    final before => seenBy(before),
-  };
+    required bool orderChanged,
+  }) {
+    final said = _listed(
+      (order: read, terms: terms, amount: amount, changes: changes),
+      previous: previous,
+      orderChanged: orderChanged,
+    );
+    if (said.any((change) => change.term == TakeTerm.sats)) {
+      return const SatsSeenOwn();
+    }
+    return switch (previous) {
+      null => SatsSeenOnPage(shown),
+      final before => seenBy(before),
+    };
+  }
 
   /// Where the user saw the sats once [read] was shown: [PreparedTake.satsSeen], the read's own sats named by the read itself.
   static SatsSeen seenBy(PreparedTake read) => switch (read.satsSeen) {
@@ -262,12 +294,17 @@ abstract final class TakeChanges {
     return _satsChangeFrom(seen, previous);
   }
 
-  /// What a read made again after the confirmation found the order changed shows: [afterRead]; and when that lists nothing, the sats of [prepared] against where the user saw them ([seenBy]), should they differ by a sat or more, so that « The order changed. » never stands alone when the sats moved (functional review of PR 329, R1: a read past the tolerance at the confirmation, then back within it). That row is information only: where the user saw the sats ([PreparedTake.satsSeen]) does not move, and the confirmation is still held to them.
+  /// What a read made again after the confirmation found the order changed shows: [afterRead]; and when that lists nothing, the sats of [prepared] against where the user saw them ([seenBy]), should they differ by a sat or more, so that « The order changed. » never stands alone when the sats moved (functional review of PR 329, R1: a read past the tolerance at the confirmation, then back within it). Once shown, that row is the figure the user accepts with « Continue »: the sats seen become the read's own ([satsSeen], #331, decided on 2026-12-10), and the confirmation is held within [TradeTolerances.price] of them, never of the figure seen before.
   static List<TakeChange> afterOrderChanged(
     PreparedTake previous,
     PreparedTake prepared,
+  ) => _afterOrderChanged(previous, _readOf(prepared));
+
+  static List<TakeChange> _afterOrderChanged(
+    PreparedTake previous,
+    _Read prepared,
   ) {
-    final changes = afterRead(previous, prepared);
+    final changes = _afterRead(previous, prepared);
     if (changes.isNotEmpty) return changes;
     final seen = seenBy(previous);
     final before = satsAt(seen, previous)?.value.toInt();
@@ -275,6 +312,14 @@ abstract final class TakeChanges {
     if (before == null || now == null || before == now) return changes;
     return [_satsChangeFrom(seen, previous)];
   }
+
+  /// What the rule compares of a read: from a [PreparedTake], or from the read the use case is preparing, before its [PreparedTake] is made ([satsSeen]).
+  static _Read _readOf(PreparedTake prepared) => (
+    order: prepared.order,
+    terms: prepared.terms,
+    amount: prepared.amount,
+    changes: prepared.changes,
+  );
 
   /// The change of the sats against [seen], where the user saw them once [previous] was shown, its old value the one seen.
   static TakeChange _satsChangeFrom(SatsSeen seen, PreparedTake previous) =>
@@ -355,4 +400,12 @@ typedef OrderFacts = ({
   Duration escrowDuration,
   bool isRange,
   Sats? explicitSatoshis,
+});
+
+/// What [TakeChanges] compares of a read of a take: the robot's read, the terms built from it, the amount of a range, and its changes from the order page ([TakeChanges.ofFirstRead]).
+typedef _Read = ({
+  CoordinatorOrder order,
+  TradeTerms<TakenSide> terms,
+  TakeAmount? amount,
+  List<TakeChange> changes,
 });

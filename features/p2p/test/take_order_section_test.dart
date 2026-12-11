@@ -94,6 +94,7 @@ final class _Take {
           garageRobot,
           shownTakerFee,
           previous,
+          orderChanged,
         }) async {
           amounts.add(amount);
           shownFees.add(shownTakerFee);
@@ -1931,6 +1932,7 @@ void main() {
                     garageRobot,
                     shownTakerFee,
                     previous,
+                    orderChanged,
                   }) async {
                     events.add('prepare ${garageRobot?.accountIndex}');
                     return Ok(_read);
@@ -1971,6 +1973,7 @@ void main() {
                   garageRobot,
                   shownTakerFee,
                   previous,
+                  orderChanged,
                 }) async {
                   events.add('prepare');
                   return Ok(_read);

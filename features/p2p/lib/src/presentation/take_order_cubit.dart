@@ -27,6 +27,7 @@ typedef PrepareTake =
       RobotSlot? garageRobot,
       double? shownTakerFee,
       PreparedTake? previous,
+      bool orderChanged,
     });
 
 /// [TakeOrderUsecase.prepareUnlisted], which the locator gives the cubit (#245).
@@ -38,6 +39,7 @@ typedef PrepareUnlistedTake =
       RobotSlot? garageRobot,
       double? shownTakerFee,
       PreparedTake? previous,
+      bool orderChanged,
     });
 
 /// [TakeOrderUsecase.confirm], which the locator gives the cubit.
@@ -505,7 +507,7 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
 
   /// Reads the order with the robot that will take it, then its price compared with the Bull wallet's, [TakePreparing] meanwhile, said [changed] when the confirmation found the order changed; then [TakeReady], or why it stopped.
   ///
-  /// [previous] is the read the user was shown, when the order is read again: the new read's changes are counted from it ([TakeChanges.afterRead]), and where the user saw the sats carries on from it ([PreparedTake.satsSeen], #323); from the order page otherwise ([PreparedTake.changes]).
+  /// [previous] is the read the user was shown, when the order is read again: the new read's changes are counted from it ([TakeChanges.listed]), and where the user saw the sats carries on from it ([PreparedTake.satsSeen], #323), [changed] given to the use case too, so that the sats it holds the confirmation to are read from the very list shown (#331); from the order page otherwise ([PreparedTake.changes]).
   Future<void> _read({
     required PreparedTake? previous,
     required bool changed,
@@ -538,6 +540,7 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
             garageRobot: garageRobot,
             shownTakerFee: _shownTakerFee,
             previous: previous,
+            orderChanged: changed,
           )
         : await _calls.prepare(
             order,
@@ -547,6 +550,7 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
             garageRobot: garageRobot,
             shownTakerFee: _shownTakerFee,
             previous: previous,
+            orderChanged: changed,
           );
     if (isClosed) {
       _stillWaiting?.cancel();
@@ -584,15 +588,12 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
     emit(
       TakeReady(
         prepared,
-        changes: switch (previous) {
-          null => prepared.changes,
-          // Said changed: never « The order changed. » alone when the sats moved from what was seen (functional review of PR 329, R1).
-          final before when changed => TakeChanges.afterOrderChanged(
-            before,
-            prepared,
-          ),
-          final before => TakeChanges.afterRead(before, prepared),
-        },
+        // The list the use case read where the user saw the sats from, from the same [changed] (#331): said changed, never « The order changed. » alone when the sats moved from what was seen (functional review of PR 329, R1).
+        changes: TakeChanges.listed(
+          prepared,
+          previous: previous,
+          orderChanged: changed,
+        ),
         orderChanged: changed,
         price: price,
       ),

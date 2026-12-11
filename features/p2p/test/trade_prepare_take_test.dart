@@ -1406,7 +1406,15 @@ void main() {
           );
           expect(TakeChanges.afterRead(first, second), isEmpty);
           expect(
-            TakeChanges.satsSeen(page, second.order, [change], previous: first),
+            TakeChanges.satsSeen(
+              page,
+              second.order,
+              second.terms,
+              [change],
+              amount: second.amount,
+              previous: first,
+              orderChanged: false,
+            ),
             SatsSeenOnRead(first),
           );
           // By small steps past the tolerance of the sats seen: said, against the read that showed them.
@@ -1418,7 +1426,15 @@ void main() {
             TakeChangedFromRead(TakeTerm.sats, first),
           ]);
           expect(
-            TakeChanges.satsSeen(page, third.order, [change], previous: second),
+            TakeChanges.satsSeen(
+              page,
+              third.order,
+              third.terms,
+              [change],
+              amount: third.amount,
+              previous: second,
+              orderChanged: false,
+            ),
             const SatsSeenOwn(),
           );
         },
@@ -1707,6 +1723,110 @@ void main() {
         app.coordinator.robotView['satoshis_now'] = drifted;
         expect(await app.take.confirm(again), refused<TakeOrderChanged>());
         expect(count(app, take), 0);
+      },
+    );
+
+    test(
+      'the row of information after « The order changed. » is the figure accepted: the line says 106,900 → 107,434, and the take is held within the tolerance of 107,434, never sent at 104,869 (#331)',
+      () async {
+        // The example of #331: 104,869 is −1.9 % of the page's 106,900, −2.4 % of the 107,434 just shown.
+        expect(page, 106900);
+        final app = await TradeHarness.start();
+        final shown = await app.shownOrder();
+        final first = ok(await app.take.prepare(shown, network: app.network));
+        expect(first.satsSeen, SatsSeenOnPage(shown));
+        // Beyond the tolerance at the confirmation: the order changed, read again.
+        app.coordinator.robotView['satoshis_now'] = 110000;
+        expect(await app.take.confirm(first), refused<TakeOrderChanged>());
+        app.coordinator.robotView['satoshis_now'] = 107434;
+        final again = ok(
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            previous: first,
+            orderChanged: true,
+          ),
+        );
+        // Within the tolerance of the page: the dialog says the sats as information, 106,900 → 107,434.
+        final listed = TakeChanges.listed(
+          again,
+          previous: first,
+          orderChanged: true,
+        );
+        expect(listed, [TakeChangedFromShown(TakeTerm.sats, shown)]);
+        expect(TakeChanges.afterRead(first, again), isEmpty);
+        // « Continue » accepts 107,434: the confirmation is held to it.
+        expect(again.satsSeen, const SatsSeenOwn());
+        expect(again.seenSats?.value.toInt(), 107434);
+        app.coordinator.robotView['satoshis_now'] = 104869;
+        expect(await app.take.confirm(again), refused<TakeOrderChanged>());
+        expect(count(app, take), 0);
+        // Read again once more: 104,869 said against 107,434, the figure accepted, and taken there.
+        final third = ok(
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            previous: again,
+            orderChanged: true,
+          ),
+        );
+        expect(
+          TakeChanges.listed(third, previous: again, orderChanged: true),
+          [TakeChangedFromRead(TakeTerm.sats, again)],
+        );
+        expect(third.seenSats?.value.toInt(), 104869);
+        expect(
+          await app.take.confirm(third),
+          isA<Ok<TakeOutcome, TakeRefusal>>(),
+        );
+        expect(count(app, take), 1);
+      },
+    );
+
+    test(
+      'within the tolerance of the figure accepted, the take goes on: 107,434 shown, 105,500 at the confirmation (−1.8 %) (#331)',
+      () async {
+        final app = await TradeHarness.start();
+        final shown = await app.shownOrder();
+        final first = ok(await app.take.prepare(shown, network: app.network));
+        app.coordinator.robotView['satoshis_now'] = 110000;
+        expect(await app.take.confirm(first), refused<TakeOrderChanged>());
+        app.coordinator.robotView['satoshis_now'] = 107434;
+        final again = ok(
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            previous: first,
+            orderChanged: true,
+          ),
+        );
+        app.coordinator.robotView['satoshis_now'] = 105500;
+        expect(
+          await app.take.confirm(again),
+          isA<Ok<TakeOutcome, TakeRefusal>>(),
+        );
+        expect(count(app, take), 1);
+      },
+    );
+
+    test(
+      'a preparation gone, read again: no row of information is shown, and the sats seen do not move (#331)',
+      () async {
+        final app = await TradeHarness.start();
+        final shown = await app.shownOrder();
+        app.coordinator.robotView['satoshis_now'] = 107434;
+        final first = ok(await app.take.prepare(shown, network: app.network));
+        app.take.abandon(first);
+        expect(await app.take.confirm(first), refused<TakePreparationGone>());
+        final again = ok(
+          await app.take.prepare(shown, network: app.network, previous: first),
+        );
+        expect(
+          TakeChanges.listed(again, previous: first, orderChanged: false),
+          isEmpty,
+        );
+        expect(again.satsSeen, SatsSeenOnPage(shown));
+        expect(again.seenSats?.value.toInt(), 106900);
       },
     );
 

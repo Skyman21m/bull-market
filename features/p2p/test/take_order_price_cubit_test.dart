@@ -800,6 +800,7 @@ final class _Take {
           garageRobot,
           shownTakerFee,
           previous,
+          orderChanged,
         }) async {
           shownFees.add(shownTakerFee);
           final waiting = preparing;
