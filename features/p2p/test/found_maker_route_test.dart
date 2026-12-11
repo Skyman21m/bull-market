@@ -2008,10 +2008,7 @@ void main() {
           .where((kind) => kind == ScriptedMakerRequest.confirm)
           .length;
       await scene.tapActive();
-      expect(
-        find.text(l10n.p2pEndConfirmSent('150', 'EUR')),
-        findsOneWidget,
-      );
+      expect(find.text(l10n.p2pEndConfirmSent('150', 'EUR')), findsOneWidget);
       // The coordinator's answer alone gives another amount: its sats stay those of the contract.
       scene.temple.orderChanges[id] = {'amount': '80.00000000'};
       await scene.readAgain();

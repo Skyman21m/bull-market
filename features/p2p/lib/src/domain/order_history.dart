@@ -107,6 +107,68 @@ final class ClosedTrade {
   String toString() => 'ClosedTrade';
 }
 
+/// Whether [a] and [b] hold equal elements in the same order.
+bool _same<T>(List<T> a, List<T> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+/// The closed records of one network as `TradeRecordRepository.watchClosedTradeRows` reads them in one statement (#273, decided on 2026-12-10): the rows it reads back, and how many it does not (a row this code never writes: a damaged file, or one a later version wrote), so that the history loses only the lines of those rows, each still shown as an order that cannot be read, never left out in silence.
+@immutable
+final class ClosedTradeRows {
+  /// The rows read back, in the order of the statement.
+  final List<ClosedTrade> readable;
+
+  /// How many rows are not read back as a record.
+  final int unreadable;
+
+  ClosedTradeRows(Iterable<ClosedTrade> readable, {required this.unreadable})
+    : readable = List.unmodifiable(readable);
+
+  @override
+  bool operator ==(Object other) =>
+      other is ClosedTradeRows &&
+      other.unreadable == unreadable &&
+      _same(other.readable, readable);
+
+  @override
+  int get hashCode => Object.hash(Object.hashAll(readable), unreadable);
+
+  /// Counts only (design note § 6).
+  @override
+  String toString() =>
+      'ClosedTradeRows(${readable.length} read, $unreadable not read)';
+}
+
+/// The history of finished orders of a network (#253) as « See history » lists it: the finished orders, the newest end first ([OrderHistory.of]), and how many rows of the records cannot be read, each a line of its own that says so (#273, decided on 2026-12-10).
+@immutable
+final class FinishedOrders {
+  final List<FinishedOrder> orders;
+
+  /// How many closed rows of the records cannot be read: one line each, never left out in silence.
+  final int unreadable;
+
+  FinishedOrders(Iterable<FinishedOrder> orders, {this.unreadable = 0})
+    : orders = List.unmodifiable(orders);
+
+  @override
+  bool operator ==(Object other) =>
+      other is FinishedOrders &&
+      other.unreadable == unreadable &&
+      _same(other.orders, orders);
+
+  @override
+  int get hashCode => Object.hash(Object.hashAll(orders), unreadable);
+
+  /// Counts only (design note § 6).
+  @override
+  String toString() =>
+      'FinishedOrders(${orders.length} orders, $unreadable not read)';
+}
+
 /// An order of the history: its record, closed after its order was confirmed, and how it ended.
 @immutable
 final class FinishedOrder {

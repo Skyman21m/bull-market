@@ -422,8 +422,12 @@ void main() {
           Ok(:final value) => value,
           Err(:final failure) => fail('$failure'),
         };
+        expect(history.unreadable, 0);
         expect(
-          [for (final order in history) (order.record.orderId, order.end)],
+          [
+            for (final order in history.orders)
+              (order.record.orderId, order.end),
+          ],
           [
             (103, OrderEnd.dispute),
             (102, OrderEnd.expired),
@@ -434,9 +438,9 @@ void main() {
           (await ListOrderHistoryUsecase(
             trades,
           ).execute(RobosatsNetwork.mainnet).first),
-          isA<Ok<List<FinishedOrder>, P2pFailure>>().having(
-            (ok) => ok.value,
-            'value',
+          isA<Ok<FinishedOrders, P2pFailure>>().having(
+            (ok) => ok.value.orders,
+            'orders',
             isEmpty,
           ),
         );
@@ -514,7 +518,10 @@ void main() {
           Err(:final failure) => fail('$failure'),
         };
         expect(
-          [for (final order in history) (order.record.orderId, order.end)],
+          [
+            for (final order in history.orders)
+              (order.record.orderId, order.end),
+          ],
           [
             (205, OrderEnd.unknown),
             (204, OrderEnd.bondNotPaid),
@@ -569,6 +576,51 @@ void main() {
     );
 
     test(
+      'a row this code never writes costs its own line only: the history reads the others and counts it, while the list that robots are chosen from still fails whole (#273, decided on 2026-12-10)',
+      () async {
+        final kept = await records.taken(robot(1), orderId: 7);
+        now = now.add(const Duration(hours: 1));
+        await records.taken(robot(2), orderId: 8);
+        now = now.add(const Duration(hours: 1));
+        final other = await records.taken(robot(3), orderId: 9);
+        // A damaged file: robot 2's record given a role this code never writes, under the trigger that refuses it otherwise.
+        await database.customStatement('DROP TRIGGER trades_set_once');
+        await database.customStatement('PRAGMA ignore_check_constraints = ON');
+        await database.customStatement(
+          "UPDATE trades SET role = 'unknown' WHERE robot_index = 2",
+        );
+        await database.customStatement('PRAGMA ignore_check_constraints = OFF');
+        final rows = switch (await trades.watchClosedTradeRows(testnet).first) {
+          Ok(:final value) => value,
+          Err(:final failure) => fail('$failure'),
+        };
+        expect(
+          rows,
+          ClosedTradeRows([
+            ClosedTrade(kept, TradePosition.succeeded),
+            ClosedTrade(other, TradePosition.succeeded),
+          ], unreadable: 1),
+        );
+        expect(
+          await trades.watchClosedTrades(testnet).first,
+          isA<Err<List<ClosedTrade>, P2pFailure>>(),
+        );
+        final history = switch (await ListOrderHistoryUsecase(
+          trades,
+        ).execute(testnet).first) {
+          Ok(:final value) => value,
+          Err(:final failure) => fail('$failure'),
+        };
+        expect([for (final order in history.orders) order.record.orderId], [
+          9,
+          7,
+        ]);
+        expect(history.unreadable, 1);
+        expect('$history', isNot(contains('9')));
+      },
+    );
+
+    test(
       'a new list after each write of the records or of the trails',
       () async {
         final lists = <List<int>>[];
@@ -606,7 +658,7 @@ void main() {
   });
 
   group('the cubit of the history', () {
-    late StreamController<Result<List<FinishedOrder>, P2pFailure>> source;
+    late StreamController<Result<FinishedOrders, P2pFailure>> source;
     final asked = <RobosatsNetwork>[];
 
     setUp(() {
@@ -621,7 +673,8 @@ void main() {
       return source.stream;
     });
 
-    List<FinishedOrder> orders(int count) => OrderHistory.of([
+    FinishedOrders orders(int count, {int unreadable = 0}) => FinishedOrders(
+      OrderHistory.of([
       for (var i = 0; i < count; i++)
         ClosedTrade(
           recordForTests(
@@ -633,7 +686,9 @@ void main() {
           ),
           TradePosition.succeeded,
         ),
-    ], key);
+      ], key),
+      unreadable: unreadable,
+    );
 
     test(
       'folded until opened, then ten, then ten more at each « See more »',
@@ -699,6 +754,27 @@ void main() {
       expect(history.state.lines, isEmpty);
       expect(history.state.hasMore, isFalse);
     });
+
+    test(
+      'rows that cannot be read: one line each while open, whatever « See more » shows, none folded; the orders listed as before (#273)',
+      () async {
+        final history = cubit()..start();
+        addTearDown(history.close);
+        source.add(Ok(orders(12, unreadable: 2)));
+        await pumpEventQueue();
+        expect(history.state.unreadableLines, 0);
+        history.open();
+        expect(history.state.unreadableLines, 2);
+        expect(history.state.lines, hasLength(10));
+        expect(history.state.hasMore, isTrue);
+        history.showMore();
+        expect(history.state.unreadableLines, 2);
+        expect(history.state.lines, hasLength(12));
+        expect('${history.state}', contains('2 not read'));
+        history.fold();
+        expect(history.state.unreadableLines, 0);
+      },
+    );
 
     test('its state prints counts only', () async {
       final history = cubit()..start();

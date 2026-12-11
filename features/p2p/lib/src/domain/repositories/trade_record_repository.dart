@@ -4,7 +4,7 @@ import 'package:robosats/robosats.dart' show RobosatsNetwork;
 
 import '../found_order.dart' show FoundEnd;
 import '../garage_key_fingerprint.dart';
-import '../order_history.dart' show ClosedTrade;
+import '../order_history.dart' show ClosedTrade, ClosedTradeRows;
 import '../p2p_failure.dart';
 import '../robot_binding.dart';
 import '../trade/trade_storable.dart' show FoundTermsRecord, TradeTrailRecord;
@@ -176,6 +176,13 @@ abstract interface class TradeRecordRepository {
   ///
   /// A database that cannot be read, or a record this code never writes, gives a [P2pStorageFailure] in place of the list; a trail it does not read back as the trail of its record's order gives that record with no position, never a failure of the whole list.
   Stream<Result<List<ClosedTrade>, P2pFailure>> watchClosedTrades(
+    RobosatsNetwork network,
+  );
+
+  /// The same rows as [watchClosedTrades], in the same statement, for the history of the Garage only (#273, decided on 2026-12-10): a row this code never writes is counted ([ClosedTradeRows.unreadable]) instead of failing the whole list, so that the history loses only its line, said as an order that cannot be read. A database that cannot be read still gives a [P2pStorageFailure].
+  ///
+  /// Never for a robot or a trade to use: whatever chooses a robot reads [watchClosedTrades], where such a row fails the list, since the robot it holds cannot be told.
+  Stream<Result<ClosedTradeRows, P2pFailure>> watchClosedTradeRows(
     RobosatsNetwork network,
   );
 }

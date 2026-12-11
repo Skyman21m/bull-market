@@ -11,7 +11,7 @@ import '../domain/usecases/trade/list_order_history_usecase.dart';
 
 /// [ListOrderHistoryUsecase.execute], which the locator gives the cubit.
 typedef OrderHistoryLister =
-    Stream<Result<List<FinishedOrder>, P2pFailure>> Function(
+    Stream<Result<FinishedOrders, P2pFailure>> Function(
       RobosatsNetwork network,
     );
 
@@ -26,14 +26,17 @@ final class OrderHistoryLoading extends OrderHistoryRead {
   const OrderHistoryLoading();
 }
 
-/// The finished orders of the key, the newest end first; empty when there is none.
+/// The finished orders of the key, the newest end first; empty when there is none. [unreadable] rows of the records cannot be read: each is a line of its own that says so, above the orders (#273, decided on 2026-12-10).
 final class OrderHistoryListed extends OrderHistoryRead {
   final List<FinishedOrder> orders;
 
-  const OrderHistoryListed(this.orders);
+  /// How many rows of the records cannot be read, each shown as an order that cannot be read, whatever « See more » shows.
+  final int unreadable;
+
+  const OrderHistoryListed(this.orders, {this.unreadable = 0});
 }
 
-/// The records cannot be read: said, never shown as « no order ».
+/// The records cannot be read at all (the database): said, never shown as « no order ».
 final class OrderHistoryUnreadable extends OrderHistoryRead {
   const OrderHistoryUnreadable();
 }
@@ -55,12 +58,18 @@ final class OrderHistoryState {
     required this.shown,
   });
 
-  /// The lines drawn: none while folded, the first [shown] while open.
+  /// The lines of finished orders drawn: none while folded, the first [shown] while open; the lines of rows that cannot be read are [unreadableLines].
   List<FinishedOrder> get lines => switch (read) {
     OrderHistoryListed(:final orders) when open => List.unmodifiable(
       orders.take(shown),
     ),
     _ => const [],
+  };
+
+  /// How many lines say an order cannot be read: every one while open, none while folded (#273).
+  int get unreadableLines => switch (read) {
+    OrderHistoryListed(:final unreadable) when open => unreadable,
+    _ => 0,
   };
 
   /// Whether « See more » has lines left to show.
@@ -72,8 +81,8 @@ final class OrderHistoryState {
   /// Counts only: never an order number, a coordinator or a robot.
   @override
   String toString() => switch (read) {
-    OrderHistoryListed(:final orders) =>
-      'OrderHistoryState(${orders.length} orders, open: $open, shown: $shown)',
+    OrderHistoryListed(:final orders, :final unreadable) =>
+      'OrderHistoryState(${orders.length} orders, $unreadable not read, open: $open, shown: $shown)',
     _ => 'OrderHistoryState(${read.runtimeType}, open: $open)',
   };
 }
@@ -85,7 +94,7 @@ class OrderHistoryCubit extends Cubit<OrderHistoryState> {
   final RobosatsNetwork network;
 
   final OrderHistoryLister _list;
-  StreamSubscription<Result<List<FinishedOrder>, P2pFailure>>? _subscription;
+  StreamSubscription<Result<FinishedOrders, P2pFailure>>? _subscription;
 
   OrderHistoryCubit(this.network, this._list)
     : super(
@@ -103,7 +112,10 @@ class OrderHistoryCubit extends Cubit<OrderHistoryState> {
     _subscription = _list(network).listen((result) {
       if (isClosed) return;
       _emitRead(switch (result) {
-        Ok(:final value) => OrderHistoryListed(value),
+        Ok(:final value) => OrderHistoryListed(
+          value.orders,
+          unreadable: value.unreadable,
+        ),
         Err() => const OrderHistoryUnreadable(),
       });
     });

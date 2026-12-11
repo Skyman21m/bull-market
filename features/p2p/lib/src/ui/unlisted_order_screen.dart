@@ -19,7 +19,7 @@ import 'widgets/trade_button.dart';
 ///
 /// While the robot that will take the order reads it: the host and the number, a bar named « Take Order » and a line for each step (« Building your robot! », the reference's words for a robot made, then the order read), and after 30 s that it still waits.
 /// Once read, [details] builds the page of the order as its robot read it, the order details of an order of the book with « Password » and « Take Order » ([UnlistedOrderShown]).
-/// An order with an open trade here opens that trade ([onTraded]); a read refused says why under the host, in words of the app, with « Retry » when another read may give the order (never for an order gone: « This order is not available »).
+/// An order with an open trade here opens that trade ([onTraded]); a read refused says why under the host, in words of the app, with « Retry » when another read may give the order (never for an order gone: « This order is not available »); the app's records that cannot be read, as « Bull Market could not read its records on this device. » (#260).
 class UnlistedOrderScreen extends StatelessWidget {
   final Widget Function(UnlistedOrder order) details;
   final ValueChanged<TradeRecord> onTraded;
@@ -117,9 +117,13 @@ class _Reading extends StatelessWidget {
                     ],
                     final UnlistedOrderRefused refused => [
                       line(
-                        TakeWasRefused(
-                          refused.refusal,
-                        ).toText(context, coordinator: coordinator),
+                        switch (refused.refusal) {
+                          // The records of the trades could not be read, before any robot and any request ([TakeOrderUsecase.readUnlisted]'s first step, its only [TakeNotRecorded]): said as a read that failed, never as « could not write … The order was not taken » for an order only searched for (#260, decided on 2026-12-10).
+                          TakeNotRecorded() => l10n.p2pRobotRecordsUnreadable,
+                          final refusal => TakeWasRefused(
+                            refusal,
+                          ).toText(context, coordinator: coordinator),
+                        },
                         color: colors.error,
                       ),
                       if (refused.canRetry) ...[

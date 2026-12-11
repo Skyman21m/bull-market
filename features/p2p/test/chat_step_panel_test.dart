@@ -161,7 +161,7 @@ late TradeScreenStatuses _statuses;
 _Watch? _lastWatch;
 late Map<String, TradeSeen> _seen;
 
-/// 9 for terms of a long amount, 1,234,567.1234 EUR.
+/// 9 for terms of a long amount, 1,234,567.1234 EUR, read with that amount.
 late TradeSeen _longNine;
 final _record = TradeScreenStatuses.record;
 
@@ -367,9 +367,12 @@ void main() {
   setUpAll(() async {
     await _loadAppFont();
     _statuses = await TradeScreenStatuses.make();
-    _longNine = await (await TradeScreenStatuses.make(
-      amount: 1234567.1234,
-    )).chatting();
+    // The coordinator's read gives the same long amount: the button says the read's figure (#410).
+    final long = await TradeScreenStatuses.make(amount: 1234567.1234);
+    _longNine = await long.read(
+      await long.waitingForPayout(),
+      orderJson(9, changes: {'amount': '1234567.12340000'}),
+    );
     _seen = {
       'nine': await _statuses.chatting(),
       'ten': await _statuses.fiatSent(),
@@ -3772,7 +3775,7 @@ void main() {
         testWidgets(
           '${locale.languageCode} at ×$scale: a long coordinator name and a long amount are not cut',
           (tester) async {
-            // Terms of a long amount, which the button takes, and a read of another long one, which the warning line gives.
+            // Terms of a long amount, which the status shown also reads and the button takes, and a read of another long one, which the warning line gives.
             final nine = _longNine;
             final order = await readOrder(
               orderJson(9, changes: {'amount': '7654321.43210000'}),
