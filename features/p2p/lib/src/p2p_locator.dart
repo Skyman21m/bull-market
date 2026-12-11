@@ -736,7 +736,12 @@ final class P2pLocator {
     );
     // The owner's payment rule on a maker buyer's side (#182): one cubit per shown trade, built only where the wallet's port was lent.
     locator.registerFactory<CheckPayoutRateUsecase>(
-      () => CheckPayoutRateUsecase(locator(), locator<P2pWalletPort>()),
+      () => CheckPayoutRateUsecase(
+        locator(),
+        locator<P2pWalletPort>(),
+        // The largest invoice asked at 6 or 8 per contract, kept on the device (schema 16, #285).
+        payouts: locator<TradePayoutRepository>(),
+      ),
     );
     // What the rule keeps beyond one page of a trade, until the app stops: the invoice's sats asked per contract, the last price read (security review of #182, C2).
     locator.registerLazySingleton<PayoutRateMemory>(PayoutRateMemory.new);
@@ -747,6 +752,8 @@ final class P2pLocator {
         price: locator<CheckPayoutRateUsecase>().priceOf,
         memory: locator<PayoutRateMemory>(),
         now: clock,
+        firstOf: locator<CheckPayoutRateUsecase>().firstAskedOf,
+        keepFirst: locator<CheckPayoutRateUsecase>().keepFirstAsked,
       ),
     );
     // The renewals of an order made here (#217): the orders made here since with its kept terms, read from the device, one cubit per trade screen that offers its renewal.

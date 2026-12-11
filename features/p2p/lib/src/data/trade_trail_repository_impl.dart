@@ -35,8 +35,10 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
       'network, coordinator_alias, role, order_type, currency_id, amount, '
       'min_amount, max_amount, premium_percent, payment_method, '
       'bond_size_percent, public_seconds, escrow_seconds, description, '
-      'has_password, latitude, longitude, created_price, maker_fee) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
+      'has_password, latitude, longitude, created_price, maker_fee, '
+      'shown_price) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
+      '?) '
       'ON CONFLICT (key_fingerprint, robot_index) DO NOTHING '
       'RETURNING robot_index';
 
@@ -46,7 +48,8 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
       'currency_id, amount, min_amount, max_amount, premium_percent, '
       'payment_method, bond_size_percent, public_seconds, escrow_seconds, '
       'description, has_password, latitude, longitude, created_price, '
-      'maker_fee FROM maker_terms WHERE key_fingerprint = ? AND robot_index = ?';
+      'maker_fee, shown_price FROM maker_terms '
+      'WHERE key_fingerprint = ? AND robot_index = ?';
 
   /// The first trail of one trade: a second insert writes nothing (the trigger `trade_trails_inserted_once`), so the row comes back only when this call wrote it.
   static const String _insertTrailSql =
@@ -199,6 +202,7 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
       'maker_terms.longitude AS longitude, '
       'maker_terms.created_price AS created_price, '
       'maker_terms.maker_fee AS maker_fee, '
+      'maker_terms.shown_price AS shown_price, '
       'trade_trails.key_fingerprint AS trail_key_fingerprint, '
       'trade_trails.version AS trail_version, '
       'trade_trails.network AS trail_network, '
@@ -303,6 +307,7 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
           Variable<double>(terms.longitude),
           Variable.withReal(terms.createdPrice),
           Variable.withReal(terms.makerFee),
+          Variable<double>(terms.shownPrice),
         ],
         updates: {_database.storedMakerTerms},
         updateKind: UpdateKind.insert,
@@ -810,6 +815,7 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
           data['longitude'],
           data['created_price'],
           data['maker_fee'],
+          data['shown_price'],
         )
         case (
           final int version,
@@ -832,6 +838,7 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
           final double? longitude,
           final double createdPrice,
           final double makerFee,
+          final double? shownPrice,
         )) {
       return MakerTermsRecord(
         version: version,
@@ -854,6 +861,7 @@ final class TradeTrailRepositoryImpl implements TradeTrailRepository {
         longitude: longitude,
         createdPrice: createdPrice,
         makerFee: makerFee,
+        shownPrice: shownPrice,
       );
     }
     return null;

@@ -3,6 +3,8 @@ import 'package:primitives/primitives.dart';
 import 'package:robosats/robosats.dart' show FiatAmount, RobosatsCurrency;
 
 import '../../../../public/p2p_wallet_port.dart';
+import '../../p2p_failure.dart';
+import '../../repositories/trade_payout_repository.dart';
 import '../../trade/payout_breakdown.dart';
 import '../../trade/payout_trace.dart';
 import '../../trade/shown_alerts.dart';
@@ -26,7 +28,30 @@ final class CheckPayoutRateUsecase {
   final TradeReader _reader;
   final P2pWalletPort _wallet;
 
-  const CheckPayoutRateUsecase(this._reader, this._wallet);
+  /// Where the largest invoice the payout panel asked at 6 or 8 for each contract is kept on the device (schema 16, #285): `null` keeps it nowhere, as before schema 16 ([firstAskedOf] gives `null`, [keepFirstAsked] writes nothing).
+  final TradePayoutRepository? _payouts;
+
+  const CheckPayoutRateUsecase(
+    this._reader,
+    this._wallet, {
+    TradePayoutRepository? payouts,
+  }) : _payouts = payouts;
+
+  /// The largest sats of the invoice the payout panel asked at 6 or 8 for contract [take] of [record] that this device kept (schema 16, #285), `null` when it kept none: what 15 is compared with after a restart. A [P2pStorageFailure] when the records cannot be read now. Only local records are read: nothing is sent.
+  Future<Result<Sats?, P2pFailure>> firstAskedOf(
+    TradeRecord record,
+    int take,
+  ) async => switch (_payouts) {
+    final payouts? => await payouts.firstAskedOf(record, take: take),
+    null => const Ok(null),
+  };
+
+  /// Keeps [sats], asked by the payout panel at 6 or 8 for contract [take] of [record], on the device when larger than what is kept (#285). A record the database refuses (a closed trade, another contract than the trail's) or cannot write leaves nothing kept beyond the run, which then compares as before schema 16; nothing is said, nothing is sent.
+  Future<void> keepFirstAsked(TradeRecord record, int take, Sats sats) async {
+    final payouts = _payouts;
+    if (payouts == null) return;
+    await payouts.keepFirstAsked(record, take: take, sats: sats);
+  }
 
   /// The terms of [record] when the rule applies to it: an order made here whose user buys ([MakerPayoutTerms]), or an order taken here whose user buys ([TakerPayoutTerms], #249) and that the rule compares ([TakenRateRules.compares]); [PayoutRateTermsUnreadable] when this device's records of a buyer's trade could not be opened now (#237: the database, the vault or the robot's binding refused the read, or the records cannot be restored), so that the screen says the amount was not checked rather than nothing; `null` when the rule does not compare the trade at all (a seller's, an order priced in sats were [TakenRateRules.comparesOrdersPricedInSats] ever `false`), and nothing is ever compared nor read for it.
   ///
