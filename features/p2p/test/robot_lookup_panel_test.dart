@@ -181,6 +181,8 @@ void main() {
         standing: phone.records.newTradeStandingOf,
         clock: () => now,
       ),
+      // The test's fake clock, which the pumps move: the 40 s of a reading are measured from the first panel that said it (#352).
+      now: () => tester.binding.clock.now(),
     );
     await tester.pumpWidget(
       MaterialApp(
@@ -313,6 +315,38 @@ void main() {
       await pumpFor(tester, const Duration(seconds: 2));
       expect(received(), everyone());
       await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'the 40 s of « Reading your robots\' backup… » count per reading, not per panel: another robot shown 30 s later says it 10 s more, then is looked up; one shown after the 40 s, at once (#352)',
+    (tester) async {
+      await book(tester);
+      // A reading that does not end in this test.
+      final reading = Completer<void>();
+      Future<void>? underway(RobosatsNetwork _) => reading.future;
+      final first = await showPanel(tester, 0, noteReading: underway);
+      await pumpFor(tester, const Duration(seconds: 30));
+      expect(first.state, isA<RobotReadingNote>());
+      // Another robot shown, as with the arrows or the Garage opened again: the panel built anew, the same reading.
+      final second = await showPanel(tester, 1, noteReading: underway);
+      expect(second.state, isA<RobotReadingNote>());
+      expect(inPanel(l10n(tester).p2pRobotReadingBackup), findsOneWidget);
+      await pumpFor(tester, const Duration(seconds: 9));
+      expect(second.state, isA<RobotReadingNote>());
+      expect(coordinators.requests, isEmpty);
+      // 40 s after the first panel said it: the line ends, the robot is looked up.
+      await pumpFor(tester, const Duration(seconds: 3));
+      expect(second.state, isNot(isA<RobotReadingNote>()));
+      expect(inPanel(l10n(tester).p2pRobotReadingBackup), findsNothing);
+      expect(received(), everyone());
+      // A robot shown after the 40 s: no line at all.
+      final third = await showPanel(tester, 2, noteReading: underway);
+      await pumpFor(tester, const Duration(seconds: 1));
+      expect(third.state, isA<RobotLookingUp>());
+      expect(inPanel(l10n(tester).p2pRobotReadingBackup), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      reading.complete();
     },
   );
 

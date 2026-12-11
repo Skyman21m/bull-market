@@ -1247,13 +1247,16 @@ void main() {
     );
     expect(_publicSurface(unit.declarations.whereType<ClassDeclaration>().single), [
       'field static const stillWaitingAfter',
+      // The wait of a panel whose robot the Garage moved to by itself, drawn from 2 to 8 seconds (#275).
+      'method static Duration movedWait()',
       // The time a robot is shown before it is looked up at every coordinator (#360).
       'field static const lookupAfter',
       // `noteReading` is `WordsNoteSync.readingUnderway`, read only (#345), and its bound (`newTradeNoteWait`).
       // `readAtNamed` reads a robot the note of the words places at several coordinators at each of them (#349).
       // `lookUp` looks a robot nothing places up at every coordinator, after `lookupAfter` (#360).
-      'constructor RobotCoordinatorCubit(this._key, this._index, this._readStanding, this._putOnCoordinator, this._readOnCoordinator, this._release, this._watchTor, this._listHosts, this._acknowledge, {this._stillWaitingAfter = RobotCoordinatorCubit.stillWaitingAfter, this._notePasses, this._noteReading, this._noteReadingWait = newTradeNoteWait, this._readAtNamed, this._lookUp, this._lookupAfter = RobotCoordinatorCubit.lookupAfter})',
-      'method Future<void> load()',
+      // `movedWait` delays the panel of a robot the Garage moved to by itself (#275); `now` measures the 40 s of a reading from the first panel that said it (#352).
+      'constructor RobotCoordinatorCubit(this._key, this._index, this._readStanding, this._putOnCoordinator, this._readOnCoordinator, this._release, this._watchTor, this._listHosts, this._acknowledge, {this._stillWaitingAfter = RobotCoordinatorCubit.stillWaitingAfter, this._notePasses, this._noteReading, this._noteReadingWait = newTradeNoteWait, this._readAtNamed, this._lookUp, this._lookupAfter = RobotCoordinatorCubit.lookupAfter, this._movedWait = RobotCoordinatorCubit.movedWait, this._now = DateTime.now})',
+      'method Future<void> load({bool movedByItself = false})',
       'method List<RobotHost> hosts()',
       'method Future<void> putOn(Coordinator coordinator)',
       'method Future<void> acknowledge()',

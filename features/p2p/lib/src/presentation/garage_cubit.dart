@@ -32,6 +32,7 @@ typedef GarageReauthenticator = Future<bool> Function();
 ///
 /// The robot shown follows the device's records of the key shown (#227, #251, [FollowTradesUsecase], design note `docs/design/phase-3-fresh-robot.md` § 4.1), as the reference's Garage does (`Garage.ensureReusableSlot`, `models/Garage.model.ts:233-298`, commit babf62e): it opens on [GarageNavigation.robotOf] over the records (the robot of the newest trade in progress whose bond was locked, made or taken here; else the robot of the « Last order #N » line under it, or the fresh robot when that order has served; else the first usable robot), and applies it again after each write of the records while it is shown, so that a trade that ends served moves it to the fresh robot. Nothing is sent when it moves.
 /// The arrows and a tap on « Last order #N » ([showOrderRobot]) leave it on a robot by hand, kept in [GarageNavigation] for the run of the app: after a tap on « Last order #N », the rule applies again after a restart, once a trade of the key ends in a trade or a dispute, or once a trade of the key has its bond seen locked (the owner's decisions of 2026-11-19, #227); after the arrows, only after a restart or once a trade of the robot shown ends in a trade or a dispute, no trade of another robot moving it (#275, decided on 2026-12-10).
+/// A robot it moves to by itself while shown is [GarageWithKey.movedByItself]: its panel reads it 2 to 8 seconds later, so that a coordinator does not see two robots of the key read one after the other (#275); a robot shown by a gesture or at the opening is read at once.
 ///
 /// While it is shown, a reading of the note of the words that activated keys or moved the selection makes it read its keys and its selection again, with no navigation and without the wait between them (#364, decided on 2026-12-03): the arrows reach the keys activated, the card the key of the note, and the robot shown is that key's, as for any key; an action of the user running then is followed by that read once it ends. While the key selected is the default of a first opening and a reading of the note runs, the Garage Key card says « Reading your robots' backup… », until that reading ends.
 class GarageCubit extends Cubit<GarageState> {
@@ -357,13 +358,17 @@ class GarageCubit extends Cubit<GarageState> {
     }
   }
 
-  /// [current] showing [robot], with what the records say of its orders; the failure of the last action cleared.
-  GarageWithKey _showing(GarageWithKey current, NetworkRobot robot) =>
-      current.copyWith(
-        robot: GarageRobotFace.of(robot),
-        ordersNotServed: _ordersNotServedOf(robot.slot),
-        failure: null,
-      );
+  /// [current] showing [robot], with what the records say of its orders; the failure of the last action cleared. [byItself] for a move of the rule while the Garage is shown (#275), never for a gesture.
+  GarageWithKey _showing(
+    GarageWithKey current,
+    NetworkRobot robot, {
+    bool byItself = false,
+  }) => current.copyWith(
+    robot: GarageRobotFace.of(robot),
+    ordersNotServed: _ordersNotServedOf(robot.slot),
+    movedByItself: byItself,
+    failure: null,
+  );
 
   /// What the last records read say of the orders of [robot] that have not served; nothing before they were read, or when they cannot be.
   Set<(String, int)> _ordersNotServedOf(RobotSlot robot) => switch (_records) {
@@ -372,6 +377,8 @@ class GarageCubit extends Cubit<GarageState> {
   };
 
   /// New records of [key] while the Garage shows it: the robot the rule gives now, when it is not the one shown, as the reference's Garage moves after each poll on its page (`contexts/GarageContext.tsx:143-149`); records that cannot be read move nothing.
+  ///
+  /// The robot moved to is shown [GarageWithKey.movedByItself] (#275): its panel reads it a few seconds later, not just after the read that moved the Garage.
   void _onRecords(
     NetworkGarageKey key,
     Result<GarageRecords, P2pFailure> records,
@@ -403,6 +410,7 @@ class GarageCubit extends Cubit<GarageState> {
             inProgressUnread: false,
           ),
           target,
+          byItself: true,
         ),
       );
       return;

@@ -448,6 +448,81 @@ void main() {
       );
 
       testWidgets(
+        'step 0 that moves the Garage to the robot of another trade in progress at the same coordinator: that robot read from 2 to 8 seconds after the move, not just after the read that moved it (#275); a robot shown with the arrows, at once',
+        (tester) async {
+          final app = await _App.start(tester, locale);
+          final robots = TradeHarness.robotsOf(_net);
+          int robotReads(int index) => app.transport.sent
+              .where(
+                (request) =>
+                    request.url.path == '/api/robot/' &&
+                    request.robot == robots[index].sessionKey,
+              )
+              .length;
+          // Two trades of the key in progress at the one coordinator, their bonds locked.
+          final older = await app.make();
+          await app.lock(older);
+          final newer = await app.make(amount: 120);
+          await app.lock(newer);
+          final first = older.robot.accountIndex;
+          final second = newer.robot.accountIndex;
+          // The newer one cancelled at the coordinator, the app reading nothing: the Garage opens on its robot, reads it, reads its order once (step 0), and moves to the robot of the older trade.
+          app.coordinator.order(newer.orderId).status = 4;
+          final before = robotReads(first);
+          final sentBefore = app.transport.sent.length;
+          await tester.tap(find.text(app.l10n.p2pNavOffers));
+          await app.settle();
+          await tester.tap(find.text(app.l10n.p2pNavGarage));
+          int? shownNow() {
+            final profile = find.byType(GarageProfile, skipOffstage: false);
+            if (profile.evaluate().isEmpty) return null;
+            return switch (BlocProvider.of<GarageCubit>(
+              tester.element(profile),
+            ).state) {
+              GarageWithKey(:final robot) => robot.index,
+              _ => null,
+            };
+          }
+
+          const step = Duration(milliseconds: 50);
+          var elapsed = Duration.zero;
+          Duration? movedAt;
+          Duration? readAt;
+          for (var i = 0; i < 400 && readAt == null; i++) {
+            await tester.pump(step);
+            elapsed += step;
+            if (movedAt == null && shownNow() == first) movedAt = elapsed;
+            if (robotReads(first) > before) readAt = elapsed;
+          }
+          String nameOf(CoordinatorRequest request) =>
+              '${request.method.name} ${request.url.path} ${robots.indexWhere((robot) => robot.sessionKey == request.robot)}';
+          // The Garage opened on the robot of the newer trade, read it and its order, then moved: the robot of the older trade read last.
+          expect(app.transport.sent.skip(sentBefore).map(nameOf).toList(), [
+            'get /api/robot/ $second',
+            'get /api/order/ $second',
+            'get /api/robot/ $first',
+          ]);
+          expect(movedAt, isNotNull);
+          expect(readAt, isNotNull);
+          final waited = (readAt ?? Duration.zero) - (movedAt ?? Duration.zero);
+          expect(waited, greaterThanOrEqualTo(const Duration(seconds: 2)));
+          expect(
+            waited,
+            lessThanOrEqualTo(const Duration(seconds: 8, milliseconds: 100)),
+          );
+          expect(robotReads(first) - before, 1);
+          // A gesture: the arrows to the robot of the cancelled order, read at once.
+          await app.settle(12);
+          final secondBefore = robotReads(second);
+          await tester.tap(find.byTooltip(app.l10n.p2pGarageNextAccount));
+          await app.settle(4);
+          expect(shownNow(), second);
+          expect(robotReads(second), greaterThan(secondBefore));
+          await app.close();
+        },
+      );
+
+      testWidgets(
         'step 0 not for a robot whose panel reads an active order: no read of its order when the Garage opens on it (security review of PR 274, R3)',
         (tester) async {
           final app = await _App.start(tester, locale);

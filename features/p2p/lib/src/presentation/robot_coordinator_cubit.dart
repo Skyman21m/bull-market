@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show Random;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:primitives/primitives.dart';
@@ -63,10 +64,18 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   /// `WordsNoteSync.readingUnderway` (#345): the reading of the note of the words of a network while a new trade would still wait for it, or `null`; `null` where nothing reads the note.
   final Future<void>? Function(RobosatsNetwork network)? _noteReading;
 
-  /// How long the panel says « Reading your robots' backup… » for one reading at most: the wait of a new trade for it.
+  /// How long the panels say « Reading your robots' backup… » for one reading at most: the wait of a new trade for it.
   final Duration _noteReadingWait;
 
-  /// The reading the panel last waited for (an empty future for a wait that began with a binding still to be written), and whether that wait is over ([_noteReadingWait] passed): once over, the panel shows where the robot stands, even while that reading or the pass of its links still runs. A new reading starts a new wait in the same panel; each panel, each robot shown, has its own.
+  /// The device's clock, which measures [_noteReadingWait] from the first panel that said a reading (#352).
+  final DateTime Function() _now;
+
+  /// When a panel first said « Reading your robots' backup… » for each reading of the note (#352): [_noteReadingWait] counts from then for every panel of that reading, a robot shown with the arrows and the Garage opened again included, never anew for each panel. Kept on the reading itself, and gone with it.
+  static final Expando<DateTime> _readingFirstSaid = Expando(
+    'reading first said',
+  );
+
+  /// The reading the panel last waited for (an empty future for a wait that began with a binding still to be written), and whether that wait is over ([_noteReadingWait] passed since a panel first said that reading): once over, the panel shows where the robot stands, even while that reading or the pass of its links still runs. A new reading starts a new wait; a wait that began with a binding still to be written is this panel's own.
   Future<void>? _readingWaited;
   bool _readingOver = false;
   Timer? _readingTimer;
@@ -107,8 +116,16 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   Map<String, RobotNamedCoordinator>? _lookupLines;
   RobotLookupRetries? _lookupRetries;
 
+  /// How long a panel whose robot the Garage moved to by itself waits before it reads anything (#275, [load]): drawn anew for each such panel.
+  final Duration Function() _movedWait;
+  Timer? _movedTimer;
+
   /// The panel says that a request is still waiting once it has run this long.
   static const stillWaitingAfter = Duration(seconds: 30);
+
+  /// The wait of a panel whose robot the Garage moved to by itself (#275): from 2 to 8 seconds, at random, so that the read of that robot does not follow the read that moved the Garage (another robot's, at the same coordinator) by a few hundred milliseconds.
+  static Duration movedWait() =>
+      Duration(milliseconds: 2000 + Random.secure().nextInt(6000));
 
   /// A robot shown this long, nothing on the device placing it, is looked up at every coordinator (#360, design note § 5).
   static const lookupAfter = Duration(seconds: 2);
@@ -140,14 +157,21 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
     this._readAtNamed,
     this._lookUp,
     this._lookupAfter = RobotCoordinatorCubit.lookupAfter,
+    this._movedWait = RobotCoordinatorCubit.movedWait,
+    this._now = DateTime.now,
   }) : super(const RobotStandingReading());
 
   /// Follows Tor and reads where the robot stands: when the panel is shown.
   ///
   /// It starts nothing: the book of the tab starts Tor. A closed cubit does nothing.
   /// Two seconds later, a robot that nothing on the device places is looked up at every coordinator ([LookUpRobotUsecase]), where the lookup is given.
-  Future<void> load() async {
+  /// [movedByItself], a robot the Garage moved to by itself while shown, not by a gesture (#275, `GarageWithKey.movedByItself`): the panel says it is reading and does nothing for [movedWait] (from 2 to 8 seconds, at random), then loads as any panel; closed meanwhile, nothing is read nor sent. A robot shown by the user's gesture or at the opening of the Garage is read at once.
+  Future<void> load({bool movedByItself = false}) async {
     if (isClosed) return;
+    if (movedByItself) {
+      _movedTimer ??= Timer(_movedWait(), () => unawaited(load()));
+      return;
+    }
     _torReports ??= _watchTor.execute().listen(_onTor);
     _passes ??= _notePasses?.listen(_onNotePass);
     if (_lookUp != null) {
@@ -867,13 +891,18 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
         ),
       };
 
-  /// Whether the note of the words of the robot's network is being read and the panel still waits for it (#345): a reading not waited for yet starts a wait of [_noteReadingWait] at most, after which, or once the reading got as far as a new trade waits for, the panel reads where the robot stands again.
+  /// Whether the note of the words of the robot's network is being read and the panel still waits for it (#345): a reading not waited for yet starts a wait that ends [_noteReadingWait] after a panel first said it (#352), after which, or once the reading got as far as a new trade waits for, the panel reads where the robot stands again.
   bool _readsNote() {
     final reading = _noteReading?.call(_key.network);
     if (reading == null) return false;
     if (!identical(reading, _readingWaited)) {
       _readingWaited = reading;
-      _startReadingWait();
+      final now = _now();
+      final passed = now.difference(_readingFirstSaid[reading] ??= now);
+      // A clock set back counts as no time passed.
+      _startReadingWait(
+        _noteReadingWait - (passed.isNegative ? Duration.zero : passed),
+      );
       // Its end reads where the robot stands again; only the timer ends the wait, so that a binding the reading's links still have to write keeps the line (#345, review of PR 350, R1).
       unawaited(
         reading.then(
@@ -894,11 +923,13 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
     return !_readingOver;
   }
 
-  /// Starts the wait of [_noteReadingWait], after which the panel shows where the robot stands, even while the reading or the pass still runs.
-  void _startReadingWait() {
-    _readingOver = false;
+  /// Starts the wait of [left], [_noteReadingWait] when not given, after which the panel shows where the robot stands, even while the reading or the pass still runs; nothing left, the wait is over at once.
+  void _startReadingWait([Duration? left]) {
     _readingTimer?.cancel();
-    _readingTimer = Timer(_noteReadingWait, () {
+    final wait = left ?? _noteReadingWait;
+    _readingOver = wait <= Duration.zero;
+    if (_readingOver) return;
+    _readingTimer = Timer(wait, () {
       _readingOver = true;
       _afterReadingWait();
     });
@@ -1042,6 +1073,7 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
 
   @override
   Future<void> close() async {
+    _movedTimer?.cancel();
     _stillWaiting?.cancel();
     _readingTimer?.cancel();
     _shownTimer?.cancel();

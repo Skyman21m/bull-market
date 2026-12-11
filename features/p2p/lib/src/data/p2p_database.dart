@@ -148,7 +148,7 @@ final class P2pDatabase extends _$P2pDatabase {
   static const String _dropFoundTermsInsertedOnce =
       'DROP TRIGGER IF EXISTS found_terms_inserted_once';
 
-  /// The column of the price the create form showed, added by the step to schema 16 (#282) with the very text of the column in a new file (`StoredMakerTerms.shownPrice` in `p2p_tables.dart`), so that a file converted and a new file hold the same table: drift's `addColumn` writes the column of the generated schema 16, whose constraint drift_dev prints again without the space before `(typeof`. Frozen: schema 16's step never changes once a build of it is given out.
+  /// The column of the price the create form showed, added by the step to schema 16 (#282) with the very text of the column in a new file (`StoredMakerTerms.shownPrice` in `p2p_tables.dart`), so that a file converted and a new file hold the same column, checked byte for byte (the rest of the table's text has differed since the rebuild of schema 8): drift's `addColumn` writes the column of the generated schema 16, whose constraint drift_dev prints again without the space before `(typeof`. Frozen: schema 16's step never changes once a build of it is given out.
   static const String _addShownPrice =
       'ALTER TABLE "maker_terms" ADD COLUMN "shown_price" REAL NULL '
       "CHECK (shown_price IS NULL OR (typeof(shown_price) = 'real' AND shown_price > 0 AND shown_price < 1000000000000000))";
