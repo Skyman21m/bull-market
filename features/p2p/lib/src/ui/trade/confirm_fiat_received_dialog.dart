@@ -9,7 +9,7 @@ import 'chat_step_panel.dart' show withoutLeadingEmoji;
 ///
 /// The seller's release of the escrow, which cannot be taken back: « Confirm » is the tap that sends, as the reference's (design note § 3.7: no gate of the app's own); « Go back », a system back or a tap outside send nothing. A tap on « Confirm » less than [MovedTapGuard.afterMove] after the dialog is shown, or after the layout moved it (the chat's keyboard that goes as the dialog opens, which brings the dialog down), is ignored, said nowhere, the button enabled, the next tap going through, as the buyer's « Confirm … sent » (#293).
 class ConfirmFiatReceivedDialog extends StatelessWidget {
-  /// The trade's amount and its currency, as the button that opened the dialog shows them.
+  /// The amount and its currency as the button that opened the dialog shows them: the coordinator's figure of the status tapped (#405), written once, as the tap hands that status to the use case.
   final String amount;
   final String currencyCode;
 
