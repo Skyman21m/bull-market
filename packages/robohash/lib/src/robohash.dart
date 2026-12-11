@@ -83,8 +83,7 @@ abstract final class Robohash {
     (status: NativeStatus.invalidHashId, bytes: _) =>
       throw const RobohashException(RobohashFailure.invalidHashId),
     (
-      status:
-          NativeStatus.invalidSize ||
+      status: NativeStatus.invalidSize ||
           NativeStatus.invalidFormat ||
           NativeStatus.invalidArgument,
       bytes: _,

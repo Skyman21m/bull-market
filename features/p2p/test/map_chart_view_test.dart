@@ -440,7 +440,7 @@ void main() {
       await avatarsDrawn(tester, images);
       expect(
         find.descendant(
-          of: find.byType(MapGroupSheet),
+          of: sheetAvatars,
           matching: find.byType(RawImage),
         ),
         findsNWidgets(3),

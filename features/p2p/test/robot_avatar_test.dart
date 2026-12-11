@@ -54,7 +54,8 @@ final class _LengthPort implements RobotAvatarPort {
   Future<Uint8List?> draw(
     String hashId,
     RobotAvatarResolution resolution,
-  ) async => Uint8List(length(resolution))..fillRange(0, length(resolution), 0xff);
+  ) async =>
+      Uint8List(length(resolution))..fillRange(0, length(resolution), 0xff);
 }
 
 /// A port whose drawing throws [error], as `@Native` does when the crate's library is missing for an ABI.
@@ -233,7 +234,10 @@ void main() {
       ('one byte short', (int side) => side * side * 4 - 1),
       ('one byte too many', (int side) => side * side * 4 + 1),
       ('empty', (int side) => 0),
-      ('the other resolution\'s', (int side) => side == 256 ? 80 * 80 * 4 : 256 * 256 * 4),
+      (
+        'the other resolution\'s',
+        (int side) => side == 256 ? 80 * 80 * 4 : 256 * 256 * 4,
+      ),
     ]) {
       testWidgets(
         'pixels of the wrong length ($label) are never decoded: the provisional robot stays',
@@ -264,7 +268,10 @@ void main() {
         'an Error (a native library missing)',
         () => ArgumentError('Couldn\'t resolve native function'),
       ),
-      ('an exception the port did not turn into null', () => const FormatException('x')),
+      (
+        'an exception the port did not turn into null',
+        () => const FormatException('x'),
+      ),
     ]) {
       testWidgets(
         '$label of the port: the provisional robot stays, one line in the log, without the hash id',

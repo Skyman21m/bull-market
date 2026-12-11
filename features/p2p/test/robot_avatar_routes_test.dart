@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
@@ -15,11 +16,15 @@ import 'package:p2p/src/ui/unlisted_order_screen.dart';
 import 'package:p2p/src/ui/widgets/robot_avatar.dart';
 import 'package:p2p/testing.dart';
 import 'package:robosats/robosats.dart';
+import 'package:secrets/secrets.dart' show Secrets;
+import 'package:secrets/testing.dart';
 
 import 'support/fakes.dart';
 import 'support/harness.dart';
 import 'support/robot_avatars.dart';
 import 'support/trade_screens.dart';
+
+const _privacyChannel = MethodChannel('com.flutterplaza.no_screenshot_methods');
 
 /// Each page of the P2P tab is a route of its own, and each is lent the feature's avatars by the router (#22, review of the pull request): without them every robot would keep the provisional face, and no screen test, whose port draws nothing, would see it.
 void main() {
@@ -28,6 +33,10 @@ void main() {
   late RecordingAvatars port;
 
   setUp(() {
+    // The pages of a trade and of an order found or protected need the Garage's vault, kept in a fake secure storage, and the protection from screen capture, answered here.
+    FakeSecureStoragePlatform().install();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_privacyChannel, (call) async => true);
     locator = GetIt.asNewInstance();
     tor = StreamController<P2pTorState>.broadcast();
     port = RecordingAvatars();
@@ -40,11 +49,14 @@ void main() {
       ),
       torStates: () => tor.stream,
       clock: () => testNow,
+      garageKeys: Secrets(scratchDirectory: () async => '.').garageKeys(),
       avatars: port,
     );
   });
 
   tearDown(() async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_privacyChannel, null);
     await tor.close();
     await locator.reset();
   });
@@ -82,10 +94,7 @@ void main() {
     await tester.tap(find.text('100 EUR', findRichText: true).first);
     await settle(tester);
     expect(lentTo(tester, find.byType(OrderDetailsScreen)), same(images));
-    expect(
-      seedsUnder(tester, find.byType(OrderDetailsScreen)),
-      [hashId(7)],
-    );
+    expect(seedsUnder(tester, find.byType(OrderDetailsScreen)), [hashId(7)]);
     router.pop();
     await settle(tester);
 
@@ -121,6 +130,9 @@ void main() {
     }
 
     await tester.pumpWidget(const SizedBox());
-    await settle(tester);
+    // The vault's reads of the pages opened, of slots left empty here, settle on timers of their own, with their full budget.
+    for (var i = 0; i < 24; i++) {
+      await tester.pump(const Duration(seconds: 5));
+    }
   });
 }

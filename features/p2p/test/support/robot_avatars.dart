@@ -1,6 +1,5 @@
 import 'dart:typed_data';
 
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:p2p/src/domain/robot_avatar_port.dart';
 import 'package:p2p/src/ui/widgets/robot_avatar.dart';
@@ -33,9 +32,11 @@ Future<void> avatarsDrawn(WidgetTester tester, RobotAvatarImages images) async {
   await tester.pump();
 }
 
-/// The [RobotAvatarImages] lent to the avatar [avatar] finds, `null` when no scope stands above it.
-RobotAvatarImages? lentTo(WidgetTester tester, Finder avatar) =>
-    tester.element(avatar).findAncestorWidgetOfExactType<RobotAvatarScope>()?.images;
+/// The [RobotAvatarImages] lent to the widget [avatar] finds, `null` when no scope stands above it.
+RobotAvatarImages? lentTo(WidgetTester tester, Finder avatar) => tester
+    .element(avatar)
+    .findAncestorWidgetOfExactType<RobotAvatarScope>()
+    ?.images;
 
 /// The seeds of the avatars under [within], in the tree's order.
 List<String> seedsUnder(WidgetTester tester, Finder within) => [
