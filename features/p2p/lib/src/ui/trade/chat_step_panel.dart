@@ -33,7 +33,7 @@ import 'order_options_dialog.dart';
 class ChatStepPanel extends StatefulWidget {
   final TradeSeen seen;
 
-  /// The order the status comes from, whose amount and currency are compared with the trade's terms (« Confirm … sent » is worded from the terms, `Chatting.amount`; « Confirm … received » from the order read, #405).
+  /// The order the status comes from, whose amount and currency are compared with the trade's terms (the buttons, their dialogs and the seller's prompt at 9 are worded from the order read with the status shown, [TradeSeen.order], #405, #410).
   final CoordinatorOrder? order;
 
   /// The long alias of the trade's coordinator, which the waits name.
@@ -144,7 +144,7 @@ class _ChatStepPanelState extends State<ChatStepPanel> {
     return true;
   }
 
-  /// The trade's amount and currency as « Confirm … sent », its dialog and the seller's prompt write them, from the trade's terms (`Chatting.amount`, `Chatting.currency`), never from a read: an amount in bitcoin in sats, as the payout's prompt.
+  /// The trade's amount and currency from the trade's terms (`Chatting.amount`, `Chatting.currency`), never from a read: an amount in bitcoin in sats, as the payout's prompt. What the coordinator's line ([_amountDiffers]) compares the read with, and the figure of the buttons ([_figure]) where the read gives none.
   (String, String)? _amount(BuildContext context) =>
       switch (widget.seen.status) {
         Chatting(:final amount, :final currency) => _worded(
@@ -155,8 +155,8 @@ class _ChatStepPanelState extends State<ChatStepPanel> {
         _ => null,
       };
 
-  /// The seller's « Confirm … received » and its dialog (#405, decided on 2026-12-10, as the official client, whose button and dialog write the order's `amount` and `currency` from its last read, `Prompts/Chat.tsx:81-84`, `Dialogs/ConfirmFiatReceived.tsx:34-37`, babf62e): the coordinator's current figure, the amount and currency of the order read with the status shown ([TradeSeen.order], the read the tap hands to the use case, which refuses it when the order read again is of another contract); the terms' figure ([_amount]) with no order read or a range read without its amount. The coordinator's line ([_amountDiffers]) still compares the read with the terms.
-  (String, String)? _received(BuildContext context) {
+  /// The figure of the buttons, of their dialogs and of the seller's prompt at 9: « Confirm … received » (#405) and « Confirm … sent » (#410), both decided on 2026-12-10, as the official client, whose buttons, dialogs and prompt write the order's `amount` and `currency` from its last read (`Prompts/Chat.tsx:81-84`, `:125-128`, `:223`, `:248`, `Dialogs/ConfirmFiatSent.tsx:32-40`, `Dialogs/ConfirmFiatReceived.tsx:34-37`, babf62e). The coordinator's current figure: the amount and currency of the order read with the status shown ([TradeSeen.order], the read the tap hands to the use case, which refuses the tap when the order read again no longer offers the action, and the seller's when it is of another contract, #403); the terms' figure ([_amount]) with no order read or a range read without its amount. The coordinator's line ([_amountDiffers]) still compares the read with the terms.
+  (String, String)? _figure(BuildContext context) {
     final terms = _amount(context);
     if (terms == null) return null;
     final order = widget.seen.order;
@@ -344,8 +344,8 @@ class _ChatStepPanelState extends State<ChatStepPanel> {
     final busy =
         chatStep is ChatStepRunning || cancelling || widget.otherActionRunning;
     final amount = _amount(context);
-    // The figure of « Confirm … received » and of its dialog: the coordinator's (#405).
-    final received = _received(context);
+    // The figure of both buttons, of their dialogs and of the seller's prompt at 9: the coordinator's (#405, #410).
+    final figure = _figure(context);
     final confirmOffered =
         widget.offersFiatSent &&
         amount != null &&
@@ -434,8 +434,8 @@ class _ChatStepPanelState extends State<ChatStepPanel> {
             (false, false) => l10n.p2pEndChatBuyerHi,
             (false, true) => l10n.p2pEndWaitSeller,
             (true, false) => l10n.p2pEndChatSellerHi(
-              amount?.$1 ?? '',
-              amount?.$2 ?? '',
+              figure?.$1 ?? '',
+              figure?.$2 ?? '',
             ),
             (true, true) => l10n.p2pEndBuyerSentFiat,
           },
@@ -465,28 +465,28 @@ class _ChatStepPanelState extends State<ChatStepPanel> {
               ),
             if (showOptions && (amount != null || undoOffered))
               const Gap(BullSpacing.sm),
-            if (received != null &&
+            if (figure != null &&
                 (sellerButton || running == ChatStepAction.confirmFiatReceived))
               Expanded(
                 child: TradeButton(
-                  label: l10n.p2pEndConfirmReceived(received.$1, received.$2),
+                  label: l10n.p2pEndConfirmReceived(figure.$1, figure.$2),
                   busy: running == ChatStepAction.confirmFiatReceived,
                   onPressed: !receivedOffered || busy
                       ? null
                       : () => unawaited(
-                          _confirmFiatReceived(received.$1, received.$2),
+                          _confirmFiatReceived(figure.$1, figure.$2),
                         ),
                 ),
               )
-            else if (amount != null &&
+            else if (figure != null &&
                 (atNine || running == ChatStepAction.confirmFiatSent))
               Expanded(
                 child: TradeButton(
-                  label: l10n.p2pEndConfirmSent(amount.$1, amount.$2),
+                  label: l10n.p2pEndConfirmSent(figure.$1, figure.$2),
                   busy: running == ChatStepAction.confirmFiatSent || _checking,
                   onPressed: !confirmOffered || busy || _checking
                       ? null
-                      : () => unawaited(_confirmFiatSent(amount.$1, amount.$2)),
+                      : () => unawaited(_confirmFiatSent(figure.$1, figure.$2)),
                 ),
               )
             else if (undoOffered || running == ChatStepAction.undoFiatSent)

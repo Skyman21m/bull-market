@@ -1992,4 +1992,95 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 5)),
   );
+
+  testWidgets(
+    'a maker buyer of a range taken over at 9 (150 EUR), the coordinator then giving 80 EUR for the same contract (the same take, the same trade sats): « Confirm … sent » and its dialog say the coordinator\'s 80 EUR, as the official client, the alert of other terms and the coordinator\'s line stay; « Confirm » sends « fiat sent » once (#410)',
+    (tester) async {
+      final scene = await _Scene.open(
+        tester,
+        locale: const Locale('en'),
+        status: 9,
+        range: true,
+      );
+      final l10n = scene.l10n;
+      final id = scene.orderId;
+      int confirms() => scene.temple.received
+          .where((kind) => kind == ScriptedMakerRequest.confirm)
+          .length;
+      await scene.tapActive();
+      expect(
+        find.text(l10n.p2pEndConfirmSent('150', 'EUR')),
+        findsOneWidget,
+      );
+      // The coordinator's answer alone gives another amount: its sats stay those of the contract.
+      scene.temple.orderChanges[id] = {'amount': '80.00000000'};
+      await scene.readAgain();
+      expect(await scene.rows('SELECT position, take FROM trade_trails'), [
+        {'position': 'chatting', 'take': 0},
+      ]);
+      expect(find.text(l10n.p2pTradeWarnTerms), findsOneWidget);
+      expect(
+        find.text(
+          l10n.p2pEndAmountDiffers('Temple of Sats', '80', 'EUR', '150', 'EUR'),
+          skipOffstage: false,
+        ),
+        findsOneWidget,
+      );
+      final button = find.text(l10n.p2pEndConfirmSent('80', 'EUR'));
+      expect(button, findsOneWidget);
+      expect(find.text(l10n.p2pEndConfirmSent('150', 'EUR')), findsNothing);
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await scene.pumpFor(const Duration(seconds: 1));
+      expect(
+        find.text(l10n.p2pEndConfirmSentTitle('80', 'EUR')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(l10n.p2pEndConfirmSentTitle('150', 'EUR')),
+        findsNothing,
+      );
+      await tester.tap(find.text(l10n.p2pEndConfirm));
+      await scene.settle(40);
+      expect(confirms(), 1);
+      expect(scene.temple.order(id).status, 10);
+      await scene.close();
+    },
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
+
+  testWidgets(
+    'a maker buyer of a range taken over at 9 (150 EUR), « Confirm » of « Confirm … sent » tapped once the order went back to the book while the dialog was open: the read again no longer offers « fiat sent », so nothing is sent and « The order moved on: your confirmation was not sent. » is said; the guard is unchanged by the coordinator\'s figure on the button (#410)',
+    (tester) async {
+      final scene = await _Scene.open(
+        tester,
+        locale: const Locale('en'),
+        status: 9,
+        range: true,
+      );
+      final l10n = scene.l10n;
+      final id = scene.orderId;
+      int confirms() => scene.temple.received
+          .where((kind) => kind == ScriptedMakerRequest.confirm)
+          .length;
+      await scene.tapActive();
+      final button = find.text(l10n.p2pEndConfirmSent('150', 'EUR'));
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await scene.pumpFor(const Duration(seconds: 1));
+      expect(
+        find.text(l10n.p2pEndConfirmSentTitle('150', 'EUR')),
+        findsOneWidget,
+      );
+      // While the dialog is open: the order back in the book.
+      scene.temple.backToBook(id);
+      await tester.tap(find.text(l10n.p2pEndConfirm));
+      await scene.settle(40);
+      expect(confirms(), 0);
+      expect(scene.temple.order(id).status, 1);
+      expect(find.text(l10n.p2pEndMovedOn), findsOneWidget);
+      await scene.close();
+    },
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
 }

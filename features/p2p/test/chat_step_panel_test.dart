@@ -1694,24 +1694,37 @@ void main() {
   });
 
   testWidgets(
-    'a read of another amount: the button and the dialog keep the trade\'s terms, and a line gives both figures',
+    'a read of another amount: the button and the dialog say the coordinator\'s figure, as the official client, a line gives both figures, and the tap hands that very read (#410)',
     (tester) async {
       final nine200 = _seen['nine200']!;
       expect(nine200.stored, isTrue);
       expect(nine200.order?.amount, isA<FixedOrderAmount>());
-      await _show(tester, watch: _Watch(), state: _watched('nine200'));
-      expect(find.text(_confirmLabel), findsOneWidget);
-      expect(find.text('Confirm 200 EUR sent'), findsNothing);
+      final fiatSent = _FiatSent();
+      await _show(
+        tester,
+        watch: _Watch(),
+        fiatSent: fiatSent,
+        state: _watched('nine200'),
+      );
+      const now = 'Confirm 200 EUR sent';
+      expect(find.text(now), findsOneWidget);
+      expect(find.text(_confirmLabel), findsNothing);
       expect(
         find.text(
           'Temple of Sats now gives 200 EUR; the order was taken for 100 EUR.',
         ),
         findsOneWidget,
       );
-      await _reveal(tester, find.text(_confirmLabel));
-      await tester.tap(find.text(_confirmLabel));
+      await _reveal(tester, find.text(now));
+      await tester.tap(find.text(now));
       await tester.pumpAndSettle();
-      expect(find.text('✅ Confirm you sent 100 EUR?'), findsOneWidget);
+      expect(find.text('✅ Confirm you sent 200 EUR?'), findsOneWidget);
+      expect(find.text('✅ Confirm you sent 100 EUR?'), findsNothing);
+      await tester.tap(find.text('Confirm'));
+      await _settleDialog(tester);
+      // The status of the tap, whose order gives 200: the read the use case compares with the order read again.
+      expect(fiatSent.asked, [nine200]);
+      expect(fiatSent.asked.single.order, same(nine200.order));
     },
   );
 
