@@ -2582,6 +2582,52 @@ void main() {
             expect(writes, hasLength(kept));
           },
         );
+
+        test(
+          'the use case says the device keeps a sum it keeps as many or more of already, the repository having written nothing: such a sum is known kept, and not written again (#423)',
+          () async {
+            final (harness, record, six) = await taken();
+            final usecase = CheckPayoutRateUsecase(
+              harness.reader,
+              wallet(P2pWalletRateRead(91711.15)),
+              payouts: harness.payouts,
+            );
+            final first = askedAt(record, six);
+            final fewer = Sats.fromInt(first.value.toInt() - 1);
+            expect(await usecase.keepFirstAsked(record, 0, first), isTrue);
+            // The repository writes nothing for the same sum nor for fewer sats (`false`), the device keeping as many or more.
+            expect(
+              valueOf(
+                await harness.payouts.keepFirstAsked(
+                  record,
+                  take: 0,
+                  sats: first,
+                ),
+              ),
+              isFalse,
+            );
+            expect(await usecase.keepFirstAsked(record, 0, first), isTrue);
+            expect(await usecase.keepFirstAsked(record, 0, fewer), isTrue);
+            expect(
+              valueOf(await harness.payouts.firstAskedOf(record, take: 0)),
+              first,
+            );
+          },
+        );
+
+        test(
+          'a smaller sum known kept on the device, its write ending after a larger one\'s, never lowers what the memory knows the device keeps (#423)',
+          () async {
+            final (harness, record, six) = await taken();
+            final memory = PayoutRateMemory();
+            final first = askedAt(record, six);
+            final fewer = Sats.fromInt(first.value.toInt() - 1);
+            memory.keptFirstOnDevice(record, 0, first);
+            memory.keptFirstOnDevice(record, 0, fewer);
+            expect(memory.firstOnDeviceOf(record, 0), first);
+            expect(memory.firstOnDeviceOf(record, 1), isNull);
+          },
+        );
       });
     },
   );
