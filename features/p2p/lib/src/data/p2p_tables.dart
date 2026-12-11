@@ -517,6 +517,13 @@ class StoredMakerTerms extends Table {
   /// The maker fee of `/api/info/`, read just before the make.
   RealColumn get makerFee => real()();
 
+  /// The coordinator's price of a bitcoin in the order's currency that the create form showed when « Create order » was pressed (`MakePriceSeen.coordinatorPrice`, schema 16, #282): what the alert since the make of a currency the Bull wallet does not price is measured from. Absent for every order made before schema 16, whose alert keeps measuring from [createdPrice].
+  ///
+  /// Its constraints are the column's own, so that the step to schema 16 adds it to the table without rebuilding it; written with the insert of the terms, which are set once.
+  RealColumn get shownPrice => real().nullable().customConstraint(
+    "NULL CHECK (shown_price IS NULL OR (typeof(shown_price) = 'real' AND shown_price > 0 AND shown_price < 1000000000000000))",
+  )();
+
   @override
   Set<Column<Object>> get primaryKey => {keyFingerprint, robotIndex};
 
@@ -911,6 +918,41 @@ class StoredFoundTerms extends Table {
     "CHECK (typeof(bond_size_percent) = 'real' AND bond_size_percent BETWEEN 2 AND 15)",
     'CHECK (escrow_seconds BETWEEN 1800 AND 36000)',
     'CHECK (read_at BETWEEN 0 AND 253402300799999999)',
+    'FOREIGN KEY (key_fingerprint, robot_index) REFERENCES trades (key_fingerprint, robot_index)',
+  ];
+}
+
+/// The largest sats of the invoice the payout panel asked at 6 or 8 for each contract of a buyer's trade, as this device saw them (schema 16, #285; design note `docs/design/phase-3-making-an-order.md` § 3.3 bis): what the new invoice asked at 15 is compared with, after a restart too. One row per trade and contract (`take`), keyed as `trade_payouts`.
+///
+/// It holds a number of sats, which the trade's other records already imply; never an invoice, a hash nor an address.
+/// The triggers of `trade_payout_firsts.drift` keep it: a row is never deleted, its trade and contract never change, its sats only grow, a second insert writes nothing, and a row is written only for an open trade of a buyer whose trail stands at the row's contract.
+/// Read and written only by `TradePayoutRepositoryImpl`.
+@DataClassName('TradePayoutFirstRow')
+class StoredTradePayoutFirsts extends Table {
+  @override
+  String get tableName => 'trade_payout_firsts';
+
+  /// The trade's robot, as `trades` keys it.
+  TextColumn get keyFingerprint => text()();
+  IntColumn get robotIndex => integer()();
+
+  /// The contract the invoice was asked for, the trail's `take` of the read that showed it.
+  IntColumn get take => integer()();
+
+  /// The largest sats of the invoice the payout panel asked for the contract at 6 or 8.
+  IntColumn get sats => integer()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {keyFingerprint, robotIndex, take};
+
+  @override
+  List<String> get customConstraints => const [
+    // The storage class of each column this code writes, as for the payouts.
+    "CHECK (typeof(key_fingerprint) = 'text' AND typeof(robot_index) = 'integer' AND typeof(take) = 'integer' AND typeof(sats) = 'integer')",
+    "CHECK (length(key_fingerprint) = 64 AND key_fingerprint NOT GLOB '*[^0-9a-f]*')",
+    'CHECK (robot_index BETWEEN 0 AND 2147483647)',
+    'CHECK (take >= 0)',
+    'CHECK (sats BETWEEN 1 AND 2100000000000000)',
     'FOREIGN KEY (key_fingerprint, robot_index) REFERENCES trades (key_fingerprint, robot_index)',
   ];
 }
