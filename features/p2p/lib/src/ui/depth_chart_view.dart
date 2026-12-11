@@ -6,6 +6,7 @@ import 'package:robosats/robosats.dart';
 
 import '../../generated/l10n/p2p_localizations.dart';
 import '../domain/depth_chart.dart';
+import '../domain/robot_avatar_port.dart';
 import '../presentation/book_state.dart';
 import '../presentation/chart_ticks.dart';
 import '../presentation/coordinator_text.dart';
@@ -713,7 +714,12 @@ class OrderTooltip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          MakerAvatar(order: order, size: 32, namesCoordinator: false),
+          MakerAvatar(
+            order: order,
+            size: 32,
+            resolution: RobotAvatarResolution.small,
+            namesCoordinator: false,
+          ),
           const Gap(BullSpacing.sm),
           Flexible(
             child: Column(

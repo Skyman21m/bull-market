@@ -302,6 +302,12 @@ void main() {
         tester.widget<RobotAvatar>(find.byType(RobotAvatar)).seed,
         hashId(2),
       );
+      // At the reference's small resolution, mirrored as its default class mirrors it (#22).
+      final robot = tester.widget<RobotAvatar>(find.byType(RobotAvatar));
+      expect(
+        (robot.resolution, robot.mirrored),
+        (RobotAvatarResolution.small, true),
+      );
       // The maker is badged with its coordinator, as in the official client's tooltip.
       expect(
         tester

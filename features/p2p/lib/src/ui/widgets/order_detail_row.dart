@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:robosats/robosats.dart';
 
 import '../../../generated/l10n/p2p_localizations.dart';
+import '../../domain/robot_avatar_port.dart';
 import '../../presentation/coordinator_text.dart';
 import '../../presentation/p2p_formats.dart';
 import 'coordinator_avatar.dart';
@@ -459,7 +460,12 @@ class OrderMakerRow extends StatelessWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              RobotAvatar(seed: maker.hex, size: _avatarSize),
+              RobotAvatar(
+                seed: maker.hex,
+                size: _avatarSize,
+                // The official client's order page (`OrderDetails/index.tsx:359`): large, its two mirrorings cancelling out.
+                resolution: RobotAvatarResolution.large,
+              ),
               const Gap(BullSpacing.xxs),
               names,
             ],
@@ -467,7 +473,12 @@ class OrderMakerRow extends StatelessWidget {
         }
         return Row(
           children: [
-            RobotAvatar(seed: maker.hex, size: _avatarSize),
+            RobotAvatar(
+              seed: maker.hex,
+              size: _avatarSize,
+              // The official client's order page (`OrderDetails/index.tsx:359`): large, its two mirrorings cancelling out.
+              resolution: RobotAvatarResolution.large,
+            ),
             const Gap(BullSpacing.sm),
             Expanded(child: names),
           ],

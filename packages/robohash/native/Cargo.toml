@@ -1,0 +1,32 @@
+[package]
+name = "robohash_ffi"
+description = "The robot avatars of RoboSats (the robohash crate of RoboSats/robo-identities at 6ef2059), behind a C interface for dart:ffi"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+# Our own code is AGPL-3.0, like the app; the files taken from RoboSats/robo-identities keep their MIT licence
+# (LICENSE-robohash, LICENSE-robo-identities next to this file).
+license = "AGPL-3.0-only AND MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "staticlib"]
+name = "robohash_ffi"
+
+[dependencies]
+# The exact version that the official Android app's librobohash.so was built with (Cargo.lock of robo-identities
+# at 6ef2059): resizing, hue rotation, overlay and the WebP decoder are what make the pixels.
+# Only the formats used: WebP (the embedded parts) and PNG (the output).
+image = { version = "=0.24.9", default-features = false, features = ["webp", "png"] }
+# The parts are embedded as base64 text, as in the original. Cargo.lock started from the Cargo.lock of
+# robo-identities at 6ef2059, so every crate both use (png, num-traits, base64...) has the version the official
+# librobohash.so was built with.
+base64 = "0.21"
+# SHA-512 of the hash id, in place of the original's ring 0.16.20.
+sha2 = "0.10"
+
+# Reproducible builds, as bdk_dart's native crate: a single codegen unit, pinned in the crate itself because the
+# native-assets build does not reliably inherit CARGO_PROFILE_RELEASE_CODEGEN_UNITS.
+# panic stays "unwind" (the default): the C functions catch every panic so that none crosses into Dart.
+[profile.release]
+codegen-units = 1

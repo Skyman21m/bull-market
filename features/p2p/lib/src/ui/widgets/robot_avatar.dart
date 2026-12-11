@@ -1,24 +1,120 @@
+import 'dart:ui' as ui;
+
 import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
 
+import '../../domain/robot_avatar_port.dart';
+import 'robot_avatar_images.dart';
 import 'seed_hash.dart';
 
-/// A provisional robot avatar, drawn from a seed such as the hash id of a robot; a coordinator has an avatar of its own, `CoordinatorAvatar`.
+/// The avatar of a robot, the official client's (#22): drawn from its hash id by the `robohash` crate of RoboSats, at the [resolution] the official client uses on the same screen, and shown in a disc as it shows it.
 ///
-/// The same seed always gives the same robot, so a maker is recognisable from one screen to the next.
-/// Robots differ by colour, head, eyes, antennas and mouth, all chosen from the seed; the colours are those of the theme.
-/// The real RoboSats avatars come with ticket #22.
-class RobotAvatar extends StatelessWidget {
+/// Until it is drawn, and when it cannot be (a seed that is not a hash id, a failure, or no [RobotAvatarScope] above), the provisional avatar stands in its place: a robot drawn from the same seed, recognisable from one screen to the next, whose colours are those of the theme.
+/// A coordinator has an avatar of its own, `CoordinatorAvatar`.
+class RobotAvatar extends StatefulWidget {
+  /// The robot's hash id: the coordinator's for a peer, the robot identity's for one's own.
   final String seed;
   final double size;
+
+  /// The official client's resolution on this screen: [RobotAvatarResolution.large] in its book, its order page and its Garage, [RobotAvatarResolution.small] in its chat, its trade summary and its chart's bubble.
+  final RobotAvatarResolution resolution;
+
+  /// Whether the robot looks the other way, as the official client mirrors it in its book, its chart's bubble, its chat and its trade summary's maker (a `scaleX(-1)` of `RobotAvatar/index.tsx` or of its default class `flippedSmallAvatar`), and not on its order page, where the two cancel out, nor in its Garage.
+  final bool mirrored;
   final String? semanticLabel;
 
   const RobotAvatar({
     super.key,
     required this.seed,
+    required this.resolution,
     this.size = 40,
+    this.mirrored = false,
     this.semanticLabel,
   });
+
+  @override
+  State<RobotAvatar> createState() => _RobotAvatarState();
+}
+
+class _RobotAvatarState extends State<RobotAvatar> {
+  RobotAvatarImages? _images;
+  ui.Image? _image;
+  VoidCallback? _withdraw;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final images = RobotAvatarScope.of(context);
+    if (!identical(images, _images)) {
+      _images = images;
+      _ask();
+    }
+  }
+
+  @override
+  void didUpdateWidget(RobotAvatar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.seed != widget.seed ||
+        oldWidget.resolution != widget.resolution) {
+      _ask();
+    }
+  }
+
+  @override
+  void dispose() {
+    _withdraw?.call();
+    super.dispose();
+  }
+
+  /// Shows the image of the seed when it is in memory, and asks for it otherwise.
+  void _ask() {
+    _withdraw?.call();
+    _withdraw = null;
+    final images = _images;
+    _image = images?.cached(widget.seed, widget.resolution);
+    if (images == null || _image != null) return;
+    final seed = widget.seed;
+    final resolution = widget.resolution;
+    _withdraw = images.request(seed, resolution, (image) {
+      _withdraw = null;
+      if (!mounted || image == null) return;
+      if (widget.seed != seed || widget.resolution != resolution) return;
+      setState(() => _image = image);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final image = _image;
+    return Semantics(
+      label: widget.semanticLabel,
+      image: widget.semanticLabel != null,
+      child: SizedBox.square(
+        dimension: widget.size,
+        child: image != null
+            ? ClipOval(
+                child: Transform.flip(
+                  flipX: widget.mirrored,
+                  child: RawImage(
+                    image: image,
+                    width: widget.size,
+                    height: widget.size,
+                    fit: BoxFit.cover,
+                    filterQuality: FilterQuality.medium,
+                  ),
+                ),
+              )
+            : _ProvisionalRobot(seed: widget.seed),
+      ),
+    );
+  }
+}
+
+/// The provisional avatar, drawn from the seed with the colours of the theme: the robots differ by colour, head, eyes, antennas and mouth.
+class _ProvisionalRobot extends StatelessWidget {
+  final String seed;
+
+  const _ProvisionalRobot({required this.seed});
 
   @override
   Widget build(BuildContext context) {
@@ -37,27 +133,20 @@ class RobotAvatar extends StatelessWidget {
     // The background never takes the colour of the body.
     final background =
         (body + 1 + (hash >> 3) % (palette.length - 1)) % palette.length;
-    return Semantics(
-      label: semanticLabel,
-      image: semanticLabel != null,
-      child: SizedBox.square(
-        dimension: size,
-        child: CustomPaint(
-          painter: _RobotPainter(
-            background: Color.alphaBlend(
-              palette[background].withValues(alpha: 0.28),
-              colors.surface,
-            ),
-            body: palette[body],
-            features: colors.background,
-            antenna: colors.bitcoinOrange,
-            roundHead: (hash >> 6) & 1 == 1,
-            squareEyes: (hash >> 7) & 1 == 1,
-            twoAntennas: (hash >> 8) & 1 == 1,
-            grilleMouth: (hash >> 9) & 1 == 1,
-            eyeOffset: 0.32 + ((hash >> 10) % 6) / 100,
-          ),
+    return CustomPaint(
+      painter: _RobotPainter(
+        background: Color.alphaBlend(
+          palette[background].withValues(alpha: 0.28),
+          colors.surface,
         ),
+        body: palette[body],
+        features: colors.background,
+        antenna: colors.bitcoinOrange,
+        roundHead: (hash >> 6) & 1 == 1,
+        squareEyes: (hash >> 7) & 1 == 1,
+        twoAntennas: (hash >> 8) & 1 == 1,
+        grilleMouth: (hash >> 9) & 1 == 1,
+        eyeOffset: 0.32 + ((hash >> 10) % 6) / 100,
       ),
     );
   }

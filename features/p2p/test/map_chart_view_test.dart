@@ -18,10 +18,12 @@ import 'package:p2p/src/ui/order_details_screen.dart';
 import 'package:p2p/src/ui/search_order_dialog.dart';
 import 'package:p2p/src/ui/widgets/coordinators_row.dart';
 import 'package:p2p/src/ui/widgets/offer_row.dart';
+import 'package:p2p/src/ui/widgets/robot_avatar.dart';
 import 'package:p2p/testing.dart';
 
 import 'support/fakes.dart';
 import 'support/harness.dart';
+import 'support/robot_avatars.dart';
 
 /// An order at [latitude] and [longitude], written as a coordinator writes them, as decimal text.
 Map<String, Object?> located(
@@ -80,13 +82,24 @@ void main() {
     Size? screen,
     double textScale = 1,
     AssetBundle? bundle,
+    RobotAvatarPort? avatars,
   }) async {
-    setUpP2pForTesting(
-      locator,
-      transport: transport,
-      torStates: () => tor.stream,
-      clock: () => testNow,
-    );
+    if (avatars == null) {
+      setUpP2pForTesting(
+        locator,
+        transport: transport,
+        torStates: () => tor.stream,
+        clock: () => testNow,
+      );
+    } else {
+      setUpP2pForTesting(
+        locator,
+        transport: transport,
+        torStates: () => tor.stream,
+        clock: () => testNow,
+        avatars: avatars,
+      );
+    }
     if (screen == null) {
       usePhoneScreen(tester);
     } else {
@@ -401,7 +414,7 @@ void main() {
           ],
         },
       );
-      await openMap(tester);
+      await openMap(tester, avatars: RecordingAvatars());
       expect(drawnIds(tester), [
         [1, 2, 3],
       ]);
@@ -411,6 +424,24 @@ void main() {
       expect(find.byType(MapGroupSheet), findsOneWidget);
       expect(find.text('3 orders here'), findsOneWidget);
       expect(find.byType(OfferRow), findsNWidgets(3));
+      // The sheet is a route of its own: it is lent the page's avatars, and its rows draw their makers, not the provisional robot (#22, review of the pull request).
+      final images = locator<RobotAvatarImages>();
+      final sheetAvatars = find.descendant(
+        of: find.byType(MapGroupSheet),
+        matching: find.byType(RobotAvatar),
+      );
+      expect(sheetAvatars, findsNWidgets(3));
+      for (var i = 0; i < 3; i++) {
+        expect(lentTo(tester, sheetAvatars.at(i)), same(images));
+      }
+      expect(seedsUnder(tester, find.byType(MapGroupSheet)), [
+        for (var id = 1; id <= 3; id++) hashId(id),
+      ]);
+      await avatarsDrawn(tester, images);
+      expect(
+        find.descendant(of: sheetAvatars, matching: find.byType(RawImage)),
+        findsNWidgets(3),
+      );
       // Closed, it opens nothing and leaves the map as it was.
       await tester.tap(find.byTooltip('Close'));
       await settle(tester);
