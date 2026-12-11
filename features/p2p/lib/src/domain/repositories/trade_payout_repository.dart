@@ -43,7 +43,7 @@ abstract interface class TradePayoutRepository {
 
   /// Keeps [sats], asked by the payout panel at 6 or 8 for [trade]'s contract [take], when larger than what is kept for it (#285): the first record of the contract, or a larger sum, which replaces the one before; a sum not larger writes nothing.
   ///
-  /// `false`: nothing was written. A record of a closed trade, of a seller's, or of a contract its trail is not at is refused by the database ([P2pStorageFailure]).
+  /// `false`: nothing was written, the device keeping as many sats or more for the contract. A record of a closed trade, of a seller's, or of a contract its trail is not at is refused by the database ([P2pStorageFailure]).
   @useResult
   Future<Result<bool, P2pFailure>> keepFirstAsked(
     TradeRecord trade, {

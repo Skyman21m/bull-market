@@ -164,20 +164,20 @@ final class TradePayoutRepositoryImpl implements TradePayoutRepository {
     final amount = Variable.withInt(sats.value.toInt());
     final key = [..._robotVariables(trade.robot), Variable.withInt(take)];
     try {
-      final raised = await _database.customWriteReturning(
-        _raiseFirstSql,
-        variables: [amount, ...key, amount],
-        updates: {_database.storedTradePayoutFirsts},
-        updateKind: UpdateKind.update,
-      );
-      if (raised.isNotEmpty) return const Ok(true);
+      // The insert first, then the raise: each statement is atomic, and the raise of every call runs once a row exists, so that two calls of the same contract in flight at once keep the larger whatever their order (security review of PR 420, finding 1; the raise first let the first insert win over a larger sum).
       final inserted = await _database.customWriteReturning(
         _insertFirstSql,
         variables: [...key, amount],
         updates: {_database.storedTradePayoutFirsts},
         updateKind: UpdateKind.insert,
       );
-      return Ok(inserted.isNotEmpty);
+      final raised = await _database.customWriteReturning(
+        _raiseFirstSql,
+        variables: [amount, ...key, amount],
+        updates: {_database.storedTradePayoutFirsts},
+        updateKind: UpdateKind.update,
+      );
+      return Ok(inserted.isNotEmpty || raised.isNotEmpty);
     } on Exception {
       // A closed trade, a seller's, or another contract than the trail's is refused by a trigger that aborts: nothing was written.
       return const Err(P2pStorageFailure());

@@ -42,7 +42,7 @@ final class CheckPayoutRateUsecase {
     null => const Ok(null),
   };
 
-  /// Keeps [sats], asked by the payout panel at 6 or 8 for contract [take] of [record], on the device when larger than what is kept (#285): `true` when written. A record the database refuses (a closed trade, another contract than the trail's) or cannot write leaves nothing kept beyond the run, which then compares as before schema 16; nothing is said, nothing is sent.
+  /// Keeps [sats], asked by the payout panel at 6 or 8 for contract [take] of [record], on the device when larger than what is kept (#285): `true` when the device keeps them or more afterwards (written now, or as many or more kept already), `false` when nothing is kept on the device or the write failed: a record the database refuses (a closed trade, another contract than the trail's) or cannot write, which the cubit tries again at the next status shown of the contract, the run comparing meanwhile with its memory; nothing is said, nothing is sent.
   Future<bool> keepFirstAsked(TradeRecord record, int take, Sats sats) async =>
       switch (_payouts) {
         final payouts? => switch (await payouts.keepFirstAsked(
@@ -50,7 +50,7 @@ final class CheckPayoutRateUsecase {
           take: take,
           sats: sats,
         )) {
-          Ok(:final value) => value,
+          Ok() => true,
           Err() => false,
         },
         null => false,

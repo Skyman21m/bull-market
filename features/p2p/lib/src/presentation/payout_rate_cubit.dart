@@ -23,7 +23,7 @@ typedef PayoutRateTermsOf =
 typedef PayoutRateFirstOf =
     Future<Result<Sats?, P2pFailure>> Function(TradeRecord record, int take);
 
-/// [CheckPayoutRateUsecase.keepFirstAsked], which the locator gives the cubit (#285).
+/// [CheckPayoutRateUsecase.keepFirstAsked], which the locator gives the cubit (#285): `true` once the device keeps the sum or more.
 typedef PayoutRateKeepFirst =
     Future<bool> Function(TradeRecord record, int take, Sats sats);
 
@@ -67,10 +67,11 @@ final class PayoutRateStep {
   int get hashCode => Object.hash(take, fiatSent);
 }
 
-/// What the rule keeps beyond one page of a trade, until the app stops (in memory: schema 9 keeps where a payout came from, #204, not its sats): per contract the smallest invoice's sats asked at 6 or 8 (for 9) and the largest the payout panel asked at 6 or 8 (for 15, #281), and per network and currency the last price read and when. Since schema 16 (#285) the largest asked at 6 or 8 is also kept on the device by the cubit ([PayoutRateCubit]), which brings it back here after a restart.
+/// What the rule keeps beyond one page of a trade, until the app stops (in memory: schema 9 keeps where a payout came from, #204, not its sats): per contract the smallest invoice's sats asked at 6 or 8 (for 9) and the largest the payout panel asked at 6 or 8 (for 15, #281), and per network and currency the last price read and when. Since schema 16 (#285) the largest asked at 6 or 8 is also kept on the device by the cubit ([PayoutRateCubit]), which brings it back here after a restart, and the largest the device is known to keep ([firstOnDeviceOf]), so that a write that failed is tried again.
 final class PayoutRateMemory {
   final Map<(RobotSlot, String, int, int), Sats> _asked = {};
   final Map<(RobotSlot, String, int, int), Sats> _first = {};
+  final Map<(RobotSlot, String, int, int), Sats> _firstOnDevice = {};
   final Map<
     (RobosatsNetwork, String),
     ({P2pWalletBitcoinRate price, DateTime at})
@@ -99,6 +100,21 @@ final class PayoutRateMemory {
     if (kept != null && sats.value <= kept.value) return false;
     _first[key] = sats;
     return true;
+  }
+
+  /// The largest of [firstOf] for contract [take] of [record] that the device is known to keep (#285): written by this run, or read from the device. A larger [firstOf] is still to be written.
+  Sats? firstOnDeviceOf(TradeRecord record, int take) => _firstOnDevice[(
+    record.robot,
+    record.coordinatorAlias,
+    record.orderId,
+    take,
+  )];
+
+  /// [sats] of contract [take] of [record] known kept on the device: raises [firstOnDeviceOf] only.
+  void keptFirstOnDevice(TradeRecord record, int take, Sats sats) {
+    final key = (record.robot, record.coordinatorAlias, record.orderId, take);
+    final kept = _firstOnDevice[key];
+    if (kept == null || sats.value > kept.value) _firstOnDevice[key] = sats;
   }
 
   /// The last price read for [currency] on [network], and when.
@@ -474,14 +490,17 @@ class PayoutRateCubit extends Cubit<PayoutRateState> {
     return read;
   }
 
-  /// The first invoice of contract [take] kept on the device, into [memory] (larger only); nothing kept, or records that cannot be read now, leave [memory] as it is: compared as before schema 16.
+  /// The first invoice of contract [take] kept on the device, into [memory] (larger only), known kept there; nothing kept, or records that cannot be read now, leave [memory] as it is: compared as before schema 16.
   Future<void> _readFirst(int take) async {
     final read = _firstOf;
     if (read == null) return;
     switch (await read(record, take)) {
       case Ok(:final value):
         _firstsRead.add(take);
-        if (value != null) memory.keepFirst(record, take, value);
+        if (value != null) {
+          memory.keepFirst(record, take, value);
+          memory.keptFirstOnDevice(record, take, value);
+        }
       case Err():
         break;
     }
@@ -509,14 +528,24 @@ class PayoutRateCubit extends Cubit<PayoutRateState> {
       _ => (null, null),
     };
     if (keep != null) memory.keepAsked(record, take, keep);
-    // A larger first invoice is kept on the device too (#285), the database raising it only: never lowered, never by the invoice of 15 (`keepFirst` is `null` there).
+    if (keepFirst != null) memory.keepFirst(record, take, keepFirst);
+    // The largest first invoice of the memory is kept on the device too (#285), the database raising it only: never lowered, never by the invoice of 15 (`keepFirst` is `null` there, and the memory holds only sums of 6 and 8). Written without waiting while the device is not known to keep it, so that a write that failed is tried again at the next status shown of the contract (security review of PR 420, finding 2).
     final store = _keepFirst;
-    if (keepFirst != null &&
-        memory.keepFirst(record, take, keepFirst) &&
-        store != null) {
-      unawaited(store(record, take, keepFirst));
+    final first = memory.firstOf(record, take);
+    final onDevice = memory.firstOnDeviceOf(record, take);
+    if (store != null &&
+        first != null &&
+        (onDevice == null || onDevice.value < first.value)) {
+      unawaited(_store(store, take, first));
     }
     return subject;
+  }
+
+  /// Writes [sats], the first invoice of contract [take] the memory keeps, on the device; known kept only once the write says so.
+  Future<void> _store(PayoutRateKeepFirst store, int take, Sats sats) async {
+    if (await store(record, take, sats)) {
+      memory.keptFirstOnDevice(record, take, sats);
+    }
   }
 
   /// The state of [step] for [subject], of [seen], at [price]: a comparison within the threshold beside an alert the screen shows is [PayoutRateAlertAlone] ([CheckPayoutRateUsecase.reassuresBesideAlert]).
