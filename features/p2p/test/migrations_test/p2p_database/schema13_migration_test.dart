@@ -162,11 +162,18 @@ void main() {
               // The selection gains the column of schema 14 that says it is the default of a first opening (#364): a choice.
               : table == 'selected_garage_keys'
               ? [for (final row in rows) '$row | integer:0']
+              : table == 'maker_terms'
+              // A make's terms gain the price the create form showed (schema 16, #282), empty: every order made before keeps its alert measured from the price of the creation.
+              ? [for (final row in rows) '$row | null:NULL']
               : rows,
           reason: table,
         );
       }
-      expect(await tablesOf(migrated), [...kept.keys, 'found_terms']..sort());
+      expect(
+        await tablesOf(migrated),
+        // The first invoices of each contract (schema 16, #285), empty.
+        [...kept.keys, 'found_terms', 'trade_payout_firsts']..sort(),
+      );
       final fresh = P2pDatabase.forTesting(NativeDatabase.memory());
       expect(await namesOf(migrated), await namesOf(fresh));
       await fresh.close();

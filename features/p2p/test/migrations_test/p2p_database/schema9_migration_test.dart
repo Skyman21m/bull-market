@@ -113,8 +113,8 @@ void main() {
 
       final migrated = P2pDatabase.forTesting(NativeDatabase(file));
       expect(await _versionOf(migrated), P2pDatabase.schema);
-      // Schema 10 (#81) adds three tables after this step, schema 11 (#81) one more, schema 12 (#81) two, schema 13 (#354) a column of the trades, schema 14 (#354) the terms of a take-over and schema 15 (#359) a column of them, which change no row of it: `schema10_migration_test.dart` to `schema15_migration_test.dart` play them.
-      expect(P2pDatabase.schema, 15);
+      // Schema 10 (#81) adds three tables after this step, schema 11 (#81) one more, schema 12 (#81) two, schema 13 (#354) a column of the trades, schema 14 (#354) the terms of a take-over schema 15 (#359) a column of them and schema 16 (#282, #285) a column of a make's terms and the first invoices of each contract, which change no row of it: `schema10_migration_test.dart` to `schema15_migration_test.dart` play them.
+      expect(P2pDatabase.schema, 16);
       await migrated.validateDatabaseSchema();
       expect(await _rowsOf(migrated, _schema8Columns), before);
       // The new columns of every older row: empty, « unknown » and « no trace recorded », never 0.
@@ -679,6 +679,13 @@ const _stepKinds = [
   'trigger trade_trails_forward',
   'drop trigger trade_payments_of_their_trade',
   'trigger trade_payments_of_their_trade',
+  // Then the step to schema 16 (#282, #285): the price the create form showed in a make's terms, then the first invoices of each contract, a table and its four triggers; nothing dropped, nothing copied.
+  'add maker_terms.shown_price',
+  'create trade_payout_firsts',
+  'trigger trade_payout_firsts_never_deleted',
+  'trigger trade_payout_firsts_forward',
+  'trigger trade_payout_firsts_of_their_trade',
+  'trigger trade_payout_firsts_inserted_once',
 ];
 
 Future<int> _versionOf(GeneratedDatabase database) async =>

@@ -366,7 +366,8 @@ final class MakerTerms {
     final shown? =>
       _exact(amount.value) *
           _satsPerBitcoin /
-          (_exact(shown) * (_hundred + _exact(request.premium.percent)) /
+          (_exact(shown) *
+              (_hundred + _exact(request.premium.percent)) /
               _hundred),
     null => createdSatoshis(amount),
   };

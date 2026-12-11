@@ -142,10 +142,11 @@ final class _App {
     await settle(12);
   }
 
-  /// The order of the tests made in [currency] at 50,000 (bought, or [sell] sold), its bond locked and, unless [taken] is false, taken by robot 5 at the coordinator's [at] (its sats [sats] when given): at 6.
+  /// The order of the tests made in [currency] at 50,000 (bought, or [sell] sold), the create form having shown [shown] (#282), its bond locked and, unless [taken] is false, taken by robot 5 at the coordinator's [at] (its sats [sats] when given): at 6.
   static Future<_App> start(
     WidgetTester tester, {
     String currency = 'GBP',
+    double shown = 50000,
     bool sell = false,
     double at = 50000,
     int? sats,
@@ -233,7 +234,7 @@ final class _App {
         network: _net,
         seen: MakePriceSeen.of(
           currency: request.currency,
-          coordinatorPrice: 50000,
+          coordinatorPrice: shown,
         ),
       ),
     )) {
@@ -938,6 +939,88 @@ void main() {
         },
       );
     });
+  }
+
+  for (final locale in const [Locale('en'), Locale('fr')]) {
+    final code = locale.languageCode;
+
+    group(
+      '#282 (decided on 2026-12-10, option 2): the alert since the order was made measured from the price the create form showed, $code',
+      () {
+        testWidgets(
+          'a maker buyer: the form showed 48,000, the make read 50,000 again (4 % away, accepted without a word), taken at 54,000 (185,185 sats): 7.41 % fewer than at 50,000 but 11.12 % fewer than at the 48,000 seen (208,333.33… sats): the orange alert, 11.12 %',
+          (tester) async {
+            final app = await _App.start(
+              tester,
+              shown: 48000,
+              at: 54000,
+              locale: locale,
+            );
+            await app.openTrade();
+            await app.waitFor(app.notQuoted);
+            await app.settle();
+            expect(
+              find.descendant(of: app.breakdown, matching: app.against(1112)),
+              findsOneWidget,
+            );
+            expect(app.wallet.paid, isEmpty);
+            await app.close();
+          },
+        );
+
+        testWidgets(
+          'a maker buyer: the form showed 52,000, the make read 50,000 again, taken at 56,000 (178,571 sats): 10.72 % fewer than at 50,000 but 7.14 % fewer than at the 52,000 seen: no alert, no percentage',
+          (tester) async {
+            final app = await _App.start(
+              tester,
+              shown: 52000,
+              at: 56000,
+              locale: locale,
+            );
+            await app.openTrade();
+            await app.waitFor(app.notQuoted);
+            await app.settle();
+            expect(app.anyAgainst, findsNothing);
+            expect(
+              find.descendant(
+                of: app.breakdown,
+                matching: find.textContaining('%'),
+              ),
+              findsNothing,
+            );
+            await app.close();
+          },
+        );
+
+        testWidgets(
+          'a maker seller: the form showed 52,000, the make read 50,000 again, taken at 46,500 (215,053 sats to lock): 7.53 % more than at 50,000 but 11.83 % more than at the 52,000 seen (192,307.69… sats): the orange alert in the collateral\'s card, 11.83 %; « Pay » offered',
+          (tester) async {
+            final app = await _App.start(
+              tester,
+              sell: true,
+              shown: 52000,
+              at: 46500,
+              locale: locale,
+            );
+            await app.openTrade();
+            final escrow = app.coordinator.order(app.record.orderId).escrow;
+            if (escrow == null) fail('no escrow invoice');
+            await _confirm(app, escrow);
+            final card = find.byType(PayConfirmationCard);
+            expect(
+              find.descendant(of: card, matching: app.against(1183)),
+              findsOneWidget,
+            );
+            final pay = find
+                .descendant(of: card, matching: find.byType(TradeButton))
+                .last;
+            expect(tester.widget<TradeButton>(pay).onPressed, isNotNull);
+            expect(app.wallet.paid, isEmpty);
+            await app.close();
+          },
+        );
+      },
+    );
   }
 
   testWidgets(

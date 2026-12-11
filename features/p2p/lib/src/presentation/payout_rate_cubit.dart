@@ -25,7 +25,7 @@ typedef PayoutRateFirstOf =
 
 /// [CheckPayoutRateUsecase.keepFirstAsked], which the locator gives the cubit (#285).
 typedef PayoutRateKeepFirst =
-    Future<void> Function(TradeRecord record, int take, Sats sats);
+    Future<bool> Function(TradeRecord record, int take, Sats sats);
 
 /// [CheckPayoutRateUsecase.priceOf], which the locator gives the cubit.
 typedef PayoutRatePriceOf =
@@ -234,8 +234,10 @@ class PayoutRateCubit extends Cubit<PayoutRateState> {
   final PayoutRatePriceOf _priceOf;
   final PayoutRateMemory memory;
 
-  /// Where the largest invoice asked at 6 or 8 per contract is read from and kept on the device (schema 16, #285); `null` keeps it in [memory] only, as before schema 16.
+  /// Where the largest invoice asked at 6 or 8 per contract is read from (schema 16, #285); `null` keeps it in [memory] only, as before schema 16.
   final PayoutRateFirstOf? _firstOf;
+
+  /// Where it is kept on the device (#285); `null` as [_firstOf].
   final PayoutRateKeepFirst? _keepFirst;
 
   /// The contracts whose first invoice kept on the device this page read into [memory]: read once per contract and page; a read that failed is tried again at the next status shown.
@@ -274,12 +276,10 @@ class PayoutRateCubit extends Cubit<PayoutRateState> {
     required PayoutRatePriceOf price,
     required this.memory,
     required this.now,
-    PayoutRateFirstOf? firstOf,
-    PayoutRateKeepFirst? keepFirst,
+    this._firstOf,
+    this._keepFirst,
   }) : _termsOf = terms,
        _priceOf = price,
-       _firstOf = firstOf,
-       _keepFirst = keepFirst,
        super(const PayoutRateNone());
 
   /// A buyer's trade, made or taken here: which of them the rule compares, [CheckPayoutRateUsecase.termsOf] says.

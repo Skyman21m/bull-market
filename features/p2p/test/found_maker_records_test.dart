@@ -172,7 +172,7 @@ void main() {
       // A maker's terms of an order made here are never written for it: the database refuses them for anything but a pending make.
       await expectLater(
         database.customStatement(
-          "INSERT INTO maker_terms VALUES ('${fingerprint.hex}', 1, 1, 'testnet', 'temple', 'seller', 1, 2, NULL, 50.0, 200.0, 2.0, 'Revolut', 3.0, 86340, 10800, NULL, 0, NULL, NULL, 91711.15, 0.00025)",
+          "INSERT INTO maker_terms VALUES ('${fingerprint.hex}', 1, 1, 'testnet', 'temple', 'seller', 1, 2, NULL, 50.0, 200.0, 2.0, 'Revolut', 3.0, 86340, 10800, NULL, 0, NULL, NULL, 91711.15, 0.00025, NULL)",
         ),
         throwsA(isA<Exception>()),
       );

@@ -1501,6 +1501,18 @@ class RobotCoordinatorCubit {
         '_traceSql':
             'SELECT source, kind, submitted_at FROM trade_payouts '
             'WHERE key_fingerprint = ? AND robot_index = ? AND take = ?',
+        // The first invoice of each contract (schema 16, #285): raised only, inserted once, read by contract.
+        '_raiseFirstSql':
+            'UPDATE trade_payout_firsts SET sats = ? '
+            'WHERE key_fingerprint = ? AND robot_index = ? AND take = ? AND sats < ? '
+            'RETURNING robot_index',
+        '_insertFirstSql':
+            'INSERT INTO trade_payout_firsts (key_fingerprint, robot_index, take, '
+            'sats) VALUES (?, ?, ?, ?) '
+            'RETURNING robot_index',
+        '_firstSql':
+            'SELECT sats FROM trade_payout_firsts '
+            'WHERE key_fingerprint = ? AND robot_index = ? AND take = ?',
       });
       expect(
         payouts.strings.where(
@@ -1515,6 +1527,37 @@ class RobotCoordinatorCubit {
       expect(where((facts) => facts.invoked.contains('traceOf')), {
         'lib/src/domain/usecases/trade/trade_reader.dart',
       });
+    },
+  );
+
+  test(
+    'the first invoices of each contract are written by the payouts\' repository alone, one statement each, never deleted, and read and kept only by the payment rule\'s use case (schema 16, #285)',
+    () {
+      // No other file holds SQL that writes them, but their triggers as drift copies them.
+      expect(
+        where(
+          (facts) => facts.strings.any(
+            (text) =>
+                RegExp(
+                  r'\b(into|update|delete\s+from)\s+"?trade_payout_firsts\b',
+                  caseSensitive: false,
+                ).hasMatch(text) &&
+                !isDriftTrigger(facts, text),
+          ),
+        ),
+        {'lib/src/data/trade_payout_repository_impl.dart'},
+      );
+      expect(where((facts) => facts.invoked.contains('keepFirstAsked')), {
+        'lib/src/domain/usecases/trade/check_payout_rate_usecase.dart',
+      });
+      expect(where((facts) => facts.invoked.contains('firstAskedOf')), {
+        'lib/src/domain/usecases/trade/check_payout_rate_usecase.dart',
+      });
+      // Its rules, as written in `trade_payout_firsts.drift`.
+      expect(
+        _drifted(File('lib/src/data/trade_payout_firsts.drift').readAsStringSync()),
+        '${_payoutFirstTriggers.join(';')};',
+      );
     },
   );
 
@@ -2444,8 +2487,10 @@ class RobotCoordinatorCubit {
         'network, coordinator_alias, role, order_type, currency_id, amount, '
         'min_amount, max_amount, premium_percent, payment_method, '
         'bond_size_percent, public_seconds, escrow_seconds, description, '
-        'has_password, latitude, longitude, created_price, maker_fee) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
+        'has_password, latitude, longitude, created_price, maker_fee, '
+        'shown_price) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
+        '?) '
         'ON CONFLICT (key_fingerprint, robot_index) DO NOTHING '
         'RETURNING robot_index',
       );
@@ -2455,7 +2500,8 @@ class RobotCoordinatorCubit {
         'currency_id, amount, min_amount, max_amount, premium_percent, '
         'payment_method, bond_size_percent, public_seconds, escrow_seconds, '
         'description, has_password, latitude, longitude, created_price, '
-        'maker_fee FROM maker_terms WHERE key_fingerprint = ? AND robot_index = ?',
+        'maker_fee, shown_price FROM maker_terms '
+        'WHERE key_fingerprint = ? AND robot_index = ?',
       );
       expect(
         trails.constants['_recordTermsSql'],
@@ -4041,6 +4087,19 @@ const _payoutTriggersAsWritten = [
 /// The triggers of `trade_payouts.drift`, squeezed.
 final _payoutTriggers = [
   for (final trigger in _payoutTriggersAsWritten) _squeezed(trigger),
+];
+
+/// The statements of `trade_payout_firsts.drift` (schema 16, #285), as written: the largest invoice asked at 6 or 8 for a buyer's contract, written for an open trade whose trail stands at its contract, never deleted, raised only, inserted once.
+const _payoutFirstTriggersAsWritten = [
+  "CREATE TRIGGER IF NOT EXISTS trade_payout_firsts_never_deleted BEFORE DELETE ON trade_payout_firsts BEGIN SELECT RAISE(ABORT, 'the first invoice of a contract is kept'); END",
+  "CREATE TRIGGER IF NOT EXISTS trade_payout_firsts_forward BEFORE UPDATE ON trade_payout_firsts WHEN NEW.key_fingerprint IS NOT OLD.key_fingerprint OR NEW.robot_index IS NOT OLD.robot_index OR NEW.take IS NOT OLD.take OR NEW.sats <= OLD.sats OR NOT EXISTS (SELECT 1 FROM trades JOIN trade_trails ON trade_trails.key_fingerprint = trades.key_fingerprint AND trade_trails.robot_index = trades.robot_index WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.closed_at IS NULL AND trades.role = 'buyer' AND trade_trails.take = NEW.take) BEGIN SELECT RAISE(ABORT, 'a first invoice only grows'); END",
+  "CREATE TRIGGER IF NOT EXISTS trade_payout_firsts_of_their_trade BEFORE INSERT ON trade_payout_firsts WHEN NOT EXISTS (SELECT 1 FROM trades JOIN trade_trails ON trade_trails.key_fingerprint = trades.key_fingerprint AND trade_trails.robot_index = trades.robot_index WHERE trades.key_fingerprint = NEW.key_fingerprint AND trades.robot_index = NEW.robot_index AND trades.closed_at IS NULL AND trades.role = 'buyer' AND trade_trails.take = NEW.take) BEGIN SELECT RAISE(ABORT, 'a first invoice of no open trade'); END",
+  "CREATE TRIGGER IF NOT EXISTS trade_payout_firsts_inserted_once BEFORE INSERT ON trade_payout_firsts WHEN EXISTS (SELECT 1 FROM trade_payout_firsts WHERE key_fingerprint = NEW.key_fingerprint AND robot_index = NEW.robot_index AND take = NEW.take) BEGIN SELECT RAISE(IGNORE); END",
+];
+
+/// The triggers of `trade_payout_firsts.drift`, squeezed.
+final _payoutFirstTriggers = [
+  for (final trigger in _payoutFirstTriggersAsWritten) _squeezed(trigger),
 ];
 
 /// The triggers of the keys of the words (schema 10, #81), as `garage_keys.drift` writes them.
