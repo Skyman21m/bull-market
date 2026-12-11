@@ -4346,6 +4346,17 @@ class P2pLocalizationsTr extends P2pLocalizations {
       'Without this price, it cannot compare the coordinator\'s price. You can try again, or take the order without this check.';
 
   @override
+  String get p2pTakePriceUnusable => 'Price not usable';
+
+  @override
+  String get p2pTakePriceUnusableLine =>
+      'This order\'s price is zero or invalid. Do not take this order.';
+
+  @override
+  String get p2pTakePriceUnusableDetail =>
+      'Bull Wallet compares the coordinator\'s price, premium excluded, with its own price. With a premium of −100% or less, or an invalid price, there is nothing to compare.';
+
+  @override
   String get p2pHistoryShow => 'See history';
 
   @override
@@ -4353,6 +4364,10 @@ class P2pLocalizationsTr extends P2pLocalizations {
 
   @override
   String get p2pHistorySeeMore => 'See more';
+
+  @override
+  String get p2pHistoryOrderUnreadable =>
+      'This order cannot be read on this device.';
 
   @override
   String p2pHistoryTitle(String orderId, String coordinator) {

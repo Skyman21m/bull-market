@@ -2387,7 +2387,7 @@ class RobotCoordinatorCubit {
             'lib/src/data/p2p_database.g.dart',
         },
       );
-      // The trails too, and the trade records' repository, which reads their last position with the closed records in one statement for the history of the Garage (#253), and writes a first trail with the record of a take-over only (#354, above).
+      // The trails too, and the trade records' repository, which reads their last position with the closed records in one statement for the history of the Garage (#253; `watchClosedTradeRows`, from which `watchClosedTrades` derives, #273), and writes a first trail with the record of a take-over only (#354, above).
       expect(where((facts) => facts.names.contains('storedTradeTrails')), {
         'lib/src/data/trade_trail_repository_impl.dart',
         'lib/src/data/trade_record_repository_impl.dart',
@@ -2403,7 +2403,7 @@ class RobotCoordinatorCubit {
                   .entries)
             if (names.contains('storedTradeTrails')) method,
         },
-        {'watchClosedTrades', 'recordTakeOver'},
+        {'watchClosedTradeRows', 'recordTakeOver'},
       );
       final trails =
           libraries['lib/src/data/trade_trail_repository_impl.dart'] ??

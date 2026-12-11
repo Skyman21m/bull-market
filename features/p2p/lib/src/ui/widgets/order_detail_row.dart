@@ -253,7 +253,7 @@ class OrderDetailRow extends StatelessWidget {
   }
 }
 
-/// The maker's description of an order, once the robot that takes it read the order (#119): « Order description », the title of the reference's dialog, then the maker's words, as a quote under it.
+/// The maker's description of an order, once the robot that takes it read the order (#119): « Order description », the title of the reference's dialog, then the maker's words under it, in a frame of their own ([MakerTextFrame], #270, Q10).
 ///
 /// The text is the coordinator's word for the maker's: shown as plain text through [CoordinatorText], never as markup, never opened as a link and never offered for copy; nothing in it is acted on.
 class OrderDescriptionRow extends StatelessWidget {
@@ -295,13 +295,7 @@ class OrderDescriptionRow extends StatelessWidget {
                 ),
               ),
               const Gap(BullSpacing.xxs),
-              Container(
-                padding: const EdgeInsets.only(left: BullSpacing.sm),
-                decoration: BoxDecoration(
-                  border: Border(
-                    left: BorderSide(color: colors.outline, width: 2),
-                  ),
-                ),
+              MakerTextFrame(
                 child: Text(
                   words,
                   style: text.bodyLarge?.copyWith(
@@ -526,4 +520,14 @@ final class _TextWidths {
     painter.dispose();
     return widths;
   }
+}
+
+/// A maker's own words set apart from the app's lines (#270, Q10, decided on 2026-12-10): the kit's bordered surface ([BullBorderedTile]), its colours the theme's, so that a description can never pass for a line the app writes (« price checked by Bull Wallet »). It draws [child] as it is: what is shown of the words, and how they are cleaned, is the caller's ([CoordinatorText]).
+class MakerTextFrame extends StatelessWidget {
+  final Widget child;
+
+  const MakerTextFrame({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) => BullBorderedTile(child: child);
 }

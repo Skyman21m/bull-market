@@ -26,7 +26,7 @@ import 'widgets/word_fit_text.dart';
 
 /// What the user reads before a take, when there is something to read (#319, decided on 2026-11-28, on mock-ups: form « C »): a dialog over the order page, in the shape of the reference's « Order description » (`components/Dialogs/OrderDescription.tsx` at commit ff1998c, opened by `OrderDetails/TakeButton.tsx:138-144` only when the order has a description), which shows only what is new, then « Continue » and « Go back ».
 ///
-/// « Continue » above « Go back », which is at the very bottom (security review of #319, C4). In this order: the comparison with the Bull wallet's price (#249: the red alert in two lines with its figures, « Price not checked » with « Retry », or the grey « not quoted » line; the explanation of an alert folded behind « Show details »), then « The order changed. » with each term changed, its old value struck through and its new one in the warning colour ([TakeChange]), then the maker's description, neutral. Its title is the reference's « Order description » when the description is alone, « Before taking the order » otherwise; the description alone is the reference's dialog, its words only.
+/// « Continue » above « Go back », which is at the very bottom (security review of #319, C4). In this order: the comparison with the Bull wallet's price (#249: the red alert in two lines with its figures, « Price not checked » with « Retry », « Price not usable » without it, in red (#270, Q9), or the grey « not quoted » line; the explanation of an alert folded behind « Show details »), then « The order changed. » with each term changed, its old value struck through and its new one in the warning colour ([TakeChange]), then the maker's description, neutral, in a frame of its own so that it is never read as a line of the app, an old description struck through in « The order changed. » in its frame too (#270, Q10). Its title is the reference's « Order description » when the description is alone, « Before taking the order » otherwise; the description alone is the reference's dialog, its words only.
 ///
 /// « Continue » pops `true`; « Go back », a tap outside or a system back pops `false` (the page then abandons the read). « Continue » waits while « Retry » reads the Bull wallet's price, and a tap on it is ignored for a moment just after the dialog appears, a line moved it, or a new comparison came ([MovedTapGuard]): a line can still come after it opens, the answer of « Retry ». The dialog follows the take's state while it is open, and closes as gone back should the read it was opened on no longer be the one ready.
 class TakeReadDialog extends StatelessWidget {
@@ -219,12 +219,15 @@ class TakeReadDialog extends StatelessWidget {
         ),
       if (description != null)
         alone
-            ? Text(
-                CoordinatorText.of(
-                  description,
-                  maxCodePoints: CoordinatorText.paragraph,
+            // The maker's words in their frame, under the reference's title (#270, Q10).
+            ? MakerTextFrame(
+                child: Text(
+                  CoordinatorText.of(
+                    description,
+                    maxCodePoints: CoordinatorText.paragraph,
+                  ),
+                  style: styles.bodyLarge?.copyWith(color: colors.text),
                 ),
-                style: styles.bodyLarge?.copyWith(color: colors.text),
               )
             : OrderDescriptionRow(description),
     ];
@@ -687,12 +690,21 @@ class _Changes extends StatelessWidget {
     };
     // A description given where there was none: no row with nothing in it, the new one drawn under the changes is enough (review of #319, N1).
     if (before == null && after == null) return const SizedBox.shrink();
-    return _ChangeRow(label: label, before: before, after: after);
+    return _ChangeRow(
+      label: label,
+      before: before,
+      after: after,
+      // The old description is the maker's words too: in their frame, as everywhere else (#270, Q10, functional review of PR 415, C5).
+      makerWords: change.term == TakeTerm.description,
+    );
   }
 }
 
 /// One term changed: its label, its old value struck through, an arrow, its new value marked; the values wrap under the label at a large text size.
 class _ChangeRow extends StatelessWidget {
+  static Widget _framedIf(bool framed, Widget words) =>
+      framed ? MakerTextFrame(child: words) : words;
+
   final String label;
 
   /// The old value, struck through; `null` for none (a description given).
@@ -701,10 +713,14 @@ class _ChangeRow extends StatelessWidget {
   /// The new value, marked; `null` when it is drawn elsewhere (a description, under the changes).
   final String? after;
 
+  /// Whether the values are the maker's own words (a description): the old one, struck through, then drawn in their frame ([MakerTextFrame], #270, Q10).
+  final bool makerWords;
+
   const _ChangeRow({
     required this.label,
     required this.before,
     required this.after,
+    this.makerWords = false,
   });
 
   @override
@@ -737,13 +753,16 @@ class _ChangeRow extends StatelessWidget {
                 spacing: BullSpacing.xxs,
                 children: [
                   if (before != null)
-                    Text(
-                      before,
-                      style: styles.bodyMedium?.copyWith(
-                        color: colors.textMuted,
-                        decoration: TextDecoration.lineThrough,
-                        decorationColor: colors.textMuted,
-                        fontFeatures: figures,
+                    _framedIf(
+                      makerWords,
+                      Text(
+                        before,
+                        style: styles.bodyMedium?.copyWith(
+                          color: colors.textMuted,
+                          decoration: TextDecoration.lineThrough,
+                          decorationColor: colors.textMuted,
+                          fontFeatures: figures,
+                        ),
                       ),
                     ),
                   if (before != null && after != null)
@@ -776,7 +795,7 @@ class _ChangeRow extends StatelessWidget {
 
 /// The comparison of the read's price with the Bull wallet's, when it says something ([TakenPriceShown] other than nothing), in the lines of #250 ([PriceCheckLines]) with the order page's own bold lines; never a reassuring line.
 ///
-/// The alert's lines are drawn without a tap: the bold line and the two prices of the red alert, the bold line with « Retry » and its second line of « Price not checked ». Its explanation is behind « Show details » just under them, opening under the link (the owner's decision of 2026-11-25, #270); the grey « not quoted » line has none, and no link. A new alert arrives folded, and the detail never opens by itself.
+/// The alert's lines are drawn without a tap: the bold line and the two prices of the red alert, the bold line with « Retry » and its second line of « Price not checked », the bold line and the second line of « Price not usable », with no « Retry » (#270, Q9). Its explanation is behind « Show details » just under them, opening under the link (the owner's decision of 2026-11-25, #270); the grey « not quoted » line has none, and no link. A new alert arrives folded, and the detail never opens by itself.
 class _TakePriceLines extends StatefulWidget {
   final TakenPriceShown shown;
   final MakePriceCheck? check;
@@ -847,6 +866,15 @@ class _TakePriceLinesState extends State<_TakePriceLines> {
         ),
         l10n.p2pTakePriceUnverifiedDetail,
         colors.warning,
+      ),
+      // The coordinator's price gives no figure: its own words, no « Retry », which would read nothing new, and the red of « Price against you », the strongest alert of the dialog (#270, Q9; its words and its colour decided on 2026-12-11).
+      TakenPriceShown.unusable => (
+        PriceCheckLines.unusable(
+          label: l10n.p2pTakePriceUnusable,
+          line: l10n.p2pTakePriceUnusableLine,
+        ),
+        l10n.p2pTakePriceUnusableDetail,
+        colors.error,
       ),
       TakenPriceShown.notPriced => (
         const PriceCheckLines.notPriced(),

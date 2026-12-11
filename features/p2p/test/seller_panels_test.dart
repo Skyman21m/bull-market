@@ -63,6 +63,15 @@ void main() {
           changes: {'amount': '200.00000000'},
         ),
       ),
+      // 9, the coordinator now giving another amount than the one taken: the seller's prompt says the coordinator's figure (#410).
+      'nine200': await statuses.read(
+        eight,
+        orderJson(
+          9,
+          role: TradeRole.seller,
+          changes: {'amount': '200.00000000'},
+        ),
+      ),
     };
   });
 
@@ -602,6 +611,34 @@ void main() {
       expect(button(tester, received).onPressed, isNull);
       expect(find.textContaining('Confirm 100 EUR sent'), findsNothing);
       expect(find.text('Payment failed?'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    '9, the coordinator now giving 200 EUR for a trade taken for 100: the seller\'s prompt and the button shown off say the coordinator\'s 200, as the official client (`order.amount`, `Prompts/Chat.tsx:125-128`), the line both figures (#410)',
+    (tester) async {
+      await show(tester, 'nine200');
+      expect(
+        find.text(
+          'Say hi! Be helpful and concise. Let them know how to send you 200 EUR.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('how to send you 100 EUR'), findsNothing);
+      expect(button(tester, 'Confirm 200 EUR received').onPressed, isNull);
+      expect(
+        find.text(
+          'Temple of Sats now gives 200 EUR; the order was taken for 100 EUR.',
+        ),
+        findsOneWidget,
+      );
+      await show(tester, 'nine200', locale: const Locale('fr'));
+      expect(
+        find.text(
+          'Dites bonjour! Soyez serviable et concis. Faites-leur savoir comment vous envoyer les 200 EUR.',
+        ),
+        findsOneWidget,
+      );
     },
   );
 

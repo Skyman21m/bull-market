@@ -6,7 +6,7 @@ import 'package:robosats/robosats.dart' show RobosatsNetwork;
 
 import '../domain/found_order.dart' show FoundEnd;
 import '../domain/garage_key_fingerprint.dart';
-import '../domain/order_history.dart' show ClosedTrade;
+import '../domain/order_history.dart' show ClosedTrade, ClosedTradeRows;
 import '../domain/p2p_failure.dart';
 import '../domain/repositories/trade_record_repository.dart';
 import '../domain/robot_binding.dart';
@@ -831,6 +831,20 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
   @override
   Stream<Result<List<ClosedTrade>, P2pFailure>> watchClosedTrades(
     RobosatsNetwork network,
+  ) => watchClosedTradeRows(network).map(
+    (result) => switch (result) {
+      // A row this code never writes fails the whole list here, as before #273: its robot cannot be told.
+      Ok(value: ClosedTradeRows(unreadable: > 0)) => const Err(
+        P2pStorageFailure(),
+      ),
+      Ok(:final value) => Ok(value.readable),
+      Err(:final failure) => Err(failure),
+    },
+  );
+
+  @override
+  Stream<Result<ClosedTradeRows, P2pFailure>> watchClosedTradeRows(
+    RobosatsNetwork network,
   ) => _database
       .customSelect(
         _closedSql,
@@ -845,10 +859,11 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
       .transform(
         StreamTransformer<
           List<QueryRow>,
-          Result<List<ClosedTrade>, P2pFailure>
+          Result<ClosedTradeRows, P2pFailure>
         >.fromHandlers(
           handleData: (rows, sink) {
             final closed = <ClosedTrade>[];
+            var unreadable = 0;
             for (final row in rows) {
               switch (_recordFrom(row.data, prefix: '')) {
                 case final record?:
@@ -868,11 +883,10 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
                     ),
                   );
                 case null:
-                  sink.add(const Err(P2pStorageFailure()));
-                  return;
+                  unreadable += 1;
               }
             }
-            sink.add(Ok(List.unmodifiable(closed)));
+            sink.add(Ok(ClosedTradeRows(closed, unreadable: unreadable)));
           },
           handleError: (error, stackTrace, sink) {
             if (error is Exception) {

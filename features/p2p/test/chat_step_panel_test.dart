@@ -166,7 +166,7 @@ late TradeScreenStatuses _statuses;
 _Watch? _lastWatch;
 late Map<String, TradeSeen> _seen;
 
-/// 9 for terms of a long amount, 1,234,567.1234 EUR.
+/// 9 for terms of a long amount, 1,234,567.1234 EUR, read with that amount.
 late TradeSeen _longNine;
 final _record = TradeScreenStatuses.record;
 
@@ -398,9 +398,12 @@ void main() {
   setUpAll(() async {
     await _loadAppFont();
     _statuses = await TradeScreenStatuses.make();
-    _longNine = await (await TradeScreenStatuses.make(
-      amount: 1234567.1234,
-    )).chatting();
+    // The coordinator's read gives the same long amount: the button says the read's figure (#410).
+    final long = await TradeScreenStatuses.make(amount: 1234567.1234);
+    _longNine = await long.read(
+      await long.waitingForPayout(),
+      orderJson(9, changes: {'amount': '1234567.12340000'}),
+    );
     _seen = {
       'nine': await _statuses.chatting(),
       'ten': await _statuses.fiatSent(),
@@ -1779,50 +1782,72 @@ void main() {
   });
 
   testWidgets(
-    'a read of another amount: the button and the dialog keep the trade\'s terms, and a line gives both figures',
+    'a read of another amount: the button and the dialog say the coordinator\'s figure, as the official client, a line gives both figures, and the tap hands that very read (#410)',
     (tester) async {
       final nine200 = _seen['nine200']!;
       expect(nine200.stored, isTrue);
       expect(nine200.order?.amount, isA<FixedOrderAmount>());
-      await _show(tester, watch: _Watch(), state: _watched('nine200'));
-      expect(find.text(_confirmLabel), findsOneWidget);
-      expect(find.text('Confirm 200 EUR sent'), findsNothing);
+      final fiatSent = _FiatSent();
+      await _show(
+        tester,
+        watch: _Watch(),
+        fiatSent: fiatSent,
+        state: _watched('nine200'),
+      );
+      const now = 'Confirm 200 EUR sent';
+      expect(find.text(now), findsOneWidget);
+      expect(find.text(_confirmLabel), findsNothing);
       expect(
         find.text(
           'Temple of Sats now gives 200 EUR; the order was taken for 100 EUR.',
         ),
         findsOneWidget,
       );
-      await _reveal(tester, find.text(_confirmLabel));
-      await tester.tap(find.text(_confirmLabel));
+      await _reveal(tester, find.text(now));
+      await tester.tap(find.text(now));
       await tester.pumpAndSettle();
-      expect(find.text('✅ Confirm you sent 100 EUR?'), findsOneWidget);
+      expect(find.text('✅ Confirm you sent 200 EUR?'), findsOneWidget);
+      expect(find.text('✅ Confirm you sent 100 EUR?'), findsNothing);
+      await tester.tap(find.text('Confirm'));
+      await _settleDialog(tester);
+      // The status of the tap, whose order gives 200: the read the use case compares with the order read again.
+      expect(fiatSent.asked, [nine200]);
+      expect(fiatSent.asked.single.order, same(nine200.order));
+      fiatSent.gate?.complete(Ok(ChatStepDone(_record, _seen['ten']!)));
+      await tester.pumpAndSettle();
     },
   );
 
   testWidgets(
-    'a range order read without its amount, or with another: the terms\' figure on the button, the read said',
+    'an order read in another currency, a range read without its amount or with another: the read\'s figure on the button and its dialog, the terms\' without one, the read said',
     (tester) async {
-      final nine = _seen['nine']!;
-      for (final (range, changes, line) in [
+      for (final (range, changes, line, label, dialog) in [
         (
           false,
           // The same amount in another currency.
           {'currency': 1},
           'Temple of Sats now gives 100 USD; the order was taken for 100 EUR.',
+          'Confirm 100 USD sent',
+          '✅ Confirm you sent 100 USD?',
         ),
         (
           true,
           {'amount': null},
           'Temple of Sats gives no amount for this order; it was taken for 100 EUR.',
+          _confirmLabel,
+          '✅ Confirm you sent 100 EUR?',
         ),
         (
           true,
           {'amount': '120.00000000'},
           'Temple of Sats now gives 120 EUR; the order was taken for 100 EUR.',
+          'Confirm 120 EUR sent',
+          '✅ Confirm you sent 120 EUR?',
         ),
       ]) {
-        final order = await readOrder(
+        // One read for the status and the order, as the trade screen hands them to the panel.
+        final seen = await _statuses.read(
+          await _statuses.waitingForPayout(),
           orderJson(9, range: range, changes: changes),
         );
         final cubit = TradeCubit(
@@ -1841,8 +1866,8 @@ void main() {
               body: BlocProvider.value(
                 value: cubit,
                 child: ChatStepPanel(
-                  seen: nine,
-                  order: order,
+                  seen: seen,
+                  order: seen.order,
                   coordinator: 'Temple of Sats',
                   chatStep: const ChatStepIdle(),
                   otherActionRunning: false,
@@ -1857,8 +1882,15 @@ void main() {
           ),
         );
         await tester.pump();
-        expect(find.text(_confirmLabel), findsOneWidget, reason: '$changes');
+        expect(seen.status, isA<Chatting>(), reason: '$changes');
+        expect(find.text(label), findsOneWidget, reason: '$changes');
         expect(find.text(line), findsOneWidget, reason: '$changes');
+        await _reveal(tester, find.text(label));
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+        expect(find.text(dialog), findsOneWidget, reason: '$changes');
+        await tester.tap(find.text('Go back'));
+        await tester.pumpAndSettle();
       }
     },
   );
@@ -3844,7 +3876,7 @@ void main() {
         testWidgets(
           '${locale.languageCode} at ×$scale: a long coordinator name and a long amount are not cut',
           (tester) async {
-            // Terms of a long amount, which the button takes, and a read of another long one, which the warning line gives.
+            // Terms of a long amount, which the status shown also reads and the button takes, and a read of another long one, which the warning line gives.
             final nine = _longNine;
             final order = await readOrder(
               orderJson(9, changes: {'amount': '7654321.43210000'}),

@@ -58,7 +58,58 @@ void main() {
       expect(done.single.reportingConsent, isNull);
       await _expectNoConsentStaged();
     });
+
+    testWidgets('the system back steps one page back, and does nothing on '
+        'the first page (${language.languageCode}, #411)', (tester) async {
+      final done = await _pumpWizard(tester, language);
+      await tester.tap(find.text(loc.wizardNextButton));
+      await _settle(tester);
+      await tester.tap(find.text(loc.wizardNextButton));
+      await _settle(tester);
+      expect(find.text(loc.wizardPageIndicator(3, 3)), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await _settle(tester);
+      expect(find.text(loc.wizardPageIndicator(2, 3)), findsOneWidget);
+      expect(find.text(loc.wizardPageIndicator(3, 3)), findsNothing);
+
+      await tester.binding.handlePopRoute();
+      await _settle(tester);
+      // The welcome page: no header, so no page indicator and no Skip.
+      expect(find.text(loc.wizardPageIndicator(2, 3)), findsNothing);
+      expect(find.text(loc.wizardSkipButton), findsNothing);
+
+      // On the first page the back is swallowed: the wizard stays.
+      await tester.binding.handlePopRoute();
+      await _settle(tester);
+      expect(find.byType(WizardScreen), findsOneWidget);
+      expect(find.text(loc.wizardNextButton), findsOneWidget);
+      expect(done, isEmpty);
+    });
   }
+
+  testWidgets('Skip with nothing picked finishes at once and stages no '
+      'choice: upstream never reached this path, its mission page asked '
+      'first (#411)', (tester) async {
+    final loc = AppLocalizationsEn();
+    final done = <WizardChoices>[];
+    await tester.pumpWidget(WizardApp(onDone: done.add));
+    await _settle(tester);
+    await tester.tap(find.text(loc.wizardNextButton));
+    await _settle(tester);
+
+    await tester.tap(find.text(loc.wizardSkipButton));
+    await _settle(tester);
+
+    _expectNoConsentQuestion(loc);
+    expect(done, hasLength(1));
+    expect(done.single.touched, isEmpty);
+    expect(done.single.reportingConsent, isNull);
+    final staged = await WizardRepositoryImpl(
+      WizardLocalDatasourceImpl(),
+    ).readPending();
+    expect(staged?.touched ?? const <WizardField>{}, isEmpty);
+  });
 }
 
 Future<List<WizardChoices>> _pumpWizard(
