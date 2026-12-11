@@ -6750,6 +6750,24 @@ abstract class P2pLocalizations {
   /// **'Without this price, it cannot compare the coordinator\'s price. You can try again, or take the order without this check.'**
   String get p2pTakePriceUnverifiedDetail;
 
+  /// Not in the RoboSats texts: the project's own (#270, Q9, decided on 2026-12-10: a sentence of its own, without « Retry », for a premium of −100% or below or a price outside the bounds the app takes, where reading the Bull wallet's price again would change nothing; the English is composed on the model of the French, of the same form as « Price not checked »; its words and its red, that of « Price against you », decided on 2026-12-11): the bold line of the red block in the dialog shown before a take, in place of « Price not checked », with no « Retry ».
+  ///
+  /// In en, this message translates to:
+  /// **'Price not usable'**
+  String get p2pTakePriceUnusable;
+
+  /// Not in the RoboSats texts: the project's own (#270, Q9, decided on 2026-12-10: a sentence of its own, without « Retry », for a premium of −100% or below or a price outside the bounds the app takes, where reading the Bull wallet's price again would change nothing; the English is composed on the model of the French, of the same form as « Price not checked »; its words and its red, that of « Price against you », decided on 2026-12-11): its second line, drawn without a tap: what the user can do. « Continue » stays offered (never a lock).
+  ///
+  /// In en, this message translates to:
+  /// **'This order\'s price is zero or invalid. Do not take this order.'**
+  String get p2pTakePriceUnusableLine;
+
+  /// Not in the RoboSats texts: the project's own (#270, Q9, decided on 2026-12-10: a sentence of its own, without « Retry », for a premium of −100% or below or a price outside the bounds the app takes, where reading the Bull wallet's price again would change nothing; the English is composed on the model of the French, of the same form as « Price not checked »; its words and its red, that of « Price against you », decided on 2026-12-11): its explanation, behind « Show details ».
+  ///
+  /// In en, this message translates to:
+  /// **'Bull Wallet compares the coordinator\'s price, premium excluded, with its own price. With a premium of −100% or less, or an invalid price, there is nothing to compare.'**
+  String get p2pTakePriceUnusableDetail;
+
   /// Not in the RoboSats texts: the project's own (#253, an addition of Bull Market: the reference has no history; the words of the mock-up the owner validated on 2026-11-25; the English is composed on the model of the French): under the « Last order #N » lines of the Garage, opens the history of finished orders in place, with a chevron drawn as an icon; shown only when the history holds an order those lines do not show.
   ///
   /// In en, this message translates to:

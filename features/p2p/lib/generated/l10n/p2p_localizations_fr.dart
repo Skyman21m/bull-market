@@ -4406,6 +4406,17 @@ class P2pLocalizationsFr extends P2pLocalizations {
       'Sans ce prix, il ne peut pas comparer le prix du coordinateur. Vous pouvez réessayer, ou prendre l’ordre sans cette vérification.';
 
   @override
+  String get p2pTakePriceUnusable => 'Prix inutilisable';
+
+  @override
+  String get p2pTakePriceUnusableLine =>
+      'Le prix de cet ordre est nul ou invalide. Ne prenez pas cet ordre.';
+
+  @override
+  String get p2pTakePriceUnusableDetail =>
+      'Bull Wallet compare le prix du coordinateur, hors prime, à son propre prix. Avec une prime de −100 % ou moins, ou un prix invalide, il n’y a rien à comparer.';
+
+  @override
   String get p2pHistoryShow => 'Voir l’historique';
 
   @override

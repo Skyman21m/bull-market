@@ -20,12 +20,17 @@ void main() {
   late PreparedTake read;
   late PreparedTake readUsd;
   late PreparedTake readFree;
+  late PreparedTake readOutOfBounds;
   late PublicOrder order;
 
   setUpAll(() async {
     read = await preparedTake();
     readUsd = await preparedTake(changes: {'currency': 1});
     readFree = await preparedTake(changes: {'premium': '-100.00'});
+    // 0.01 EUR for 1,000 BTC: a price of 0.00001 EUR/BTC, below the lowest a coordinator can give (`TradePriceBounds.lowest`), at a premium of +2 %.
+    readOutOfBounds = await preparedTake(
+      changes: {'amount': '0.01000000', 'satoshis_now': 100000000000},
+    );
     order = (await parseOrders([bookOrder(id: 42, type: 1)])).single;
   });
 
@@ -133,16 +138,47 @@ void main() {
     });
 
     test(
-      'a premium of −100 %: « Price not checked », nothing read, « Retry » reads nothing either',
+      'a premium of −100 %: « Price not usable », its own sentence, nothing read, no « Retry » to offer (it reads nothing either); « Continue » still sends the take (#270, Q9)',
       () async {
         take = _Take([Ok(readFree)]);
         cubit = build();
         await cubit.take();
         expect(prices.asked, isEmpty);
-        expect(shown(), TakenPriceShown.unverified);
+        expect(TakenPriceCheck.coordinatorPrice(readFree.terms), isNull);
+        final state = cubit.state as TakeReady;
+        expect(state.price, isA<TakePriceUnusable>());
+        expect(state.price.shownCheck, isNull);
+        expect(shown(), TakenPriceShown.unusable);
+        expect(state.somethingToRead, isTrue);
         await cubit.retryPrice();
         expect(prices.asked, isEmpty);
-        expect(shown(), TakenPriceShown.unverified);
+        expect(shown(), TakenPriceShown.unusable);
+        // Never a lock.
+        await cubit.confirm();
+        expect(take.confirmed, hasLength(1));
+      },
+    );
+
+    test(
+      'a price out of bounds, at an ordinary premium: « Price not usable » as for a premium of −100 %, nothing read, no « Retry »; « Continue » still sends the take (#270, Q9)',
+      () async {
+        expect(readOutOfBounds.terms.premium.percent, 2);
+        expect(TakenPriceCheck.coordinatorPrice(readOutOfBounds.terms), isNull);
+        take = _Take([Ok(readOutOfBounds)]);
+        cubit = build();
+        await cubit.take();
+        expect(prices.asked, isEmpty);
+        final state = cubit.state as TakeReady;
+        expect(state.price, isA<TakePriceUnusable>());
+        expect(state.price.shownCheck, isNull);
+        expect(shown(), TakenPriceShown.unusable);
+        expect(state.somethingToRead, isTrue);
+        await cubit.retryPrice();
+        expect(prices.asked, isEmpty);
+        expect(shown(), TakenPriceShown.unusable);
+        // Never a lock.
+        await cubit.confirm();
+        expect(take.confirmed, hasLength(1));
       },
     );
 
@@ -626,6 +662,24 @@ void main() {
     );
 
     test(
+      '« Retry » that fails again: « Price not checked » again, « Retry » offered again, and « Continue » sends the take, as the create form lets « Create order » go (#270, Q15)',
+      () async {
+        prices.rate = const P2pWalletRateUnavailable();
+        await cubit.take();
+        expect(shown(), TakenPriceShown.unverified);
+        await cubit.retryPrice();
+        expect(prices.asked, hasLength(2));
+        final state = cubit.state as TakeReady;
+        expect(state.price, isA<TakePriceChecked>());
+        expect(shown(), TakenPriceShown.unverified);
+        await cubit.retryPrice();
+        expect(prices.asked, hasLength(3));
+        await cubit.confirm();
+        expect(take.confirmed, hasLength(1));
+      },
+    );
+
+    test(
       'a comparison never stops the take: « Continue » sends it, red or not checked',
       () async {
         prices.rate = const P2pWalletRateUnavailable();
@@ -800,6 +854,7 @@ final class _Take {
           garageRobot,
           shownTakerFee,
           previous,
+          required orderChanged,
         }) async {
           shownFees.add(shownTakerFee);
           final waiting = preparing;

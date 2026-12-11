@@ -27,6 +27,7 @@ typedef PrepareTake =
       RobotSlot? garageRobot,
       double? shownTakerFee,
       PreparedTake? previous,
+      required bool orderChanged,
     });
 
 /// [TakeOrderUsecase.prepareUnlisted], which the locator gives the cubit (#245).
@@ -38,6 +39,7 @@ typedef PrepareUnlistedTake =
       RobotSlot? garageRobot,
       double? shownTakerFee,
       PreparedTake? previous,
+      required bool orderChanged,
     });
 
 /// [TakeOrderUsecase.confirm], which the locator gives the cubit.
@@ -98,6 +100,14 @@ final class TakePriceReading extends TakePrice {
 
   @override
   MakePriceCheck? get shownCheck => shown;
+}
+
+/// Nothing compared, and nothing to read again: the coordinator's price gives no figure ([TakenPriceCheck.coordinatorPrice] is `null`: a premium of −100 % or below, or a price outside `TradePriceBounds`), so the dialog says it in a sentence of its own, without « Retry » (#270, Q9, decided on 2026-12-10); « Continue » stays offered.
+final class TakePriceUnusable extends TakePrice {
+  const TakePriceUnusable();
+
+  @override
+  MakePriceCheck? get shownCheck => null;
 }
 
 /// The comparison of the read.
@@ -192,8 +202,10 @@ final class TakeReady extends TakeOrderState {
   bool get changed => orderChanged || changes.isNotEmpty;
 
   /// What the comparison with the Bull wallet's price says to the taker ([TakenPriceShown]): nothing within the threshold or on the taker's side.
-  TakenPriceShown get priceShown =>
-      TakenPriceCheck.shownOf(price.shownCheck, prepared.terms.role);
+  TakenPriceShown get priceShown => switch (price) {
+    TakePriceUnusable() => TakenPriceShown.unusable,
+    _ => TakenPriceCheck.shownOf(price.shownCheck, prepared.terms.role),
+  };
 
   /// The maker's description, `null` when the read has none or one that draws nothing once shown: only spaces, or characters drawn as nothing such as U+200B, U+2060 or U+3164 ([ShownText.showsNothing], #323).
   String? get description => switch (prepared.description) {
@@ -448,7 +460,7 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
     emit(shown._withPrice(price));
   }
 
-  /// The comparison of [prepared] with the Bull wallet's price, where the wallet's port was lent ([TakePriceNone] otherwise): from the last read for its currency when it is less than [staleAfter] old, by this page or another one, or by the create form (nothing is sent then), else read; [again] (« Retry ») always reads. A coordinator's price that gives no figure (a premium of −100 %) is « Price not checked », nothing read.
+  /// The comparison of [prepared] with the Bull wallet's price, where the wallet's port was lent ([TakePriceNone] otherwise): from the last read for its currency when it is less than [staleAfter] old, by this page or another one, or by the create form (nothing is sent then), else read; [again] (« Retry ») always reads. A coordinator's price that gives no figure (a premium of −100 % or below, a price out of bounds) is [TakePriceUnusable], nothing read, its sentence without « Retry » (#270, Q9).
   Future<TakePrice> _priceOf(
     PreparedTake prepared, {
     bool again = false,
@@ -458,15 +470,7 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
     final terms = prepared.terms;
     final currency = terms.currency;
     final coordinatorPrice = TakenPriceCheck.coordinatorPrice(terms);
-    if (coordinatorPrice == null) {
-      return TakePriceChecked(
-        MakePriceCheck.of(
-          currency: currency,
-          coordinatorPrice: 0,
-          wallet: const P2pWalletRateUnavailable(),
-        ),
-      );
-    }
+    if (coordinatorPrice == null) return const TakePriceUnusable();
     final last = _prices.lastOf(network, currency, _now());
     if (!again && last != null) {
       final kept = MakePriceSeen.of(
@@ -505,7 +509,7 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
 
   /// Reads the order with the robot that will take it, then its price compared with the Bull wallet's, [TakePreparing] meanwhile, said [changed] when the confirmation found the order changed; then [TakeReady], or why it stopped.
   ///
-  /// [previous] is the read the user was shown, when the order is read again: the new read's changes are counted from it ([TakeChanges.afterRead]), and where the user saw the sats carries on from it ([PreparedTake.satsSeen], #323); from the order page otherwise ([PreparedTake.changes]).
+  /// [previous] is the read the user was shown, when the order is read again: the new read's changes are counted from it ([TakeChanges.listed]), and where the user saw the sats carries on from it ([PreparedTake.satsSeen], #323), [changed] given to the use case too, so that the sats it holds the confirmation to are read from the very list shown (#331); from the order page otherwise ([PreparedTake.changes]).
   Future<void> _read({
     required PreparedTake? previous,
     required bool changed,
@@ -538,6 +542,7 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
             garageRobot: garageRobot,
             shownTakerFee: _shownTakerFee,
             previous: previous,
+            orderChanged: changed,
           )
         : await _calls.prepare(
             order,
@@ -547,6 +552,7 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
             garageRobot: garageRobot,
             shownTakerFee: _shownTakerFee,
             previous: previous,
+            orderChanged: changed,
           );
     if (isClosed) {
       _stillWaiting?.cancel();
@@ -584,15 +590,12 @@ class TakeOrderCubit extends Cubit<TakeOrderState> {
     emit(
       TakeReady(
         prepared,
-        changes: switch (previous) {
-          null => prepared.changes,
-          // Said changed: never « The order changed. » alone when the sats moved from what was seen (functional review of PR 329, R1).
-          final before when changed => TakeChanges.afterOrderChanged(
-            before,
-            prepared,
-          ),
-          final before => TakeChanges.afterRead(before, prepared),
-        },
+        // The list the use case read where the user saw the sats from, from the same [changed] (#331): said changed, never « The order changed. » alone when the sats moved from what was seen (functional review of PR 329, R1).
+        changes: TakeChanges.listed(
+          prepared,
+          previous: previous,
+          orderChanged: changed,
+        ),
         orderChanged: changed,
         price: price,
       ),

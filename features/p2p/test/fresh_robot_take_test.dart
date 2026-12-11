@@ -223,6 +223,7 @@ void main() {
         order,
         network: app.network,
         garageRobot: slot(app, 0),
+        orderChanged: false,
       )) {
         Ok(:final value) => value,
         Err(:final failure) => fail('$failure'),
@@ -232,6 +233,7 @@ void main() {
         order,
         network: app.network,
         garageRobot: slot(app, 4),
+        orderChanged: false,
       )) {
         Ok(:final value) => value,
         Err(:final failure) => fail('$failure'),
@@ -245,6 +247,7 @@ void main() {
         otherOrder,
         network: other.network,
         garageRobot: slot(other, 4),
+        orderChanged: false,
       )) {
         Ok(:final value) => value,
         Err(:final failure) => fail('$failure'),
@@ -254,6 +257,7 @@ void main() {
         otherOrder,
         network: other.network,
         garageRobot: slot(other, 1),
+        orderChanged: false,
       )) {
         Ok(:final value) => value,
         Err(:final failure) => fail('$failure'),
@@ -264,6 +268,7 @@ void main() {
       final unknown = switch (await third.take.prepare(
         await third.shownOrder(),
         network: third.network,
+        orderChanged: false,
       )) {
         Ok(:final value) => value,
         Err(:final failure) => fail('$failure'),

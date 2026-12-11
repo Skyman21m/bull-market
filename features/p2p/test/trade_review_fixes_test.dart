@@ -1000,11 +1000,11 @@ void main() {
           Ok(:final value) => value,
           Err(:final failure) => fail('not read: $failure'),
         };
-        Future<PreparedTake> prepared() async =>
-            switch (await app.take.prepareUnlisted(shown)) {
-              Ok(:final value) => value,
-              Err(:final failure) => fail('not prepared: $failure'),
-            };
+        Future<PreparedTake> prepared() async => switch (await app.take
+            .prepareUnlisted(shown, orderChanged: false)) {
+          Ok(:final value) => value,
+          Err(:final failure) => fail('not prepared: $failure'),
+        };
         expect(
           await app.take.confirm(
             await prepared(),

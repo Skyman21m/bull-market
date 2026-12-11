@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:bull_ui/bull_ui.dart' show BullBorderedTile;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -94,6 +95,7 @@ final class _Take {
           garageRobot,
           shownTakerFee,
           previous,
+          required orderChanged,
         }) async {
           amounts.add(amount);
           shownFees.add(shownTakerFee);
@@ -292,6 +294,14 @@ List<String> _dialogTexts(WidgetTester tester) {
         ..removeWhere((text) => text.text.toPlainText().trim().isEmpty);
   return [for (final text in texts) text.text.toPlainText()];
 }
+
+/// The texts drawn under [of], in their order.
+List<String> _textsIn(WidgetTester tester, Finder of) => [
+  for (final text in tester.widgetList<RichText>(
+    find.descendant(of: of, matching: find.byType(RichText)),
+  ))
+    if (text.text.toPlainText().trim().isNotEmpty) text.text.toPlainText(),
+];
 
 /// What each row of the steps shows, as drawn (#330): empty when the steps are not shown.
 List<TakeStepMark> _marks(WidgetTester tester) {
@@ -524,6 +534,71 @@ void main() {
         await _done(tester);
         expect(take.confirmed, [_read]);
         expect(taken, hasLength(1));
+      },
+    );
+
+    testWidgets(
+      'the maker\'s description alone in a frame of its own, the kit\'s bordered surface: its words only in it, under the reference\'s title (#270, Q10)',
+      (tester) async {
+        final take = _Take();
+        await _show(tester, await _order(), take: take);
+        await _press(tester);
+        final frame = find.ancestor(
+          of: find.text(_description),
+          matching: find.byType(MakerTextFrame),
+        );
+        expect(frame, findsOneWidget);
+        expect(
+          find.descendant(of: frame, matching: find.byType(BullBorderedTile)),
+          findsOneWidget,
+        );
+        expect(_textsIn(tester, frame), [_description]);
+        expect(
+          find.ancestor(
+            of: find.text('Order description'),
+            matching: find.byType(MakerTextFrame),
+          ),
+          findsNothing,
+        );
+        await _continue(tester);
+        await _done(tester);
+        expect(take.confirmed, [_read]);
+      },
+    );
+
+    testWidgets(
+      'the description under the changes: its label outside the frame, its words alone in it, as they were drawn (#270, Q10)',
+      (tester) async {
+        final order = await _order(type: 1);
+        final changed = _withChanges(_readFresh, [
+          TakeChangedFromShown(TakeTerm.sats, order),
+        ]);
+        await _show(tester, order, take: _Take(prepared: [Ok(changed)]));
+        await _press(tester);
+        final row = find.byType(OrderDescriptionRow);
+        expect(row, findsOneWidget);
+        final frame = find.descendant(
+          of: row,
+          matching: find.byType(MakerTextFrame),
+        );
+        expect(frame, findsOneWidget);
+        expect(
+          find.descendant(of: frame, matching: find.byType(BullBorderedTile)),
+          findsOneWidget,
+        );
+        expect(_textsIn(tester, frame), [
+          'Revolut only. Pay within 30 minutes.',
+        ]);
+        for (final app in ['Order description', 'The order changed.']) {
+          expect(
+            find.ancestor(
+              of: find.text(app),
+              matching: find.byType(MakerTextFrame),
+            ),
+            findsNothing,
+            reason: app,
+          );
+        }
       },
     );
 
@@ -1689,6 +1764,8 @@ void main() {
           find.descendant(of: block, matching: find.text(_description)),
         );
         expect(old.style?.decoration, TextDecoration.lineThrough);
+        // The maker's old words in their frame too, the label outside it (#270, Q10, functional review of PR 415, C5).
+        _expectOldWordsFramed(tester, block);
         expect(take.confirmed, [_read]);
       },
     );
@@ -1711,6 +1788,8 @@ void main() {
           find.descendant(of: block, matching: find.text(_description)),
         );
         expect(old.style?.decoration, TextDecoration.lineThrough);
+        // The maker's old words in their frame too, the label outside it (#270, Q10, functional review of PR 415, C5).
+        _expectOldWordsFramed(tester, block);
         expect(
           find.descendant(of: block, matching: find.text('Pay first.')),
           findsNothing,
@@ -1931,6 +2010,7 @@ void main() {
                     garageRobot,
                     shownTakerFee,
                     previous,
+                    required orderChanged,
                   }) async {
                     events.add('prepare ${garageRobot?.accountIndex}');
                     return Ok(_read);
@@ -1971,6 +2051,7 @@ void main() {
                   garageRobot,
                   shownTakerFee,
                   previous,
+                  required orderChanged,
                 }) async {
                   events.add('prepare');
                   return Ok(_read);
@@ -2028,4 +2109,25 @@ void main() {
       );
     }
   });
+}
+
+/// The old description, struck through in [block], alone in a [MakerTextFrame], the kit's bordered surface; its label « Order description » outside any frame (#270, Q10).
+void _expectOldWordsFramed(WidgetTester tester, Finder block) {
+  final frame = find.ancestor(
+    of: find.descendant(of: block, matching: find.text(_description)),
+    matching: find.byType(MakerTextFrame),
+  );
+  expect(frame, findsOneWidget);
+  expect(
+    find.descendant(of: frame, matching: find.byType(BullBorderedTile)),
+    findsOneWidget,
+  );
+  expect(_textsIn(tester, frame), [_description]);
+  expect(
+    find.ancestor(
+      of: find.descendant(of: block, matching: find.text('Order description')),
+      matching: find.byType(MakerTextFrame),
+    ),
+    findsNothing,
+  );
 }

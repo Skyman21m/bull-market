@@ -51,7 +51,7 @@ abstract final class TakenPriceCheck {
     TradeRole.seller => OrderType.sell,
   };
 
-  /// What the order page shows for [check] and a taker of [role]; `null`, nothing read yet, shows nothing.
+  /// What the order page shows for [check] and a taker of [role]; `null`, nothing read yet, shows nothing. Never [TakenPriceShown.unusable], which no check gives: the take's state says it (`TakeReady.priceShown`).
   static TakenPriceShown shownOf(
     MakePriceCheck? check,
     TradeRole role,
@@ -79,9 +79,12 @@ enum TakenPriceShown {
   /// The red alert of a buyer whose coordinator's price is beyond the threshold below the Bull wallet's (a larger bond).
   farBelow,
 
-  /// The Bull wallet's price could not be read, or the coordinator's price gives no figure: « Price not checked » in orange with « Retry ».
+  /// The Bull wallet's price could not be read: « Price not checked » in orange with « Retry ».
   unverified,
 
   /// The Bull wallet does not price the currency: the grey « not quoted » line, nothing else (the owner's decision of 2026-11-24, § 7, question 2).
   notPriced,
+
+  /// The coordinator's price gives no figure ([TakenPriceCheck.coordinatorPrice] is `null`: a premium of −100 % or below, a price out of bounds): « Price not usable » in the red of « Price against you », its sentence saying not to take the order, without « Retry », since reading again would change nothing (#270, Q9, decided on 2026-12-10; its words and its colour on 2026-12-11); never a lock.
+  unusable,
 }
