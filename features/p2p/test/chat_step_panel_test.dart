@@ -1728,6 +1728,8 @@ void main() {
       // The status of the tap, whose order gives 200: the read the use case compares with the order read again.
       expect(fiatSent.asked, [nine200]);
       expect(fiatSent.asked.single.order, same(nine200.order));
+      fiatSent.gate?.complete(Ok(ChatStepDone(_record, _seen['ten']!)));
+      await tester.pumpAndSettle();
     },
   );
 

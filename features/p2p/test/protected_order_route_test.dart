@@ -9,6 +9,7 @@ import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:p2p/generated/l10n/p2p_localizations.dart';
 import 'package:p2p/p2p.dart';
+import 'package:p2p/src/data/p2p_database.dart';
 import 'package:p2p/src/domain/garage_key_fingerprint.dart';
 import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/repositories/robot_binding_repository.dart';
@@ -160,7 +161,7 @@ final class _Journey {
     String? password = _password,
     bool taken = false,
     String? method,
-    bool databaseUnavailable = false,
+    bool tradesUnreadable = false,
   }) async {
     tester.view
       ..physicalSize = const Size(390 * 3, 3200 * 3)
@@ -196,7 +197,6 @@ final class _Journey {
       robotKeys: HarnessKeys(),
       bolt11Decoder: coordinator.decoder,
       tiles: tiles,
-      databaseUnavailable: databaseUnavailable,
     );
     final router = GoRouter(
       initialLocation: P2pFeature.path,
@@ -222,6 +222,14 @@ final class _Journey {
         ),
       ),
     );
+    // The trades' records that cannot be read, the Garage Key still stored (#260): the table out of reach, every read of it failing.
+    if (tradesUnreadable) {
+      await tester.runAsync(
+        () => locator<P2pDatabase>().customStatement(
+          'ALTER TABLE trades RENAME TO trades_out_of_reach',
+        ),
+      );
+    }
     await tester.pumpWidget(routerHarness(router, locale: locale));
     tor.add(P2pTorState.ready);
     await settle(tester);
@@ -584,7 +592,7 @@ void main() {
               tester,
               locale,
               password: null,
-              databaseUnavailable: true,
+              tradesUnreadable: true,
             );
             final l10n = journey.l10n;
             final before = journey.coordinator.requests.length;
