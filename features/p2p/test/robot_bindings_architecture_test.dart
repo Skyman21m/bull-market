@@ -2017,6 +2017,14 @@ class RobotCoordinatorCubit {
       'createTrigger(schema.tradeTrailsForward)',
       'customStatement(_dropTradePaymentsOfTheirTrade)',
       'createTrigger(schema.tradePaymentsOfTheirTrade)',
+      // Schema 16 (#282, #285): the price a maker's form showed, added only while missing, then the table of the first invoices and its four triggers, made new; no row written, nothing dropped.
+      '_hasColumn(\'maker_terms\', \'shown_price\')',
+      'addColumn(schema.makerTerms, schema.makerTerms.shownPrice)',
+      'createTable(schema.tradePayoutFirsts)',
+      'createTrigger(schema.tradePayoutFirstsNeverDeleted)',
+      'createTrigger(schema.tradePayoutFirstsForward)',
+      'createTrigger(schema.tradePayoutFirstsOfTheirTrade)',
+      'createTrigger(schema.tradePayoutFirstsInsertedOnce)',
       'customStatement(_foreignKeysOn)',
     ]);
     // What the two checks read (an invocation is listed before the one it is made on).

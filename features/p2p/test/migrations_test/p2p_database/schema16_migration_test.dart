@@ -170,6 +170,8 @@ void main() {
         for (final table in await tablesOf(before))
           table: await rowsOf(before, table),
       };
+      final termsBefore =
+          await sqlOf(before, 'maker_terms') ?? fail('no terms');
       await before.close();
       expect(kept.keys, hasLength(17));
       for (final MapEntry(key: table, value: rows) in kept.entries) {
@@ -198,17 +200,19 @@ void main() {
       );
       final fresh = P2pDatabase.forTesting(NativeDatabase.memory());
       expect(await namesOf(migrated), await namesOf(fresh));
-      for (final name in [
-        'maker_terms',
-        'trade_payout_firsts',
-        ...schema16Triggers,
-      ]) {
+      for (final name in ['trade_payout_firsts', ...schema16Triggers]) {
         expect(
           await sqlOf(migrated, name),
           await sqlOf(fresh, name),
           reason: name,
         );
       }
+      // The terms' table is schema 15's, the column added at its end with its own CHECK, as a new file writes it.
+      expect(
+        await sqlOf(migrated, 'maker_terms'),
+        '${termsBefore.substring(0, termsBefore.length - 1)}, $_shownPriceColumn)',
+      );
+      expect(await sqlOf(fresh, 'maker_terms'), contains(_shownPriceColumn));
       await fresh.close();
       await migrated.close();
     },
@@ -247,12 +251,17 @@ void main() {
   test(
     'a step that stopped after the column, after the table, or after any of its triggers, makes what is missing and nothing twice',
     () async {
-      final fresh = P2pDatabase.forTesting(NativeDatabase.memory());
-      final names = await namesOf(fresh);
+      // What a step that ran whole leaves.
+      final whole = await schema15File();
+      final once = P2pDatabase.forTesting(NativeDatabase(whole));
+      final names = await namesOf(once);
       final texts = {
-        for (final name in names)
-          name: await sqlOf(fresh, name.split(' ').last),
+        for (final name in names) name: await sqlOf(once, name.split(' ').last),
       };
+      await once.close();
+      await whole.delete();
+      final fresh = P2pDatabase.forTesting(NativeDatabase.memory());
+      expect(names, await namesOf(fresh));
       await fresh.close();
       // What the step had made when it stopped: the column, then the table, then its triggers one by one; the rest removed.
       for (var made = 1; made <= 1 + 1 + schema16Triggers.length; made++) {
@@ -304,7 +313,8 @@ void main() {
           "UPDATE trade_payout_firsts SET sats = 999 WHERE key_fingerprint = '$buyer'",
           "UPDATE trade_payout_firsts SET sats = 1000 WHERE key_fingerprint = '$buyer'",
           "DELETE FROM trade_payout_firsts WHERE key_fingerprint = '$buyer'",
-          "INSERT INTO trade_payout_firsts VALUES ('$buyer', 0, 0, 0)",
+          // Raised, but past every bitcoin: refused by the column's CHECK.
+          "UPDATE trade_payout_firsts SET sats = 2100000000000001 WHERE key_fingerprint = '$buyer'",
         ]) {
           await expectLater(
             database.customStatement(statement),
@@ -335,3 +345,7 @@ const _schema15Snapshot =
 /// The sha-256 of `generated/schema_v15.dart`, as merged with schema 15 (#369).
 const _schema15Generated =
     '21918aa9faea6417891cb74a58f86ebca7321296905b2e2cf30cf762f082b4ea';
+
+/// The column of the price the create form showed (#282), as SQLite keeps it in the table's text.
+const _shownPriceColumn =
+    '"shown_price" REAL NULL CHECK (shown_price IS NULL OR (typeof(shown_price) = \'real\' AND shown_price > 0 AND shown_price < 1000000000000000))';
