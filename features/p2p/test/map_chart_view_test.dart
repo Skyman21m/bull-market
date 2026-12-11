@@ -439,10 +439,7 @@ void main() {
       ]);
       await avatarsDrawn(tester, images);
       expect(
-        find.descendant(
-          of: sheetAvatars,
-          matching: find.byType(RawImage),
-        ),
+        find.descendant(of: sheetAvatars, matching: find.byType(RawImage)),
         findsNWidgets(3),
       );
       // Closed, it opens nothing and leaves the map as it was.
