@@ -7,6 +7,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:screen_privacy/screen_privacy.dart';
 
 import '../../../generated/l10n/p2p_localizations.dart';
+import '../../domain/robot_avatar_port.dart';
 import '../../domain/trade/trade_chat.dart';
 import '../../domain/trade/trade_watch.dart';
 import '../../domain/trade_record.dart';
@@ -497,7 +498,13 @@ class _Author extends StatelessWidget {
       dimension: 28,
       child: Stack(
         children: [
-          RobotAvatar(seed: face, size: 28),
+          RobotAvatar(
+            seed: face,
+            size: 28,
+            // The official client's chat (`MessageCard/index.tsx:177`): small, mirrored by its default class.
+            resolution: RobotAvatarResolution.small,
+            mirrored: true,
+          ),
           PositionedDirectional(
             end: 0,
             bottom: 0,

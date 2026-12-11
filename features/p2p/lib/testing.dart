@@ -5,6 +5,7 @@ library;
 
 import 'dart:async' show Completer, StreamController, StreamSubscription, Timer;
 import 'dart:io' show FileSystemException;
+import 'dart:typed_data' show Uint8List;
 
 import 'package:bull_tor/tor.dart';
 import 'package:drift/drift.dart' show DatabaseConnection, QueryExecutor;
@@ -30,6 +31,7 @@ import 'src/domain/p2p_tor_state.dart';
 import 'src/domain/p2p_waits.dart';
 import 'src/domain/repositories/garage_key_repository.dart';
 import 'src/domain/repositories/robot_binding_repository.dart';
+import 'src/domain/robot_avatar_port.dart';
 import 'src/domain/robot_key_compute_port.dart';
 import 'src/domain/trade/bolt11.dart';
 import 'src/testing/bolt11_test_invoice.dart';
@@ -90,6 +92,11 @@ export 'src/domain/map_marks.dart' show MapGroup, MapMark, MapPin;
 // The world map of the « Map » view and its pinned source, which the app's tests load through the app's own asset bundle.
 export 'src/domain/world_map.dart' show WorldMap, WorldMapSource;
 export 'src/ui/map_chart_view.dart' show MapChartPainter, MapLayout;
+// The robots' avatars (#22): the port a test gives, the app's adapter for the captures, and the images they wait for.
+export 'src/data/isolate_robot_avatars.dart' show IsolateRobotAvatars;
+export 'src/domain/robot_avatar_port.dart'
+    show RobotAvatarPort, RobotAvatarResolution;
+export 'src/ui/widgets/robot_avatar_images.dart' show RobotAvatarImages;
 // The tiles of the maps (#246), for a test that gives its own provider: tests never ask a real one.
 export 'src/domain/map_tiles.dart'
     show
@@ -117,6 +124,7 @@ export 'src/ui/trade/chat_actions.dart' show ChatAuditDialog;
 /// With [noteRelays], a port the test wrote (never the app's transport), the recovery notes of the Garage Keys, and the note of the words when [derivedGarageKeys] gives its key, are read and written on it as the app's composition reads and writes them on the coordinators' relays (#81), their events read by [noteCompute] when given (the app's isolate otherwise); without it, as by default, nothing reads or writes the notes.
 /// A meeting point pinned in the create form is moved by [locationDraws] (#189), each from 0 included to 1 excluded; by default 0.5, which leaves it where it was pinned.
 /// The maps' tiles come from [tiles], a provider the test wrote (#246), never OpenStreetMap; by default from none, every tile failing at once without any request.
+/// The robots' avatars (#22) are drawn by [avatars]; by default by none, every avatar staying the provisional one, so that a test's screens are the same at each run; the captures give [IsolateRobotAvatars], the app's, and let the real time pass while [RobotAvatarImages.isDrawing].
 /// With [databaseUnavailable], that database cannot be opened, as when the directory the shell gives cannot be read: every record and read of it fails, a key drawn is stored of unknown history, and a delete asks the PIN.
 /// With [databaseOpener], the database is opened over the executor it gives instead of one in memory (a file of the test's): a new composition over the same file is the app started again, its records kept and nothing of the earlier run's memory (schema 9, #204, #231, #233).
 @visibleForTesting
@@ -139,6 +147,7 @@ void setUpP2pForTesting(
   GarageNoteComputePort? noteCompute,
   double Function() locationDraws = _middle,
   MapTilePort tiles = const _NoTiles(),
+  RobotAvatarPort avatars = const _NoAvatars(),
 }) {
   final Stream<P2pTorReport> Function() reports = switch ((
     torStates,
@@ -165,6 +174,7 @@ void setUpP2pForTesting(
     // The draws that move a meeting point pinned (#189): the test's, the middle by default, which leaves the place where it was pinned.
     locationDraws: locationDraws,
     tiles: () => tiles,
+    avatars: () => avatars,
     shuffle: shuffle,
   );
   if (garageKeys == null && derivedGarageKeys != null) {
@@ -568,6 +578,16 @@ final class _NoRelays implements NostrRelayTransport {
     NostrRelayPublication message, {
     required RobotSessionKey robot,
   }) async => const NostrRelayFailed();
+}
+
+final class _NoAvatars implements RobotAvatarPort {
+  const _NoAvatars();
+
+  @override
+  Future<Uint8List?> draw(
+    String hashId,
+    RobotAvatarResolution resolution,
+  ) async => null;
 }
 
 final class _NoTiles implements MapTilePort {

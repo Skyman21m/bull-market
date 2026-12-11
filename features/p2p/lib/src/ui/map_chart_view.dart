@@ -20,6 +20,7 @@ import 'depth_chart_view.dart';
 import 'map_tile_layer.dart';
 import 'widgets/map_tiles_controls.dart';
 import 'widgets/offer_row.dart';
+import 'widgets/robot_avatar_images.dart';
 
 /// The « Map » view of the book: the map chart of the official client (`components/Charts/MapChart`, `components/Map/index.tsx`), drawn by the app.
 ///
@@ -217,9 +218,14 @@ class _MapChartViewState extends State<MapChartView> {
   }
 
   Future<void> _listGroup(MapGroup group) async {
+    final sheet = MapGroupSheet(group: group, now: widget.now);
     final order = await BullBottomSheet.show<PublicOrder>(
       context: context,
-      child: MapGroupSheet(group: group, now: widget.now),
+      // The sheet is a route of its own, built away from the page: it is lent the page's avatars, or its rows would keep the provisional robot (#22).
+      child: switch (RobotAvatarScope.of(context)) {
+        final images? => RobotAvatarScope(images: images, child: sheet),
+        null => sheet,
+      },
     );
     if (!mounted || order == null) return;
     widget.onOpenOrder(order);

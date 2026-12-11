@@ -1,0 +1,35 @@
+# Read by native_toolchain_rust, which runs `rustup run <channel> cargo build` and refuses any target missing here.
+# The channel is bdk_dart's, the other crate the app builds through this hook: BDK_RUST_VERSION of the makefile, which
+# the reproducible container (Containerfile.tools) installs with its Android targets, and which the CI's unit tests
+# already fetch for bdk_dart, so this crate needs no other toolchain anywhere. Keep the three in sync;
+# `make verify-rustc-pins` checks the rustc embedded in the built library against that pin.
+[toolchain]
+channel = "1.85.1"
+
+# The targets of bdk_dart's native/rust-toolchain.toml (bitcoindevkit/bdk-dart at db0ec38), word for word: with the same
+# channel and the same targets, wherever bdk_dart's hook has run (the CI, the reproducible container's APK build),
+# `rustup show active-toolchain`, which the hook runs in this folder and which installs any target listed here that is
+# missing, finds nothing more to fetch. The APK ships arm64-v8a and armeabi-v7a; the unit tests run on x86_64 Linux.
+targets = [
+    # Android
+    "armv7-linux-androideabi",
+    "aarch64-linux-android",
+    "x86_64-linux-android",
+
+    # iOS (device + simulator)
+    "aarch64-apple-ios",
+    "aarch64-apple-ios-sim",
+    "x86_64-apple-ios",
+
+    # Windows
+    "aarch64-pc-windows-msvc",
+    "x86_64-pc-windows-msvc",
+
+    # Linux
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-gnu",
+
+    # macOS
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+]
