@@ -1090,6 +1090,7 @@
   "p2pHistoryShow": "Voir l’historique",
   "p2pHistoryHide": "Masquer l’historique",
   "p2pHistorySeeMore": "Voir plus",
+  "p2pHistoryOrderUnreadable": "Cet ordre ne peut pas être lu sur cet appareil.",
   "p2pHistoryTitle": "#{orderId} · {coordinator}",
   "p2pHistoryFacts": "{side} · {origin} · {day}",
   "p2pHistoryRecoveredFacts": "{side} · retrouvé",

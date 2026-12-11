@@ -9,6 +9,7 @@ import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:p2p/generated/l10n/p2p_localizations.dart';
 import 'package:p2p/p2p.dart';
+import 'package:p2p/src/data/p2p_database.dart';
 import 'package:p2p/src/domain/garage_key_fingerprint.dart';
 import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/repositories/robot_binding_repository.dart';
@@ -160,6 +161,7 @@ final class _Journey {
     String? password = _password,
     bool taken = false,
     String? method,
+    bool tradesUnreadable = false,
   }) async {
     tester.view
       ..physicalSize = const Size(390 * 3, 3200 * 3)
@@ -220,6 +222,14 @@ final class _Journey {
         ),
       ),
     );
+    // The trades' records that cannot be read, the Garage Key still stored (#260): the table out of reach, every read of it failing.
+    if (tradesUnreadable) {
+      await tester.runAsync(
+        () => locator<P2pDatabase>().customStatement(
+          'ALTER TABLE trades RENAME TO trades_out_of_reach',
+        ),
+      );
+    }
     await tester.pumpWidget(routerHarness(router, locale: locale));
     tor.add(P2pTorState.ready);
     await settle(tester);
@@ -570,6 +580,45 @@ void main() {
               ),
               findsNothing,
             );
+            expect(journey.takes, isEmpty);
+            await journey.close();
+          },
+        );
+
+        testWidgets(
+          'the app\'s records that cannot be read: the page stops before any robot and any request, and says a read failed, « could not read its records », never « could not write … The order was not taken » for an order only searched for; « Retry » kept (#260, decided on 2026-12-10)',
+          (tester) async {
+            final journey = await _Journey.start(
+              tester,
+              locale,
+              password: null,
+              tradesUnreadable: true,
+            );
+            final l10n = journey.l10n;
+            final before = journey.coordinator.requests.length;
+            await journey.searchOrder(
+              shown: find.text(l10n.p2pRobotRecordsUnreadable),
+            );
+            final page = find.byType(UnlistedOrderScreen);
+            expect(page, findsOneWidget);
+            expect(
+              find.descendant(
+                of: page,
+                matching: find.text(l10n.p2pRobotRecordsUnreadable),
+              ),
+              findsOneWidget,
+            );
+            expect(find.text(l10n.p2pTakeNotRecorded), findsNothing);
+            expect(
+              find.descendant(
+                of: page,
+                matching: find.text(l10n.p2pCommonRetry),
+              ),
+              findsOneWidget,
+            );
+            // Before any robot: no robot made, no read of the order, nothing sent to the coordinator since the search.
+            expect(find.text(l10n.p2pTakeOrder), findsNothing);
+            expect(journey.coordinator.requests.skip(before), isEmpty);
             expect(journey.takes, isEmpty);
             await journey.close();
           },

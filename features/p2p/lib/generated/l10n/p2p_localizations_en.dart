@@ -4366,6 +4366,10 @@ class P2pLocalizationsEn extends P2pLocalizations {
   String get p2pHistorySeeMore => 'See more';
 
   @override
+  String get p2pHistoryOrderUnreadable =>
+      'This order cannot be read on this device.';
+
+  @override
   String p2pHistoryTitle(String orderId, String coordinator) {
     return '#$orderId · $coordinator';
   }

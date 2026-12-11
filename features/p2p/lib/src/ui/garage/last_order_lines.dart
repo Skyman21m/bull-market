@@ -231,16 +231,21 @@ class _LastOrderLinesState extends State<LastOrderLines> {
           LastOrdersListed(:final orders) => {
             for (final record in orders) record.robot,
           },
-          LastOrdersLoading() || LastOrdersUnreadable() => null,
+          // The lines above say they cannot be read: none is shown there, so the history offers all it reads (#273).
+          LastOrdersUnreadable() => const <RobotSlot>{},
+          LastOrdersLoading() => null,
         };
         final more =
             shownAbove != null &&
             switch (history.read) {
-              OrderHistoryListed(:final orders) => orders.any(
-                (order) => !shownAbove.contains(order.record.robot),
-              ),
-              // Never shown as « nothing more »: opened, it says the records cannot be read.
-              OrderHistoryUnreadable() => true,
+              // A row that cannot be read is never shown above (#273).
+              OrderHistoryListed(:final orders, :final unreadable) =>
+                unreadable > 0 ||
+                    orders.any(
+                      (order) => !shownAbove.contains(order.record.robot),
+                    ),
+              // Never shown as « nothing more »: opened, it says the records cannot be read; not under lines above that say it already.
+              OrderHistoryUnreadable() => last is LastOrdersListed,
               OrderHistoryLoading() => false,
             };
         if (!history.open && !more) return const SizedBox.shrink();
@@ -263,8 +268,23 @@ class _LastOrderLinesState extends State<LastOrderLines> {
                 OrderHistoryLoading() || OrderHistoryListed() => Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    // A row of the records that cannot be read costs its own line only, said, never left out (#273, decided on 2026-12-10): first, as its end cannot be placed among the others.
+                    for (var i = 0; i < history.unreadableLines; i++) ...[
+                      if (i > 0)
+                        Divider(height: 1, color: colors.outlineVariant),
+                      Padding(
+                        key: ValueKey(('history-unreadable', i)),
+                        padding: const EdgeInsets.symmetric(
+                          vertical: BullSpacing.sm,
+                        ),
+                        child: Text(
+                          l10n.p2pHistoryOrderUnreadable,
+                          style: text.bodyMedium?.copyWith(color: colors.error),
+                        ),
+                      ),
+                    ],
                     for (final (index, order) in history.lines.indexed) ...[
-                      if (index > 0)
+                      if (index > 0 || history.unreadableLines > 0)
                         Divider(height: 1, color: colors.outlineVariant),
                       _HistoryRow(
                         key: ValueKey(('history', order.record.robot)),

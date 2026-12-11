@@ -9,6 +9,7 @@ import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:p2p/generated/l10n/p2p_localizations.dart';
 import 'package:p2p/p2p.dart';
+import 'package:p2p/src/data/p2p_database.dart';
 import 'package:p2p/src/domain/garage_key_fingerprint.dart';
 import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/p2p_failure.dart';
@@ -676,6 +677,46 @@ void main() {
           ], firstIndex: 3);
           await app.settle();
           expect(app.seeHistory, findsOneWidget);
+          await app.close();
+        },
+      );
+
+      testWidgets(
+        'a row of another trade that cannot be read costs its own line only: « See history » offered, the line said first, every other order listed as before (#273, decided on 2026-12-10)',
+        (tester) async {
+          final app = await _App.start(tester, locale: locale);
+          await app.write(_finished.sublist(18));
+          // A damaged file: the record of robot 2 given a role this code never writes, under the trigger that refuses it otherwise.
+          final damaged = app.finished.firstWhere(
+            (record) => record.robot.accountIndex == 2,
+          );
+          await app.wait(() async {
+            final database = app.locator<P2pDatabase>();
+            await database.customStatement('DROP TRIGGER trades_set_once');
+            await database.customStatement(
+              'PRAGMA ignore_check_constraints = ON',
+            );
+            await database.customStatement(
+              "UPDATE trades SET role = 'unknown' WHERE robot_index = 2",
+            );
+            await database.customStatement(
+              'PRAGMA ignore_check_constraints = OFF',
+            );
+          });
+          await app.openGarage();
+          await app.tap(app.seeHistory);
+          final unreadable = find.text(app.l10n.p2pHistoryOrderUnreadable);
+          expect(unreadable, findsOneWidget);
+          expect(app.lines(), [
+            for (final record in app.finished)
+              if (record != damaged) record.orderId,
+          ]);
+          expect(app.title(damaged), findsNothing);
+          // Said first, above the orders read.
+          expect(
+            tester.getTopLeft(unreadable).dy,
+            lessThan(tester.getTopLeft(app.title(app.finished.first)).dy),
+          );
           await app.close();
         },
       );
