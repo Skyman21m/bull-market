@@ -347,6 +347,10 @@ void main() {
           await app.tester.tap(find.byTooltip(l10n.p2pGarageNextAccount));
           await app.settle(12);
           expect(app.shown(), tradeRobot);
+          // A robot chosen with the arrows stays until a new run of the app (#275, decided on 2026-12-10), which forgets it: the rule, the fresh robot.
+          app.locator.resetLazySingleton<GarageNavigation>();
+          await app.reopenGarage();
+          expect(app.shown(), tradeRobot + 1);
 
           // Another trade of the key ends at 14 while the Garage is under its page: the rule again, the fresh robot.
           final second = await app.make(amount: 130);

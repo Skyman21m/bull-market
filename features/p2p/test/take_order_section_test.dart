@@ -37,6 +37,7 @@ import 'package:robosats/robosats.dart';
 import 'support/fakes.dart' show FakeTransport, bookOrder, parseOrders;
 import 'support/harness.dart';
 import 'support/prepared_takes.dart';
+import 'support/system_window.dart';
 import 'support/trade_screens.dart';
 
 /// « Take Order » and what is read before the take (#88, #119, #319, decided on 2026-11-28, on mock-ups), on the order details over a `TakeOrderCubit` whose use case the test plays: nothing to read sends the take at once (after « Store your garage key » for the external Garage Key, #318); something to read opens `TakeReadDialog`, whose « Go back », a tap outside or a system back abandons the read and whose « Continue » goes on. No wallet's port is lent here: the comparison with the Bull wallet's price is `taken_price_page_route_test.dart`'s.
@@ -532,6 +533,37 @@ void main() {
         await _continue(tester);
         expect(_dialog, findsNothing);
         await _done(tester);
+        expect(take.confirmed, [_read]);
+        expect(taken, hasLength(1));
+      },
+    );
+
+    testWidgets(
+      'after a window of the system closed over the dialog (#299): « Continue » 100 ms after the return is ignored, the dialog stays, the next one after the delay goes on; « Done » of « Store your garage key », no button of money, takes a tap 100 ms after a return',
+      (tester) async {
+        final take = _Take();
+        final (taken, _) = await _show(tester, await _order(), take: take);
+        await _press(tester);
+        await tester.ensureVisible(_continueButton);
+        await tester.pump(MovedTapGuard.afterMove);
+        await returnFromSystemWindow(tester);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tapAt(_continueAim(tester));
+        await settle(tester);
+        expect(_dialog, findsOneWidget);
+        expect(find.byType(StoreTokenDialog), findsNothing);
+        await _continue(tester);
+        expect(_dialog, findsNothing);
+        final done = find.descendant(
+          of: find.byType(StoreTokenDialog),
+          matching: find.text('Done'),
+        );
+        await tester.ensureVisible(done);
+        await tester.pump(MovedTapGuard.afterMove);
+        await returnFromSystemWindow(tester);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tap(done);
+        await settle(tester);
         expect(take.confirmed, [_read]);
         expect(taken, hasLength(1));
       },

@@ -19,10 +19,14 @@ class MovedTapGuard extends StatefulWidget {
   /// Whether its first measure starts the delay, a tap on the button just shown being ignored (security review of #291, B1), and whether a tap that reaches it again after something drawn over it hid it starts the delay too (#294). Every guard of the app arms so since #319: « Continue » of the page before a take, which did not (a tap repeated after the robot's read could reach it at 320 × 640, text ×3, and send the take for a key of the wallet's words), is gone, and « Continue » of the dialog before the take arms when shown.
   final bool armsWhenShown;
 
+  /// Whether a return of the app to the foreground (from `inactive` or `hidden` to `resumed`: the notification shade, a permission dialog or the app switcher closed over it) starts the delay too, a tap on the button in the [afterMove] that follow being ignored: Flutter filters no tap at that return, so that a double tap that closes a system window could land its second tap on the button, aimed at what stood there (#299). For the buttons of money only, decided on 2026-12-10: « Pay » (bond, escrow), « Continue » of the dialog before a take, the buyer's « Confirm » of « Confirm … sent », the seller's « Confirm » of « Confirm … received », and « Agree and open dispute »; every other guard keeps a tap at once after such a return (#291).
+  final bool armsOnResume;
+
   const MovedTapGuard({
     super.key,
     required this.builder,
     this.armsWhenShown = true,
+    this.armsOnResume = false,
   });
 
   /// How long a tap is ignored after a move: long enough for a tap aimed at what was there before the move, short enough that a second tap, aimed at the button now in view, pays.
@@ -58,10 +62,34 @@ class _MovedTapGuardState extends State<MovedTapGuard> {
   /// The view the guarded widget is drawn in, where a tap is tried.
   FlutterView? _view;
 
+  /// Told of the app's return to the foreground, while [MovedTapGuard.armsOnResume] (#299).
+  AppLifecycleListener? _lifecycle;
+
   @override
   void initState() {
     super.initState();
     _watch();
+    _followLifecycle();
+  }
+
+  @override
+  void didUpdateWidget(MovedTapGuard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.armsOnResume != widget.armsOnResume) _followLifecycle();
+  }
+
+  /// Listens to the app's lifecycle while [MovedTapGuard.armsOnResume], and no longer otherwise. `onResume` is the step from `inactive` to `resumed`, the listener filling in the steps the engine skips (from `hidden`, the step to `inactive` first), so that every return to the foreground goes through it.
+  void _followLifecycle() {
+    _lifecycle?.dispose();
+    _lifecycle = widget.armsOnResume
+        ? AppLifecycleListener(onResume: _arm)
+        : null;
+  }
+
+  /// Starts the delay: a tap in the [MovedTapGuard.afterMove] that follow is ignored.
+  void _arm() {
+    _moved?.cancel();
+    _moved = Timer(MovedTapGuard.afterMove, () {});
   }
 
   @override
@@ -74,6 +102,7 @@ class _MovedTapGuardState extends State<MovedTapGuard> {
 
   @override
   void dispose() {
+    _lifecycle?.dispose();
     _moved?.cancel();
     _listenTo(const []);
     super.dispose();
@@ -132,8 +161,7 @@ class _MovedTapGuardState extends State<MovedTapGuard> {
     if (((last == null || uncovered) && widget.armsWhenShown) ||
         movedInContent ||
         movedOnScreen) {
-      _moved?.cancel();
-      _moved = Timer(MovedTapGuard.afterMove, () {});
+      _arm();
     }
     _place = place;
     _onScreen = onScreen;

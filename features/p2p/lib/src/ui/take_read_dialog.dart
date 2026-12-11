@@ -277,6 +277,8 @@ class TakeReadDialog extends StatelessWidget {
             stepsAt: stepsAt,
             builder: (context, away) => MovedTapGuard(
               key: continueButton,
+              // A button of money: a return from a window of the system starts the delay too (#299).
+              armsOnResume: true,
               builder: (context, guard) => TradeButton(
                 label: l10n.p2pCommonContinue,
                 busy: reading,

@@ -56,6 +56,8 @@ class ConfirmFiatReceivedDialog extends StatelessWidget {
       backFirst: true,
       // The tap that releases the escrow: one just after the dialog was shown, or after a move of its layout, was aimed at what stood there (#293).
       guardsGo: true,
+      // A button of money: a return from a window of the system starts the delay too (#299).
+      guardsGoOnResume: true,
       onGo: () => Navigator.of(context).pop(true),
     );
   }

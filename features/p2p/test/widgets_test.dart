@@ -19,6 +19,11 @@ import 'package:robosats/robosats.dart';
 import 'support/fakes.dart';
 import 'support/harness.dart';
 
+/// The row's one node, its [InkWell]'s: since #78 the row draws it under an [Opacity] and a [Semantics] that add no node of their own.
+final _offerRowNode = find
+    .descendant(of: find.byType(OfferRow), matching: find.byType(InkWell))
+    .first;
+
 void main() {
   group('expiry ring', () {
     Future<Color?> ringColor(WidgetTester tester, Duration left) async {
@@ -227,7 +232,7 @@ void main() {
           final semantics = tester.ensureSemantics();
           await showRow(tester, locale: locale);
 
-          final row = tester.getSemantics(find.byType(OfferRow));
+          final row = tester.getSemantics(_offerRowNode);
           expect(row.label, announced);
           expect(row.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
           semantics.dispose();
@@ -244,7 +249,7 @@ void main() {
       expect(find.byType(RobotAvatar), findsOneWidget);
       expect(find.byType(CoordinatorAvatar), findsNothing);
       expect(
-        tester.getSemantics(find.byType(OfferRow)).label,
+        tester.getSemantics(_offerRowNode).label,
         isNot(contains('Temple of Sats')),
       );
       semantics.dispose();

@@ -34,6 +34,7 @@ import 'package:robosats/robosats.dart';
 import 'bond_payment_cubit_test.dart' show Payments, walletQuote;
 import 'support/fakes.dart' show FakeTransport, coordinator, testNow;
 import 'support/harness.dart';
+import 'support/system_window.dart';
 import 'support/trade_orders.dart' show tradeNow;
 import 'support/trade_screens.dart';
 
@@ -425,6 +426,29 @@ void main() {
       expect(payments.accepted, isEmpty);
       expect(find.byType(QrImageView), findsOneWidget);
       expect(find.text(_holdLine), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    '« Pay » after a window of the system closed over it (#299): a tap 100 ms after the return is ignored, nothing paid; one after the delay pays',
+    (tester) async {
+      final (_, payments) = await _show(tester, state: 'six');
+      await _confirming(tester, payments);
+      final pay = find.text('Pay 3,357 sats');
+      await tester.ensureVisible(pay);
+      await tester.pump(MovedTapGuard.afterMove);
+      await returnFromSystemWindow(tester);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(pay);
+      await tester.pump();
+      expect(payments.pays, isEmpty);
+      await tester.pump(MovedTapGuard.afterMove);
+      await tester.tap(pay);
+      await tester.pump();
+      expect(payments.pays, hasLength(1));
+      payments.pays.single.complete(Ok(_payment));
+      await tester.pump();
+      await tester.pump();
     },
   );
 
