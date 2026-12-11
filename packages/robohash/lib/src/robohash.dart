@@ -52,7 +52,7 @@ abstract final class Robohash {
   static Uint8List png(String hashId, RobohashSize size) =>
       _render(hashId, size, NativeFormat.png);
 
-  /// The avatar's pixels, `size.pixels` rows of `size.pixels` RGBA pixels, 4 bytes each.
+  /// The avatar's pixels, `size.pixels` rows of `size.pixels` RGBA pixels, 4 bytes each; any other length from the crate is a [RobohashFailure.renderFailed].
   static Uint8List rgba(String hashId, RobohashSize size) =>
       _render(hashId, size, NativeFormat.rgba);
 
@@ -60,19 +60,36 @@ abstract final class Robohash {
     if (!isValidHashId(hashId)) {
       throw const RobohashException(RobohashFailure.invalidHashId);
     }
-    final result = renderNative(hashId.codeUnits, size.pixels, format);
-    return switch (result) {
-      (status: NativeStatus.ok, bytes: final Uint8List bytes) => bytes,
-      (status: NativeStatus.invalidHashId, bytes: _) =>
-        throw const RobohashException(RobohashFailure.invalidHashId),
-      (
-        status: NativeStatus.invalidSize ||
-            NativeStatus.invalidFormat ||
-            NativeStatus.invalidArgument,
-        bytes: _,
-      ) =>
-        throw const RobohashException(RobohashFailure.invalidArgument),
-      _ => throw const RobohashException(RobohashFailure.renderFailed),
-    };
+    return fromNative(
+      renderNative(hashId.codeUnits, size.pixels, format),
+      size,
+      format,
+    );
   }
+
+  /// What the crate's [result] for a drawing at [size] in [format] gives: its bytes, or the [RobohashException] it means.
+  ///
+  /// RGBA pixels that are not `size × size × 4` bytes are a failed drawing, never handed on: an image built from them would be read past their end.
+  @visibleForTesting
+  static Uint8List fromNative(
+    ({NativeStatus status, Uint8List? bytes}) result,
+    RobohashSize size,
+    int format,
+  ) => switch (result) {
+    (status: NativeStatus.ok, bytes: final Uint8List bytes)
+        when format != NativeFormat.rgba ||
+            bytes.length == size.pixels * size.pixels * 4 =>
+      bytes,
+    (status: NativeStatus.invalidHashId, bytes: _) =>
+      throw const RobohashException(RobohashFailure.invalidHashId),
+    (
+      status:
+          NativeStatus.invalidSize ||
+          NativeStatus.invalidFormat ||
+          NativeStatus.invalidArgument,
+      bytes: _,
+    ) =>
+      throw const RobohashException(RobohashFailure.invalidArgument),
+    _ => throw const RobohashException(RobohashFailure.renderFailed),
+  };
 }

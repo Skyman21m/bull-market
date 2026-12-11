@@ -44,6 +44,36 @@ final class _RecordingPort implements RobotAvatarPort {
       _answers[(hashId, resolution)]!.complete(pixels(resolution));
 }
 
+/// A port whose drawing gives [length] bytes, whatever the resolution asked.
+final class _LengthPort implements RobotAvatarPort {
+  final int Function(RobotAvatarResolution resolution) length;
+
+  const _LengthPort(this.length);
+
+  @override
+  Future<Uint8List?> draw(
+    String hashId,
+    RobotAvatarResolution resolution,
+  ) async => Uint8List(length(resolution))..fillRange(0, length(resolution), 0xff);
+}
+
+/// A port whose drawing throws [error], as `@Native` does when the crate's library is missing for an ABI.
+final class _ThrowingPort implements RobotAvatarPort {
+  final List<String> asked = [];
+  final Object Function() error;
+
+  _ThrowingPort(this.error);
+
+  @override
+  Future<Uint8List?> draw(
+    String hashId,
+    RobotAvatarResolution resolution,
+  ) async {
+    asked.add(hashId);
+    throw error();
+  }
+}
+
 Widget _avatars(
   RobotAvatarImages images,
   List<String> seeds, {
@@ -198,6 +228,83 @@ void main() {
         findsOneWidget,
       );
     });
+
+    for (final (label, length) in [
+      ('one byte short', (int side) => side * side * 4 - 1),
+      ('one byte too many', (int side) => side * side * 4 + 1),
+      ('empty', (int side) => 0),
+      ('the other resolution\'s', (int side) => side == 256 ? 80 * 80 * 4 : 256 * 256 * 4),
+    ]) {
+      testWidgets(
+        'pixels of the wrong length ($label) are never decoded: the provisional robot stays',
+        (tester) async {
+          final images = RobotAvatarImages(
+            _LengthPort((resolution) => length(resolution.pixels)),
+          );
+          await tester.pumpWidget(
+            _avatars(images, [_a], resolution: RobotAvatarResolution.large),
+          );
+          await _drawn(tester, images);
+
+          expect(find.byType(RawImage), findsNothing);
+          expect(images.cached(_a, RobotAvatarResolution.large), isNull);
+          expect(
+            find.descendant(
+              of: find.byType(RobotAvatar),
+              matching: find.byType(CustomPaint),
+            ),
+            findsOneWidget,
+          );
+        },
+      );
+    }
+
+    for (final (label, error) in [
+      (
+        'an Error (a native library missing)',
+        () => ArgumentError('Couldn\'t resolve native function'),
+      ),
+      ('an exception the port did not turn into null', () => const FormatException('x')),
+    ]) {
+      testWidgets(
+        '$label of the port: the provisional robot stays, one line in the log, without the hash id',
+        (tester) async {
+          final printed = <String>[];
+          final original = debugPrint;
+          debugPrint = (message, {wrapWidth}) => printed.add(message ?? '');
+          try {
+            final port = _ThrowingPort(error);
+            final images = RobotAvatarImages(port);
+            await tester.pumpWidget(_avatars(images, [_a, _b, _c]));
+            await _drawn(tester, images);
+            // Asked again, it fails again, and says nothing more.
+            await tester.pumpWidget(const SizedBox());
+            await tester.pumpWidget(_avatars(images, [_a]));
+            await _drawn(tester, images);
+
+            expect(port.asked, [_a, _b, _c, _a]);
+            expect(find.byType(RawImage), findsNothing);
+            expect(
+              find.descendant(
+                of: find.byType(RobotAvatar),
+                matching: find.byType(CustomPaint),
+              ),
+              findsOneWidget,
+            );
+            expect(tester.takeException(), isNull);
+            final lines = printed
+                .where((line) => line.contains('P2P robot avatar'))
+                .toList();
+            expect(lines, hasLength(1));
+            for (final seed in [_a, _b, _c]) {
+              expect(printed.join('\n'), isNot(contains(seed)));
+            }
+          } finally {
+            debugPrint = original;
+          }
+        },
+      );
+    }
 
     testWidgets('a seed that is not a hash id is never drawn', (tester) async {
       final port = _RecordingPort();

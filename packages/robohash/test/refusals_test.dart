@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:robohash/robohash.dart';
 import 'package:robohash/src/native.dart';
 import 'package:test/test.dart';
@@ -109,6 +111,49 @@ void main() {
       );
     });
   });
+
+  test(
+    'RGBA pixels of another length than size × size × 4 are a failed drawing, never handed on',
+    () {
+      for (final size in RobohashSize.values) {
+        final whole = size.pixels * size.pixels * 4;
+        for (final length in [0, 4, whole - 1, whole + 1, whole * 2]) {
+          expect(
+            () => Robohash.fromNative(
+              (status: NativeStatus.ok, bytes: Uint8List(length)),
+              size,
+              NativeFormat.rgba,
+            ),
+            throwsA(
+              isA<RobohashException>().having(
+                (e) => e.failure,
+                'failure',
+                RobohashFailure.renderFailed,
+              ),
+            ),
+            reason: '${size.name}, $length bytes',
+          );
+        }
+        expect(
+          Robohash.fromNative(
+            (status: NativeStatus.ok, bytes: Uint8List(whole)),
+            size,
+            NativeFormat.rgba,
+          ),
+          hasLength(whole),
+        );
+        // A PNG's length is its own: only RGBA pixels have a length to check.
+        expect(
+          Robohash.fromNative(
+            (status: NativeStatus.ok, bytes: Uint8List(8)),
+            size,
+            NativeFormat.png,
+          ),
+          hasLength(8),
+        );
+      }
+    },
+  );
 
   test('an unknown status of the crate is a failure, never a success', () {
     expect(NativeStatus.of(-1), NativeStatus.unknown);

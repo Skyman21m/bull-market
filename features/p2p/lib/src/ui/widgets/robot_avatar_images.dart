@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:bull_logger/bull_logger.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../domain/robot_avatar_port.dart';
@@ -13,6 +14,7 @@ typedef _Key = ({String hashId, RobotAvatarResolution resolution});
 ///
 /// A drawing is asked once for any number of avatars showing it; at most [concurrency] drawings run at a time, the others wait in the order asked, and one no avatar shows any more is dropped before it starts.
 /// The [capacity] images drawn last stay in memory, so that a robot seen again shows at once; one dropped from memory is left to the garbage collector, an avatar still showing it keeping it alive.
+/// Pixels that are not `side × side × 4` bytes are never handed to the engine, and whatever the port or the decoding throws, an [Error] included (a native library missing for an ABI), ends the drawing with `null`: the avatars keep the provisional robot, and the first such failure writes one line in the log, with the failure's type only, never the hash id (review of #22, a declared exception of rule 11 of AGENTS.md, so that an optional drawing never floods the log with unhandled errors).
 final class RobotAvatarImages {
   final RobotAvatarPort _port;
   final int capacity;
@@ -33,6 +35,9 @@ final class RobotAvatarImages {
   final Queue<_Key> _queue = Queue();
 
   int _running = 0;
+
+  /// Whether a drawing has failed already: only the first failure is written in the log.
+  bool _failureLogged = false;
 
   /// Whether [seed] is a hash id, the only seed drawn: 64 lowercase hexadecimal characters.
   static bool isHashId(String seed) => _hashId.hasMatch(seed);
@@ -99,10 +104,20 @@ final class RobotAvatarImages {
       final pixels = await _port.draw(key.hashId, key.resolution);
       if (pixels != null) {
         image = await _decode(pixels, key.resolution.pixels);
-        _images[key] = image;
-        while (_images.length > capacity) {
-          _images.remove(_images.keys.first);
+        if (image != null) {
+          _images[key] = image;
+          while (_images.length > capacity) {
+            _images.remove(_images.keys.first);
+          }
         }
+      }
+    } on Object catch (failure) {
+      // The declared exception of the class's doc comment, an [Error] included: a drawing is optional, the provisional robot stays.
+      if (!_failureLogged) {
+        _failureLogged = true;
+        log.warning(
+          'P2P robot avatar: not drawn (${failure.runtimeType}), the provisional robot stays',
+        );
       }
     } finally {
       _running--;
@@ -115,8 +130,9 @@ final class RobotAvatarImages {
     }
   }
 
-  /// [pixels] RGBA, [side] square, as an image.
-  static Future<ui.Image> _decode(Uint8List pixels, int side) async {
+  /// [pixels] RGBA, [side] square, as an image; `null` when they are not `side × side × 4` bytes, which the engine is never given.
+  static Future<ui.Image?> _decode(Uint8List pixels, int side) async {
+    if (pixels.length != side * side * 4) return null;
     final buffer = await ui.ImmutableBuffer.fromUint8List(pixels);
     final descriptor = ui.ImageDescriptor.raw(
       buffer,
@@ -136,6 +152,8 @@ final class RobotAvatarImages {
 }
 
 /// Lends the pages of the P2P tab their [RobotAvatarImages]: without it, as in a test that builds a screen alone, every avatar is the provisional one.
+///
+/// A bottom sheet or a dialog is a route of its own, built away from the page that opens it: one that shows an avatar is wrapped in the page's scope where it is opened, as the map's list of a group is (`MapChartView`).
 class RobotAvatarScope extends InheritedWidget {
   final RobotAvatarImages images;
 

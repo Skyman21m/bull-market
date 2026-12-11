@@ -2484,6 +2484,21 @@ void main() {
     String nickname(WidgetTester tester) =>
         tester.widget<RobotNickname>(find.byType(RobotNickname)).nickname;
 
+    /// The nickname of the robot the Garage's avatar is drawn from, read back from its hash id: the robot shown is the robot drawn (#22).
+    String drawnNickname(WidgetTester tester) => switch (RobotHashId.parse(
+      tester
+          .widget<RobotAvatar>(
+            find.descendant(
+              of: find.byType(GarageProfile),
+              matching: find.byType(RobotAvatar),
+            ),
+          )
+          .seed,
+    )) {
+      Ok(:final value) => value.nickname,
+      Err() => fail('the avatar is not drawn from a hash id'),
+    };
+
     // Each reading of the keys reads the vault slot of the external Garage Key, whose empty slot the vault settles with its full budget (#81).
     Future<void> tapText(WidgetTester tester, String text) async {
       await tester.ensureVisible(find.text(text).last);
@@ -2718,6 +2733,7 @@ void main() {
           (RobotAvatarResolution.large, false),
         );
         expect(RobotAvatarImages.isHashId(avatar.seed), isTrue);
+        expect(drawnNickname(tester), first);
         await tapText(tester, 'New internal Garage Key');
         expect(find.text('New Garage Key'), findsOneWidget);
         expect(
@@ -2733,6 +2749,8 @@ void main() {
         expect(find.text('Internal Garage Key #1'), findsOneWidget);
         expect(find.text('Robot #0'), findsOneWidget);
         expect(nickname(tester), isNot(first));
+        // The avatar follows the robot shown to the new key.
+        expect(drawnNickname(tester), nickname(tester));
         expect(arrow(tester, 'Next internal Garage Key').onPressed, isNull);
         expect(
           arrow(tester, 'Previous internal Garage Key').onPressed,
@@ -2760,8 +2778,11 @@ void main() {
         expect(find.text('Internal Garage Key #0'), findsOneWidget);
         expect(find.text('New internal Garage Key'), findsOneWidget);
         expect(nickname(tester), first);
+        expect(drawnNickname(tester), first);
         await tapTooltip(tester, 'Next internal Garage Key');
         expect(find.text('Internal Garage Key #1'), findsOneWidget);
+        expect(nickname(tester), isNot(first));
+        expect(drawnNickname(tester), nickname(tester));
         expect(reauthentications, 0);
       },
     );

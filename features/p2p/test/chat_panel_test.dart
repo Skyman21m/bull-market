@@ -43,6 +43,8 @@ void main() {
   late TradeSeen nineAgain;
   late String ownNick;
   late String peerNick;
+  late String ownFace;
+  late String peerFace;
   late PgpPublicKey peerKey;
   late PgpPublicKey ownKey;
   late PgpPublicKey otherKey;
@@ -72,6 +74,9 @@ void main() {
     final order = nine.order!;
     ownNick = order.taker!.nickname;
     peerNick = order.maker.nickname;
+    // Each author's face is its own robot's hash id, the taker's and the maker's (`MessageCard/index.tsx:181`).
+    ownFace = (order.taker ?? fail('no taker')).hex;
+    peerFace = order.maker.hex;
     peerKey = keyOf(0, 931);
     ownKey = keyOf(1, 932);
     otherKey = keyOf(2, 933);
@@ -653,6 +658,33 @@ void main() {
               .toSet(),
           {(RobotAvatarResolution.small, true)},
         );
+        // Each message carries its author's robot: the nickname shown beside the avatar and the hash id it is drawn from belong to the same robot.
+        expect(ownFace, isNot(peerFace));
+        final cards = find.ancestor(
+          of: find.byType(RobotAvatar),
+          matching: find.byType(Card),
+        );
+        String nickIn(Finder card) => [ownNick, peerNick].singleWhere(
+          (nick) => find
+              .descendant(of: card, matching: find.text(nick))
+              .evaluate()
+              .isNotEmpty,
+        );
+        final authors = {
+          for (final card in cards.evaluate())
+            (
+              nickIn(find.byWidget(card.widget)),
+              tester
+                  .widget<RobotAvatar>(
+                    find.descendant(
+                      of: find.byWidget(card.widget),
+                      matching: find.byType(RobotAvatar),
+                    ),
+                  )
+                  .seed,
+            ),
+        };
+        expect(authors, {(peerNick, peerFace), (ownNick, ownFace)});
         // The tick for a valid signature, the cross in the error colour for one that is not, each with the reference's words.
         final valid = find.byTooltip('Verified signature by $peerNick').first;
         final invalid = find.byTooltip('Cannot verify signature of $peerNick');

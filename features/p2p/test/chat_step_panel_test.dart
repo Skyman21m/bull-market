@@ -999,6 +999,27 @@ void main() {
             reason: key,
           );
         }
+        // « Maker » shows the maker's robot and « Taker » the taker's, each from its hash id (`TradeSummary.tsx:121,147`).
+        final summarized = seen.order ?? fail('no order');
+        final takerFace = (summarized.taker ?? fail('no taker')).hex;
+        expect(summarized.maker.hex, isNot(takerFace));
+        for (final (key, face) in [
+          ('trade-summary-maker', summarized.maker.hex),
+          ('trade-summary-taker', takerFace),
+        ]) {
+          expect(
+            tester
+                .widget<RobotAvatar>(
+                  find.descendant(
+                    of: find.byKey(ValueKey(key)),
+                    matching: find.byType(RobotAvatar),
+                  ),
+                )
+                .seed,
+            face,
+            reason: key,
+          );
+        }
         for (final text in [
           'Buyer',
           'User role',
