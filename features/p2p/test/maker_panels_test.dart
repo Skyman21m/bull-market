@@ -1885,13 +1885,22 @@ void main() {
           shown.value = false;
           await tester.pump();
           clock = clock.add(const Duration(minutes: 4));
-          tester.binding.handleAppLifecycleStateChanged(
+          // Through each step, as a phone goes: a button guarded at a return, as the buyer's « Submit » since #421, listens to the lifecycle, whose listener asserts that each step follows the last.
+          for (final state in const [
+            AppLifecycleState.inactive,
+            AppLifecycleState.hidden,
             AppLifecycleState.paused,
-          );
+          ]) {
+            tester.binding.handleAppLifecycleStateChanged(state);
+          }
           await tester.pump();
-          tester.binding.handleAppLifecycleStateChanged(
+          for (final state in const [
+            AppLifecycleState.hidden,
+            AppLifecycleState.inactive,
             AppLifecycleState.resumed,
-          );
+          ]) {
+            tester.binding.handleAppLifecycleStateChanged(state);
+          }
           await tester.pump();
           await tester.pump();
           expect(reads, hasLength(1));
