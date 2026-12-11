@@ -898,8 +898,11 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
     if (!identical(reading, _readingWaited)) {
       _readingWaited = reading;
       final now = _now();
-      final first = _readingFirstSaid[reading] ??= now;
-      _startReadingWait(_noteReadingWait - now.difference(first));
+      final passed = now.difference(_readingFirstSaid[reading] ??= now);
+      // A clock set back counts as no time passed.
+      _startReadingWait(
+        _noteReadingWait - (passed.isNegative ? Duration.zero : passed),
+      );
       // Its end reads where the robot stands again; only the timer ends the wait, so that a binding the reading's links still have to write keeps the line (#345, review of PR 350, R1).
       unawaited(
         reading.then(
