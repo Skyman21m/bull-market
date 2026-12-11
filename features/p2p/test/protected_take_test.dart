@@ -64,7 +64,11 @@ void main() {
     TradeHarness app,
     UnlistedOrder shown, {
     TakeAmount? amount,
-  }) async => switch (await app.take.prepareUnlisted(shown, amount: amount)) {
+  }) async => switch (await app.take.prepareUnlisted(
+    shown,
+    amount: amount,
+    orderChanged: false,
+  )) {
     Ok(:final value) => value,
     Err(:final failure) => fail('not prepared: $failure'),
   };
@@ -226,7 +230,10 @@ void main() {
         ]) {
           final (app, shown) = await readOne();
           app.coordinator.robotView.addAll(change);
-          final prepared = await app.take.prepareUnlisted(shown);
+          final prepared = await app.take.prepareUnlisted(
+            shown,
+            orderChanged: false,
+          );
           if (expected case final TakeTerm term) {
             // The change is listed, exactly, for the dialog before the take: never taken without « Continue ».
             expect(
@@ -275,7 +282,7 @@ void main() {
         final (expensive, shown) = await readOne(takerFee: 0.02);
         final reads = count(expensive, ScriptedRequest.order);
         expect(
-          await expensive.take.prepareUnlisted(shown),
+          await expensive.take.prepareUnlisted(shown, orderChanged: false),
           isA<Err<PreparedTake, TakeRefusal>>().having(
             (err) => err.failure,
             'refusal',
@@ -289,13 +296,14 @@ void main() {
         expect(count(expensive, ScriptedRequest.order), reads);
         final (range, ranged) = await readOne(range: true);
         expect(
-          await range.take.prepareUnlisted(ranged),
+          await range.take.prepareUnlisted(ranged, orderChanged: false),
           refused<TakeAmountRefused>(),
         );
         expect(
           await range.take.prepareUnlisted(
             ranged,
             amount: TakeAmount.tryCreate(250),
+            orderChanged: false,
           ),
           refused<TakeAmountRefused>(),
         );
@@ -334,7 +342,7 @@ void main() {
         // Read again otherwise than the page shows it: refused, nothing taken.
         app.coordinator.robotView['bond_size'] = '4.00';
         expect(
-          await app.take.prepareUnlisted(shown),
+          await app.take.prepareUnlisted(shown, orderChanged: false),
           refused<TakeOrderChanged>(),
         );
         app.coordinator.robotView.clear();
@@ -390,6 +398,7 @@ void main() {
       final prepared = switch (await public.take.prepare(
         await public.shownOrder(),
         network: public.network,
+        orderChanged: false,
       )) {
         Ok(:final value) => value,
         Err(:final failure) => fail('not prepared: $failure'),
@@ -413,7 +422,11 @@ void main() {
       () async {
         final (app, shown) = await readOne();
         expect(
-          await app.take.prepare(shown.order, network: app.network),
+          await app.take.prepare(
+            shown.order,
+            network: app.network,
+            orderChanged: false,
+          ),
           refused<TakeOrderGone>(),
         );
         expect(count(app, ScriptedRequest.take), 0);

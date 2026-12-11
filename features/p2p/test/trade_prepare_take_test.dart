@@ -47,6 +47,7 @@ void main() {
       shown,
       network: app.network,
       amount: range ? TakeAmount.tryCreate(120) : null,
+      orderChanged: false,
     );
     return switch (result) {
       Ok(:final value) => (app, value),
@@ -92,6 +93,7 @@ void main() {
         final prepared = switch (await app.take.prepare(
           shown,
           network: app.network,
+          orderChanged: false,
         )) {
           Ok(:final value) => value,
           Err(:final failure) => fail('not prepared: $failure'),
@@ -114,7 +116,11 @@ void main() {
           app.coordinator.robotView.addAll(change);
           final shown = await app.shownOrder();
           expect(
-            await app.take.prepare(shown, network: app.network),
+            await app.take.prepare(
+              shown,
+              network: app.network,
+              orderChanged: false,
+            ),
             refused<TakeOrderChanged>(),
             reason: label,
           );
@@ -122,7 +128,11 @@ void main() {
           expect(await app.allTrades(), isEmpty, reason: label);
           app.coordinator.robotView.clear();
           expect(
-            await app.take.prepare(shown, network: app.network),
+            await app.take.prepare(
+              shown,
+              network: app.network,
+              orderChanged: false,
+            ),
             isA<Ok<PreparedTake, TakeRefusal>>(),
             reason: label,
           );
@@ -145,6 +155,7 @@ void main() {
           final prepared = switch (await app.take.prepare(
             shown,
             network: app.network,
+            orderChanged: false,
           )) {
             Ok(:final value) => value,
             Err(:final failure) => fail('$label: not prepared: $failure'),
@@ -169,6 +180,7 @@ void main() {
         final prepared = switch (await app.take.prepare(
           shown,
           network: app.network,
+          orderChanged: false,
         )) {
           Ok(:final value) => value,
           Err(:final failure) => fail('not prepared: $failure'),
@@ -186,6 +198,7 @@ void main() {
         final again = switch (await app.take.prepare(
           await app.shownOrder(),
           network: app.network,
+          orderChanged: false,
         )) {
           Ok(:final value) => value,
           Err(:final failure) => fail('$failure'),
@@ -215,11 +228,19 @@ void main() {
           ScriptedFault.unreachable,
         );
         expect(
-          await app.take.prepare(shown, network: app.network),
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            orderChanged: false,
+          ),
           refused<TakeCoordinatorUnreadable>(),
         );
         expect(
-          await app.take.prepare(shown, network: app.network),
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            orderChanged: false,
+          ),
           isA<Ok<PreparedTake, TakeRefusal>>(),
         );
         expect(await bindings(app), 1);
@@ -230,7 +251,11 @@ void main() {
       final app = await TradeHarness.start();
       final record = TradeHarness.recordOf(await app.takeShown());
       expect(
-        await app.take.prepare(await app.shownOrder(), network: app.network),
+        await app.take.prepare(
+          await app.shownOrder(),
+          network: app.network,
+          orderChanged: false,
+        ),
         isA<Err<PreparedTake, TakeRefusal>>().having(
           (err) => err.failure,
           'refusal',
@@ -297,6 +322,7 @@ void main() {
         final again = switch (await app.take.prepare(
           await app.shownOrder(),
           network: app.network,
+          orderChanged: false,
         )) {
           Ok(:final value) => value,
           Err(:final failure) => fail('$failure'),
@@ -401,7 +427,11 @@ void main() {
             refused<TakeOrderChanged>(),
           );
           expect(count(app, ScriptedRequest.robot), 0);
-          final prepared = await app.take.prepare(shown, network: app.network);
+          final prepared = await app.take.prepare(
+            shown,
+            network: app.network,
+            orderChanged: false,
+          );
           if (label == 'maker') {
             expect(prepared, refused<TakeOrderChanged>());
             expect(count(app, ScriptedRequest.robot), 0);
@@ -431,6 +461,7 @@ void main() {
           await app.shownOrder(),
           network: app.network,
           onStep: steps.add,
+          orderChanged: false,
         )) {
           Ok(:final value) => value,
           Err(:final failure) => fail('$failure'),
@@ -453,6 +484,7 @@ void main() {
         await app.shownOrder(),
         network: app.network,
         onStep: steps.add,
+        orderChanged: false,
       );
       expect(steps, [TakeStep.checkingOrder, TakeStep.readingOrder]);
     });
@@ -466,6 +498,7 @@ void main() {
           await app.shownOrder(),
           network: app.network,
           onStep: steps.add,
+          orderChanged: false,
         );
         expect(steps, [TakeStep.checkingOrder]);
 
@@ -512,6 +545,7 @@ void main() {
         final prepared = switch (await app.take.prepare(
           await app.shownOrder(),
           network: app.network,
+          orderChanged: false,
         )) {
           Ok(:final value) => value,
           Err(:final failure) => fail('not prepared: $failure'),
@@ -560,7 +594,11 @@ void main() {
         app.coordinator.robotView['satoshis'] = 107000;
         final shown = await app.shownOrder();
         expect(
-          await app.take.prepare(shown, network: app.network),
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            orderChanged: false,
+          ),
           isA<Ok<PreparedTake, TakeRefusal>>().having(
             (ok) => ok.value.changes.map((change) => change.term),
             'changes',
@@ -571,6 +609,7 @@ void main() {
         final prepared = switch (await app.take.prepare(
           await app.shownOrder(),
           network: app.network,
+          orderChanged: false,
         )) {
           Ok(:final value) => value,
           Err(:final failure) => fail('not prepared: $failure'),
@@ -638,6 +677,7 @@ void main() {
           shownTwo,
           network: two.network,
           amount: amount,
+          orderChanged: false,
         );
         final refusalOne = switch (executed) {
           Err(:final failure) => failure,
@@ -679,7 +719,11 @@ void main() {
         final shownTwo = await two.shownOrder();
         two.coordinator.bookView['premium'] = '5.00';
         expect(
-          await two.take.prepare(shownTwo, network: two.network),
+          await two.take.prepare(
+            shownTwo,
+            network: two.network,
+            orderChanged: false,
+          ),
           isA<Ok<PreparedTake, TakeRefusal>>().having(
             (ok) => ok.value.changes,
             'changes',
@@ -698,7 +742,11 @@ void main() {
           final shown = await app.shownOrder();
           app.coordinator.bookView['satoshis_now'] = null;
           final refused = twoSteps
-              ? switch (await app.take.prepare(shown, network: app.network)) {
+              ? switch (await app.take.prepare(
+                  shown,
+                  network: app.network,
+                  orderChanged: false,
+                )) {
                   Err(:final failure) => failure,
                   Ok() => fail('prepared'),
                 }
@@ -785,6 +833,7 @@ void main() {
             await app.take.prepare(
               await app.shownOrder(),
               network: app.network,
+              orderChanged: false,
             ),
             isA<Err<PreparedTake, TakeRefusal>>().having(
               (err) => err.failure,
@@ -833,6 +882,7 @@ void main() {
             await app.take.prepare(
               await app.shownOrder(),
               network: app.network,
+              orderChanged: false,
             ),
             isA<Ok<PreparedTake, TakeRefusal>>(),
           );
@@ -883,7 +933,11 @@ void main() {
           final app = await TradeHarness.start();
           app.coordinator.robotView.addAll(change);
           final shown = await app.shownOrder();
-          final prepared = await app.take.prepare(shown, network: app.network);
+          final prepared = await app.take.prepare(
+            shown,
+            network: app.network,
+            orderChanged: false,
+          );
           if (term == null) {
             expect(prepared, refused<TakeOrderChanged>());
           } else {
@@ -910,7 +964,11 @@ void main() {
         app.coordinator.satoshisNow = 108900;
         app.coordinator.robotView['satoshis_now'] = 104950;
         expect(
-          await app.take.prepare(shown, network: app.network),
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            orderChanged: false,
+          ),
           isA<Ok<PreparedTake, TakeRefusal>>().having(
             (ok) => ok.value.changes,
             'changes',
@@ -943,12 +1001,20 @@ void main() {
         final app = await TradeHarness.start();
         app.coordinator.robotView.addAll(change(app.robot(0)));
         expect(
-          await app.take.prepare(await app.shownOrder(), network: app.network),
+          await app.take.prepare(
+            await app.shownOrder(),
+            network: app.network,
+            orderChanged: false,
+          ),
           refused<TakeOrderGone>(),
         );
         app.coordinator.robotView.clear();
         expect(
-          await app.take.prepare(await app.shownOrder(), network: app.network),
+          await app.take.prepare(
+            await app.shownOrder(),
+            network: app.network,
+            orderChanged: false,
+          ),
           isA<Ok<PreparedTake, TakeRefusal>>(),
         );
         expect(await bindings(app), 2);
@@ -972,7 +1038,11 @@ void main() {
         );
         app.coordinator.takesNotMade = false;
         expect(
-          await app.take.prepare(await app.shownOrder(), network: app.network),
+          await app.take.prepare(
+            await app.shownOrder(),
+            network: app.network,
+            orderChanged: false,
+          ),
           isA<Ok<PreparedTake, TakeRefusal>>(),
         );
         expect(await bindings(app), 2);
@@ -992,7 +1062,11 @@ void main() {
         expect(count(app, ScriptedRequest.order), 2);
         app.coordinator.backToPublic();
         expect(
-          await app.take.prepare(await app.shownOrder(), network: app.network),
+          await app.take.prepare(
+            await app.shownOrder(),
+            network: app.network,
+            orderChanged: false,
+          ),
           isA<Ok<PreparedTake, TakeRefusal>>(),
         );
         expect(await bindings(app), 2);
@@ -1006,12 +1080,20 @@ void main() {
         final shown = await app.shownOrder();
         app.coordinator.takenByAnother();
         expect(
-          await app.take.prepare(shown, network: app.network),
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            orderChanged: false,
+          ),
           refused<TakeOrderGone>(),
         );
         app.coordinator.backToPublic();
         expect(
-          await app.take.prepare(await app.shownOrder(), network: app.network),
+          await app.take.prepare(
+            await app.shownOrder(),
+            network: app.network,
+            orderChanged: false,
+          ),
           isA<Ok<PreparedTake, TakeRefusal>>(),
         );
         expect(await bindings(app), 2);
@@ -1044,7 +1126,11 @@ void main() {
           isA<Ok<Object?, Object?>>(),
         );
         expect(
-          await app.take.prepare(await app.shownOrder(), network: app.network),
+          await app.take.prepare(
+            await app.shownOrder(),
+            network: app.network,
+            orderChanged: false,
+          ),
           isA<Ok<PreparedTake, TakeRefusal>>(),
         );
         expect(await bindings(app), 3);
@@ -1094,6 +1180,7 @@ void main() {
         final second = switch (await app.take.prepare(
           await app.shownOrder(),
           network: app.network,
+          orderChanged: false,
         )) {
           Ok(:final value) => value,
           Err(:final failure) => fail('$failure'),
@@ -1119,7 +1206,11 @@ void main() {
         app.take.abandon(prepared);
         app.coordinator.satoshisNow = ScriptedCoordinator.bookSats;
         expect(
-          await app.take.prepare(await app.shownOrder(), network: app.network),
+          await app.take.prepare(
+            await app.shownOrder(),
+            network: app.network,
+            orderChanged: false,
+          ),
           isA<Ok<PreparedTake, TakeRefusal>>(),
         );
         expect(await bindings(app), 2);
@@ -1136,12 +1227,20 @@ void main() {
           ScriptedFault.unreachable,
         );
         expect(
-          await app.take.prepare(shown, network: app.network),
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            orderChanged: false,
+          ),
           refused<TakeCoordinatorUnreadable>(),
         );
         app.take.abandonOrder(shown, network: app.network);
         expect(
-          await app.take.prepare(shown, network: app.network),
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            orderChanged: false,
+          ),
           isA<Ok<PreparedTake, TakeRefusal>>(),
         );
         expect(await bindings(app), 2);
@@ -1159,12 +1258,20 @@ void main() {
           }
         };
         expect(
-          await app.take.prepare(shown, network: app.network),
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            orderChanged: false,
+          ),
           refused<TakePreparationGone>(),
         );
         app.coordinator.onRequest = null;
         expect(
-          await app.take.prepare(shown, network: app.network),
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            orderChanged: false,
+          ),
           isA<Ok<PreparedTake, TakeRefusal>>(),
         );
         expect(await bindings(app), 2);
@@ -1256,6 +1363,7 @@ void main() {
             shown,
             network: app.network,
             shownTakerFee: shownFee,
+            orderChanged: false,
           )) {
             Ok(:final value) => value,
             Err(:final failure) => fail('not prepared: $failure'),
@@ -1281,6 +1389,7 @@ void main() {
             shown,
             network: app.network,
             amount: TakeAmount.tryCreate(120),
+            orderChanged: false,
           ),
           refused<TakeAmountRefused>(),
         );
@@ -1406,7 +1515,15 @@ void main() {
           );
           expect(TakeChanges.afterRead(first, second), isEmpty);
           expect(
-            TakeChanges.satsSeen(page, second.order, [change], previous: first),
+            TakeChanges.satsSeen(
+              page,
+              second.order,
+              second.terms,
+              [change],
+              amount: second.amount,
+              previous: first,
+              orderChanged: false,
+            ),
             SatsSeenOnRead(first),
           );
           // By small steps past the tolerance of the sats seen: said, against the read that showed them.
@@ -1418,7 +1535,15 @@ void main() {
             TakeChangedFromRead(TakeTerm.sats, first),
           ]);
           expect(
-            TakeChanges.satsSeen(page, third.order, [change], previous: second),
+            TakeChanges.satsSeen(
+              page,
+              third.order,
+              third.terms,
+              [change],
+              amount: third.amount,
+              previous: second,
+              orderChanged: false,
+            ),
             const SatsSeenOwn(),
           );
         },
@@ -1535,6 +1660,7 @@ void main() {
             await app.shownOrder(),
             network: app.network,
             previous: prepared,
+            orderChanged: false,
           )) {
             Ok(:final value) => value,
             Err(:final failure) => fail('$failure'),
@@ -1562,7 +1688,11 @@ void main() {
       // Read again with the same robot: none made, none bound.
       final robots = count(app, ScriptedRequest.robot);
       expect(
-        await app.take.prepare(await app.shownOrder(), network: app.network),
+        await app.take.prepare(
+          await app.shownOrder(),
+          network: app.network,
+          orderChanged: false,
+        ),
         isA<Ok<PreparedTake, TakeRefusal>>(),
       );
       expect(count(app, ScriptedRequest.robot), robots);
@@ -1581,6 +1711,7 @@ void main() {
       final first = switch (await app.take.prepare(
         shown,
         network: app.network,
+        orderChanged: false,
       )) {
         Ok(:final value) => value,
         Err(:final failure) => fail('$failure'),
@@ -1594,6 +1725,7 @@ void main() {
         shown,
         network: app.network,
         previous: first,
+        orderChanged: false,
       )) {
         Ok(:final value) => value,
         Err(:final failure) => fail('$failure'),
@@ -1624,7 +1756,11 @@ void main() {
         final shown = await app.shownOrder();
         app.coordinator.robotView['satoshis_now'] = near;
         final prepared = ok(
-          await app.take.prepare(shown, network: app.network),
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            orderChanged: false,
+          ),
         );
         expect(prepared.changes, isEmpty);
         expect(prepared.satsSeen, SatsSeenOnPage(shown));
@@ -1638,6 +1774,7 @@ void main() {
             shown,
             network: app.network,
             previous: prepared,
+            orderChanged: false,
           ),
         );
         expect(TakeChanges.afterRead(prepared, again), [
@@ -1662,7 +1799,11 @@ void main() {
           final listed = (page * 1.05).round();
           app.coordinator.robotView['satoshis_now'] = listed;
           final prepared = ok(
-            await app.take.prepare(shown, network: app.network),
+            await app.take.prepare(
+              shown,
+              network: app.network,
+              orderChanged: false,
+            ),
           );
           expect(prepared.changes.map((c) => c.term), [TakeTerm.sats]);
           expect(prepared.satsSeen, const SatsSeenOwn());
@@ -1688,7 +1829,11 @@ void main() {
         final shown = await app.shownOrder();
         app.coordinator.robotView['satoshis_now'] = near;
         final prepared = ok(
-          await app.take.prepare(shown, network: app.network),
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            orderChanged: false,
+          ),
         );
         app.take.abandon(prepared);
         expect(
@@ -1700,6 +1845,7 @@ void main() {
             shown,
             network: app.network,
             previous: prepared,
+            orderChanged: false,
           ),
         );
         expect(TakeChanges.afterRead(prepared, again), isEmpty);
@@ -1711,19 +1857,210 @@ void main() {
     );
 
     test(
+      'the row of information after « The order changed. » is the figure accepted: the line says 106,900 → 107,434, and the take is held within the tolerance of 107,434, never sent at 104,869 (#331)',
+      () async {
+        // The example of #331: 104,869 is −1.9 % of the page's 106,900, −2.4 % of the 107,434 just shown.
+        expect(page, 106900);
+        final app = await TradeHarness.start();
+        final shown = await app.shownOrder();
+        final first = ok(
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            orderChanged: false,
+          ),
+        );
+        expect(first.satsSeen, SatsSeenOnPage(shown));
+        // Beyond the tolerance at the confirmation: the order changed, read again.
+        app.coordinator.robotView['satoshis_now'] = 110000;
+        expect(await app.take.confirm(first), refused<TakeOrderChanged>());
+        app.coordinator.robotView['satoshis_now'] = 107434;
+        final again = ok(
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            previous: first,
+            orderChanged: true,
+          ),
+        );
+        // Within the tolerance of the page: the dialog says the sats as information, 106,900 → 107,434.
+        final listed = TakeChanges.listed(
+          again,
+          previous: first,
+          orderChanged: true,
+        );
+        expect(listed, [TakeChangedFromShown(TakeTerm.sats, shown)]);
+        expect(TakeChanges.afterRead(first, again), isEmpty);
+        // « Continue » accepts 107,434: the confirmation is held to it.
+        expect(again.satsSeen, const SatsSeenOwn());
+        expect(again.seenSats?.value.toInt(), 107434);
+        app.coordinator.robotView['satoshis_now'] = 104869;
+        expect(await app.take.confirm(again), refused<TakeOrderChanged>());
+        expect(count(app, take), 0);
+        // Read again once more: 104,869 said against 107,434, the figure accepted, and taken there.
+        final third = ok(
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            previous: again,
+            orderChanged: true,
+          ),
+        );
+        expect(TakeChanges.listed(third, previous: again, orderChanged: true), [
+          TakeChangedFromRead(TakeTerm.sats, again),
+        ]);
+        expect(third.seenSats?.value.toInt(), 104869);
+        expect(
+          await app.take.confirm(third),
+          isA<Ok<TakeOutcome, TakeRefusal>>(),
+        );
+        expect(count(app, take), 1);
+      },
+    );
+
+    test(
+      'within the tolerance of the figure accepted, the take goes on: 107,434 shown, 109,300 at the confirmation (+1.7 % of it, +2.2 % of the page\'s 106,900, refused there) (#331)',
+      () async {
+        final app = await TradeHarness.start();
+        final shown = await app.shownOrder();
+        final first = ok(
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            orderChanged: false,
+          ),
+        );
+        app.coordinator.robotView['satoshis_now'] = 110000;
+        expect(await app.take.confirm(first), refused<TakeOrderChanged>());
+        app.coordinator.robotView['satoshis_now'] = 107434;
+        final again = ok(
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            previous: first,
+            orderChanged: true,
+          ),
+        );
+        // Beyond the tolerance of the page (106,900 + 2 % = 109,038), within that of the figure accepted (107,434 + 2 % = 109,583): held to the page's sats, the take would be refused here.
+        app.coordinator.robotView['satoshis_now'] = 109300;
+        expect(
+          await app.take.confirm(again),
+          isA<Ok<TakeOutcome, TakeRefusal>>(),
+        );
+        expect(count(app, take), 1);
+      },
+    );
+
+    test(
+      'the order changed with another term listed and the sats moved within the tolerance, not shown: the sats seen do not move, and the confirmation stays held to the page (#331)',
+      () async {
+        final app = await TradeHarness.start();
+        final shown = await app.shownOrder();
+        final first = ok(
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            orderChanged: false,
+          ),
+        );
+        app.coordinator.robotView['satoshis_now'] = 110000;
+        expect(await app.take.confirm(first), refused<TakeOrderChanged>());
+        // Read again: the payment methods changed, and the sats moved +1.8 % from the page, within the tolerance.
+        app.coordinator.robotView['payment_method'] = 'Wise';
+        app.coordinator.robotView['satoshis_now'] = 108800;
+        final again = ok(
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            previous: first,
+            orderChanged: true,
+          ),
+        );
+        // The dialog lists the payment methods only: the sats are not shown, so « Continue » accepts no new figure of them.
+        final listed = TakeChanges.listed(
+          again,
+          previous: first,
+          orderChanged: true,
+        );
+        expect(listed.map((change) => change.term), [TakeTerm.paymentMethods]);
+        expect(again.satsSeen, SatsSeenOnPage(shown));
+        expect(again.seenSats?.value.toInt(), 106900);
+        // 110,300: +1.4 % of the read never shown, +3.2 % of the page's 106,900. Never sent.
+        app.coordinator.robotView['satoshis_now'] = 110300;
+        expect(await app.take.confirm(again), refused<TakeOrderChanged>());
+        expect(count(app, take), 0);
+        // Read again once more: the sats said against the page, the figure the user saw.
+        final third = ok(
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            previous: again,
+            orderChanged: true,
+          ),
+        );
+        expect(TakeChanges.listed(third, previous: again, orderChanged: true), [
+          TakeChangedFromShown(TakeTerm.sats, shown),
+        ]);
+      },
+    );
+
+    test(
+      'a preparation gone, read again: no row of information is shown, and the sats seen do not move (#331)',
+      () async {
+        final app = await TradeHarness.start();
+        final shown = await app.shownOrder();
+        app.coordinator.robotView['satoshis_now'] = 107434;
+        final first = ok(
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            orderChanged: false,
+          ),
+        );
+        app.take.abandon(first);
+        expect(await app.take.confirm(first), refused<TakePreparationGone>());
+        final again = ok(
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            previous: first,
+            orderChanged: false,
+          ),
+        );
+        expect(
+          TakeChanges.listed(again, previous: first, orderChanged: false),
+          isEmpty,
+        );
+        expect(again.satsSeen, SatsSeenOnPage(shown));
+        expect(again.seenSats?.value.toInt(), 106900);
+      },
+    );
+
+    test(
       'a read made again within the tolerance of the sats seen on an earlier read keeps them: small steps never add up',
       () async {
         final app = await TradeHarness.start();
         final shown = await app.shownOrder();
         final listed = (page * 1.05).round();
         app.coordinator.robotView['satoshis_now'] = listed;
-        final first = ok(await app.take.prepare(shown, network: app.network));
+        final first = ok(
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            orderChanged: false,
+          ),
+        );
         // Within the tolerance of the sats seen, and another description: refused at the confirmation, read again.
         app.coordinator.robotView['satoshis_now'] = (listed * 1.019).round();
         app.coordinator.description = 'Now pay first.';
         expect(await app.take.confirm(first), refused<TakeOrderChanged>());
         final second = ok(
-          await app.take.prepare(shown, network: app.network, previous: first),
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            previous: first,
+            orderChanged: false,
+          ),
         );
         expect(TakeChanges.afterRead(first, second).map((c) => c.term), [
           TakeTerm.description,
@@ -1733,7 +2070,12 @@ void main() {
         app.coordinator.robotView['satoshis_now'] = (listed * 1.038).round();
         expect(await app.take.confirm(second), refused<TakeOrderChanged>());
         final third = ok(
-          await app.take.prepare(shown, network: app.network, previous: second),
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            previous: second,
+            orderChanged: false,
+          ),
         );
         expect(TakeChanges.afterRead(second, third), [
           TakeChangedFromRead(TakeTerm.sats, first),
@@ -1755,7 +2097,11 @@ void main() {
         expect(shown.satoshisNow, isNull);
         app.coordinator.bookView.clear();
         final prepared = ok(
-          await app.take.prepare(shown, network: app.network),
+          await app.take.prepare(
+            shown,
+            network: app.network,
+            orderChanged: false,
+          ),
         );
         expect(prepared.changes.map((c) => c.term), [TakeTerm.sats]);
         expect(prepared.satsSeen, const SatsSeenOwn());
@@ -1775,10 +2121,16 @@ void main() {
         await other.take.prepare(
           await other.shownOrder(),
           network: other.network,
+          orderChanged: false,
         ),
       );
       await expectLater(
-        app.take.prepare(shown, network: app.network, previous: elsewhere),
+        app.take.prepare(
+          shown,
+          network: app.network,
+          previous: elsewhere,
+          orderChanged: false,
+        ),
         throwsArgumentError,
       );
     });

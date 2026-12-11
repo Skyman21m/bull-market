@@ -6,7 +6,7 @@ import '../../domain/trade/trade_tolerances.dart';
 import 'amount_row.dart';
 import 'word_fit_text.dart';
 
-/// What the owner's payment rule says of an amount, drawn in a lean card of #250 (the payout breakdown, the confirmation of a bond or a collateral), and of a price on the order page before a take (#249, slice 4, with its own bold lines, [label]), in the words validated on 2026-11-24: the gap to the Bull price as information ([PriceCheckLines.gap]); beyond the threshold the red alert in two lines, its bold line in the gap's place and the two figures under it ([PriceCheckLines.against]); « Amount not checked » in orange with « Retry » and its second line ([PriceCheckLines.unverified]); the grey « not quoted » line ([PriceCheckLines.notPriced]). Always visible without a tap; an alert's explanation goes in the card's detail, or under its two lines when there is no detail to hold it ([explanation]).
+/// What the owner's payment rule says of an amount, drawn in a lean card of #250 (the payout breakdown, the confirmation of a bond or a collateral), and of a price on the order page before a take (#249, slice 4, with its own bold lines, [label]), in the words validated on 2026-11-24: the gap to the Bull price as information ([PriceCheckLines.gap]); beyond the threshold the red alert in two lines, its bold line in the gap's place and the two figures under it ([PriceCheckLines.against]); « Amount not checked » in orange with « Retry » and its second line ([PriceCheckLines.unverified]); a price that gives no figure, in red and without « Retry » ([PriceCheckLines.unusable]); the grey « not quoted » line ([PriceCheckLines.notPriced]). Always visible without a tap; an alert's explanation goes in the card's detail, or under its two lines when there is no detail to hold it ([explanation]).
 ///
 /// The caller words the figures (« the coordinator asks » or « pays ») and the explanation; this widget only draws them, one node for a screen reader, announced when it changes.
 class PriceCheckLines extends StatelessWidget {
@@ -73,6 +73,19 @@ class PriceCheckLines extends StatelessWidget {
        figures = null,
        against = null;
 
+  /// A price that gives no figure to compare (#270, Q9): [label] with the warning icon, in red and bold, the red of « Gap against you », then [line] in red; never « Retry », which would read nothing new. The strongest alert of the take's dialog, « Do not take this order. », in the colour of the alert « against you » (decided on 2026-12-11).
+  const PriceCheckLines.unusable({
+    super.key,
+    required String this.label,
+    required String this.line,
+  }) : _kind = _PriceCheckKind.unusable,
+       gap = null,
+       figures = null,
+       explanation = null,
+       onRetry = null,
+       retrying = false,
+       against = null;
+
   /// A currency the Bull wallet does not price: the grey line « Gap to the Bull price — not quoted »; under it, only for an order made here whose contract moved against the user beyond the owner's threshold since it was made (#237), [against] in orange and bold with the warning icon, and its [explanation] where no detail holds it.
   const PriceCheckLines.notPriced({super.key, this.against, this.explanation})
     : _kind = _PriceCheckKind.notPriced,
@@ -97,6 +110,8 @@ class PriceCheckLines extends StatelessWidget {
   static const alertFigures = ValueKey('price-check-alert-figures');
   static const unverifiedRow = ValueKey('price-check-unverified');
   static const unverifiedLine = ValueKey('price-check-unverified-line');
+  static const unusableRow = ValueKey('price-check-unusable');
+  static const unusableLine = ValueKey('price-check-unusable-line');
   static const notPricedRow = ValueKey('price-check-not-priced');
   static const againstSinceMadeRow = ValueKey('price-check-against-since-made');
   static const retryButton = ValueKey('price-check-retry');
@@ -175,6 +190,15 @@ class PriceCheckLines extends StatelessWidget {
             if (explanation != null)
               second(explanationLine, explanation, colors.warning),
           ],
+          _PriceCheckKind.unusable => [
+            AmountRow(
+              key: unusableRow,
+              label: label ?? '',
+              tone: AmountRowTone.alert,
+              icon: Icons.warning_amber_rounded,
+            ),
+            second(unusableLine, line ?? '', colors.error),
+          ],
           _PriceCheckKind.notPriced => [
             AmountRow(
               key: notPricedRow,
@@ -198,4 +222,4 @@ class PriceCheckLines extends StatelessWidget {
   }
 }
 
-enum _PriceCheckKind { gap, against, unverified, notPriced }
+enum _PriceCheckKind { gap, against, unverified, unusable, notPriced }
