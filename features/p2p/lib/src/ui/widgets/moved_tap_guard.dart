@@ -8,7 +8,7 @@ import 'package:flutter/widgets.dart';
 /// What [MovedTapGuard] gives its builder: [onTap] wrapped so that a tap is ignored while the guarded widget has just moved; `null` stays `null`.
 typedef GuardedTap = VoidCallback? Function(VoidCallback? onTap);
 
-/// A guard for a button whose tap matters (« Pay », « Continue » before a take, since #283 the « Confirm » of the buyer's dialog « Confirm … sent », the declaration that the fiat was sent, since #293 the « Confirm » of the seller's dialog « Confirm … received », which releases the escrow, and since #298 the button that goes on of the dialogs a second tap on the button that opened them can reach as they open (« Confirm Cancel » at 6 and 7, which loses the bond, « Confirm cancellation », « Ask for Cancel » or « Accept Cancelation », « Renew anyway »), and since #301 « Agree and open dispute »; « Submit », « Generate Invoice » and the chat step's « Confirm … sent » have none, the user's own gestures moving them just before their natural tap, review of #283, C2): when the layout moves it (something above it or around it grows, shrinks, appears or goes, as an alert of the screen that comes or goes, or « Retry » that brings its answer), a tap on it is ignored for [afterMove], since it was aimed at what stood there a moment before (« Show details », « Go back »; security review of #268, C1 and C2). It is no lock: the button stays drawn and enabled, nothing is refused or announced, and the next tap after the delay goes through; each new move starts the delay again.
+/// A guard for a button whose tap matters (« Pay », « Continue » before a take, since #283 the « Confirm » of the buyer's dialog « Confirm … sent », the declaration that the fiat was sent, since #293 the « Confirm » of the seller's dialog « Confirm … received », which releases the escrow, and since #298 the button that goes on of the dialogs a second tap on the button that opened them can reach as they open (« Confirm Cancel » at 6 and 7, which loses the bond, « Confirm cancellation », « Ask for Cancel » or « Accept Cancelation », « Renew anyway »), and since #301 « Agree and open dispute »; « Submit », « Generate Invoice » and the chat step's « Confirm … sent » have none, the user's own gestures moving them just before their natural tap, review of #283, C2, that « Confirm … sent » and « Take Order » being guarded at a return to the foreground only, [armsOnMove], since #299's follow-ups): when the layout moves it (something above it or around it grows, shrinks, appears or goes, as an alert of the screen that comes or goes, or « Retry » that brings its answer), a tap on it is ignored for [afterMove], since it was aimed at what stood there a moment before (« Show details », « Go back »; security review of #268, C1 and C2). It is no lock: the button stays drawn and enabled, nothing is refused or announced, and the next tap after the delay goes through; each new move starts the delay again.
 ///
 /// Its place is measured after every frame on the screen with the scroll offsets of every [Scrollable] around it added back, so that scrolling (by the user, between tabs, or by the screen bringing the button into view) does not set it off, while a move of the layout does. Android's stretch at the end of a scroll (`StretchingOverscrollIndicator`) is no scroll: it moves the content under the button for real while the scroll offset stays at its end, so that a fling that hits the end of a list sets it off (« Pay » ignores taps for about a second after a fling that hits the page's end, and a seller's dialog taller than the screen, flung to its end, ignores « Confirm » for about 0.6 s; functional review of #296, C1 and R1), which is the safe side: the stretch does move « Go back » and « Confirm », stacked 8 points apart. When it appears (the confirmation opened, the dialog opened, the card built anew as when the tab « Contract » is shown again), its first measure starts the delay too ([armsWhenShown]): a tap on a button that appeared less than [afterMove] ago is ignored, since a tap meant for a button just shown, whose amounts are still to read, is no ordinary gesture, while a second tap at the same place, aimed at what stood there (« Pay with this wallet » where « Pay » is brought into view), is (security review of #291, B1). A button that something drawn over it hid from the finger (a dialog's barrier, a sheet, a page pushed over its screen, on whatever navigator) and that a tap reaches again is shown again, and starts the delay too, whether it was built, moved or left in place meanwhile: the tap that closed what covered it may come twice, the second aimed at what stood there (#294). Its delay is a [Timer], so that tests advance it with `tester.pump(duration)`.
 ///
@@ -19,14 +19,18 @@ class MovedTapGuard extends StatefulWidget {
   /// Whether its first measure starts the delay, a tap on the button just shown being ignored (security review of #291, B1), and whether a tap that reaches it again after something drawn over it hid it starts the delay too (#294). Every guard of the app arms so since #319: « Continue » of the page before a take, which did not (a tap repeated after the robot's read could reach it at 320 × 640, text ×3, and send the take for a key of the wallet's words), is gone, and « Continue » of the dialog before the take arms when shown.
   final bool armsWhenShown;
 
-  /// Whether a return of the app to the foreground (from `inactive` or `hidden` to `resumed`: the notification shade, a permission dialog or the app switcher closed over it) starts the delay too, a tap on the button in the [afterMove] that follow being ignored: Flutter filters no tap at that return, so that a double tap that closes a system window could land its second tap on the button, aimed at what stood there (#299). For the buttons of money only, decided on 2026-12-10: « Pay » (bond, escrow), « Continue » of the dialog before a take, the buyer's « Confirm » of « Confirm … sent », the seller's « Confirm » of « Confirm … received », and « Agree and open dispute »; every other guard keeps a tap at once after such a return (#291).
+  /// Whether a return of the app to the foreground (from `inactive` or `hidden` to `resumed`: the notification shade, a permission dialog or the app switcher closed over it) starts the delay too, a tap on the button in the [afterMove] that follow being ignored: Flutter filters no tap at that return, so that a double tap that closes a system window could land its second tap on the button, aimed at what stood there (#299). For the buttons of money only, decided on 2026-12-10 and, for the follow-ups of its review, on 2026-12-11 (a button that sends the take or the make, confirms a step of the trade or loses the bond): « Pay » (bond, escrow), « Take Order », « Continue » of the dialog before a take, « Done » of « Store your garage key », the buyer's « Confirm » of « Confirm … sent », the seller's « Confirm » of « Confirm … received », « Agree and open dispute » and « Confirm Cancel » at 6 and 7; every other guard keeps a tap at once after such a return (#291).
   final bool armsOnResume;
+
+  /// Whether the layout is watched at all: a move, the button's first showing ([armsWhenShown]) and its showing again from under what covered it start the delay. `false` for a button that had no such guard before #299 and is guarded at a return to the foreground only ([armsOnResume]): « Take Order », and the buyer's « Confirm » of « Confirm … sent » without its lines (review of #299's first pull request, C1 and C3); nothing is then measured after each frame.
+  final bool armsOnMove;
 
   const MovedTapGuard({
     super.key,
     required this.builder,
     this.armsWhenShown = true,
     this.armsOnResume = false,
+    this.armsOnMove = true,
   });
 
   /// How long a tap is ignored after a move: long enough for a tap aimed at what was there before the move, short enough that a second tap, aimed at the button now in view, pays.
@@ -78,7 +82,7 @@ class _MovedTapGuardState extends State<MovedTapGuard> {
     if (oldWidget.armsOnResume != widget.armsOnResume) _followLifecycle();
   }
 
-  /// Listens to the app's lifecycle while [MovedTapGuard.armsOnResume], and no longer otherwise. `onResume` is the step from `inactive` to `resumed`, the listener filling in the steps the engine skips (from `hidden`, the step to `inactive` first), so that every return to the foreground goes through it.
+  /// Listens to the app's lifecycle while [MovedTapGuard.armsOnResume], and no longer otherwise. `onResume` is the step from `inactive` to `resumed`: the binding fills in the steps the engine skips before it tells the listeners (`ServicesBinding._generateStateTransitions`, so that from `hidden` the step to `inactive` comes first), and the listener only asserts that each step it is told follows the last, so that every return to the foreground goes through `onResume`. A test that hands the states to its binding itself (`handleAppLifecycleStateChanged`) skips that filling in, and must go through each step.
   void _followLifecycle() {
     _lifecycle?.dispose();
     _lifecycle = widget.armsOnResume
@@ -121,6 +125,14 @@ class _MovedTapGuardState extends State<MovedTapGuard> {
   void _watch() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      if (!widget.armsOnMove) {
+        // Nothing measured: should the layout be watched again, its next measure is a first one.
+        _place = null;
+        _onScreen = null;
+        _reachable = null;
+        _watch();
+        return;
+      }
       final positions = _positionsNow();
       _listenTo(positions);
       if (_stale) {

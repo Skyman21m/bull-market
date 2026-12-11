@@ -45,7 +45,7 @@ class TradeDialogBody extends StatelessWidget {
   /// Whether a tap on the button that goes on is ignored for a moment just after it was shown or the layout moved it ([MovedTapGuard]): for a dialog whose [lines] or [alerts] follow a state while it is open, so that a line that comes or goes can bring that button under a tap aimed at the one that goes back (« Confirm … sent », #283), for the seller's « Confirm … received », which releases the escrow (#293), and for the dialogs whose button that goes on a second tap on the button that opened them can reach as they open, with a large text or on a small screen: « Confirm Cancel » at 6 and 7, which loses the bond, « Confirm cancellation », « Ask for Cancel » or « Accept Cancelation », and « Renew anyway » (#298); and for « Agree and open dispute », which settles the escrow and both bonds at once, though no second tap was seen reaching it (#301); and for « Done » of « Store your garage key », which sends the take or the make, and opens over the steps of a take still tapped (#330).
   final bool guardsGo;
 
-  /// Whether, guarded, the button that goes on ignores a tap for a moment after the app comes back to the foreground too ([MovedTapGuard.armsOnResume], #299): for the buttons of money only, decided on 2026-12-10 (the seller's « Confirm … received », the buyer's « Confirm … sent » with its lines, « Agree and open dispute »).
+  /// Whether the button that goes on ignores a tap for a moment after the app comes back to the foreground ([MovedTapGuard.armsOnResume], #299): for the buttons of money only, decided on 2026-12-10 and 2026-12-11 (the seller's « Confirm … received », the buyer's « Confirm … sent », « Agree and open dispute », « Confirm Cancel » at 6 and 7, « Done » of « Store your garage key »). Without [guardsGo], at that return only ([MovedTapGuard.armsOnMove] `false`): the buyer's « Confirm … sent » without its lines, which had no guard (review of #299's first pull request, C3).
   final bool guardsGoOnResume;
 
   /// What a screen reader reads of the button that goes on, when it differs from its label (« Wait 42 seconds »), and whether its changes are announced (« Confirm » once a wait ends).
@@ -173,8 +173,9 @@ class TradeDialogBody extends StatelessWidget {
           const Gap(BullSpacing.sm),
           Semantics(
             liveRegion: goLive,
-            child: guardsGo
+            child: guardsGo || guardsGoOnResume
                 ? MovedTapGuard(
+                    armsOnMove: guardsGo,
                     armsOnResume: guardsGoOnResume,
                     builder: (context, guard) => TradeButton(
                       label: goLabel,

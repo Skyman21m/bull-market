@@ -300,7 +300,7 @@ void main() {
       );
 
       testWidgets(
-        'opened after a successful trade: the next robot, the « Last order #N » line still there; « Previous account » shows the robot of the trade with the reference\'s sentence, kept when the Garage is left and opened again; an expired order\'s robot has none; another trade ending at 14 applies the rule again, as a new run of the app does; nothing sent for the move',
+        'opened after a successful trade: the next robot, the « Last order #N » line still there; « Previous account » shows the robot of the trade with the reference\'s sentence, kept when the Garage is left and opened again; an expired order\'s robot has none; a robot chosen with the arrows is kept until a new run of the app, after which another trade, its bond locked then ended at 14, applies the rule again (#275); nothing sent for the move',
         (tester) async {
           final app = await _App.start(tester, locale);
           final l10n = app.l10n;

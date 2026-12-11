@@ -18,6 +18,7 @@ import '../presentation/trade_l10n.dart';
 import 'take_read_dialog.dart';
 import 'take_steps_card.dart';
 import 'widgets/garage_key_backup.dart';
+import 'widgets/moved_tap_guard.dart';
 import 'widgets/no_robot_dialog.dart';
 import 'widgets/store_token_dialog.dart';
 import 'widgets/trade_button.dart';
@@ -297,13 +298,19 @@ class _TakeOrderSectionState extends State<TakeOrderSection>
     _shownRows = rows;
     final Widget button = rows != null
         ? TakeStepsCard(key: _stepsKey, rows: rows, coordinator: coordinator)
-        : TradeButton(
-            key: _takeOrderKey,
-            label: l10n.p2pTakeOrder,
-            onPressed:
+        // A button of money: with nothing to read, its one tap sends the take (#319), so that a return from a window of the system starts the delay; at that return only, as it has no guard for a move (#299, review of its first pull request, C1).
+        : MovedTapGuard(
+            armsOnMove: false,
+            armsOnResume: true,
+            builder: (context, guard) => TradeButton(
+              key: _takeOrderKey,
+              label: l10n.p2pTakeOrder,
+              onPressed: guard(
                 ready && state is TakeIdle && !state.orderGone && !_asking
-                ? () => unawaited(_press())
-                : null,
+                    ? () => unawaited(_press())
+                    : null,
+              ),
+            ),
           );
     final under = <Widget>[
       if (protected && _passwordMissing)
