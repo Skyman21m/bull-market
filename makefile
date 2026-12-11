@@ -324,9 +324,11 @@ android: container-app
 # Single source of truth for bdk_dart's pinned Rust channel: passed as a
 # --build-arg to Containerfile.tools (overriding its default) AND used below to
 # read the live pin out of bull-app. Keep in sync with the `channel` in
-# bdk-dart's native/rust-toolchain.toml (bdk_dart is transitive via bull_sdk).
+# bdk-dart's native/rust-toolchain.toml (bdk_dart is transitive via bull_sdk), and
+# with the channel of packages/robohash/native/rust-toolchain.toml (Bull Market, #22),
+# which builds librobohash_ffi.so through the same kind of hook with the same pin.
 BDK_RUST_VERSION ?= 1.85.1
-TRACKED_RUST_LIBS := libbdk_dart_ffi.so libonion.so libpayjoin_flutter.so librust_lib_bull_sdk.so
+TRACKED_RUST_LIBS := libbdk_dart_ffi.so librobohash_ffi.so libonion.so libpayjoin_flutter.so librust_lib_bull_sdk.so
 verify-rustc-pins:
 	@command -v strings >/dev/null 2>&1 || { echo "❌ 'strings' (binutils) not found — cannot verify rustc pins. Install binutils; failing closed rather than skipping the check (a skipped check must never read as green)."; exit 1; }
 	@tmpdir=$$(mktemp -d); \
@@ -349,7 +351,7 @@ verify-rustc-pins:
 			[ -e "$$so" ] || { echo "❌ no .so files under $$abi_dir — cannot verify rustc pins"; exit 1; }; \
 			name=$$(basename "$$so"); \
 			case "$$name" in \
-				libbdk_dart_ffi.so) expected="$$bdk_rustc" ;; \
+				libbdk_dart_ffi.so|librobohash_ffi.so) expected="$$bdk_rustc" ;; \
 				libonion.so|libpayjoin_flutter.so|librust_lib_bull_sdk.so) expected="$$cargokit_rustc" ;; \
 				*) expected="" ;; \
 			esac; \

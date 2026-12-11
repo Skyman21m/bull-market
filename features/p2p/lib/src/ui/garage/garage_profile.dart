@@ -6,6 +6,7 @@ import 'package:robosats/robosats.dart' show Coordinator;
 
 import '../../../generated/l10n/p2p_localizations.dart';
 import '../../domain/network_garage_key.dart';
+import '../../domain/robot_avatar_port.dart';
 import '../../domain/robot_binding.dart' show RobotSlot;
 import '../../domain/trade_record.dart';
 import '../../presentation/coordinator_details_cubit.dart';
@@ -111,7 +112,12 @@ class _GarageProfileState extends State<GarageProfile> {
           const Gap(BullSpacing.sm),
           Tooltip(
             message: l10n.p2pGarageTradingAvatar,
-            child: RobotAvatar(seed: robot.hashId, size: 160),
+            child: RobotAvatar(
+              seed: robot.hashId,
+              size: 160,
+              // The official client's Garage (`GarageKeyProfile.tsx:145`): large, not mirrored.
+              resolution: RobotAvatarResolution.large,
+            ),
           ),
           const Gap(BullSpacing.sm),
           AccountNavigator(

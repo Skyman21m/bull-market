@@ -4,6 +4,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:p2p/src/domain/bond_warning.dart';
 import 'package:p2p/src/domain/p2p_failure.dart';
+import 'package:p2p/src/domain/robot_avatar_port.dart';
 import 'package:p2p/src/presentation/p2p_failure_l10n.dart';
 import 'package:p2p/src/presentation/robot_coordinator_state.dart';
 import 'package:p2p/src/ui/widgets/coordinator_avatar.dart';
@@ -179,6 +180,12 @@ void main() {
         await showRow(tester);
 
         final robot = tester.getRect(find.byType(RobotAvatar));
+        // The book's robot: the reference's large resolution, mirrored (#22).
+        final avatar = tester.widget<RobotAvatar>(find.byType(RobotAvatar));
+        expect(
+          (avatar.resolution, avatar.mirrored),
+          (RobotAvatarResolution.large, true),
+        );
         final badge = find.byType(CoordinatorAvatar);
         expect(
           tester.widget<CoordinatorAvatar>(badge).coordinator.shortAlias,

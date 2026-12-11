@@ -11,7 +11,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:p2p/p2p.dart';
+import 'package:p2p/src/data/isolate_robot_avatars.dart';
 import 'package:p2p/src/domain/p2p_clock.dart';
+import 'package:p2p/src/domain/robot_avatar_port.dart';
 import 'package:p2p/src/domain/trade/trade_cancel.dart';
 import 'package:p2p/src/domain/trade/trade_chat.dart';
 import 'package:p2p/src/domain/trade/trade_chat_step.dart';
@@ -36,9 +38,12 @@ import 'package:p2p/src/ui/trade/host_rating_section.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/src/ui/widgets/coordinator_link_sheet.dart';
 import 'package:p2p/src/ui/widgets/trade_button.dart';
+import 'package:p2p/src/ui/widgets/robot_avatar.dart';
+import 'package:p2p/src/ui/widgets/robot_avatar_images.dart';
 import 'package:primitives/primitives.dart' show Failure;
 import 'package:robosats/robosats.dart';
 
+import 'support/captures.dart';
 import 'support/fakes.dart' show FakeTransport, coordinator, testNow;
 import 'support/harness.dart';
 import 'support/trade_orders.dart';
@@ -208,6 +213,7 @@ Future<TradeCubit> _show(
   double textScale = 1,
   bool appFont = false,
   TradeRecord? record,
+  RobotAvatarImages? avatars,
 }) async {
   tester.view
     ..physicalSize = size * 3
@@ -246,31 +252,34 @@ Future<TradeCubit> _show(
         ),
         child: child ?? const SizedBox.shrink(),
       ),
-      home: Scaffold(
-        body: MultiBlocProvider(
-          providers: [
-            BlocProvider.value(value: cubit),
-            BlocProvider.value(value: page),
-            // The chat's cubit above the screen, as the route provides it (`P2pRouter.tradePage`).
-            if (chatCubit != null) BlocProvider.value(value: chatCubit),
-            // « Rate your host »'s cubit, as the route provides it.
-            if (hostRating != null) BlocProvider.value(value: hostRating),
-          ],
-          child: TradeScreen(
-            now: now ?? () => tradeNow,
-            coordinatorDetails: (_) => throw StateError('not opened'),
-            moneyActionRunning: (_) => moneyActionRunning,
-            chat:
-                chat ??
-                (chatCubit == null
-                    ? null
-                    : (context, request) => ChatPanel(request: request)),
-            // As the route gives them.
-            chatOptions: chatCubit == null ? null : chatOptionsOf,
-            hostRating: hostRating == null
-                ? null
-                : (context, seen, coordinator) =>
-                      HostRatingSection(seen: seen, coordinator: coordinator),
+      home: _withAvatars(
+        avatars,
+        Scaffold(
+          body: MultiBlocProvider(
+            providers: [
+              BlocProvider.value(value: cubit),
+              BlocProvider.value(value: page),
+              // The chat's cubit above the screen, as the route provides it (`P2pRouter.tradePage`).
+              if (chatCubit != null) BlocProvider.value(value: chatCubit),
+              // « Rate your host »'s cubit, as the route provides it.
+              if (hostRating != null) BlocProvider.value(value: hostRating),
+            ],
+            child: TradeScreen(
+              now: now ?? () => tradeNow,
+              coordinatorDetails: (_) => throw StateError('not opened'),
+              moneyActionRunning: (_) => moneyActionRunning,
+              chat:
+                  chat ??
+                  (chatCubit == null
+                      ? null
+                      : (context, request) => ChatPanel(request: request)),
+              // As the route gives them.
+              chatOptions: chatCubit == null ? null : chatOptionsOf,
+              hostRating: hostRating == null
+                  ? null
+                  : (context, seen, coordinator) =>
+                        HostRatingSection(seen: seen, coordinator: coordinator),
+            ),
           ),
         ),
       ),
@@ -283,6 +292,28 @@ Future<TradeCubit> _show(
     await tester.pump();
   }
   return cubit;
+}
+
+/// [page] under the avatars' scope the route gives (#22), in the frame [capture] draws; [page] alone without [avatars].
+Widget _withAvatars(RobotAvatarImages? avatars, Widget page) => avatars == null
+    ? page
+    : RepaintBoundary(
+        key: captureFrame,
+        child: RobotAvatarScope(images: avatars, child: page),
+      );
+
+/// Lets the real time pass while [avatars] draw: the isolate and the decoding of the pixels run outside the test's fake time.
+Future<void> _avatarsDrawn(
+  WidgetTester tester,
+  RobotAvatarImages avatars,
+) async {
+  for (var i = 0; i < 2000 && avatars.isDrawing; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
+    );
+    await tester.pump();
+  }
+  expect(avatars.isDrawing, isFalse, reason: 'the avatars are still drawing');
 }
 
 /// The chat panel (#93) as the route gives it, over a cubit whose use cases answer an empty chat whose peer's key is not known yet: nothing leaves.
@@ -932,12 +963,66 @@ void main() {
       'the trade summary: this robot\'s side first, the peer\'s and the coordinator\'s, and its export',
       (tester) async {
         final seen = _seenOf('fourteenSummary');
+        await loadCaptureFonts();
+        // The robots drawn for real, by the crate (#22), as on the trade's page.
+        final avatars = RobotAvatarImages(const IsolateRobotAvatars());
         await _show(
           tester,
           watch: _Watch(),
           state: TradeScreenStatuses.watched(seen),
+          avatars: avatars,
         );
         await _reveal(tester, find.text('Trade Summary'));
+        await _avatarsDrawn(tester, avatars);
+        for (final key in ['trade-summary-maker', 'trade-summary-taker']) {
+          expect(
+            find.descendant(
+              of: find.byKey(ValueKey(key)),
+              matching: find.byType(RawImage),
+            ),
+            findsOneWidget,
+            reason: '$key: the robot drawn, not the provisional one',
+          );
+        }
+        await capture(tester, 'en-fin-14-resume');
+        // The robots of the toggles at the reference's small resolution, the maker's mirrored and the taker's not, as its classes draw them (#22).
+        for (final (key, mirrored) in [
+          ('trade-summary-maker', true),
+          ('trade-summary-taker', false),
+        ]) {
+          final robot = tester.widget<RobotAvatar>(
+            find.descendant(
+              of: find.byKey(ValueKey(key)),
+              matching: find.byType(RobotAvatar),
+            ),
+          );
+          expect(
+            (robot.resolution, robot.mirrored),
+            (RobotAvatarResolution.small, mirrored),
+            reason: key,
+          );
+        }
+        // « Maker » shows the maker's robot and « Taker » the taker's, each from its hash id (`TradeSummary.tsx:121,147`).
+        final summarized = seen.order ?? fail('no order');
+        final takerFace = (summarized.taker ?? fail('no taker')).hex;
+        expect(summarized.maker.hex, isNot(takerFace));
+        for (final (key, face) in [
+          ('trade-summary-maker', summarized.maker.hex),
+          ('trade-summary-taker', takerFace),
+        ]) {
+          expect(
+            tester
+                .widget<RobotAvatar>(
+                  find.descendant(
+                    of: find.byKey(ValueKey(key)),
+                    matching: find.byType(RobotAvatar),
+                  ),
+                )
+                .seed,
+            face,
+            reason: key,
+          );
+        }
         for (final text in [
           'Buyer',
           'User role',
