@@ -531,8 +531,6 @@ class GarageCubit extends Cubit<GarageState> {
   }) async {
     if (isClosed) return;
     _stopFollowing();
-    // The robot shown before a read asked by a reading of the note: a panel of another robot built after it waits as after a move by itself (#425).
-    final before = state;
     // A read asked by a reading of the note leaves the Garage shown until the new state is built (#364).
     if (!quiet) emit(GarageWorking(_network));
     final GarageKeyring keyring;
@@ -611,7 +609,8 @@ class GarageCubit extends Cubit<GarageState> {
         failure: failure,
         ordersNotServed: _ordersNotServedOf(shown.slot),
         noteReading: reading != null,
-        movedByItself: quiet && _movesPanel(before, key, shown),
+        // Compared with what is shown now, not when this read began: an opening or a gesture may have shown another state meanwhile (review of PR 427).
+        movedByItself: quiet && _movesPanel(state, key, shown),
       ),
       // A key read whose robot could not be derived, or a read that failed: the failure; for the external Garage Key, the way back to the internal ones and its way out; for an internal one, the way to the external one when there is one.
       (_, Err(failure: final readFailure)) ||
@@ -625,14 +624,14 @@ class GarageCubit extends Cubit<GarageState> {
     });
   }
 
-  /// Whether [before], the Garage shown when a reading of the note asked the keys read again, showed a panel other than the one of [robot] of [key] (#425, follow-up of #275): the panel then built is read as after a move by itself, 2 to 8 seconds later, so that a coordinator does not see the robots of the two panels read one after the other; the same panel, kept, keeps what it was.
+  /// Whether [shown], the Garage as it stands when a read asked by a reading of the note shows its result, shows a panel other than the one of [robot] of [key] (#425, follow-up of #275): the panel then built is read as after a move by itself, 2 to 8 seconds later, so that a coordinator does not see the robots of the two panels read one after the other, an opening that showed its panel meanwhile included; the same panel, kept, keeps what it was. A Garage that shows no panel (a gesture's wait, or a failure) reads at once: a gesture's read never waits.
   static bool _movesPanel(
-    GarageState before,
+    GarageState shown,
     NetworkGarageKey key,
     NetworkRobot robot,
-  ) => switch (before) {
-    GarageWithKey(key: final shownKey, robot: final shown, :final movedByItself)
-        when shownKey == key && shown.index == robot.accountIndex =>
+  ) => switch (shown) {
+    GarageWithKey(key: final shownKey, robot: final face, :final movedByItself)
+        when shownKey == key && face.index == robot.accountIndex =>
       movedByItself,
     GarageWithKey() => true,
     _ => false,

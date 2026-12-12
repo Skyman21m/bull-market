@@ -862,6 +862,17 @@ void main() {
           // The press taken: a bar under the title too, above the coordinators, no text (#352).
           _expectBarUnderTitle(tester, temple);
           scene.expectTitle(plural: true);
+          // 30 s on, temple still read: « Still waiting for … » under it, and the press still kept, its bar with it (review of PR 427, R6).
+          await scene.pumpFor(const Duration(seconds: 30));
+          expect(
+            scene.inPanel(l10n.p2pRobotStillWaiting(temple)),
+            findsOneWidget,
+          );
+          _expectBarUnderTitle(tester, temple);
+          expect(scene.received(), {
+            'temple': ['short'],
+            'lake': ['short'],
+          }, reason: 'still kept');
           reading.complete();
           await scene.pumpFor(const Duration(seconds: 3));
           expect(_barInPanel(), findsNothing);

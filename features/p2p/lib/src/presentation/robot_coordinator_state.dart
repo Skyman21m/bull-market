@@ -72,7 +72,7 @@ final class RobotNamedCoordinator {
 final class RobotNamedAtSeveral extends RobotCoordinatorState {
   final List<RobotNamedCoordinator> coordinators;
 
-  /// Whether a « Retry » pressed while a coordinator was still being read waits for that read to end (#352, second functional look at PR 353): the bar under the title, as the reference shows one while it loads the robot (`components/Dialogs/Profile.tsx`), until the coordinators it reads again are asked and say « Looking for orders! »; no text.
+  /// Whether a « Retry » pressed while a coordinator was still being read waits for that read to end (#352, second functional look at PR 353): the panel's existing bar under the title, until the coordinators it reads again are asked and say « Looking for orders! »; no text. A choice of this app, brought close to the reference, which shows a bar under its robot selector, above « Coordinators that know your robot: », while it loads the robot at every coordinator (`components/Dialogs/Profile.tsx`), and has no « Retry ».
   final bool retryKept;
 
   const RobotNamedAtSeveral(this.coordinators, {this.retryKept = false});
