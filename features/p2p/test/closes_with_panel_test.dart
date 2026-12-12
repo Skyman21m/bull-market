@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:p2p/src/ui/garage/closes_with_panel.dart';
+import 'package:p2p/src/ui/widgets/closes_with_panel.dart';
 
 /// What `ClosesWithPanel` removes once the panel that opened its route is gone, and what the opener of that route gets back: its own route only, as a dismissal (second security pass on #77).
 void main() {

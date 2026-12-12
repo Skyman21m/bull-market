@@ -1,3 +1,7 @@
+// Its tests step files to the current schema; beside the other migration files on a shared machine some went past the default 30 s (#196). Three minutes for each test of this file, as `migration_test.dart`.
+@Timeout(Duration(minutes: 3))
+library;
+
 import 'dart:io';
 
 import 'package:drift/drift.dart';

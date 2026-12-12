@@ -3224,6 +3224,39 @@ void main() {
       },
     );
 
+    testWidgets(
+      'once gone, the refusal does not come back with a read that moves the chat\'s end later again (#404)',
+      (tester) async {
+        final dispute = await agreed(tester);
+        dispute.gate?.complete(
+          Err(
+            ChatStepTooEarly(
+              tradeNow.add(const Duration(hours: 12)),
+              const Duration(hours: 12),
+            ),
+          ),
+        );
+        await _settleDialog(tester);
+        _lastWatch!.emit(_watched('nineLater'));
+        await tester.pump();
+        await tester.pump();
+        expect(
+          find.textContaining('Cannot open a dispute yet.'),
+          findsOneWidget,
+        );
+        _lastWatch!.emit(_watched('nineDisputable'));
+        await tester.pump();
+        await tester.pump();
+        expect(find.textContaining('Cannot open a dispute yet.'), findsNothing);
+        // A coordinator that moves the chat's end later again.
+        _lastWatch!.emit(_watched('nineLater'));
+        await tester.pump();
+        await tester.pump();
+        expect(find.textContaining('Cannot open a dispute yet.'), findsNothing);
+        expect(find.byType(ChatStepPanel), findsOneWidget);
+      },
+    );
+
     for (final (what, outcome, text)
         in <
           (String, Result<ChatStepOutcome, ChatStepRefusal> Function(), String)
@@ -3680,6 +3713,69 @@ void main() {
         expect(find.byType(ChatAuditDialog), findsOneWidget);
         expect(find.text('Don\'t trust, verify'), findsOneWidget);
         expect(exports, [_record]);
+      },
+    );
+
+    // The reference's `AuditPGPDialog` is drawn by the chat prompt (`Prompts/Chat.tsx`, commit babf62e): it goes with the prompt when the trade leaves the chat step, as « Order options » does (#404).
+    for (final (name, label) in [
+      ('eleven', '11'),
+      ('thirteen', '13'),
+      ('fourteen', '14'),
+    ]) {
+      testWidgets(
+        '« Don\'t trust, verify » open over « Order options », a read moves the trade to $label: both closed, as the reference\'s go with the prompt (#404)',
+        (tester) async {
+          final watch = _Watch();
+          await _show(
+            tester,
+            watch: watch,
+            chatCubit: chatCubit(tester, exports: [], reads: []),
+            state: _watched('nine'),
+          );
+          await openOptions(tester);
+          await tester.tap(find.text('Audit Chat'));
+          await _settleDialog(tester);
+          expect(find.byType(ChatAuditDialog), findsOneWidget);
+          watch.emit(_watched(name));
+          await tester.pump();
+          await tester.pump();
+          await _settleDialog(tester);
+          expect(find.byType(ChatStepPanel), findsNothing);
+          expect(find.byType(ChatAuditDialog), findsNothing);
+          expect(find.text('Don\'t trust, verify'), findsNothing);
+          expect(find.text('Order options'), findsNothing);
+        },
+      );
+    }
+
+    testWidgets(
+      '« Don\'t trust, verify » open, a read that stays in the chat step (9 to 10): it stays open, over « Order options »',
+      (tester) async {
+        final watch = _Watch();
+        await _show(
+          tester,
+          watch: watch,
+          chatCubit: chatCubit(tester, exports: [], reads: []),
+          state: _watched('nine'),
+        );
+        await openOptions(tester);
+        await tester.tap(find.text('Audit Chat'));
+        await _settleDialog(tester);
+        watch.emit(_watched('ten'));
+        await tester.pump();
+        await tester.pump();
+        await _settleDialog(tester);
+        expect(find.byType(ChatStepPanel), findsOneWidget);
+        expect(find.byType(ChatAuditDialog), findsOneWidget);
+        final goBack = find.descendant(
+          of: find.byType(ChatAuditDialog),
+          matching: find.text('Go back'),
+        );
+        await _reveal(tester, goBack);
+        await tester.tap(goBack);
+        await _settleDialog(tester);
+        expect(find.byType(ChatAuditDialog), findsNothing);
+        expect(find.text('Order options'), findsOneWidget);
       },
     );
 
