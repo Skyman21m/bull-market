@@ -65,7 +65,7 @@ final class GarageWithKey extends GarageState {
   /// Whether the Garage Key card says « Reading your robots' backup… » (#364, decided on 2026-12-03): the key selected is key 0 as the first opening wrote it, a default nobody chose, and a reading of the note of the words runs, whose end may move the selection to the key its note gives.
   final bool noteReading;
 
-  /// Whether the robot shown is there because the Garage moved by itself while shown (#275): the rule applied again after a write of the records ([GarageCubit] on new records), not a gesture of the user nor the opening of the Garage. Its panel waits a few seconds before it reads anything (`RobotCoordinatorCubit.load`), so that a coordinator does not see two robots of the key read one after the other; kept until the robot shown changes.
+  /// Whether the robot shown is there because the Garage moved by itself while shown (#275): the rule applied again after a write of the records ([GarageCubit] on new records), or, since #425, a panel other than the one shown after a reading of the note of the words asked the keys read again (its key or its robot changed); not a gesture of the user nor the opening of the Garage. Its panel waits a few seconds before it reads anything (`RobotCoordinatorCubit.load`), so that a coordinator does not see two robots of the key read one after the other; kept until the robot shown changes. A gesture that shows another robot (the arrows, a « Last order #N » of another robot) clears it; a « Last order #N » of the robot already shown changes nothing, and its panel, not built again, reads nothing more (review of #426): the flag only counts when a panel is built.
   final bool movedByItself;
 
   const GarageWithKey(

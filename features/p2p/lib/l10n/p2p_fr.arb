@@ -215,6 +215,7 @@
   "p2pCommonClear": "Effacer",
   "p2pRobotCoordinatorTitle": "Coordinateur qui connaît votre robot :",
   "p2pRobotNoCoordinator": "Aucun coordinateur ne connaît encore ce robot.",
+  "p2pRobotKnownNowhere": "Aucun coordinateur ne connaît ce robot.",
   "p2pRobotSelectHost": "Sélectionner l'hôte",
   "p2pRobotHostDetails": "Détails de {coordinator}",
   "p2pRobotSendTitle": "Envoyer {nickname} à {coordinator} ?",

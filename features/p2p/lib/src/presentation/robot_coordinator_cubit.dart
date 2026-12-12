@@ -256,14 +256,20 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   /// « Retry » after a failure: the database read again, or the robot read back from the coordinator of its binding, or the robot put on that same coordinator again when it said it does not know the robot or refused its key as too recent (`PutRobotOnCoordinatorUsecase` reads a bound robot back first, and makes a first contact only when the coordinator does not know it).
   ///
   /// For a binding bound again from the note of the words whose coordinator does not know the robot (#345), only when the note says its trade is in progress: the put, which reads it back there and never makes a first contact for such a binding, shown as a read; ignored otherwise.
-  /// For a robot the note places at several coordinators (#349): the coordinators whose read failed with « Retry » shown are read again, without a binding, the others' answers kept, but those of coordinators that know the robot when several then do, read again after them (#383); pressed while the other coordinator is still being read, it is kept and done once that read is over (functional review of PR 353, C1).
+  /// For a robot the note places at several coordinators (#349): the coordinators whose read failed with « Retry » shown are read again, without a binding, the others' answers kept, but those of coordinators that know the robot when several then do, read again after them (#383); pressed while the other coordinator is still being read, it is kept and done once that read is over (functional review of PR 353, C1), the bar under the title meanwhile (#352).
   /// For a robot looked up at every coordinator (#360): likewise, the coordinators whose request failed with « Retry » shown are asked again, and once the lookup ended, those that know the robot when several then do (#383, `LookUpRobotUsecase`).
   Future<void> retry() async {
     if (isClosed) return;
     if (_working) {
       // A lookup that runs asks its failed lines again at once (functional review of PR 362, C3); otherwise, as for a conflict, once it is over.
       if (_retryRunningLookup()) return;
-      if (_retriesConflict(state)) _retryMissed = true;
+      if (_retriesConflict(state)) {
+        _retryMissed = true;
+        // The press is taken: the bar says so until the coordinators it reads again are asked (#352); nothing leaves before the read under way ends.
+        if (state case final RobotNamedAtSeveral shown when !shown.retryKept) {
+          emit(RobotNamedAtSeveral(shown.coordinators, retryKept: true));
+        }
+      }
       return;
     }
     switch (state) {
@@ -335,7 +341,7 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
                         activity: RobotWaitingForTor(_tor),
                       )
                     : line,
-            ]),
+            ], retryKept: _retryMissed),
           );
         }
       // A lookup waiting for Tor, or running (#360): it starts once Tor is ready; a busy panel does it once done.
@@ -504,7 +510,13 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
   bool _afterMissedRetry() {
     if (!_retryMissed || isClosed) return false;
     _retryMissed = false;
-    if (!_retriesConflict(state)) return false;
+    if (!_retriesConflict(state)) {
+      // Nothing left to read again (the robot bound meanwhile, or no line with « Retry »): the bar goes.
+      if (state case final RobotNamedAtSeveral shown when shown.retryKept) {
+        emit(RobotNamedAtSeveral(shown.coordinators));
+      }
+      return false;
+    }
     _passMissed = false;
     unawaited(_settle(again: true));
     return true;
@@ -542,7 +554,12 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
       return;
     }
     if (_conflictShown case final shown? when !again) {
-      emit(shown);
+      emit(switch (shown) {
+        // A « Retry » kept meanwhile keeps its bar (#352).
+        RobotNamedAtSeveral(:final coordinators) when _retryMissed =>
+          RobotNamedAtSeveral(coordinators, retryKept: true),
+        _ => shown,
+      });
       return;
     }
     _conflictShown = null;
@@ -559,7 +576,9 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
           },
         ),
     };
-    RobotNamedAtSeveral shownNow() => RobotNamedAtSeveral([...lines.values]);
+    // With the bar of a « Retry » pressed meanwhile, kept until this read ends (#352).
+    RobotNamedAtSeveral shownNow() =>
+        RobotNamedAtSeveral([...lines.values], retryKept: _retryMissed);
     emit(shownNow());
     if (_tor != TorWait.ready) return;
     // « Still waiting for {coordinator}. » under each line still read after the same wait as for one coordinator (functional review of PR 353, C2); again from the read of a coordinator asked again (#383).
@@ -640,7 +659,9 @@ class RobotCoordinatorCubit extends Cubit<RobotCoordinatorState> {
             );
           }
         }
-        emit(_conflictShown = shownNow());
+        // What is shown again with no request is kept without the bar of a « Retry » pressed meanwhile (#352).
+        _conflictShown = RobotNamedAtSeveral([...lines.values]);
+        emit(shownNow());
       // The robot was to be bound (one coordinator alone knew it, or one alone announced an order in progress among several, #378) and its binding could not be written: the requests left, so the panel says that the records cannot be read, and « Retry » decides again from the answers kept, with no request (binding again only where one alone knew the robot).
       case RobotConflictUnrecorded(:final coordinator):
         emit(

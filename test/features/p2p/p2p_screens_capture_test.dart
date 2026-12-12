@@ -2507,8 +2507,9 @@ void main() {
           );
           // 5: robot 6, at two coordinators that neither knows (#349): the panel of a robot no coordinator knows, without « Select Host ».
           await nextRobot();
+          // Without « yet »: this robot will not serve again (#352).
           await shownAfterReads(
-            find.text(l10n.p2pRobotNoCoordinator),
+            find.text(l10n.p2pRobotKnownNowhere),
             'conflict, known nowhere',
           );
           if (find.text(l10n.p2pRobotSelectHost).evaluate().isNotEmpty) {

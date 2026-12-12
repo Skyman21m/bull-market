@@ -1113,6 +1113,10 @@
   "@p2pRobotNoCoordinator": {
     "description": "Panel of a robot that no coordinator received from this device. Not in the RoboSats texts (design note of #29, § 2.2). Choosing a coordinator here is optional: nothing says a robot must be sent before trading."
   },
+  "p2pRobotKnownNowhere": "No coordinator knows this robot.",
+  "@p2pRobotKnownNowhere": {
+    "description": "Not in the RoboSats texts: p2pRobotNoCoordinator without « yet » (#352), for a robot that every coordinator the note of the words names answered it does not know (#349), shown without « Select Host »: it will not serve again, so « yet » would mislead. The reference lists every coordinator with « No orders found » instead (`components/RobotInfo/index.tsx`). French: p2pRobotNoCoordinator's without « encore »."
+  },
   "p2pRobotSelectHost": "Select Host",
   "@p2pRobotSelectHost": {
     "description": "Button of the panel of a robot without a coordinator, and title of the sheet that lists the coordinators: the RoboSats label of a coordinator choice (`components/BookTable/BookControl.tsx`). French as the book filter « Select Host » (RoboSats French corrected)."

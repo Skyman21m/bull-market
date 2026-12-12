@@ -697,7 +697,9 @@ void main() {
               expect(find.text(expected ?? ''), findsOneWidget);
             case 'neither knows it':
               expect(find.text(text.p2pRobotCoordinatorTitle), findsOneWidget);
-              expect(find.text(text.p2pRobotNoCoordinator), findsOneWidget);
+              // Without « yet »: this robot will not serve again (#352).
+              expect(find.text(text.p2pRobotKnownNowhere), findsOneWidget);
+              expect(find.text(text.p2pRobotNoCoordinator), findsNothing);
               expect(find.text(text.p2pRobotSelectHost), findsNothing);
             default:
               expect(find.text(text.p2pRobotCoordinatorsTitle), findsOneWidget);
