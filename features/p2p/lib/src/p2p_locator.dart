@@ -226,6 +226,7 @@ final class P2pLocator {
     OwnSessionNostrRelayTransport Function()? noteRelays,
     OwnSessionNostrRelayTransport Function()? wordsNoteRelays,
     required DateTime Function() clock,
+    Duration Function() movedWait = RobotCoordinatorCubit.movedWait,
   }) {
     // The vault's handle and the port of the keys of the words stay inside the repository: neither is registered in the container.
     locator.registerLazySingleton<GarageKeyRepository>(
@@ -531,6 +532,8 @@ final class P2pLocator {
             : null,
         // Its 40 s counted from the first panel that said that reading (#352).
         now: clock,
+        // The wait of a panel the Garage moved to by itself (#275, #425): 2 to 8 s drawn with `Random.secure` in the app; the tests' composition gives one fixed wait, so that the screens of a route test are the same at each run.
+        movedWait: movedWait,
         // A robot the note of the words places at several coordinators, read at each of them, where the relays were lent (#349).
         readAtNamed: locator.isRegistered<ReadRobotAtNamedCoordinatorsUsecase>()
             ? locator()
