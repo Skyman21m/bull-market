@@ -72,10 +72,13 @@ final class RobotNamedCoordinator {
 final class RobotNamedAtSeveral extends RobotCoordinatorState {
   final List<RobotNamedCoordinator> coordinators;
 
-  const RobotNamedAtSeveral(this.coordinators);
+  /// Whether a « Retry » pressed while a coordinator was still being read waits for that read to end (#352, second functional look at PR 353): the bar under the title, as the reference shows one while it loads the robot (`components/Dialogs/Profile.tsx`), until the coordinators it reads again are asked and say « Looking for orders! »; no text.
+  final bool retryKept;
+
+  const RobotNamedAtSeveral(this.coordinators, {this.retryKept = false});
 }
 
-/// Every coordinator the note of the words names for the robot, which has no binding, was read and answered that it does not know it (#349): the panel of a robot no coordinator knows, without « Select Host », since a link places the robot and no first contact is ever made for it; the robot stays out of new trades.
+/// Every coordinator the note of the words names for the robot, which has no binding, was read and answered that it does not know it (#349): the panel of a robot no coordinator knows, without « Select Host », since a link places the robot and no first contact is ever made for it; the robot stays out of new trades. Said without the « yet » of a robot never sent (#352): this one will not serve again.
 final class RobotKnownNowhere extends RobotCoordinatorState {
   const RobotKnownNowhere();
 }

@@ -153,13 +153,15 @@ class _RobotCoordinatorPanelState extends State<RobotCoordinatorPanel> {
             builder: (context, state) => switch (state) {
               RobotStandingReading() => const _Progress(),
               RobotReadingNote() => const _ReadingNote(),
-              RobotNamedAtSeveral(:final coordinators) => _NamedAtSeveral(
+              RobotNamedAtSeveral(:final coordinators, :final retryKept) =>
+                _NamedAtSeveral(
                 coordinators: coordinators,
+                retryKept: retryKept,
                 lastOrdersShown: widget.lastOrdersShown,
                 ordersNotServed: widget.ordersNotServed,
               ),
-              // Every coordinator the note names said it does not know the robot (#349): the panel of a robot no coordinator knows, without « Select Host », since a link places it.
-              RobotKnownNowhere() => _Line(l10n.p2pRobotNoCoordinator),
+              // Every coordinator the note names said it does not know the robot (#349): the panel of a robot no coordinator knows, without « Select Host », since a link places it; without « yet », since it will not serve again (#352).
+              RobotKnownNowhere() => _Line(l10n.p2pRobotKnownNowhere),
               RobotStandingUnreadable(:final failure, :final lastAttempt) =>
                 switch (lastAttempt) {
                   // No request was made: nothing was sent.
@@ -767,14 +769,18 @@ class _ReadingNote extends StatelessWidget {
   );
 }
 
-/// The coordinators the note of the words names for a robot without a binding (#345): one row each, its image and its name, or the alias the note gives without an image when the list no longer gives it that very identity; under each one read (#349), what it says of the robot, as under the coordinator of a binding, with « Retry » after a failure that allows it; nothing under the others.
+/// The coordinators the note of the words names for a robot without a binding (#345): one row each, its image and its name, or the alias the note gives without an image when the list no longer gives it that very identity; under each one read (#349), what it says of the robot, as under the coordinator of a binding, with « Retry » after a failure that allows it; nothing under the others. Above them, the bar while a « Retry » pressed during a read waits for it (#352).
 class _NamedAtSeveral extends StatelessWidget {
   final List<RobotNamedCoordinator> coordinators;
+
+  /// A « Retry » pressed while a coordinator was still being read, which waits for that read: the bar under the title, as for a lookup (#352).
+  final bool retryKept;
   final Set<(String, int)> lastOrdersShown;
   final Set<(String, int)> ordersNotServed;
 
   const _NamedAtSeveral({
     required this.coordinators,
+    required this.retryKept,
     required this.lastOrdersShown,
     required this.ordersNotServed,
   });
@@ -783,6 +789,7 @@ class _NamedAtSeveral extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      if (retryKept) ...[const _Progress(), const Gap(BullSpacing.sm)],
       for (final (i, named) in coordinators.indexed) ...[
         if (i > 0) const Gap(BullSpacing.md),
         switch ((named.listed, named.activity)) {
