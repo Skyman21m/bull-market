@@ -127,7 +127,8 @@ final class CheckPayoutRateUsecase {
         PayoutRateCompared(:final received, :final basis)
             when basis.alertsAgainstFirst =>
           PayoutRateFirstCheck(received, basis),
-        PayoutRateMismatch(:final againstFirst) => againstFirst,
+        PayoutRateMismatch(:final againstFirst) ||
+        PayoutRateNoSats(:final againstFirst) => againstFirst,
         _ => null,
       };
 
@@ -336,7 +337,17 @@ final class CheckPayoutRateUsecase {
         },
       );
     }
-    if (invoice == null || amount == null) return const PayoutRateNoSats();
+    // The contract's amount missing (a range whose amount taken the trail does not keep): nothing compared with the Bull wallet's price, « rate not checked » said; but the sats the panel still asks are kept for 15 as at 6 and 8, and at 15 fewer sats than the first invoice is still said beside that line (#285).
+    if (invoice == null || amount == null) {
+      return PayoutRateNoSats(
+        keepFirst: keepFirst,
+        againstFirst: switch ((invoice, against)) {
+          (final invoice?, final PayoutRateBelowFirst against) =>
+            PayoutRateFirstCheck(invoice, against),
+          _ => null,
+        },
+      );
+    }
     return PayoutRateCompared(
       received: invoice,
       amount: amount,
@@ -488,18 +499,26 @@ final class PayoutRateCompared extends PayoutRateSubject {
   int get hashCode => Object.hash(received, amount, basis);
 }
 
-/// The read gives no sats the buyer receives: nothing compared, and the screen says « rate not checked » rather than nothing; at 9, for a contract seen late whose invoice this app never saw, with that alert ([notSeen], #207).
+/// The read gives no sats the buyer receives: nothing compared, and the screen says « rate not checked » rather than nothing; at 9, for a contract seen late whose invoice this app never saw, with that alert ([notSeen], #207). At the payout's step, for a contract whose amount is missing while the payout panel still asks its sats (#285): at 6 and 8 those sats, to keep for 15 ([keepFirst]); at 15 fewer of them than the first invoice, said beside « rate not checked » ([againstFirst], [PayoutRateBelowFirst] only: nothing is said there when the first invoice is not known, as before).
 final class PayoutRateNoSats extends PayoutRateSubject {
   final bool notSeen;
+  final Sats? keepFirst;
+  final PayoutRateFirstCheck? againstFirst;
 
-  const PayoutRateNoSats({this.notSeen = false});
+  const PayoutRateNoSats({
+    this.notSeen = false,
+    this.keepFirst,
+    this.againstFirst,
+  });
 
   @override
   bool operator ==(Object other) =>
-      other is PayoutRateNoSats && other.notSeen == notSeen;
+      other is PayoutRateNoSats &&
+      other.notSeen == notSeen &&
+      other.againstFirst == againstFirst;
 
   @override
-  int get hashCode => Object.hash(0, notSeen);
+  int get hashCode => Object.hash(0, notSeen, againstFirst);
 }
 
 /// The state machine says the contract's amounts do not agree: nothing compared with the Bull wallet's price, its warning said alone, but at 9 for a contract seen late whose invoice this app never saw, said with that alert ([notSeen], #207), and at 15 with the comparison with the first invoice when it is an alert ([againstFirst], #285: the two sums kept beside the state machine's alert); at 6 and 8 the smallest figure to keep for 9 ([keep]) and the invoice's sats the payout panel still asks, to keep for 15 ([keepFirst], #281).
