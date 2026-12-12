@@ -1290,6 +1290,30 @@ void main() {
     ]);
   });
 
+  test(
+    'the wait of a panel the Garage moved to by itself, drawn a thousand times: each from 2 s included to 8 s excluded, not all the same (#275, #429)',
+    () {
+      // The route tests measure the fixed wait their composition gives (`setUpP2pForTesting`), never this draw: these are its bounds.
+      final waits = [
+        for (var i = 0; i < 1000; i++) RobotCoordinatorCubit.movedWait(),
+      ];
+      for (final wait in waits) {
+        expect(wait, greaterThanOrEqualTo(const Duration(seconds: 2)));
+        expect(wait, lessThan(const Duration(seconds: 8)));
+      }
+      expect(waits.toSet(), hasLength(greaterThan(1)));
+      // Spread over the range, not a few milliseconds above 2 s: a thousand draws all on one side of 5 s come once in 2^999.
+      expect(
+        waits.where((wait) => wait < const Duration(seconds: 5)),
+        isNotEmpty,
+      );
+      expect(
+        waits.where((wait) => wait >= const Duration(seconds: 5)),
+        isNotEmpty,
+      );
+    },
+  );
+
   group('closing the panel', () {
     test('releases the robot: its sessions are closed', () async {
       final cubit = cubitAt(0);

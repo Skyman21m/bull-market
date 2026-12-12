@@ -484,6 +484,7 @@ void main() {
             };
           }
 
+          // The wait measured here is the fixed 5 s the tests' composition gives (`setUpP2pForTesting`, PR 428), not the real draw: this proves the wait before the read, its way to the panel and the read at once after a gesture; the bounds of the draw are `RobotCoordinatorCubit.movedWait`'s unit test (`robot_coordinator_cubit_test.dart`, #429).
           const step = Duration(milliseconds: 50);
           var elapsed = Duration.zero;
           Duration? movedAt;
