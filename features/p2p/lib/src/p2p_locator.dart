@@ -227,6 +227,7 @@ final class P2pLocator {
     OwnSessionNostrRelayTransport Function()? wordsNoteRelays,
     required DateTime Function() clock,
     Duration Function() movedWait = RobotCoordinatorCubit.movedWait,
+    Duration Function() noteSpreadWait = RecoveryNoteSync.spreadWait,
   }) {
     // The vault's handle and the port of the keys of the words stay inside the repository: neither is registered in the container.
     locator.registerLazySingleton<GarageKeyRepository>(
@@ -243,7 +244,7 @@ final class P2pLocator {
     locator.registerLazySingleton<RobotBindingRepository>(
       () => RobotBindingRepositoryImpl(locator(), clock: clock),
     );
-    // What this device read of the recovery notes of the Garage Keys (schema 11, #81), and, where the shell lent the relays, the note kept on them: read once per run (at the first showing of the P2P tab for the key new trades take and the keys in use, at the visit of a key, before a new trade), its floor recorded relay by relay, awaited by a new trade of any key at most 40 s, written after each confirmed trade and at each opening of the P2P tab once the reading of the run reached a strict majority of the relays. One for the feature: its readings and writes of a run are its memory.
+    // What this device read of the recovery notes of the Garage Keys (schema 11, #81), and, where the shell lent the relays, the note kept on them: read once per run (at the first showing of the P2P tab for the key new trades take and the keys in use, at the visit of a key, before a new trade), its floor recorded relay by relay, awaited by a new trade of any key at most 40 s, written after each confirmed trade and at an opening of the P2P tab once the reading of the run reached a strict majority of the relays, only when the relays do not keep it fresh (seven days, #309), the keys in use other than the key of new trades each after a delay drawn at random. One for the feature: its readings and writes of a run are its memory.
     locator.registerLazySingleton<GarageRecoveryNoteRepository>(
       () => GarageRecoveryNoteRepositoryImpl(locator(), clock: clock),
     );
@@ -264,6 +265,8 @@ final class P2pLocator {
           torReports: locator.isRegistered<WatchP2pTorStateUsecase>()
               ? locator<WatchP2pTorStateUsecase>().execute
               : null,
+          // The delay of each key in use other than the key of new trades at the opening of the tab (#309): one to four minutes drawn with `Random.secure` in the app; the tests' composition gives one fixed delay, so that a route test reads and writes at the same moments at each run.
+          spreadWait: noteSpreadWait,
         ),
       );
       // The note of the words (schema 12, #81): its links and readings in the database, and the note kept on the relays, its key N from the shell's port read in one place only (`WordsNoteKeyReader`), derived again for each reading and write; read at the first showing of the P2P tab, before a new trade within the same 40 s as the RoboSats note, and before a write; written after each confirmed trade, at each « New internal Garage Key », and at the opening of the tab when its content changed or its last write is seven days old, always after a reading of the run with a majority.

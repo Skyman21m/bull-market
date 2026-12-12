@@ -27,6 +27,7 @@ import 'package:secrets/secrets.dart' show Secrets;
 import 'package:secrets/testing.dart';
 
 import 'support/fakes.dart' show FakeTransport;
+import 'support/garage_words.dart' show TestWordsPort, abandonTestnet0;
 import 'support/harness.dart';
 import 'support/make_harness.dart';
 import 'support/note_relays.dart';
@@ -95,8 +96,9 @@ final class _App {
     _net,
   );
 
-  static _App setUp() {
-    FakeSecureStoragePlatform().install();
+  /// With [words], the keys of the words they give, in the keystore the test installed before deriving them; otherwise a fresh keystore.
+  static _App setUp({P2pGarageKeyPort? words}) {
+    if (words == null) FakeSecureStoragePlatform().install();
     final now = DateTime.utc(2026, 11, 14, 9);
     final robots = TradeHarness.robotsOf(_net);
     final maker = ScriptedMakerCoordinator(
@@ -126,6 +128,7 @@ final class _App {
       bolt11Decoder: maker.decoder,
       noteRelays: relays,
       noteCompute: InlineNoteCompute(),
+      derivedGarageKeys: words,
     );
     return _App._(locator, relays, maker, taker, transport, now);
   }
@@ -149,12 +152,23 @@ final class _App {
   Future<void> keyed() async =>
       expect(await keyedAnswers(), everyElement(isA<Ok<Object?, Failure>>()));
 
-  /// The note [index] of the tests' key held by every relay of testnet.
-  void holdNote(int index) {
+  /// The note [index] of the tests' key held by every relay of testnet, written [age] ago.
+  void holdNote(int index, {Duration age = Duration.zero}) {
     for (final relay in noteRelays) {
-      relays.on(relay).add(noteOf(tradeKey.recoveryNostrKeyPair, index, now));
+      relays
+          .on(relay)
+          .add(noteOf(tradeKey.recoveryNostrKeyPair, index, now.subtract(age)));
     }
   }
+
+  /// The reads of the note of [key], on every relay.
+  int readsOf(GarageKey key) => [
+    for (final (_, filters) in relays.reads)
+      if (filters.any(
+        (filter) => filter.contains(key.recoveryNostrKeyPair.publicKeyHex),
+      ))
+        filters,
+  ].length;
 
   /// What this device read of the note of the tests' key.
   Future<GarageNoteStanding> standing() async =>
@@ -166,17 +180,22 @@ final class _App {
         Err(:final failure) => throw StateError('$failure'),
       };
 
-  /// The indexes the notes published for the tests' key say, one per publication.
-  List<int> published() => [
+  /// The indexes the notes published for [key] (by default the tests' key) say, one per publication.
+  List<int> published([GarageKey? key]) => [
     for (final (_, event) in relays.published)
-      if (GarageRecoveryNote.latestNote(tradeKey, [event]) case final reading?)
+      if (GarageRecoveryNote.latestNote(key ?? tradeKey, [event])
+          case final reading?)
         reading.accountIndex,
   ];
 }
 
 void main() {
   group('the first showing of the P2P tab, through the router', () {
-    Future<_App> showTab(WidgetTester tester, {int? reserved}) async {
+    Future<_App> showTab(
+      WidgetTester tester, {
+      int? reserved,
+      Duration noteAge = Duration.zero,
+    }) async {
       tester.view
         ..physicalSize = const Size(390 * 3, 2600 * 3)
         ..devicePixelRatio = 3;
@@ -188,7 +207,7 @@ void main() {
         () => messenger.setMockMethodCallHandler(_privacyChannel, null),
       );
       final app = _App.setUp();
-      app.holdNote(3);
+      app.holdNote(3, age: noteAge);
       expect(
         await _wait(tester, () => app.keyedAnswers(reserved: reserved)),
         everyElement(isA<Ok<Object?, Failure>>()),
@@ -220,15 +239,127 @@ void main() {
     );
 
     testWidgets(
-      'writes the note of the key in use, after reading it, with the highest index the device knows',
+      'writes the note of the key in use, eight days old on the relays, after reading it, with the highest index the device knows',
       (tester) async {
-        final app = await showTab(tester, reserved: 1);
+        final app = await showTab(
+          tester,
+          reserved: 1,
+          noteAge: const Duration(days: 8),
+        );
         expect(
           await _wait(tester, app.standing),
           const GarageNoteStanding(floor: 3, read: true),
         );
         // Robot 1 in use, the note read says 3: the note written says 3, on every relay.
         expect(app.published(), List.filled(_App.noteRelays.length, 3));
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 61));
+      },
+    );
+
+    testWidgets(
+      'reads the key in use and leaves its note as it is when the relays keep it fresh, six days old (#309)',
+      (tester) async {
+        final app = await showTab(
+          tester,
+          reserved: 1,
+          noteAge: const Duration(days: 6),
+        );
+        expect(
+          await _wait(tester, app.standing),
+          const GarageNoteStanding(floor: 3, read: true),
+        );
+        expect(app.relays.reads, hasLength(_App.noteRelays.length));
+        for (var i = 0; i < 200; i++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(app.relays.asked, isEmpty);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 61));
+      },
+    );
+
+    testWidgets(
+      'a second key in use waits the delay the composition gives before its reading and its write; the key of new trades is read at once (#309)',
+      (tester) async {
+        tester.view
+          ..physicalSize = const Size(390 * 3, 2600 * 3)
+          ..devicePixelRatio = 3;
+        addTearDown(tester.view.reset);
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(
+          _privacyChannel,
+          (call) async => true,
+        );
+        addTearDown(
+          () => messenger.setMockMethodCallHandler(_privacyChannel, null),
+        );
+        // The public test words « abandon ×11 about », their key 0 derived outside the fake time, in the keystore the composition then uses.
+        FakeSecureStoragePlatform().install();
+        final words = TestWordsPort();
+        await tester.runAsync(() => words.precompute([(_net, 0)]));
+        final app = _App.setUp(words: words);
+        final second = switch (GarageKey.parse(abandonTestnet0)) {
+          Ok(:final value) => value,
+          Err(:final failure) => throw StateError('$failure'),
+        };
+        final secondFingerprint = switch (GarageKeyFingerprint.of(second)) {
+          Ok(:final value) => value,
+          Err(:final failure) => throw StateError('$failure'),
+        };
+        final temple = switch (CoordinatorIdentity.of(
+          app.maker.coordinator,
+          _net,
+        )) {
+          final identity? => identity,
+          null => throw StateError('temple has no identity on testnet'),
+        };
+        // Internal key 0 of the words activated, with its robot 2 in use; then the tests' key imported, which new trades take, its robot 1 in use, and its note fresh on the relays.
+        final keyring = await _wait(
+          tester,
+          () => app.locator<GarageKeyRepository>().keyring(_net),
+        );
+        expect(keyring, isA<Ok<Object?, Failure>>());
+        final reserved = await _wait(
+          tester,
+          () => app.locator<TradeRecordRepository>().reserveForNewTrade(
+            RobotSlot(_net, secondFingerprint, 2),
+            temple,
+          ),
+        );
+        expect(reserved, isA<Ok<Object?, Failure>>());
+        expect(
+          await _wait(tester, () => app.keyedAnswers(reserved: 1)),
+          everyElement(isA<Ok<Object?, Failure>>()),
+        );
+        app.holdNote(3, age: const Duration(days: 1));
+        final router = GoRouter(
+          initialLocation: P2pFeature.path,
+          routes: [const P2pFeature().route(app.locator, network: (_) => _net)],
+        );
+        await tester.pumpWidget(routerHarness(router));
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+        // The key of new trades read at once, its fresh note left as it is; the other key not yet.
+        expect(app.readsOf(tradeKey), _App.noteRelays.length);
+        expect(app.readsOf(second), 0);
+        expect(app.relays.asked, isEmpty);
+        // The composition's delay, 150 s: nothing of the second key before it.
+        for (var i = 20; i < 148; i++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(app.readsOf(second), 0);
+        expect(app.relays.asked, isEmpty);
+        for (var i = 148; i < 160; i++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+        // Past it, the second key read, then written with its robot 2 (no note on the relays).
+        expect(app.readsOf(second), _App.noteRelays.length);
+        expect(app.published(second), List.filled(_App.noteRelays.length, 2));
+        expect(app.published(), isEmpty);
+        expect(app.readsOf(tradeKey), _App.noteRelays.length);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(seconds: 61));
       },
