@@ -689,7 +689,7 @@ void main() {
         final opening = reads.holdAfter(0);
         final reading = reads.holdAfter(1);
         unawaited(cubit.load());
-        await _until(() => reads.read.contains(0));
+        await _until(() => reads.done.contains(0));
         // The reading activates key 1 and moves the selection, then says so, while the opening has read key 0.
         expect(
           await device.repository.activateUpTo(mainnet, 1),
@@ -700,7 +700,7 @@ void main() {
           isA<Ok<bool, Failure>>().having((ok) => ok.value, 'moved', true),
         );
         changes.add(mainnet);
-        await _until(() => reads.read.contains(1));
+        await _until(() => reads.done.contains(1));
         // The opening shows key 0 first, read at once.
         opening.complete();
         await _until(() => cubit.state is GarageWithKey);
@@ -749,7 +749,7 @@ void main() {
         // « › » meanwhile: key 1 selected, its read held after it.
         final gesture = reads.holdAfter(2);
         final next = cubit.nextKey();
-        await _until(() => reads.read.contains(2));
+        await _until(() => reads.done.contains(2));
         expect(cubit.state, isA<GarageWorking>());
         // The reading's read shows key 1 while the gesture's still waits, then the gesture's.
         reading.complete();
@@ -1058,7 +1058,7 @@ final class _OrderedKeyring implements GarageKeyRepository {
 
   /// The calls of [keyring] started, and those whose read of the repository is done.
   int started = 0;
-  final Set<int> read = {};
+  final Set<int> done = {};
 
   final Map<int, Completer<void>> _before = {};
   final Map<int, Completer<void>> _after = {};
@@ -1084,7 +1084,7 @@ final class _OrderedKeyring implements GarageKeyRepository {
     final result = _failing.contains(n)
         ? const Err<GarageKeyring, P2pFailure>(P2pStorageFailure())
         : await _inner.keyring(network);
-    read.add(n);
+    done.add(n);
     await _after[n]?.future;
     return result;
   }
