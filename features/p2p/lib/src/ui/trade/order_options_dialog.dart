@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 import '../../../generated/l10n/p2p_localizations.dart';
 import '../../domain/trade/trade_watch.dart';
 import '../../presentation/trade_l10n.dart';
-import '../garage/closes_with_panel.dart';
+import '../widgets/closes_with_panel.dart';
 import '../widgets/trade_button.dart';
 import '../widgets/word_fit_text.dart';
 

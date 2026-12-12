@@ -11,6 +11,7 @@ import 'package:screen_privacy/screen_privacy.dart';
 import '../../../generated/l10n/p2p_localizations.dart';
 import '../../presentation/chat_cubit.dart';
 import '../coordinator_details_dialog.dart';
+import '../widgets/closes_with_panel.dart';
 import '../widgets/trade_button.dart';
 import 'chat_panel.dart';
 import '../widgets/word_fit_text.dart';
@@ -18,15 +19,27 @@ import '../widgets/word_fit_text.dart';
 /// « Audit Chat » and « Export » of « Order options » (#157), for the chat of a shown trade.
 typedef ChatOptions = ({Widget auditChat, Widget export});
 
-/// Builds [ChatOptions] for the chat of [request], from a context under the trade page's [ChatCubit]: the route gives it, as it gives the chat panel.
+/// Builds [ChatOptions] for the chat of [request], from a context under the trade page's [ChatCubit]: the route gives it, as it gives the chat panel. « Don't trust, verify », opened by « Audit Chat », closes when [closeWhen] completes: when the chat step that opened « Order options » is gone (#404).
 typedef ChatOptionsBuilder =
-    ChatOptions Function(BuildContext context, ChatPanelRequest request);
+    ChatOptions Function(
+      BuildContext context,
+      ChatPanelRequest request, {
+      required Future<void> closeWhen,
+    });
 
 /// [ChatOptions] over the trade page's [ChatCubit], the very one the chat panel shows: no second watch of the chat, no second decryption; « Export » and « Don't trust, verify » give what that cubit's chat holds.
-ChatOptions chatOptionsOf(BuildContext context, ChatPanelRequest request) {
+ChatOptions chatOptionsOf(
+  BuildContext context,
+  ChatPanelRequest request, {
+  required Future<void> closeWhen,
+}) {
   final cubit = context.read<ChatCubit>();
   return (
-    auditChat: ChatAuditButton(cubit: cubit, coordinator: request.coordinator),
+    auditChat: ChatAuditButton(
+      cubit: cubit,
+      coordinator: request.coordinator,
+      closeWhen: closeWhen,
+    ),
     export: ChatExportButton(cubit: cubit, coordinator: request.coordinator),
   );
 }
@@ -48,10 +61,14 @@ class ChatAuditButton extends StatelessWidget {
   /// The long alias of the trade's coordinator, for the waits.
   final String coordinator;
 
+  /// Completes when the chat step that opened « Order options » is gone: « Don't trust, verify » closes then, as the reference's goes with its prompt (#404); `null`, and it stays until closed.
+  final Future<void>? closeWhen;
+
   const ChatAuditButton({
     super.key,
     required this.cubit,
     required this.coordinator,
+    this.closeWhen,
   });
 
   @override
@@ -63,6 +80,7 @@ class ChatAuditButton extends StatelessWidget {
         context,
         exported: cubit.exported,
         coordinator: coordinator,
+        closeWhen: closeWhen,
       ),
     ),
   );
@@ -197,14 +215,25 @@ class ChatAuditDialog extends StatefulWidget {
   });
 
   /// Opens it over [exported], made when it opens and again on « Retry ».
+  ///
+  /// Opened from « Order options », it closes, as dismissed, when [closeWhen] completes: when the chat step is gone, as the reference's `AuditPGPDialog` goes with its prompt (`Prompts/Chat.tsx`, commit babf62e; #404, [ClosesWithPanel]).
   static Future<void> show(
     BuildContext context, {
     required Future<Map<String, Object?>?> Function() exported,
     required String coordinator,
+    Future<void>? closeWhen,
   }) => BullDialog.show<void>(
     context: context,
-    builder: (_) =>
-        ChatAuditDialog(exported: exported, coordinator: coordinator),
+    builder: (_) {
+      final dialog = ChatAuditDialog(
+        exported: exported,
+        coordinator: coordinator,
+      );
+      return switch (closeWhen) {
+        final until? => ClosesWithPanel(until: until, child: dialog),
+        null => dialog,
+      };
+    },
   );
 
   @override

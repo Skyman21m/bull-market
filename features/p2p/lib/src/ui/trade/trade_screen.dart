@@ -1413,7 +1413,8 @@ class _Contract extends StatelessWidget {
             // « Audit Chat » and « Export » in « Order options » (#157), over the chat panel's cubit.
             chatOptions: chatOptions == null
                 ? null
-                : () => chatOptions(context, chatRequest),
+                : (closeWhen) =>
+                      chatOptions(context, chatRequest, closeWhen: closeWhen),
             // Built from the rule's state and the trade's order when the dialog opens and at each change of either while open, never from this build's (security review of #208, C1; #209).
             rateLines: LiveDialogLines(
               of: (context) => _dialogLines(context, rateCubit?.state),

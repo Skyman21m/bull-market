@@ -142,6 +142,7 @@ const maxTotalHeaderLength = 32 * 1024;
 ///
 /// A connection failure is a SOCKS or socket error before any response header, or a connection closed before the headers, which is also what a dead pooled connection gives: the session is replaced, and a `GET` is retried at most [coordinatorConnectRetries] times within the same deadline.
 /// Other methods are never retried, since the coordinator may have processed them.
+/// A session given up between a request's pick of it and its take (another request's connection failure retired it, its client closed) is never used: the request asks for another session, with nothing sent, and that turn is no attempt, as for a relay publication (#196).
 /// An answer that is not valid HTTP (garbage, an invalid or duplicated `Content-Length`, a forbidden character or an endless header section) means the coordinator answered: it fails with [CoordinatorTransportFailed], without retry.
 /// When the deadline passes before the headers, the session is also replaced, so that closing its client cancels a connection still in progress, once the other requests of that session end.
 ///
@@ -1287,6 +1288,11 @@ final class TorCoordinatorTransport
       if (deadline.passed) {
         _logAction(request, 'timed out before an attempt');
         return const Err(CoordinatorTimedOut());
+      }
+      // Given up since this request picked it, as for a relay publication (independent review of #222, B1): its client is closed, and Dio answers a closed client with an error read as a failed connection, which cost the request an attempt, all of a POST's, with nothing sent. It is never used: another session is asked for, and this turn of the loop is no attempt (#196).
+      if (route.isGivenUp) {
+        attempt--;
+        continue;
       }
 
       route.acquire();

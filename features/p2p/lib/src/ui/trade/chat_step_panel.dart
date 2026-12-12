@@ -65,8 +65,8 @@ class ChatStepPanel extends StatefulWidget {
   /// The chat of the trade (#93, `ChatPanel`), where the reference puts it: between the prompt's text and the action buttons; `null` where the feature holds no robot, and the step is shown without it.
   final Widget? chat;
 
-  /// « Audit Chat » and « Export » of « Order options » (#157), built when « … » is pressed, over the cubit of [chat]; `null` with it, and « Order options » is shown without them.
-  final ChatOptions Function()? chatOptions;
+  /// « Audit Chat » and « Export » of « Order options » (#157), built when « … » is pressed, over the cubit of [chat], with what completes when this panel is gone, so that « Don't trust, verify » goes with it (#404); `null` with it, and « Order options » is shown without them.
+  final ChatOptions Function(Future<void> closeWhen)? chatOptions;
 
   /// A maker buyer's lines said in « Confirm … sent » (#182): the owner's payment rule, or the gap from the creation's rate without it, built by the dialog when it opens and kept current while it is open (security review of #208, C1); `null` or empty for a taker.
   final LiveDialogLines? rateLines;
@@ -113,7 +113,11 @@ class _ChatStepPanelState extends State<ChatStepPanel> {
   /// Rebuilds the panel when « Open Dispute »'s time comes, so that a « too early » notice goes then (review of #156).
   Timer? _disputeOpens;
 
-  /// Completes when this panel is gone, the trade out of the chat step: « Order options » and its two confirmations close with it, as the reference's « Order options » goes with its prompt (#163); nothing above them is closed (`ClosesWithPanel`).
+  /// The « too early » notice last shown, and the one that left the screen when its time came by a status shown: that one is never shown again, whatever a later read says of the chat's end (#404).
+  ChatStepWasRefused? _tooEarlyShown;
+  ChatStepWasRefused? _tooEarlyGone;
+
+  /// Completes when this panel is gone, the trade out of the chat step: « Order options », its two confirmations and « Don't trust, verify » close with it, as the reference's « Order options » and `AuditPGPDialog` go with their prompt (#163, #404); nothing above them is closed (`ClosesWithPanel`).
   final _gone = Completer<void>();
 
   /// What « Order options » offers while it is open, given anew for each status this panel shows (#404); `null` while it is closed.
@@ -127,17 +131,25 @@ class _ChatStepPanelState extends State<ChatStepPanel> {
     super.dispose();
   }
 
-  /// Whether [chatStep]'s notice is not « Open Dispute » refused as too early by its fresh read, or is still true: that refusal goes once the dispute's time has come by the status shown, which a new read may move, as « Open Dispute » turns on in « Order options » at that very time (review of #156); the panel is rebuilt then. The coordinator's own 1054 is not judged by this device's clock, which already said the time had come when it was sent: it goes as the other notices go.
+  /// Whether [chatStep]'s notice is not « Open Dispute » refused as too early by its fresh read, or is still true: that refusal goes once the dispute's time has come by the status shown, which a new read may move, as « Open Dispute » turns on in « Order options » at that very time (review of #156); the panel is rebuilt then. Once it has left the screen, it stays gone, even if a later read moves the chat's end later again (#404): the reference shows no such notice, and a refusal of the past does not come back. The coordinator's own 1054 is not judged by this device's clock, which already said the time had come when it was sent: it goes as the other notices go.
   bool _tooEarlyStillTrue(ChatStepState chatStep) {
     final tooEarly = switch (chatStep) {
-      ChatStepIdle(notice: ChatStepWasRefused(refusal: ChatStepTooEarly())) =>
-        true,
-      _ => false,
+      ChatStepIdle(
+        notice: final ChatStepWasRefused notice &&
+            ChatStepWasRefused(refusal: ChatStepTooEarly()),
+      ) =>
+        notice,
+      _ => null,
     };
     final status = widget.seen.status;
-    if (!tooEarly || status is! Chatting) return true;
+    if (tooEarly == null || status is! Chatting) return true;
+    if (identical(tooEarly, _tooEarlyGone)) return false;
     final left = ChatStepAction.disputeOpensAt(status).difference(widget.now());
-    if (left <= Duration.zero) return false;
+    if (left <= Duration.zero) {
+      if (identical(tooEarly, _tooEarlyShown)) _tooEarlyGone = tooEarly;
+      return false;
+    }
+    _tooEarlyShown = tooEarly;
     _disputeOpens = Timer(left, () {
       if (mounted) setState(() {});
     });
@@ -292,7 +304,7 @@ class _ChatStepPanelState extends State<ChatStepPanel> {
 
   Future<void> _options() => _once((cubit, _) async {
     final offer = _offer = ValueNotifier(_offerNow());
-    final chatOptions = widget.chatOptions?.call();
+    final chatOptions = widget.chatOptions?.call(_gone.future);
     final OrderOptionChosen? chosen;
     try {
       chosen = await OrderOptionsDialog.show(

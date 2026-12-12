@@ -8,7 +8,7 @@ import '../domain/coordinator_size_limit.dart';
 import '../presentation/coordinator_details_cubit.dart';
 import '../presentation/coordinator_text.dart';
 import '../presentation/p2p_formats.dart';
-import 'garage/closes_with_panel.dart';
+import 'widgets/closes_with_panel.dart';
 import 'widgets/coordinator_link_sheet.dart';
 import 'widgets/coordinator_avatar.dart';
 import 'widgets/word_fit_text.dart';
