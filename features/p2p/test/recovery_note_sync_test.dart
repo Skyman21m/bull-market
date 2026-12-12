@@ -83,6 +83,7 @@ void main() {
     GarageRecoveryNoteRepository? notesKept,
     DateTime Function()? clock,
     Duration Function()? spreadWait,
+    _Timers? timers,
   }) => RecoveryNoteSync(
     relays: relaysPlayed,
     compute: compute,
@@ -97,6 +98,8 @@ void main() {
     readDeadline: readDeadline,
     // No delay for the keys in use at the opening, but where a test of #309 gives one.
     spreadWait: spreadWait ?? () => Duration.zero,
+    // The test's own time, where a test of #309 plays the delays.
+    startTimer: timers?.start ?? Timer.new,
   );
 
   Future<GarageNoteStanding> standingOf(NetworkGarageKey key) async =>
@@ -1329,37 +1332,84 @@ void main() {
     );
 
     test(
+      'a fresh note on four relays of six at the index the device would write, a lower and older one on two: read, and not written again',
+      () async {
+        holdNote(
+          internal0,
+          5,
+          relays.take(4),
+          written: at.subtract(const Duration(days: 1)),
+        );
+        holdNote(
+          internal0,
+          4,
+          relays.skip(4),
+          written: at.subtract(const Duration(days: 2)),
+        );
+        await openWith(internal0);
+        expect(relaysPlayed.reads, hasLength(relays.length));
+        expect(relaysPlayed.published, isEmpty);
+      },
+    );
+
+    test(
+      'the latest note on three relays of six only, a fresh but lower one on the three others: the majority holds no note that high, written again at the opening',
+      () async {
+        holdNote(
+          internal0,
+          5,
+          relays.take(3),
+          written: at.subtract(const Duration(days: 1)),
+        );
+        holdNote(
+          internal0,
+          4,
+          relays.skip(3),
+          written: at.subtract(const Duration(days: 2)),
+        );
+        await openWith(internal0);
+        expect(publishedIndexes(internal0), List.filled(relays.length, 5));
+      },
+    );
+
+    test(
       'the key of new trades is read at once; every other key in use waits a delay of its own, its reading included, then is read and written',
       () async {
         await bind(internal0, [1]);
         await bind(internal1, [2]);
         await bind(external, [4]);
         keys.selected = internal0;
+        final timers = _Timers();
         final delays = [
-          const Duration(milliseconds: 300),
-          const Duration(milliseconds: 900),
+          const Duration(seconds: 12),
+          const Duration(seconds: 47),
         ];
         var draws = 0;
-        sync(spreadWait: () => delays[draws++]).opened(network);
-        await Future<void>.delayed(const Duration(milliseconds: 150));
-        // The key of new trades only, read and written at once.
+        sync(spreadWait: () => delays[draws++], timers: timers).opened(network);
+        await _until(
+          () =>
+              relaysPlayed.published.length == relays.length &&
+              timers.started.length == 2,
+        );
+        // The key of new trades only, read and written at once; a delay drawn for each other key, none run out.
         expect(
           relaysPlayed.reads.where((r) => readOf(internal0, r)),
           hasLength(relays.length),
         );
         expect(relaysPlayed.reads, hasLength(relays.length));
-        expect(draws, 2);
         expect(publishedIndexes(internal0), List.filled(relays.length, 1));
-        await Future<void>.delayed(const Duration(milliseconds: 450));
-        // One more key past the shorter delay, the other still waiting.
+        expect(timers.started.map((timer) => timer.wait), delays);
+        // The shorter delay runs out: one more key read and written, the other still waiting.
+        timers.started.first.fire();
+        await _until(() => relaysPlayed.published.length == 2 * relays.length);
         expect(relaysPlayed.reads, hasLength(2 * relays.length));
-        expect(relaysPlayed.published, hasLength(2 * relays.length));
-        await Future<void>.delayed(const Duration(milliseconds: 700));
+        expect(timers.started.last.isActive, isTrue);
+        timers.started.last.fire();
+        await _until(() => relaysPlayed.published.length == 3 * relays.length);
         expect(relaysPlayed.reads, hasLength(3 * relays.length));
-        await _settled(relaysPlayed, 3 * relays.length);
         expect(publishedIndexes(internal1), List.filled(relays.length, 2));
         expect(publishedIndexes(external), List.filled(relays.length, 4));
-        // Each key's own reads, one reading each, read before written.
+        // Each key's own reads, one reading each.
         for (final key in [internal0, internal1, external]) {
           expect(
             relaysPlayed.reads.where((r) => readOf(key, r)),
@@ -1370,7 +1420,41 @@ void main() {
     );
 
     test(
-      'a new trade of a key still waiting its delay reads it at once and is not held back; the write of the opening then joins that reading',
+      'a key whose note the relays keep fresh is read after its delay, and not written again',
+      () async {
+        await bind(internal0, [1]);
+        await bind(external, [4]);
+        holdNote(
+          external,
+          4,
+          relays,
+          written: at.subtract(const Duration(days: 2)),
+        );
+        keys.selected = internal0;
+        final timers = _Timers();
+        sync(
+          spreadWait: () => const Duration(seconds: 30),
+          timers: timers,
+        ).opened(network);
+        await _until(
+          () =>
+              relaysPlayed.published.length == relays.length &&
+              timers.started.length == 1,
+        );
+        timers.started.single.fire();
+        await _until(
+          () =>
+              relaysPlayed.reads.where((r) => readOf(external, r)).length ==
+              relays.length,
+        );
+        await _quiet();
+        expect(publishedIndexes(external), isEmpty);
+        expect(publishedIndexes(internal0), List.filled(relays.length, 1));
+      },
+    );
+
+    test(
+      'a new trade of a key still waiting its delay reads it at once, the delay still running; the write of the opening then joins that reading',
       () async {
         await bind(internal0, [1]);
         await bind(external, [4]);
@@ -1381,21 +1465,23 @@ void main() {
           written: at.subtract(const Duration(days: 10)),
         );
         keys.selected = internal0;
+        final timers = _Timers();
         final notesSync = sync(
-          spreadWait: () => const Duration(milliseconds: 800),
+          spreadWait: () => const Duration(seconds: 30),
+          timers: timers,
         );
         notesSync.opened(network);
-        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await _until(() => timers.started.length == 1);
         expect(relaysPlayed.reads.where((r) => readOf(external, r)), isEmpty);
-        final waited = Stopwatch()..start();
         expect(await nextRobot(external, notesSync, coordinator: 1), 7);
-        expect(waited.elapsed, lessThan(const Duration(milliseconds: 500)));
+        // The trade did not wait for the delay: it still runs.
+        expect(timers.started.single.isActive, isTrue);
         expect(
           relaysPlayed.reads.where((r) => readOf(external, r)),
           hasLength(relays.length),
         );
-        await Future<void>.delayed(const Duration(milliseconds: 1000));
-        await _settled(relaysPlayed, 2 * relays.length);
+        timers.started.single.fire();
+        await _until(() => publishedIndexes(external).length == relays.length);
         // No second reading for the delayed write: the trade's was fresh.
         expect(
           relaysPlayed.reads.where((r) => readOf(external, r)),
@@ -1406,20 +1492,106 @@ void main() {
       },
     );
 
+    for (final refused in [false, true]) {
+      test(
+        refused
+            ? 'a trade of a key confirmed during its delay whose note four relays of six refused: the opening writes it again after the delay'
+            : 'a trade of a key confirmed during its delay writes its note; the opening writes nothing more after the delay (review of #309)',
+        () async {
+          await bind(internal0, [1]);
+          await bind(external, [4]);
+          holdNote(
+            external,
+            4,
+            relays,
+            written: at.subtract(const Duration(days: 10)),
+          );
+          keys.selected = internal0;
+          final timers = _Timers();
+          final notesSync = sync(
+            spreadWait: () => const Duration(seconds: 30),
+            timers: timers,
+          );
+          notesSync.opened(network);
+          await _until(
+            () =>
+                relaysPlayed.published.length == relays.length &&
+                timers.started.length == 1,
+          );
+          if (refused) {
+            for (final relay in relays.take(4)) {
+              relaysPlayed.publicationAnswers[relay] =
+                  const NostrRelayRefused();
+            }
+          }
+          expect(await nextRobot(external, notesSync, coordinator: 1), 5);
+          notesSync.tradeConfirmed(_record(fingerprintOf(external), 5));
+          final afterTrade = relays.length + relays.length;
+          await _until(() => relaysPlayed.asked.length == afterTrade);
+          relaysPlayed.publicationAnswers.clear();
+          timers.started.single.fire();
+          if (refused) {
+            await _until(
+              () => relaysPlayed.asked.length == afterTrade + relays.length,
+            );
+            expect(publishedIndexes(external), [
+              ...List.filled(2, 5),
+              ...List.filled(relays.length, 5),
+            ]);
+          } else {
+            await _quiet();
+            expect(relaysPlayed.asked, hasLength(afterTrade));
+            expect(publishedIndexes(external), List.filled(relays.length, 5));
+          }
+          // One reading of the key in the run, the trade's.
+          expect(
+            relaysPlayed.reads.where((r) => readOf(external, r)),
+            hasLength(relays.length),
+          );
+        },
+      );
+    }
+
     test(
-      'the delay of a key in use, drawn a thousand times: each from one minute included to four excluded, not all the same',
+      'a delay still pending when the feature lets the notes go is cancelled: the key is neither read nor written',
+      () async {
+        await bind(internal0, [1]);
+        await bind(external, [4]);
+        keys.selected = internal0;
+        final timers = _Timers();
+        final notesSync = sync(
+          spreadWait: () => const Duration(seconds: 30),
+          timers: timers,
+        );
+        notesSync.opened(network);
+        await _until(
+          () =>
+              relaysPlayed.published.length == relays.length &&
+              timers.started.length == 1,
+        );
+        notesSync.close();
+        expect(timers.started.single.isActive, isFalse);
+        timers.started.single.fire();
+        await _quiet();
+        expect(relaysPlayed.reads.where((r) => readOf(external, r)), isEmpty);
+        expect(publishedIndexes(external), isEmpty);
+      },
+    );
+
+    test(
+      'the delay of a key in use, drawn a thousand times: each from ten seconds included to sixty excluded, not all the same',
       () {
         // The tests' composition gives a fixed delay (`setUpP2pForTesting`), never this draw: these are its bounds.
         final delays = [
           for (var i = 0; i < 1000; i++) RecoveryNoteSync.spreadWait(),
         ];
         for (final delay in delays) {
-          expect(delay, greaterThanOrEqualTo(const Duration(minutes: 1)));
-          expect(delay, lessThan(const Duration(minutes: 4)));
+          expect(delay, greaterThanOrEqualTo(const Duration(seconds: 10)));
+          expect(delay, lessThan(const Duration(seconds: 60)));
         }
         expect(delays.toSet(), hasLength(greaterThan(1)));
         // Spread over the range: a thousand draws all on one side of the middle come once in 2^999.
-        const middle = Duration(seconds: 150);
+        const middle = Duration(seconds: 35);
         expect(delays.where((delay) => delay < middle), isNotEmpty);
         expect(delays.where((delay) => delay >= middle), isNotEmpty);
       },
@@ -1576,6 +1748,53 @@ Future<void> _settled(FakeNoteRelays relays, int count) async {
       waited.elapsed < const Duration(seconds: 2)) {
     await Future<void>.delayed(const Duration(milliseconds: 10));
   }
+}
+
+/// Waits until [done], or two seconds have passed: the work of the fake relays and of the database is real, only the delays of the opening are played by [_Timers].
+Future<void> _until(bool Function() done) async {
+  final waited = Stopwatch()..start();
+  while (!done() && waited.elapsed < const Duration(seconds: 2)) {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
+
+/// Lets the work in flight end, for a test that checks nothing more is sent.
+Future<void> _quiet() =>
+    Future<void>.delayed(const Duration(milliseconds: 200));
+
+/// The delays of the opening played by the test (#309): each timer started is kept, and runs out only when the test fires it.
+final class _Timers {
+  final List<_Timer> started = [];
+
+  Timer start(Duration wait, void Function() then) {
+    final timer = _Timer(wait, then);
+    started.add(timer);
+    return timer;
+  }
+}
+
+final class _Timer implements Timer {
+  final Duration wait;
+  final void Function() _then;
+  bool _active = true;
+
+  _Timer(this.wait, this._then);
+
+  /// The delay runs out, unless it was cancelled.
+  void fire() {
+    if (!_active) return;
+    _active = false;
+    _then();
+  }
+
+  @override
+  void cancel() => _active = false;
+
+  @override
+  bool get isActive => _active;
+
+  @override
+  int get tick => 0;
 }
 
 /// The Garage Keys of the test: the key a new trade takes is [selected], and a robot's key is found by its fingerprint, as `GarageKeyRepositoryImpl.ofSlot` finds it.

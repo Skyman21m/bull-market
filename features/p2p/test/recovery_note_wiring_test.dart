@@ -152,12 +152,18 @@ final class _App {
   Future<void> keyed() async =>
       expect(await keyedAnswers(), everyElement(isA<Ok<Object?, Failure>>()));
 
-  /// The note [index] of the tests' key held by every relay of testnet, written [age] ago.
-  void holdNote(int index, {Duration age = Duration.zero}) {
+  /// The note [index] of [key] (by default the tests' key) held by every relay of testnet, written [age] ago.
+  void holdNote(int index, {Duration age = Duration.zero, GarageKey? key}) {
     for (final relay in noteRelays) {
       relays
           .on(relay)
-          .add(noteOf(tradeKey.recoveryNostrKeyPair, index, now.subtract(age)));
+          .add(
+            noteOf(
+              (key ?? tradeKey).recoveryNostrKeyPair,
+              index,
+              now.subtract(age),
+            ),
+          );
     }
   }
 
@@ -279,91 +285,101 @@ void main() {
       },
     );
 
-    testWidgets(
-      'a second key in use waits the delay the composition gives before its reading and its write; the key of new trades is read at once (#309)',
-      (tester) async {
-        tester.view
-          ..physicalSize = const Size(390 * 3, 2600 * 3)
-          ..devicePixelRatio = 3;
-        addTearDown(tester.view.reset);
-        final messenger =
-            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(
-          _privacyChannel,
-          (call) async => true,
-        );
-        addTearDown(
-          () => messenger.setMockMethodCallHandler(_privacyChannel, null),
-        );
-        // The public test words « abandon ×11 about », their key 0 derived outside the fake time, in the keystore the composition then uses.
-        FakeSecureStoragePlatform().install();
-        final words = TestWordsPort();
-        await tester.runAsync(() => words.precompute([(_net, 0)]));
-        final app = _App.setUp(words: words);
-        final second = switch (GarageKey.parse(abandonTestnet0)) {
-          Ok(:final value) => value,
-          Err(:final failure) => throw StateError('$failure'),
-        };
-        final secondFingerprint = switch (GarageKeyFingerprint.of(second)) {
-          Ok(:final value) => value,
-          Err(:final failure) => throw StateError('$failure'),
-        };
-        final temple = switch (CoordinatorIdentity.of(
-          app.maker.coordinator,
-          _net,
-        )) {
-          final identity? => identity,
-          null => throw StateError('temple has no identity on testnet'),
-        };
-        // Internal key 0 of the words activated, with its robot 2 in use; then the tests' key imported, which new trades take, its robot 1 in use, and its note fresh on the relays.
-        final keyring = await _wait(
-          tester,
-          () => app.locator<GarageKeyRepository>().keyring(_net),
-        );
-        expect(keyring, isA<Ok<Object?, Failure>>());
-        final reserved = await _wait(
-          tester,
-          () => app.locator<TradeRecordRepository>().reserveForNewTrade(
-            RobotSlot(_net, secondFingerprint, 2),
-            temple,
-          ),
-        );
-        expect(reserved, isA<Ok<Object?, Failure>>());
-        expect(
-          await _wait(tester, () => app.keyedAnswers(reserved: 1)),
-          everyElement(isA<Ok<Object?, Failure>>()),
-        );
-        app.holdNote(3, age: const Duration(days: 1));
-        final router = GoRouter(
-          initialLocation: P2pFeature.path,
-          routes: [const P2pFeature().route(app.locator, network: (_) => _net)],
-        );
-        await tester.pumpWidget(routerHarness(router));
-        for (var i = 0; i < 20; i++) {
-          await tester.pump(const Duration(seconds: 1));
-        }
-        // The key of new trades read at once, its fresh note left as it is; the other key not yet.
-        expect(app.readsOf(tradeKey), _App.noteRelays.length);
-        expect(app.readsOf(second), 0);
-        expect(app.relays.asked, isEmpty);
-        // The composition's delay, 150 s: nothing of the second key before it.
-        for (var i = 20; i < 148; i++) {
-          await tester.pump(const Duration(seconds: 1));
-        }
-        expect(app.readsOf(second), 0);
-        expect(app.relays.asked, isEmpty);
-        for (var i = 148; i < 160; i++) {
-          await tester.pump(const Duration(seconds: 1));
-        }
-        // Past it, the second key read, then written with its robot 2 (no note on the relays).
-        expect(app.readsOf(second), _App.noteRelays.length);
-        expect(app.published(second), List.filled(_App.noteRelays.length, 2));
-        expect(app.published(), isEmpty);
-        expect(app.readsOf(tradeKey), _App.noteRelays.length);
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(seconds: 61));
-      },
-    );
+    for (final fresh in [false, true]) {
+      testWidgets(
+        fresh
+            ? 'a second key in use whose note the relays keep fresh, two days old: read after the delay the composition gives, and not written again (#309)'
+            : 'a second key in use waits the delay the composition gives before its reading and its write; the key of new trades is read at once (#309)',
+        (tester) async {
+          tester.view
+            ..physicalSize = const Size(390 * 3, 2600 * 3)
+            ..devicePixelRatio = 3;
+          addTearDown(tester.view.reset);
+          final messenger =
+              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+          messenger.setMockMethodCallHandler(
+            _privacyChannel,
+            (call) async => true,
+          );
+          addTearDown(
+            () => messenger.setMockMethodCallHandler(_privacyChannel, null),
+          );
+          // The public test words « abandon ×11 about », their key 0 derived outside the fake time, in the keystore the composition then uses.
+          FakeSecureStoragePlatform().install();
+          final words = TestWordsPort();
+          await tester.runAsync(() => words.precompute([(_net, 0)]));
+          final app = _App.setUp(words: words);
+          final second = switch (GarageKey.parse(abandonTestnet0)) {
+            Ok(:final value) => value,
+            Err(:final failure) => throw StateError('$failure'),
+          };
+          final secondFingerprint = switch (GarageKeyFingerprint.of(second)) {
+            Ok(:final value) => value,
+            Err(:final failure) => throw StateError('$failure'),
+          };
+          final temple = switch (CoordinatorIdentity.of(
+            app.maker.coordinator,
+            _net,
+          )) {
+            final identity? => identity,
+            null => throw StateError('temple has no identity on testnet'),
+          };
+          // Internal key 0 of the words activated, with its robot 2 in use; then the tests' key imported, which new trades take, its robot 1 in use, and its note fresh on the relays.
+          final keyring = await _wait(
+            tester,
+            () => app.locator<GarageKeyRepository>().keyring(_net),
+          );
+          expect(keyring, isA<Ok<Object?, Failure>>());
+          final reserved = await _wait(
+            tester,
+            () => app.locator<TradeRecordRepository>().reserveForNewTrade(
+              RobotSlot(_net, secondFingerprint, 2),
+              temple,
+            ),
+          );
+          expect(reserved, isA<Ok<Object?, Failure>>());
+          expect(
+            await _wait(tester, () => app.keyedAnswers(reserved: 1)),
+            everyElement(isA<Ok<Object?, Failure>>()),
+          );
+          app.holdNote(3, age: const Duration(days: 1));
+          if (fresh) app.holdNote(2, age: const Duration(days: 2), key: second);
+          final router = GoRouter(
+            initialLocation: P2pFeature.path,
+            routes: [
+              const P2pFeature().route(app.locator, network: (_) => _net),
+            ],
+          );
+          await tester.pumpWidget(routerHarness(router));
+          for (var i = 0; i < 5; i++) {
+            await tester.pump(const Duration(seconds: 1));
+          }
+          // The key of new trades read at once, its fresh note left as it is; the other key not yet.
+          expect(app.readsOf(tradeKey), _App.noteRelays.length);
+          expect(app.readsOf(second), 0);
+          expect(app.relays.asked, isEmpty);
+          // The composition's delay, 35 s: nothing of the second key before it.
+          for (var i = 5; i < 34; i++) {
+            await tester.pump(const Duration(seconds: 1));
+          }
+          expect(app.readsOf(second), 0);
+          expect(app.relays.asked, isEmpty);
+          for (var i = 34; i < 60; i++) {
+            await tester.pump(const Duration(seconds: 1));
+          }
+          // Past it, the second key read; written with its robot 2 when the relays hold no note of it, left as it is when they keep it fresh.
+          expect(app.readsOf(second), _App.noteRelays.length);
+          expect(
+            app.published(second),
+            fresh ? isEmpty : List.filled(_App.noteRelays.length, 2),
+          );
+          expect(app.published(), isEmpty);
+          expect(app.readsOf(tradeKey), _App.noteRelays.length);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(const Duration(seconds: 61));
+        },
+      );
+    }
   });
 
   test(

@@ -10,6 +10,7 @@ import 'package:robosats/robosats.dart'
         GarageRecoveryNote,
         GarageRecoveryReading,
         NostrKeyPair,
+        NostrRelayAccepted,
         NostrRelayFilter,
         OwnSessionNostrRelayTransport,
         RobosatsNetwork,
@@ -54,7 +55,7 @@ const noteTorWait = Duration(minutes: 5);
 /// - **A majority**: a reading reaches it once a strict majority of the network's relays ([nostrRelaysOfNetwork]: 4 of 6, 2 of 2, 1 of 1) gave their whole answer and their events were read in time, a note found or not (review of #302). The key is then recorded read for good on this installation, which serves one thing only: a later run whose majority gives no note does not wait for the relays left.
 /// - **The wait of a new trade** ([beforeNewTrade]), for every key: until the reading of this run (read again first when it ended more than [noteReadFreshness] ago) reached a majority, and, for a key never read for good, a note or the end of the reading when the majority gave none; at most [newTradeNoteWait].
 /// - **Written** only after a reading of this run that reached a majority (review of #302): after each make and take the coordinator confirmed ([tradeConfirmed]) and at the first showing of the P2P tab of each network in a run ([opened]), for every key with a robot in use there, only when the note read is not kept fresh on the relays (#309: [recoveryNoteRewriteAfter]); each write waits for the end of the reading of this run, reads the key again first when that reading is older than [noteReadFreshness], and carries the highest of what the device knows ([NewTradeStanding.highestKnown]: its robots in use and the floor) and of what this reading gave. A run whose reading did not reach a majority writes nothing for the key, even for a key read for good in an earlier run: a note written since by another device, higher, is never covered by an older knowledge. On every coordinator relay of the key's network, each publication on a Tor session of its own. The writes of one key run one after the other, the next after the one before it, whatever that one gave.
-/// - **Spread at the opening** (#309): the key new trades take is read at once, as before, so that a trade soon after the opening waits for nothing more than its own key's reading; every other key in use waits a delay of its own drawn at random ([spreadWait], one to four minutes) before its reading and its write, so that its identity does not reach the relays at the same moment as another's. A new trade or the Garage showing such a key reads it at once, whatever its delay; the write of the opening then waits for that reading, as any.
+/// - **Spread at the opening** (#309): the key new trades take is read at once, as before, so that a trade soon after the opening waits for nothing more than its own key's reading; every other key in use waits a delay of its own drawn at random ([spreadWait], ten to sixty seconds) before its reading and its write, so that its identity does not reach the relays at the same moment as another's. A new trade or the Garage showing such a key reads it at once, whatever its delay; the write of the opening then waits for that reading, as any, and writes nothing when a write of this run already had the note accepted by a strict majority of the relays (review of #309: a trade confirmed during the delay). [close] cancels the delays still pending.
 /// - What this does not guarantee: two devices that read at the same moment, then write each, or a device that writes within [noteReadFreshness] of another's write; four relays of six that agree to serve an old note while the two others are unreachable; three relays of six down, or one of the two of testnet, stop every write.
 /// - Nothing here retries in a tight loop, delays a trade more than [newTradeNoteWait], or makes one fail: a relay that cannot be reached costs the user nothing, and every outcome stays out of the screens.
 /// - Nothing of the key, of its recovery identity, of a note or of a relay goes to a log; at most a fixed word.
@@ -82,6 +83,15 @@ final class RecoveryNoteSync {
   /// The delay of each key in use, other than the key of new trades, before its reading and its write at the opening of the tab (#309): [spreadWait] in the app, a fixed one in `setUpP2pForTesting`.
   final Duration Function() _spreadWait;
 
+  /// What starts the timer of a delay: [Timer.new] in the app, the test's own where it plays the time.
+  final Timer Function(Duration wait, void Function() then) _startTimer;
+
+  /// The delays of the opening still pending, which [close] cancels.
+  final Set<Timer> _pending = {};
+
+  /// The keys whose note a write of this run had accepted by a strict majority of the relays: the opening writes nothing more for them (review of #309).
+  final Set<(RobosatsNetwork, GarageKeyFingerprint)> _published = {};
+
   /// The reading of each key of each network in this run of the app.
   final Map<(RobosatsNetwork, GarageKeyFingerprint), _Reading> _reads = {};
 
@@ -105,11 +115,20 @@ final class RecoveryNoteSync {
     this._newTradeWait = newTradeNoteWait,
     this._torWait = noteTorWait,
     this._spreadWait = RecoveryNoteSync.spreadWait,
+    this._startTimer = Timer.new,
   }) : _readDeadline = readDeadline ?? noteReadDeadline;
 
-  /// The delay before the reading and the write at the opening of the tab of a key in use that is not the key of new trades (#309): from one to four minutes, drawn anew for each key with [Random.secure], so that the keys of one device do not reach the relays at the same moment, and nobody can predict the delay of a key from another's.
+  /// The delay before the reading and the write at the opening of the tab of a key in use that is not the key of new trades (#309): from ten to sixty seconds, drawn anew for each key with [Random.secure], so that the keys of one device do not reach the relays at the same moment, and nobody can predict the delay of a key from another's. Short (review of #309), so that an app opened briefly still reads and writes those keys: the embedded Tor sleeps in the background.
   static Duration spreadWait() =>
-      Duration(milliseconds: 60000 + Random.secure().nextInt(180000));
+      Duration(milliseconds: 10000 + Random.secure().nextInt(50000));
+
+  /// Cancels the delays of the opening still pending: their keys are neither read nor written in this run, unless a trade or the Garage reads them. Called when the feature's container lets it go.
+  void close() {
+    for (final timer in _pending) {
+      timer.cancel();
+    }
+    _pending.clear();
+  }
 
   /// The Garage shows [key]: its note is read in the background, unless this run already reads it.
   void visit(NetworkGarageKey key) => _readingOf(key, fresh: false);
@@ -330,7 +349,17 @@ final class RecoveryNoteSync {
 
   /// The write of the opening for the key of [robot], after its delay when [spread].
   Future<void> _writeAtOpening(RobotSlot robot, {required bool spread}) async {
-    if (spread) await Future<void>.delayed(_spreadWait());
+    if (spread) {
+      final waited = Completer<void>();
+      late final Timer timer;
+      timer = _startTimer(_spreadWait(), () {
+        _pending.remove(timer);
+        waited.complete();
+      });
+      _pending.add(timer);
+      // A delay [close] cancelled never ends: nothing is read nor written for the key.
+      await waited.future;
+    }
     await _writeForRobot(robot, opening: true);
   }
 
@@ -365,6 +394,12 @@ final class RecoveryNoteSync {
     GarageKeyFingerprint fingerprint, {
     required bool opening,
   }) async {
+    final id = (key.network, fingerprint);
+    // A write of this run already had the note accepted (a trade confirmed during the key's delay, review of #309): the opening adds nothing.
+    if (opening && _published.contains(id)) {
+      log.info('P2P recovery note: written in this run, not written again');
+      return;
+    }
     // A reading older than its freshness is done again first, once for this write (security review of #302, R8): a run may last days.
     var reading = _readingOf(key, fresh: true);
     if (reading == null) return;
@@ -400,9 +435,13 @@ final class RecoveryNoteSync {
       now: _clock(),
     )) {
       case Ok(value: Ok(value: final note)):
-        await Future.wait([
+        final outcomes = await Future.wait([
           for (final relay in relays) _relays.publishOnOwnSession(relay, note),
         ]);
+        if (outcomes.whereType<NostrRelayAccepted>().length * 2 >
+            relays.length) {
+          _published.add(id);
+        }
       case Ok(value: Err()) || Err():
         log.info('P2P recovery note: not composed');
     }
