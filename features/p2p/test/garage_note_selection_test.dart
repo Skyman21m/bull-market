@@ -18,6 +18,7 @@ import 'package:p2p/src/domain/interim_trade_robots.dart';
 import 'package:p2p/src/domain/network_garage_key.dart';
 import 'package:p2p/src/domain/p2p_failure.dart';
 import 'package:p2p/src/domain/repositories/garage_key_book_repository.dart';
+import 'package:p2p/src/domain/repositories/garage_key_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/trade_record.dart';
 import 'package:p2p/src/domain/trade_robots.dart';
@@ -616,6 +617,8 @@ void main() {
         await deleting;
         await _until(() => (cubit.state as GarageWithKey).highest == 2);
         expect((cubit.state as GarageWithKey).isExternal, isTrue);
+        // The same key and robot: the same panel, read as it was (#425).
+        expect((cubit.state as GarageWithKey).movedByItself, isFalse);
       },
       timeout: slow,
     );
@@ -656,6 +659,9 @@ void main() {
         final moved = cubit.state as GarageWithKey;
         expect(moved.highest, 1);
         expect(moved.noteReading, isFalse);
+        // Another panel than the one shown: read 2 to 8 seconds later, as after a move by itself (#425, follow-up of #275); the opening's, at once.
+        expect(first.movedByItself, isFalse);
+        expect(moved.movedByItself, isTrue);
         expect(
           moved.robot.hashId,
           (await device.robotOf(mainnet, 1, 0)).identity.hashId.hex,
@@ -664,6 +670,121 @@ void main() {
         reading.complete();
         await Future<void>.delayed(const Duration(milliseconds: 50));
         expect(cubit.state, same(moved));
+      },
+      timeout: slow,
+    );
+
+    test(
+      'an opening that crosses the end of a reading: the panel of the key the reading gives, shown after the opening\'s, waits as after a move by itself (#425, review of PR 427)',
+      () async {
+        final changes = StreamController<RobosatsNetwork>.broadcast();
+        addTearDown(changes.close);
+        final reads = _OrderedKeyring(device.repository);
+        final cubit = device.cubit(
+          noteReading: (network) => null,
+          noteKeysChanged: changes.stream,
+          reads: reads,
+        );
+        addTearDown(cubit.close);
+        final opening = reads.holdAfter(0);
+        final reading = reads.holdAfter(1);
+        unawaited(cubit.load());
+        await _until(() => reads.done.contains(0));
+        // The reading activates key 1 and moves the selection, then says so, while the opening has read key 0.
+        expect(
+          await device.repository.activateUpTo(mainnet, 1),
+          isA<Ok<int, Failure>>(),
+        );
+        expect(
+          await device.book.selectFromNote(mainnet, index: 1),
+          isA<Ok<bool, Failure>>().having((ok) => ok.value, 'moved', true),
+        );
+        changes.add(mainnet);
+        await _until(() => reads.done.contains(1));
+        // The opening shows key 0 first, read at once.
+        opening.complete();
+        await _until(() => cubit.state is GarageWithKey);
+        final opened = cubit.state as GarageWithKey;
+        expect(opened.key.index, 0);
+        expect(opened.movedByItself, isFalse);
+        // Then the key the reading gives: another panel, which waits.
+        reading.complete();
+        await _until(() => (cubit.state as GarageWithKey).key.index == 1);
+        expect((cubit.state as GarageWithKey).movedByItself, isTrue);
+      },
+      timeout: slow,
+    );
+
+    test(
+      'a gesture on the keys while the keys are read again for a reading: its panel is read at once, never with the wait of a move by itself (#425, review of PR 427)',
+      () async {
+        final changes = StreamController<RobosatsNetwork>.broadcast();
+        addTearDown(changes.close);
+        await device.firstOpening(mainnet);
+        expect(
+          await device.repository.activateUpTo(mainnet, 1),
+          isA<Ok<int, Failure>>(),
+        );
+        expect(
+          await device.repository.select(mainnet, const SelectedWordsKey(0)),
+          isA<Ok<void, Failure>>(),
+        );
+        final reads = _OrderedKeyring(device.repository);
+        final cubit = device.cubit(
+          noteReading: (network) => null,
+          noteKeysChanged: changes.stream,
+          reads: reads,
+        );
+        addTearDown(cubit.close);
+        await cubit.load();
+        expect((cubit.state as GarageWithKey).key.index, 0);
+        expect((cubit.state as GarageWithKey).highest, 1);
+        final states = <GarageState>[];
+        final listening = cubit.stream.listen(states.add);
+        addTearDown(listening.cancel);
+        // A reading asks the keys read again; that read waits.
+        final reading = reads.holdBefore(1);
+        changes.add(mainnet);
+        await _until(() => reads.started == 2);
+        // « › » meanwhile: key 1 selected, its read held after it.
+        final gesture = reads.holdAfter(2);
+        final next = cubit.nextKey();
+        await _until(() => reads.done.contains(2));
+        expect(cubit.state, isA<GarageWorking>());
+        // The reading's read shows key 1 while the gesture's still waits, then the gesture's.
+        reading.complete();
+        await _until(() => cubit.state is GarageWithKey);
+        expect((cubit.state as GarageWithKey).key.index, 1);
+        gesture.complete();
+        await next;
+        expect((cubit.state as GarageWithKey).key.index, 1);
+        final shown = states.whereType<GarageWithKey>().toList();
+        expect(shown, isNotEmpty);
+        expect(
+          shown.map((state) => state.movedByItself),
+          everyElement(isFalse),
+        );
+      },
+      timeout: slow,
+    );
+
+    test(
+      'a Garage that showed no robot: the panel that a read of the keys asked by a reading then shows is read at once (#425, review of PR 427)',
+      () async {
+        final changes = StreamController<RobosatsNetwork>.broadcast();
+        addTearDown(changes.close);
+        final reads = _OrderedKeyring(device.repository)..fail(0);
+        final cubit = device.cubit(
+          noteReading: (network) => null,
+          noteKeysChanged: changes.stream,
+          reads: reads,
+        );
+        addTearDown(cubit.close);
+        await cubit.load();
+        expect(cubit.state, isA<GarageUnknown>());
+        changes.add(mainnet);
+        await _until(() => cubit.state is GarageWithKey);
+        expect((cubit.state as GarageWithKey).movedByItself, isFalse);
       },
       timeout: slow,
     );
@@ -858,11 +979,12 @@ final class _Device {
   GarageCubit cubit({
     required Future<void>? Function(RobosatsNetwork network) noteReading,
     required Stream<RobosatsNetwork> noteKeysChanged,
+    GarageKeyRepository? reads,
   }) {
     final bindings = RobotBindingRepositoryImpl(database, clock: () => at);
     return GarageCubit(
       RobosatsNetwork.mainnet,
-      ReadGarageKeyUsecase(repository),
+      ReadGarageKeyUsecase(reads ?? repository),
       NewGarageKeyUsecase(repository),
       ImportGarageKeyUsecase(repository, bindings),
       DeleteGarageKeyUsecase(repository),
@@ -928,4 +1050,117 @@ final class _RecordsNoDefault implements GarageKeyBookRepository {
     RobosatsNetwork network,
     GarageKeySelection selection,
   ) => _book.select(network, selection);
+}
+
+/// The device's repository, whose reads of the keyring the test orders: each call by its number, from 0, held [before] its read, or after it until the test lets it go, or answered with a failure; the others as the repository answers.
+final class _OrderedKeyring implements GarageKeyRepository {
+  final GarageKeyRepository _inner;
+
+  /// The calls of [keyring] started, and those whose read of the repository is done.
+  int started = 0;
+  final Set<int> done = {};
+
+  final Map<int, Completer<void>> _before = {};
+  final Map<int, Completer<void>> _after = {};
+  final Set<int> _failing = {};
+
+  _OrderedKeyring(this._inner);
+
+  /// Holds call [n] before its read; completing the result lets it read.
+  Completer<void> holdBefore(int n) => _before[n] = Completer<void>();
+
+  /// Holds call [n] after its read; completing the result lets it answer.
+  Completer<void> holdAfter(int n) => _after[n] = Completer<void>();
+
+  /// Call [n] answers that the keys cannot be read.
+  void fail(int n) => _failing.add(n);
+
+  @override
+  Future<Result<GarageKeyring, P2pFailure>> keyring(
+    RobosatsNetwork network,
+  ) async {
+    final n = started++;
+    await _before[n]?.future;
+    final result = _failing.contains(n)
+        ? const Err<GarageKeyring, P2pFailure>(P2pStorageFailure())
+        : await _inner.keyring(network);
+    done.add(n);
+    await _after[n]?.future;
+    return result;
+  }
+
+  @override
+  Future<Result<NetworkGarageKey, P2pFailure>> read(RobosatsNetwork network) =>
+      _inner.read(network);
+
+  @override
+  Future<Result<NetworkGarageKey, P2pFailure>> external(
+    RobosatsNetwork network,
+  ) => _inner.external(network);
+
+  @override
+  Future<Result<NetworkGarageKey, P2pFailure>> derived(
+    RobosatsNetwork network,
+    int index,
+  ) => _inner.derived(network, index);
+
+  @override
+  Future<Result<NetworkGarageKey, P2pFailure>> forNewTrade(
+    RobosatsNetwork network,
+  ) => _inner.forNewTrade(network);
+
+  @override
+  Future<Result<NetworkGarageKey, P2pFailure>> ofSlot(RobotSlot slot) =>
+      _inner.ofSlot(slot);
+
+  @override
+  Future<Result<int, P2pFailure>> activateNext(
+    RobosatsNetwork network, {
+    required int after,
+  }) => _inner.activateNext(network, after: after);
+
+  @override
+  Future<Result<int, P2pFailure>> activateUpTo(
+    RobosatsNetwork network,
+    int index,
+  ) => _inner.activateUpTo(network, index);
+
+  @override
+  Future<Result<void, P2pFailure>> selectInternal(RobosatsNetwork network) =>
+      _inner.selectInternal(network);
+
+  @override
+  Future<Result<int?, P2pFailure>> internalIndexOf(
+    RobosatsNetwork network,
+    GarageKeyFingerprint fingerprint,
+  ) => _inner.internalIndexOf(network, fingerprint);
+
+  @override
+  Future<Result<void, P2pFailure>> externalNoticeShown() =>
+      _inner.externalNoticeShown();
+
+  @override
+  Future<Result<void, P2pFailure>> select(
+    RobosatsNetwork network,
+    GarageKeySelection selection,
+  ) => _inner.select(network, selection);
+
+  @override
+  Future<Result<bool, P2pFailure>> exists(RobosatsNetwork network) =>
+      _inner.exists(network);
+
+  @override
+  Future<Result<NetworkRobot, P2pFailure>> firstUsableRobot(
+    RobosatsNetwork network,
+  ) => _inner.firstUsableRobot(network);
+
+  @override
+  Future<Result<void, P2pFailure>> import(
+    RobosatsNetwork network,
+    GarageKey key,
+  ) => _inner.import(network, key);
+
+  @override
+  Future<Result<void, P2pFailure>> delete(RobosatsNetwork network) =>
+      _inner.delete(network);
 }

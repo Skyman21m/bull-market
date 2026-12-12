@@ -801,6 +801,9 @@ class P2pLocalizationsHi extends P2pLocalizations {
   String get p2pRobotNoCoordinator => 'No coordinator knows this robot yet.';
 
   @override
+  String get p2pRobotKnownNowhere => 'No coordinator knows this robot.';
+
+  @override
   String get p2pRobotSelectHost => 'Select Host';
 
   @override
