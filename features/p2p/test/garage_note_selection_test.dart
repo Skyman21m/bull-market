@@ -616,6 +616,8 @@ void main() {
         await deleting;
         await _until(() => (cubit.state as GarageWithKey).highest == 2);
         expect((cubit.state as GarageWithKey).isExternal, isTrue);
+        // The same key and robot: the same panel, read as it was (#425).
+        expect((cubit.state as GarageWithKey).movedByItself, isFalse);
       },
       timeout: slow,
     );
@@ -656,6 +658,9 @@ void main() {
         final moved = cubit.state as GarageWithKey;
         expect(moved.highest, 1);
         expect(moved.noteReading, isFalse);
+        // Another panel than the one shown: read 2 to 8 seconds later, as after a move by itself (#425, follow-up of #275); the opening's, at once.
+        expect(first.movedByItself, isFalse);
+        expect(moved.movedByItself, isTrue);
         expect(
           moved.robot.hashId,
           (await device.robotOf(mainnet, 1, 0)).identity.hashId.hex,

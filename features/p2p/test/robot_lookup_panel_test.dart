@@ -149,6 +149,7 @@ void main() {
     double textScale = 1,
     bool torReady = true,
     Locale locale = const Locale('en'),
+    DateTime Function()? clock,
   }) async {
     tester.view
       ..physicalSize = Size(width * 3, height * 3)
@@ -182,7 +183,7 @@ void main() {
         clock: () => now,
       ),
       // The test's fake clock, which the pumps move: the 40 s of a reading are measured from the first panel that said it (#352).
-      now: () => tester.binding.clock.now(),
+      now: clock ?? () => tester.binding.clock.now(),
     );
     await tester.pumpWidget(
       MaterialApp(
@@ -345,6 +346,76 @@ void main() {
       await pumpFor(tester, const Duration(seconds: 1));
       expect(third.state, isA<RobotLookingUp>());
       expect(inPanel(l10n(tester).p2pRobotReadingBackup), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      reading.complete();
+    },
+  );
+
+  testWidgets(
+    'a clock set back while a reading is said counts as no time passed: another robot shown then says it 40 s from then, never longer (#425)',
+    (tester) async {
+      await book(tester);
+      final reading = Completer<void>();
+      Future<void>? underway(RobosatsNetwork _) => reading.future;
+      var setBack = Duration.zero;
+      DateTime clock() => tester.binding.clock.now().subtract(setBack);
+      final first = await showPanel(
+        tester,
+        0,
+        noteReading: underway,
+        clock: clock,
+      );
+      await pumpFor(tester, const Duration(seconds: 10));
+      expect(first.state, isA<RobotReadingNote>());
+      // The device's clock set back an hour, then another robot shown: the same reading.
+      setBack = const Duration(hours: 1);
+      final second = await showPanel(
+        tester,
+        1,
+        noteReading: underway,
+        clock: clock,
+      );
+      expect(second.state, isA<RobotReadingNote>());
+      await pumpFor(tester, const Duration(seconds: 39));
+      expect(second.state, isA<RobotReadingNote>());
+      expect(coordinators.requests, isEmpty);
+      // 40 s after it was shown, not an hour more: the line ends, the robot is looked up.
+      await pumpFor(tester, const Duration(seconds: 3));
+      expect(second.state, isNot(isA<RobotReadingNote>()));
+      expect(inPanel(l10n(tester).p2pRobotReadingBackup), findsNothing);
+      expect(received(), everyone());
+      await tester.pumpWidget(const SizedBox.shrink());
+      reading.complete();
+    },
+  );
+
+  testWidgets(
+    'a new reading starts a full 40 s again: a robot shown when the first reading ended and another one runs says it 40 s from then (#425)',
+    (tester) async {
+      await book(tester);
+      var reading = Completer<void>();
+      Future<void>? underway(RobosatsNetwork _) =>
+          reading.isCompleted ? null : reading.future;
+      final first = await showPanel(tester, 0, noteReading: underway);
+      await pumpFor(tester, const Duration(seconds: 30));
+      expect(first.state, isA<RobotReadingNote>());
+      // The Garage left, the first reading over, then another reading of the same network.
+      await tester.pumpWidget(const SizedBox.shrink());
+      reading.complete();
+      reading = Completer<void>();
+      final second = await showPanel(tester, 1, noteReading: underway);
+      expect(second.state, isA<RobotReadingNote>());
+      // 50 s after the first reading was first said, 20 s after the second: still said.
+      await pumpFor(tester, const Duration(seconds: 20));
+      expect(second.state, isA<RobotReadingNote>());
+      expect(inPanel(l10n(tester).p2pRobotReadingBackup), findsOneWidget);
+      expect(coordinators.requests, isEmpty);
+      await pumpFor(tester, const Duration(seconds: 19));
+      expect(second.state, isA<RobotReadingNote>());
+      // 40 s after the second reading was first said: the line ends, the robot is looked up.
+      await pumpFor(tester, const Duration(seconds: 3));
+      expect(second.state, isNot(isA<RobotReadingNote>()));
+      expect(received(), everyone());
       await tester.pumpWidget(const SizedBox.shrink());
       reading.complete();
     },

@@ -553,7 +553,15 @@ void main() {
           final l10n = scene.l10n;
           await scene.pumpFor(const Duration(seconds: 2));
           scene.expectTitle(plural: false);
-          expect(scene.inPanel(l10n.p2pRobotNoCoordinator), findsOneWidget);
+          // Without « yet »: a robot no coordinator knows that will not serve again (#352).
+          expect(scene.inPanel(l10n.p2pRobotKnownNowhere), findsOneWidget);
+          expect(
+            l10n.p2pRobotKnownNowhere,
+            lang == 'en'
+                ? 'No coordinator knows this robot.'
+                : 'Aucun coordinateur ne connaît ce robot.',
+          );
+          expect(find.text(l10n.p2pRobotNoCoordinator), findsNothing);
           expect(find.text(l10n.p2pCommonRetry), findsNothing);
           await scene.pumpFor(const Duration(seconds: 65));
           expect(scene.received(), {
@@ -839,6 +847,7 @@ void main() {
           final l10n = scene.l10n;
           await scene.pumpFor(const Duration(seconds: 2));
           expect(scene.inPanel(l10n.p2pRobotLookingForOrders), findsOneWidget);
+          expect(_barInPanel(), findsNothing);
           final retry = find.text(l10n.p2pCommonRetry);
           expect(retry, findsOneWidget);
           scene.expectBelow(l10n.p2pCommonRetry, lake);
@@ -849,8 +858,12 @@ void main() {
             'temple': ['short'],
             'lake': ['short'],
           }, reason: 'kept while temple is read');
+          // The press taken: the bar under the title, no text (#352).
+          expect(_barInPanel(), findsOneWidget);
+          scene.expectTitle(plural: true);
           reading.complete();
           await scene.pumpFor(const Duration(seconds: 3));
+          expect(_barInPanel(), findsNothing);
           expect(scene.received(), {
             'temple': ['short'],
             'lake': ['short', 'short'],
@@ -863,6 +876,61 @@ void main() {
           expect(await scene.bindings(), [(0, 'temple')]);
           await scene.pumpFor(const Duration(seconds: 30));
           expect(scene.received()['lake'], ['short', 'short'], reason: 'once');
+          scene.expectNoFirstContact();
+          await scene.close();
+        },
+      );
+
+      testWidgets(
+        '« Retry » kept while the other coordinator is still read, the silent one offline again: the bar until it is asked again, then its « Retry » without the bar, a pass of the links included (#352)',
+        (tester) async {
+          final reading = Completer<void>();
+          final templeHost = FakeRobotCoordinators.hostOf('temple', _net);
+          final lakeHost = FakeRobotCoordinators.hostOf('lake', _net);
+          final scene = await _Scene.open(
+            tester,
+            locale: locale,
+            coordinators: () => [_tagOf('temple'), _tagOf('lake')],
+            links: () => [
+              WordsNoteLink.internal(0, 0, _tagOf('temple')),
+              WordsNoteLink.internal(0, 0, _tagOf('lake')),
+            ],
+            // temple slow, then does not know the robot; lake offline twice.
+            before: (robots) {
+              robots.holdByHost[templeHost] = reading;
+              robots.scriptByHost[lakeHost] = [
+                RobotReply.unreachable,
+                RobotReply.unreachable,
+              ];
+            },
+          );
+          final l10n = scene.l10n;
+          await scene.pumpFor(const Duration(seconds: 2));
+          final retry = find.text(l10n.p2pCommonRetry);
+          expect(retry, findsOneWidget);
+          expect(_barInPanel(), findsNothing);
+          await tester.ensureVisible(retry);
+          await tester.tap(retry);
+          await scene.pumpFor(const Duration(seconds: 1));
+          expect(_barInPanel(), findsOneWidget);
+          reading.complete();
+          await scene.pumpFor(const Duration(seconds: 3));
+          expect(scene.received(), {
+            'temple': ['short'],
+            'lake': ['short', 'short'],
+          });
+          expect(scene.inPanel(l10n.p2pRobotUnknownTitle), findsOneWidget);
+          expect(find.text(l10n.p2pCommonRetry), findsOneWidget);
+          expect(_barInPanel(), findsNothing);
+          // A pass of the links shows what was read again, with no request and no bar.
+          await tester.runAsync(
+            () => scene.locator<WordsNoteBindings>().linksRead(_net),
+          );
+          await scene.pumpFor(const Duration(seconds: 1));
+          expect(find.text(l10n.p2pCommonRetry), findsOneWidget);
+          expect(_barInPanel(), findsNothing);
+          expect(scene.received()['lake'], ['short', 'short']);
+          expect(await scene.bindings(), isEmpty);
           scene.expectNoFirstContact();
           await scene.close();
         },
@@ -1087,6 +1155,12 @@ void main() {
     });
   }
 }
+
+/// The bar inside the robot's panel.
+Finder _barInPanel() => find.descendant(
+  of: find.byType(RobotCoordinatorPanel),
+  matching: find.byType(LinearProgressIndicator),
+);
 
 Future<T> _wait<T>(WidgetTester tester, Future<T> Function() run) async {
   late T value;
