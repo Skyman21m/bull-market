@@ -1264,6 +1264,36 @@ void main() {
     }
 
     testWidgets(
+      '« Create order » keeps its guard while the tooltip of a block comes and goes around it (review of #424, R1): the amount cleared and typed again within the delay of a return, a tap 100 ms after the return is still ignored; the next one after the delay sends the make',
+      (tester) async {
+        final form = _Form()..externalKey = false;
+        await _show(tester, form);
+        await _fill(tester);
+        final wrapped = find.ancestor(
+          of: _create,
+          matching: find.byType(Tooltip),
+        );
+        expect(wrapped, findsNothing);
+        await returnFromSystemWindow(tester);
+        await tester.enterText(_amountField, '');
+        await tester.pump();
+        expect(wrapped, findsOneWidget, reason: 'a block, said by a tooltip');
+        await tester.enterText(_amountField, '100');
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(wrapped, findsNothing);
+        expect(_createEnabled(tester), isTrue);
+        await tester.tap(_create);
+        await settle(tester);
+        expect(form.keysAsked, 0);
+        expect(form.made, isEmpty);
+        await tester.pump(MovedTapGuard.afterMove);
+        await tester.tap(_create);
+        await settle(tester);
+        expect(form.made, hasLength(1));
+      },
+    );
+
+    testWidgets(
       '« Create order » with a key of the wallet\'s words and no return (#421): the make sent at the first tap, as before',
       (tester) async {
         final form = _Form()..externalKey = false;

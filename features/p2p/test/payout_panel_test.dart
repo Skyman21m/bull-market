@@ -477,6 +477,7 @@ void main() {
       double textScale = 1,
       DateTime? now,
       PayoutCheck? check,
+      ValueListenable<bool>? cancelling,
     }) async {
       tester.view
         ..physicalSize = size * 3
@@ -485,6 +486,16 @@ void main() {
       // A fresh tree, so that a panel shown with another cubit is a new panel.
       await tester.pumpWidget(const SizedBox.shrink());
       var told = 0;
+      Widget panel(bool cancelling) => PayoutPanel(
+        request: PayoutPanelRequest(
+          record: record,
+          seen: seen,
+          coordinator: coordinatorName,
+          now: now ?? readAt,
+          check: check,
+          cancelling: cancelling,
+        ),
+      );
       await tester.pumpWidget(
         MaterialApp(
           theme: testTheme,
@@ -505,15 +516,13 @@ void main() {
                 padding: const EdgeInsets.all(16),
                 child: PayoutTold(
                   onTold: () => told++,
-                  child: PayoutPanel(
-                    request: PayoutPanelRequest(
-                      record: record,
-                      seen: seen,
-                      coordinator: coordinatorName,
-                      now: now ?? readAt,
-                      check: check,
+                  child: switch (cancelling) {
+                    null => panel(false),
+                    final cancelling => ValueListenableBuilder<bool>(
+                      valueListenable: cancelling,
+                      builder: (context, cancelling, _) => panel(cancelling),
                     ),
-                  ),
+                  },
                 ),
               ),
             ),
@@ -654,17 +663,61 @@ void main() {
     }
 
     testWidgets(
-      '« Submit » guarded at the return only (#421; its guard of a move refused in the review of #283, C2): a tap at once after the invoice is pasted gives it, as before',
+      '« Submit » keeps its guard while the tooltip of a cancellation comes and goes around it (review of #424, R1): a cancellation asked and refused within the delay of a return, a tap 100 ms after the return is still ignored; the next one after the delay gives the invoice',
       (tester) async {
         final sender = _Sender()
           ..answer = (shown) => Ok(PayoutGiven(record, seven));
         final cubit = cubitOf(sender);
-        await show(tester, cubit, six);
+        final cancelling = ValueNotifier(false);
+        addTearDown(cancelling.dispose);
+        await show(tester, cubit, six, cancelling: cancelling);
         await tester.enterText(
           find.byKey(PayoutPanel.invoiceField),
           invoice.text,
         );
         await tester.pump();
+        await reveal(tester, submitButton());
+        await returnFromSystemWindow(tester);
+        cancelling.value = true;
+        await tester.pump();
+        final why = find.byTooltip(
+          'Submit is off while the trade is being cancelled.',
+        );
+        expect(why, findsOneWidget);
+        cancelling.value = false;
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(why, findsNothing);
+        await tester.tap(submitButton());
+        for (var i = 0; i < 4; i++) {
+          await tester.pump();
+        }
+        expect(sender.sent, isEmpty);
+        expect(enabled(tester, submitButton()), isTrue);
+        await tester.pump(MovedTapGuard.afterMove);
+        await tester.tap(submitButton());
+        for (var i = 0; i < 4; i++) {
+          await tester.pump();
+        }
+        expect(sender.sent, hasLength(1));
+      },
+    );
+
+    testWidgets(
+      '« Submit » guarded at the return only (#421; its guard of a move refused in the review of #283, C2): a tap at once after the invoice is pasted with « Paste » gives it, as before',
+      (tester) async {
+        mockClipboard(tester);
+        clipboard = invoice.text;
+        final sender = _Sender()
+          ..answer = (shown) => Ok(PayoutGiven(record, seven));
+        final cubit = cubitOf(sender);
+        await show(tester, cubit, six);
+        await tester.tap(find.byTooltip('Paste'));
+        await tester.pump();
+        await tester.pump();
+        expect(
+          cubit.state.submittable(PayoutKind.lightning)?.text,
+          invoice.text,
+        );
         // Brought into view by a scroll, no time passed since the paste moved it.
         await reveal(tester, submitButton());
         await tester.tap(submitButton());
