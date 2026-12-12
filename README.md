@@ -253,7 +253,7 @@ All the wallet features (Bitcoin, Liquid, Lightning through swaps, backups, hard
 
 The build toolchain is Bull's, unchanged: see [AGENTS.md](AGENTS.md) for the development commands (`make setup`, `make checks`) and [reproducibility/](reproducibility/README.md) for the reproducible build in a container. `make android debug` (a target of the [makefile](makefile)) produces a debug APK; it uses podman by default, or Docker with `CONTAINER=docker`.
 
-Every pull request that touches code produces a debug APK, downloadable for 30 days from the [Actions](https://github.com/Skyman21m/bull-market/actions/workflows/build-android.yml) tab (GitHub account required). Its identifier has the `.debug` suffix: it installs alongside the official Bull app.
+Every pull request that touches code produces a debug APK, downloadable for 30 days from the [Actions](https://github.com/Skyman21m/bull-market/actions/workflows/build-android.yml) tab (GitHub account required). Its identifier has the `.debug` suffix: it installs alongside the official Bull app. When Maven Central or the Gradle plugin portal refuses the runner (`429 Too Many Requests`), the build tries again by itself, at most twice, after a wait ([tools/retry_on_registry_limits.sh](tools/retry_on_registry_limits.sh)).
 
 ## Contributing
 
