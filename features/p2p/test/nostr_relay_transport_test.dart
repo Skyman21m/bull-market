@@ -764,7 +764,7 @@ void main() {
           message,
           robot: us.sessionKey,
         );
-        await first.called.future.timeout(const Duration(seconds: 2));
+        await first.asked().timeout(const Duration(seconds: 2));
         first.fail();
         // In the same run of code: it picks the session the failure is about to retire.
         final secondPublication = publisher.publish(
@@ -813,7 +813,7 @@ void main() {
               message,
               robot: us.sessionKey,
             );
-            await first.called.future.timeout(const Duration(seconds: 2));
+            await first.asked().timeout(const Duration(seconds: 2));
             first.fail();
             // In the same run of code: a request of the same robot to the same origin picks the session the failure is about to retire.
             final request = publisher.send(
@@ -834,7 +834,7 @@ void main() {
           } finally {
             await server.close(force: true);
           }
-          expect(first.calls, 1);
+          // Not `first.calls`: the session given up is already closed here, and Dio refuses a closed client before it asks it for a connection, so that count would be the same if the request took that session. What shows it did not is the answer, the path received once and the count of sessions.
           expect(
             result,
             isA<Ok<CoordinatorResponse, CoordinatorTransportFailure>>(),
@@ -847,6 +847,74 @@ void main() {
         },
       );
     }
+
+    // The same race on a session retired while another publication still uses it (independent review of #432): retired, its client not closed yet, since the session closes only when its last user lets it go. The guard of `_run` must see the retirement itself, not only the close: on that still open client the request would ask for a connection, and a POST, which has no retry, would fail as unreachable on a session that has just failed (#433).
+    test(
+      'a POST whose session is retired between its pick and its take, while another publication still uses that session, is never sent on it: it goes on a new session (#433)',
+      () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        final paths = <String>[];
+        server.listen((request) async {
+          paths.add(request.uri.path);
+          request.response.statusCode = 200;
+          await request.response.close();
+        });
+        // The first session: the connections of both publications are held; a third connection would fail at once.
+        final first = _HeldConnectionClient(held: 2);
+        final publisher = transport(
+          createHttpClient: (endpoint) =>
+              endpoint.port == 9000 ? first : HttpClient(),
+        );
+        final relayUrl = Uri.parse('ws://127.0.0.1:${server.port}/relay/');
+        var sending = 0;
+        final Result<CoordinatorResponse, CoordinatorTransportFailure> result;
+        try {
+          // The one that keeps using the session, its connection held.
+          final staying = publisher.publish(
+            relayUrl,
+            message,
+            robot: us.sessionKey,
+          );
+          await first.asked().timeout(const Duration(seconds: 2));
+          // The one whose connection failure retires the session.
+          final failing = publisher.publish(
+            relayUrl,
+            message,
+            robot: us.sessionKey,
+          );
+          await first.asked(1).timeout(const Duration(seconds: 2));
+          first.fail(1);
+          // In the same run of code: a request of the same robot to the same origin picks the session the failure is about to retire.
+          final request = publisher.send(
+            CoordinatorRequest(
+              method: CoordinatorHttpMethod.post,
+              url: Uri.parse('http://127.0.0.1:${server.port}/api/chat/'),
+              headers: const {},
+              maxResponseBytes: 1024,
+              body: utf8.encode('{}'),
+              robot: us.sessionKey,
+              onSending: () => sending++,
+            ),
+          );
+          result = await request;
+          // Then the publication that stayed on the first session lets it go: its connection fails, and it is retried on the new session.
+          first.fail();
+          await (staying, failing).wait;
+        } finally {
+          await server.close(force: true);
+        }
+        expect(
+          result,
+          isA<Ok<CoordinatorResponse, CoordinatorTransportFailure>>(),
+        );
+        expect(paths.where((sent) => sent == '/api/chat/'), hasLength(1));
+        expect(sending, 1);
+        // Here the first session's client is still open: the request never asked it for a connection, only the two publications did.
+        expect(first.calls, 2);
+        // The session retired, then the one that took the request and the publications' retries.
+        expect(opened, hasLength(2));
+      },
+    );
 
     test(
       'the websocket is closed when the deadline passes while it waits for the OKs, not at the end of the attempt (second review of #158)',
@@ -1241,21 +1309,23 @@ void _expectNothingTelling(
   }
 }
 
-/// The client of a relay's first session: its first connection waits until [fail], then fails as a connection the proxy refuses does; it is asked for no other.
+/// The client of the first session opened: its first [held] connections wait until [fail] is called for them, then fail as a connection the proxy refuses does; a connection asked for after them fails at once, the same way.
 final class _HeldConnectionClient implements HttpClient {
-  final called = Completer<void>();
-  final _connection = Completer<HttpClientRequest>();
+  _HeldConnectionClient({int held = 1})
+    : _asked = List.generate(held, (_) => Completer<void>()),
+      _connections = List.generate(held, (_) => Completer<HttpClientRequest>());
+
+  final List<Completer<void>> _asked;
+  final List<Completer<HttpClientRequest>> _connections;
 
   /// The connections asked for.
   int calls = 0;
 
-  @override
-  String? userAgent;
+  /// Completes when held connection [index] (the first is 0) is asked for.
+  Future<void> asked([int index = 0]) => _asked[index].future;
 
-  @override
-  bool autoUncompress = true;
-
-  void fail() => _connection.completeError(
+  /// Fails held connection [index].
+  void fail([int index = 0]) => _connections[index].completeError(
     SocksClientConnectionCommandFailedException(
       CommandReplyCode.hostUnreachable,
     ),
@@ -1263,10 +1333,10 @@ final class _HeldConnectionClient implements HttpClient {
 
   @override
   Future<HttpClientRequest> openUrl(String method, Uri url) {
-    calls++;
-    if (!called.isCompleted) {
-      called.complete();
-      return _connection.future;
+    final index = calls++;
+    if (index < _connections.length) {
+      _asked[index].complete();
+      return _connections[index].future;
     }
     return Future.error(
       SocksClientConnectionCommandFailedException(
@@ -1274,6 +1344,16 @@ final class _HeldConnectionClient implements HttpClient {
       ),
     );
   }
+
+  @override
+  String? userAgent;
+
+  @override
+  bool autoUncompress = true;
+
+  // Set by Dio's adapter before it asks for a connection.
+  @override
+  Duration? connectionTimeout;
 
   @override
   void close({bool force = false}) {}
