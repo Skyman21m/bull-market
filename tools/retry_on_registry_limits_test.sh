@@ -2,7 +2,10 @@
 # Tests of tools/retry_on_registry_limits.sh, with bash only: a fake command
 # plays one scripted attempt per call (its output, on stdout or stderr, and its
 # exit status), and a fake `sleep` first on PATH records the waits instead of
-# waiting.
+# waiting. Each case runs from an empty folder of its own, standing for the
+# working tree that the app image copies: the fake command records what that
+# folder holds while it runs, and it must stay empty (the script's log belongs
+# in $RUNNER_TEMP).
 #
 # Usage: tools/retry_on_registry_limits_test.sh   (CI: the `test-plan` job of Analyze and Test)
 set -euo pipefail
@@ -23,6 +26,7 @@ cat >"$work/bin/fake-build" <<'FAKE'
 # Attempt n plays $CASE_DIR/attempt-<n>: first line the exit status, then the
 # output lines; a line starting with "err:" goes to stderr.
 n=$(($(cat "$CASE_DIR/calls" 2>/dev/null || echo 0) + 1))
+ls -A . >>"$CASE_DIR/cwd-seen"
 echo "$n" >"$CASE_DIR/calls"
 printf '%s\n' "$*" >>"$CASE_DIR/args"
 plan="$CASE_DIR/attempt-$n"
@@ -39,7 +43,7 @@ chmod +x "$work/bin/sleep" "$work/bin/fake-build"
 new_case() {
   case_dir="$work/$1"
   shift
-  mkdir -p "$case_dir/tmp"
+  mkdir -p "$case_dir/tmp" "$case_dir/cwd"
   local n=1 plan
   for plan in "$@"; do
     tr '|' '\n' <<<"$plan" >"$case_dir/attempt-$n"
@@ -48,10 +52,11 @@ new_case() {
 }
 
 # run_case [VAR=value...]: runs the script on the fake command, in the current
-# case, with the given environment; sets $status, $out (stdout and stderr).
+# case and from its empty folder, with the given environment; sets $status,
+# $out (stdout and stderr).
 run_case() {
   set +e
-  out=$(env PATH="$work/bin:$PATH" CASE_DIR="$case_dir" RUNNER_TEMP="$case_dir/tmp" \
+  out=$(cd "$case_dir/cwd" && env PATH="$work/bin:$PATH" CASE_DIR="$case_dir" RUNNER_TEMP="$case_dir/tmp" \
     GITHUB_ACTIONS= "$@" bash "$script" fake-build --mode debug 2>&1)
   status=$?
   set -e
@@ -66,6 +71,10 @@ check() {
   [[ "$calls" == "$expected_calls" ]] || problems+=("$calls attempts, expected $expected_calls")
   [[ "$sleeps" == "$expected_sleeps" ]] || problems+=("waits '$sleeps', expected '$expected_sleeps'")
   if [[ -n "$(ls -A "$case_dir/tmp")" ]]; then problems+=("log left in RUNNER_TEMP"); fi
+  if [[ -s "$case_dir/cwd-seen" ]]; then
+    problems+=("the working folder held '$(sort -u "$case_dir/cwd-seen" | paste -sd' ')' during an attempt")
+  fi
+  if [[ -n "$(ls -A "$case_dir/cwd")" ]]; then problems+=("files left in the working folder"); fi
   if ((${#problems[@]} == 0)); then
     passed=$((passed + 1))
   else
@@ -157,7 +166,7 @@ run_case REGISTRY_RETRY_DELAYS="0 5"
 check "waits set by REGISTRY_RETRY_DELAYS" 1 3 "0 5"
 for bad in "60" "60 120 180" "60 x" "-1 5"; do
   new_case "bad-delays" "0|ok"
-  rm -f "$case_dir/calls" "$case_dir/sleeps"
+  rm -f "$case_dir/calls" "$case_dir/sleeps" "$case_dir/cwd-seen"
   run_case REGISTRY_RETRY_DELAYS="$bad"
   check "malformed waits '$bad'" 2 0 ""
 done
@@ -173,8 +182,8 @@ if [[ $status -eq 2 && "$out" == Usage:* ]]; then passed=$((passed + 1)); else
 # In GitHub Actions, the retry is a warning annotation.
 new_case annotation "1|Too Many Requests" "0|ok"
 set +e
-out=$(env PATH="$work/bin:$PATH" CASE_DIR="$case_dir" RUNNER_TEMP="$case_dir/tmp" GITHUB_ACTIONS=true \
-  bash "$script" fake-build 2>&1)
+out=$(cd "$case_dir/cwd" && env PATH="$work/bin:$PATH" CASE_DIR="$case_dir" RUNNER_TEMP="$case_dir/tmp" \
+  GITHUB_ACTIONS=true bash "$script" fake-build 2>&1)
 status=$?
 set -e
 check "in GitHub Actions" 0 2 "60"

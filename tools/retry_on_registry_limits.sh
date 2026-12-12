@@ -9,9 +9,11 @@
 # portal sometimes answer the GitHub runners with `429 Too Many Requests`, or
 # the portal fails to proxy a Kotlin artifact (`Could not find
 # org.jetbrains.kotlin:...`). Flutter retries Gradle once at once, which fails
-# again; a wait of a minute or two is what lets it through. Retried in the same
-# job, the images of `make android` are still in podman's layer cache, so a new
-# attempt costs the wait and the Gradle build, not the 20 minutes of images.
+# again; the wait of a minute or two is meant to let it through. Retried in the
+# same job, a new attempt is expected to reuse the images of `make android` from
+# podman's layer cache, and so to cost the wait and the Gradle build, not the 20
+# minutes of images: read from podman and the makefile, not yet seen; to
+# confirm on the first run that retries (« Using cache » in attempt 2).
 #
 # A failed attempt is retried only when its output (stdout and stderr) holds
 # one of the signatures below, as fixed strings. Each attempt's output is

@@ -107,9 +107,13 @@ failure, a compile error, a failing test, `Java heap space`, ends the step at
 once with its own status; the step's status is always the last attempt's. Each
 attempt's output is printed as it comes, under a line that names the attempt,
 and a retry is a warning annotation of the run. A new attempt in the same job
-finds the `bull-tools` and `bull-app` images in podman's layer cache, so it
-costs the wait and the Gradle build, not the images. The script keeps its log
-under `$RUNNER_TEMP`, never in the working tree, which the app image copies.
+is expected to find the `bull-tools` and `bull-app` images in podman's layer
+cache, and so to cost the wait and the Gradle build, not the images: this is
+read from podman's defaults and the makefile, not yet seen in a run; to confirm
+on the first run that retries (« Using cache » at the start of attempt 2). The
+script keeps its log under `$RUNNER_TEMP`, never in the working tree, which the
+app image copies; its test runs each case from an empty folder and fails if
+anything appears there.
 
 `retry_on_registry_limits_test.sh` tests it with a fake command and a fake
-`sleep` (bash only, a second; run by the `test-plan` job of Analyze and Test).
+`sleep` (bash only, about a second; run by the `test-plan` job of Analyze and Test).
