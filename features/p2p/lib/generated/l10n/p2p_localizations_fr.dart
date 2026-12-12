@@ -812,6 +812,9 @@ class P2pLocalizationsFr extends P2pLocalizations {
       'Aucun coordinateur ne connaît encore ce robot.';
 
   @override
+  String get p2pRobotKnownNowhere => 'Aucun coordinateur ne connaît ce robot.';
+
+  @override
   String get p2pRobotSelectHost => 'Sélectionner l\'hôte';
 
   @override

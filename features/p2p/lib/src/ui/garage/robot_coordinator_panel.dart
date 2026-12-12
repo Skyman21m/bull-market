@@ -155,11 +155,11 @@ class _RobotCoordinatorPanelState extends State<RobotCoordinatorPanel> {
               RobotReadingNote() => const _ReadingNote(),
               RobotNamedAtSeveral(:final coordinators, :final retryKept) =>
                 _NamedAtSeveral(
-                coordinators: coordinators,
-                retryKept: retryKept,
-                lastOrdersShown: widget.lastOrdersShown,
-                ordersNotServed: widget.ordersNotServed,
-              ),
+                  coordinators: coordinators,
+                  retryKept: retryKept,
+                  lastOrdersShown: widget.lastOrdersShown,
+                  ordersNotServed: widget.ordersNotServed,
+                ),
               // Every coordinator the note names said it does not know the robot (#349): the panel of a robot no coordinator knows, without « Select Host », since a link places it; without « yet », since it will not serve again (#352).
               RobotKnownNowhere() => _Line(l10n.p2pRobotKnownNowhere),
               RobotStandingUnreadable(:final failure, :final lastAttempt) =>

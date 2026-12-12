@@ -1445,6 +1445,12 @@ abstract class P2pLocalizations {
   /// **'No coordinator knows this robot yet.'**
   String get p2pRobotNoCoordinator;
 
+  /// Not in the RoboSats texts: p2pRobotNoCoordinator without « yet » (#352), for a robot that every coordinator the note of the words names answered it does not know (#349), shown without « Select Host »: it will not serve again, so « yet » would mislead. The reference lists every coordinator with « No orders found » instead (`components/RobotInfo/index.tsx`). French: p2pRobotNoCoordinator's without « encore ».
+  ///
+  /// In en, this message translates to:
+  /// **'No coordinator knows this robot.'**
+  String get p2pRobotKnownNowhere;
+
   /// Button of the panel of a robot without a coordinator, and title of the sheet that lists the coordinators: the RoboSats label of a coordinator choice (`components/BookTable/BookControl.tsx`). French as the book filter « Select Host » (RoboSats French corrected).
   ///
   /// In en, this message translates to:
