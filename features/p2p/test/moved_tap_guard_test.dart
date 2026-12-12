@@ -200,9 +200,10 @@ void main() {
   );
 
   group('#288: the page brought back by the layout', () {
-    /// A list of [viewport] points high whose content is 300 points, the button, then [below] points: scrolled to its end.
+    /// A list of [viewport] points high whose content is 300 points, the button, then [below] points: scrolled to its end. [first] runs before the list is built.
     Future<(ScrollController, ValueNotifier<double>, ValueNotifier<double>)>
-    atEnd(WidgetTester tester, {double below = 200}) async {
+    atEnd(WidgetTester tester, {double below = 200, VoidCallback? first}) async {
+      first?.call();
       final controller = ScrollController();
       final under = ValueNotifier<double>(below);
       final viewport = ValueNotifier<double>(400);
@@ -287,6 +288,76 @@ void main() {
         expect(taps, 1);
         await tester.pump(MovedTapGuard.afterMove);
         await tester.tap(find.text('Pay'));
+        expect(taps, 2);
+      },
+    );
+
+    /// The page of [atEnd] with the keyboard up, 100 points of its viewport taken, scrolled to its new end, the delay past: what « Pay » stands at, and that end.
+    Future<(Offset, double)> keyboardUp(
+      WidgetTester tester,
+      ScrollController controller,
+      ValueNotifier<double> viewport,
+    ) async {
+      viewport.value = 300;
+      await tester.pump();
+      controller.jumpTo(controller.position.maxScrollExtent);
+      await tester.pump();
+      await tester.pump(MovedTapGuard.afterMove);
+      return (
+        tester.getTopLeft(find.text('Pay')),
+        controller.position.maxScrollExtent,
+      );
+    }
+
+    testWidgets(
+      'a jump in the very frame the keyboard closes, the page at its end (#419): the jump moves « Pay » down by 10 points, the bring back by 90 more, which no scroll told: a tap at once is ignored, one after the delay counts',
+      (tester) async {
+        final (controller, _, viewport) = await atEnd(tester);
+        final (before, end) = await keyboardUp(tester, controller, viewport);
+        controller.jumpTo(end - 10);
+        viewport.value = 400;
+        await tester.pump();
+        expect(tester.getTopLeft(find.text('Pay')).dy, before.dy + 100);
+        await tapSoon(tester);
+        expect(taps, 0);
+        await tester.pump(MovedTapGuard.afterMove);
+        await tester.tap(find.text('Pay'));
+        expect(taps, 1);
+      },
+    );
+
+    testWidgets(
+      'a jump from a callback after the frame that comes before the guard\'s measure, in the frame the keyboard closes (#419): the measure of that frame skipped, the bring back is seen before the jump is added; a tap at once is ignored, one after the delay counts; the same jump alone, no layout move, keeps the tap at once',
+      (tester) async {
+        // A callback after each frame ahead of the guard's, which jumps when asked.
+        final jumps = <double>[];
+        ScrollController? target;
+        var on = true;
+        addTearDown(() => on = false);
+        void ahead() => WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!on) return;
+          if (jumps.isNotEmpty) target?.jumpTo(jumps.removeAt(0));
+          ahead();
+        });
+        final (controller, _, viewport) = await atEnd(tester, first: ahead);
+        target = controller;
+        final (before, end) = await keyboardUp(tester, controller, viewport);
+        // The keyboard closes: the layout brings the page back to its new end, 100 points lower; the jump, 10 points above that end, comes after the layout and before the guard's measure.
+        jumps.add(end - 110);
+        viewport.value = 400;
+        await tester.pump();
+        await tester.pump();
+        expect(tester.getTopLeft(find.text('Pay')).dy, before.dy + 110);
+        await tapSoon(tester);
+        expect(taps, 0);
+        await tester.pump(MovedTapGuard.afterMove);
+        await tester.tap(find.text('Pay'));
+        expect(taps, 1);
+        // The same jump, no move of the layout: a scroll only.
+        jumps.add(end - 150);
+        await tester.pump();
+        await tester.pump();
+        await tapSoon(tester);
         expect(taps, 2);
       },
     );

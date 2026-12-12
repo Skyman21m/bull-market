@@ -12,7 +12,7 @@ typedef GuardedTap = VoidCallback? Function(VoidCallback? onTap);
 ///
 /// Its place is measured after every frame on the screen with the scroll offsets of every [Scrollable] around it added back, so that scrolling (by the user, between tabs, or by the screen bringing the button into view) does not set it off, while a move of the layout does. Android's stretch at the end of a scroll (`StretchingOverscrollIndicator`) is no scroll: it moves the content under the button for real while the scroll offset stays at its end, so that a fling that hits the end of a list sets it off (« Pay » ignores taps for about a second after a fling that hits the page's end, and a seller's dialog taller than the screen, flung to its end, ignores « Confirm » for about 0.6 s; functional review of #296, C1 and R1), which is the safe side: the stretch does move « Go back » and « Confirm », stacked 8 points apart. When it appears (the confirmation opened, the dialog opened, the card built anew as when the tab « Contract » is shown again), its first measure starts the delay too ([armsWhenShown]): a tap on a button that appeared less than [afterMove] ago is ignored, since a tap meant for a button just shown, whose amounts are still to read, is no ordinary gesture, while a second tap at the same place, aimed at what stood there (« Pay with this wallet » where « Pay » is brought into view), is (security review of #291, B1). A button that something drawn over it hid from the finger (a dialog's barrier, a sheet, a page pushed over its screen, on whatever navigator) and that a tap reaches again is shown again, and starts the delay too, whether it was built, moved or left in place meanwhile: the tap that closed what covered it may come twice, the second aimed at what stood there (#294). Its delay is a [Timer], so that tests advance it with `tester.pump(duration)`.
 ///
-/// Its place on the screen alone is measured too, for the one move the first measure does not see, where the scroll offset changes with the layout by as much: the page scrolled to its end whose content under the button shrinks (« Hide details » under « Pay », a line under the card that goes) or whose viewport grows (the keyboard or a system bar that goes, a rotation) is brought back to its new end by the layout, so that everything above moves down on the screen and nothing moves in the content (#267, #288). A move on the screen sets it off when no [ScrollPosition] around it scrolled since the last measure made: a scroll, whether by a finger, a fling, an animation or a jump (`ensureVisible` when the confirmation opens), tells the position's listeners, and a bring back by the layout (`ScrollPosition.correctPixels`) tells nobody; while a finger holds the page, or a scroll runs, nothing is compared on the screen.
+/// Its place on the screen alone is measured too, for the one move the first measure does not see, where the scroll offset changes with the layout by as much: the page scrolled to its end whose content under the button shrinks (« Hide details » under « Pay », a line under the card that goes) or whose viewport grows (the keyboard or a system bar that goes, a rotation) is brought back to its new end by the layout, so that everything above moves down on the screen and nothing moves in the content (#267, #288). A move on the screen sets it off when the scrolls told since the last measure do not explain it: a scroll, whether by a finger, a fling, an animation or a jump (`ensureVisible` when the confirmation opens), tells the position's listeners, each of which moves the button on the screen by as much against the scroll, and a bring back by the layout (`ScrollPosition.correctPixels`) tells nobody, so that a jump in the very frame the page is brought back, which moves it by the sum of both, sets it off too (#419); while a finger holds the page, or a scroll runs, nothing is compared on the screen.
 class MovedTapGuard extends StatefulWidget {
   final Widget Function(BuildContext context, GuardedTap guard) builder;
 
@@ -48,11 +48,14 @@ class _MovedTapGuardState extends State<MovedTapGuard> {
   Offset? _onScreen;
   Timer? _moved;
 
-  /// The scroll positions around the guarded widget, listened to: each tells its listeners when it scrolls.
-  List<ScrollPosition> _positions = const [];
+  /// The scroll positions around the guarded widget, each with its listener: each tells its listeners when it scrolls.
+  Map<ScrollPosition, VoidCallback> _positions = const {};
 
-  /// Whether a position around scrolled since the last measure.
-  var _scrolled = false;
+  /// The scroll offset of each position around as the last measure or the last scroll it told left it: a change since that no listener heard is the layout's (`ScrollPosition.correctPixels`, #419).
+  final Map<ScrollPosition, double> _pixels = {};
+
+  /// The move on the screen that the scrolls told since the last measure explain, the content moving against each scroll by as much: what is left of a move on the screen beyond it is the layout's (#419).
+  var _told = Offset.zero;
 
   /// Whether a position around scrolled after this frame's layout and before this frame's measure (from another callback after the frame, as `ensureVisible` when the confirmation opens): the screen shows that scroll only at the next frame, so this measure would add the new scroll offset to the place on the screen before it; it is skipped, the next one recording.
   var _stale = false;
@@ -112,14 +115,38 @@ class _MovedTapGuardState extends State<MovedTapGuard> {
     super.dispose();
   }
 
-  void _onScroll() {
+  /// [position] scrolled: its scroll is added to [_told].
+  void _onScroll(ScrollPosition position) {
     final scheduler = SchedulerBinding.instance;
     if (scheduler.schedulerPhase == SchedulerPhase.postFrameCallbacks &&
         _measuredAt != scheduler.currentSystemFrameTimeStamp) {
+      // This frame's layout is on the screen and its measure, now skipped, not made: a move of that layout no scroll told (the page brought back to its end by the keyboard that closes) is seen now, before this scroll is added, or never (#419).
+      if (!_stale) _checkBeforeScroll();
       _stale = true;
     }
-    _scrolled = true;
+    if (!position.hasPixels) return;
+    final pixels = position.pixels;
+    if (_pixels[position] case final last?) {
+      _told -= _alongAxis(position.axisDirection, pixels - last);
+    }
+    _pixels[position] = pixels;
   }
+
+  /// Sets the guard off when the place on the screen this frame's layout gives is not the one of the last measure moved by the scrolls told since (#419).
+  void _checkBeforeScroll() {
+    final last = _onScreen;
+    if (!widget.armsOnMove ||
+        last == null ||
+        _positions.keys.any((position) => position.isScrollingNotifier.value)) {
+      return;
+    }
+    final onScreen = _onScreenNow();
+    if (onScreen != null && _movedOnScreen(onScreen, last)) _arm();
+  }
+
+  /// Whether the guarded widget, at [onScreen] on the screen, moved from [last] by more than the scrolls told since explain.
+  bool _movedOnScreen(Offset onScreen, Offset last) =>
+      (onScreen - last - _told).distance > 0.5;
 
   /// Measures the place after each frame while mounted. A post-frame callback schedules no frame: nothing runs while the screen is still.
   void _watch() {
@@ -130,6 +157,7 @@ class _MovedTapGuardState extends State<MovedTapGuard> {
         _place = null;
         _onScreen = null;
         _reachable = null;
+        _told = Offset.zero;
         _watch();
         return;
       }
@@ -151,19 +179,17 @@ class _MovedTapGuardState extends State<MovedTapGuard> {
     final scrolling = positions.any(
       (position) => position.isScrollingNotifier.value,
     );
-    final scrolled = _scrolled || scrolling;
-    _scrolled = false;
     final onScreen = _onScreenNow();
     final place = _placeNow(onScreen, positions);
     if (onScreen == null || place == null) return;
     final last = _place;
     final lastOnScreen = _onScreen;
     final movedInContent = last != null && (place - last).distance > 0.5;
-    // The page brought back by the layout, no scroll meanwhile (#288).
+    // The page brought back by the layout (#288), whether or not a scroll told since moved it too (#419).
     final movedOnScreen =
-        !scrolled &&
+        !scrolling &&
         lastOnScreen != null &&
-        (onScreen - lastOnScreen).distance > 0.5;
+        _movedOnScreen(onScreen, lastOnScreen);
     // Shown again: what was drawn over it no longer takes a tap there (#294). The tap is tried after every frame, a jump since the last measure included, whose layout this frame already shows, so that a jump in the very frame a dialog starts to close does not hide the uncovering for one more frame (#299). While a position around scrolls, only a tap that reaches the button is kept: a scrolling list may ignore the taps on its content (a finger, a fling, an animation; `Scrollable`), which is no cover, so that a tap that does not reach it then says nothing; but a scroll does not always ignore them (the settling after a jump, as a page view brought back to its page, or a bounce past an edge, take taps), so that a tap that reaches it always means it is shown (security review of #299, C1).
     final probe = _reachableNow(positions);
     final reachable = scrolling && probe != true ? null : probe;
@@ -177,6 +203,10 @@ class _MovedTapGuardState extends State<MovedTapGuard> {
     }
     _place = place;
     _onScreen = onScreen;
+    _told = Offset.zero;
+    for (final position in positions) {
+      if (position.hasPixels) _pixels[position] = position.pixels;
+    }
   }
 
   /// Whether a tap at the middle of the guarded widget's part in view (on the screen and inside every [Scrollable] of [positions] around it) reaches it: `false` when something drawn over it takes that tap (a dialog's barrier, a sheet, a page pushed over its screen, on this navigator or another), `null` when no part of it is in view. A widget scrolled out of view and back is never taken for one covered, so that scrolling it away and back does not set the guard off.
@@ -217,14 +247,33 @@ class _MovedTapGuardState extends State<MovedTapGuard> {
 
   /// Listens to [positions], and no longer to those around before that are gone.
   void _listenTo(List<ScrollPosition> positions) {
-    for (final position in _positions) {
-      if (!positions.contains(position)) position.removeListener(_onScroll);
+    final listened = <ScrollPosition, VoidCallback>{};
+    for (final MapEntry(key: position, value: listener) in _positions.entries) {
+      if (positions.contains(position)) {
+        listened[position] = listener;
+      } else {
+        position.removeListener(listener);
+        _pixels.remove(position);
+      }
     }
     for (final position in positions) {
-      if (!_positions.contains(position)) position.addListener(_onScroll);
+      if (listened.containsKey(position)) continue;
+      void listener() => _onScroll(position);
+      position.addListener(listener);
+      listened[position] = listener;
+      if (position.hasPixels) _pixels[position] = position.pixels;
     }
-    _positions = positions;
+    _positions = listened;
   }
+
+  /// What a scroll offset of [scrolled] along [direction] adds back to a place on the screen: scrolling by d moves the content by d against the axis direction, so that a scroll told moves the guarded widget on the screen by minus this.
+  static Offset _alongAxis(AxisDirection direction, double scrolled) =>
+      switch (direction) {
+        AxisDirection.down => Offset(0, scrolled),
+        AxisDirection.up => Offset(0, -scrolled),
+        AxisDirection.right => Offset(scrolled, 0),
+        AxisDirection.left => Offset(-scrolled, 0),
+      };
 
   /// The guarded widget's top left on the screen.
   Offset? _onScreenNow() {
@@ -238,14 +287,10 @@ class _MovedTapGuardState extends State<MovedTapGuard> {
     if (onScreen == null) return null;
     var place = onScreen;
     for (final position in positions) {
-      final scrolled = position.hasPixels ? position.pixels : 0.0;
-      // Scrolling by d moves the content by d against the axis direction.
-      place += switch (position.axisDirection) {
-        AxisDirection.down => Offset(0, scrolled),
-        AxisDirection.up => Offset(0, -scrolled),
-        AxisDirection.right => Offset(scrolled, 0),
-        AxisDirection.left => Offset(-scrolled, 0),
-      };
+      place += _alongAxis(
+        position.axisDirection,
+        position.hasPixels ? position.pixels : 0.0,
+      );
     }
     return place;
   }
