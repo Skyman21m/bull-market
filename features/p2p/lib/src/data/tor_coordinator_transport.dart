@@ -142,7 +142,8 @@ const maxTotalHeaderLength = 32 * 1024;
 ///
 /// A connection failure is a SOCKS or socket error before any response header, or a connection closed before the headers, which is also what a dead pooled connection gives: the session is replaced, and a `GET` is retried at most [coordinatorConnectRetries] times within the same deadline.
 /// Other methods are never retried, since the coordinator may have processed them.
-/// A session given up between a request's pick of it and its take (another request's connection failure retired it, its client closed) is never used: the request asks for another session, with nothing sent, and that turn is no attempt, as for a relay publication (#196).
+/// A session given up between a request's pick of it and its take is never used: the request asks for another session, with nothing sent, and that turn is no attempt, as for a relay publication (#196).
+/// A session is given up as soon as it is retired, which happens when another request's connection fails on it, when another request on it is abandoned at its deadline, or when the connection of a relay publication on it fails; retired, it stays open, its client included, until the last request or publication still on it ends, and only then closes (#433).
 /// An answer that is not valid HTTP (garbage, an invalid or duplicated `Content-Length`, a forbidden character or an endless header section) means the coordinator answered: it fails with [CoordinatorTransportFailed], without retry.
 /// When the deadline passes before the headers, the session is also replaced, so that closing its client cancels a connection still in progress, once the other requests of that session end.
 ///
