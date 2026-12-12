@@ -1150,4 +1150,130 @@ void main() {
       );
     },
   );
+
+  group(
+    '#283: an activation through accessibility goes through, a finger\'s tap is still held',
+    () {
+      /// « Pay » activated as a screen reader activates it (TalkBack's double tap: the node's tap action), not through a pointer.
+      Future<void> activate(WidgetTester tester) async {
+        tester.semantics.tap(find.semantics.byLabel('Pay'));
+        await tester.pump();
+      }
+
+      /// A finger's tap on « Pay » at once.
+      Future<void> tapNow(WidgetTester tester) async {
+        await tester.tap(find.text('Pay'));
+        await tester.pump();
+      }
+
+      testWidgets(
+        'just shown: an activation through accessibility at once counts; a finger\'s tap at the same moment is ignored; once the delay is over a finger\'s tap counts',
+        (tester) async {
+          final semantics = tester.ensureSemantics();
+          await tester.pumpWidget(app(Center(child: button())));
+          await tester.pump();
+          await activate(tester);
+          expect(taps, 1);
+          await tapNow(tester);
+          expect(taps, 1, reason: 'a finger\'s tap is held as before');
+          await activate(tester);
+          expect(taps, 2);
+          await tester.pump(MovedTapGuard.afterMove);
+          await tapNow(tester);
+          expect(taps, 3);
+          semantics.dispose();
+        },
+      );
+
+      testWidgets(
+        'just moved by the layout: an activation through accessibility at once counts; a finger\'s tap at the same moment is ignored',
+        (tester) async {
+          final semantics = tester.ensureSemantics();
+          final top = ValueNotifier<double>(50);
+          addTearDown(top.dispose);
+          await tester.pumpWidget(
+            app(
+              Column(
+                children: [
+                  ValueListenableBuilder<double>(
+                    valueListenable: top,
+                    builder: (_, height, _) => SizedBox(height: height),
+                  ),
+                  Expanded(
+                    child: ListView(
+                      children: [
+                        const SizedBox(height: 100),
+                        button(),
+                        const SizedBox(height: 2000),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+          await tester.pump(MovedTapGuard.afterMove);
+          top.value = 130;
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 100));
+          await tapNow(tester);
+          expect(taps, 0, reason: 'a finger\'s tap just after the move');
+          await activate(tester);
+          expect(taps, 1);
+          await tapNow(tester);
+          expect(taps, 1, reason: 'the delay still runs for a finger');
+          semantics.dispose();
+        },
+      );
+
+      testWidgets(
+        'a button of money just back from a window of the system: an activation through accessibility at once counts; a finger\'s tap at the same moment is ignored',
+        (tester) async {
+          final semantics = tester.ensureSemantics();
+          await tester.pumpWidget(
+            app(Center(child: button(armsOnResume: true))),
+          );
+          await tester.pump(MovedTapGuard.afterMove);
+          await returnFromSystemWindow(tester);
+          await tester.pump(const Duration(milliseconds: 100));
+          await tapNow(tester);
+          expect(taps, 0);
+          await activate(tester);
+          expect(taps, 1);
+          semantics.dispose();
+        },
+      );
+
+      testWidgets(
+        'a finger that went down on the button and dragged the page, no tap: once it is lifted, an activation through accessibility in the delay counts, and a finger\'s tap in the delay is still held',
+        (tester) async {
+          final semantics = tester.ensureSemantics();
+          await tester.pumpWidget(
+            app(
+              ListView(
+                children: [
+                  const SizedBox(height: 100),
+                  button(),
+                  const SizedBox(height: 2000),
+                ],
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.drag(find.text('Pay'), const Offset(0, -40));
+          await tester.pump();
+          expect(taps, 0, reason: 'a drag is no tap');
+          await activate(tester);
+          expect(taps, 1);
+          await tapNow(tester);
+          expect(
+            taps,
+            1,
+            reason: 'a finger\'s tap is held: the button just shown',
+          );
+          semantics.dispose();
+        },
+      );
+    },
+  );
 }
