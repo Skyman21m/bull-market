@@ -295,9 +295,15 @@ void main() {
     test(
       'a note in the middle of 1,200 events of throwaway keys, as a third party really sends them: reached, and every event before it costs a key agreement to drop (#310, review)',
       () async {
+        // Keys of curve points from the package's public surface: the recovery identities of made-up Garage Keys.
         final keys = [
           for (var i = 0; i < 64; i++)
-            NostrKeyPair.generate(Random(100 + i)).publicKeyHex,
+            switch (GarageKey.fromBytes(
+              Uint8List.fromList(List.filled(32, 100 + i)),
+            )) {
+              Ok(:final value) => value.recoveryNostrKeyPair.publicKeyHex,
+              Err(:final failure) => throw StateError('$failure'),
+            },
         ];
         final fake = await flooded(newer: 600, older: 599, throwawayKeys: keys);
         final read = await transport().readOnOwnSession(fake.url, filters);
@@ -340,10 +346,11 @@ void main() {
           noteEvent,
         ]);
         final read = await transport().readOnOwnSession(fake.url, filters);
-        expect(fake.requests.last['until'], noteAt);
+        // The note first: an exclusive `until` leaves it out of every page.
         expect(GarageRecoveryNote.latestNote(key, read.events), noteReading);
         expect(read.complete, isTrue);
         expect(read.events, hasLength(551));
+        expect(fake.requests.last['until'], noteAt);
       },
     );
 
