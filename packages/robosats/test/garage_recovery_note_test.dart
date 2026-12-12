@@ -178,6 +178,20 @@ void main() {
         fixture['legacy_recovery_nostr_pubkey_hex'],
       ]);
     });
+
+    test(
+      'are read page after page past the reference relay\'s 500 events, the next page adding only `until` (#310)',
+      () {
+        final filters = GarageRecoveryNote.filters(key);
+        expect(GarageRecoveryNote.relayAnswerBound, 500);
+        expect(GarageRecoveryNote.maxEvents, 1000);
+        expect(filters.map((filter) => filter.pageSize), [500, 500]);
+        expect(filters.map((filter) => filter.toJsonUntil(1764237600)), [
+          '{"kinds":[1059],"#p":["${identity.publicKeyHex}"],"until":1764237600}',
+          '{"kinds":[1059],"#p":["${legacy.publicKeyHex}"],"until":1764237600}',
+        ]);
+      },
+    );
   });
 
   group('writing the note', () {

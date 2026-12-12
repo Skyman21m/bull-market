@@ -13,12 +13,14 @@ import 'package:robosats/robosats.dart';
 import 'package:test/test.dart';
 
 import 'support/held_handshake.dart';
+import 'support/nip01_relay.dart';
 
 /// The relay calls of the recovery note (#81) on a Tor session of their own, against a relay played on the loopback by `dart:io`: a read with one `REQ` per filter, its bounds (events, messages, bytes, time), its `CLOSE`, and a publication; each call on a session opened for it and closed after it.
 void main() {
   late List<TorSession> opened;
   late List<TorSession> closed;
   final relays = <_NoteRelay>[];
+  final nip01Relays = <Nip01Relay>[];
   final transports = <TorCoordinatorTransport>[];
 
   setUp(() {
@@ -35,6 +37,10 @@ void main() {
       await relay.close();
     }
     relays.clear();
+    for (final relay in nip01Relays) {
+      await relay.close();
+    }
+    nip01Relays.clear();
   });
 
   Future<TorSession> openSession() async {
@@ -175,21 +181,149 @@ void main() {
   );
 
   test(
-    'exactly the bound of events, then the ends of the answer: whole; one more event: cut, incomplete, the bound kept',
+    'the bound of events, for a filter read in one page: 999 then the end, whole; exactly 1,000 then the end, whole; 1,001, cut at 1,000, incomplete (#310)',
     () async {
-      final whole = await relay(_Behaviour.answer)
-        ..events = List.filled(maxRelayReadEvents ~/ 2, event);
-      final read = await transport().readOnOwnSession(whole.url, filters);
-      expect(read.complete, isTrue);
-      expect(read.events, hasLength(maxRelayReadEvents));
-      final over = await relay(_Behaviour.answer)
-        ..events = List.filled(maxRelayReadEvents ~/ 2 + 1, event);
-      final cut = await transport().readOnOwnSession(over.url, filters);
-      expect(cut.complete, isFalse);
-      expect(cut.label, 'tooManyEvents');
-      expect(cut.events, hasLength(maxRelayReadEvents));
+      const plain = [_PlainFilter()];
+      for (final (count, complete, kept) in [
+        (maxRelayReadEvents - 1, true, maxRelayReadEvents - 1),
+        (maxRelayReadEvents, true, maxRelayReadEvents),
+        (maxRelayReadEvents + 1, false, maxRelayReadEvents),
+      ]) {
+        final fake = await relay(_Behaviour.answer)
+          ..events = List.filled(count, event);
+        final read = await transport().readOnOwnSession(fake.url, plain);
+        expect(read.complete, complete, reason: '$count events');
+        expect(read.events, hasLength(kept), reason: '$count events');
+        expect(
+          read.label,
+          complete ? 'answered' : 'tooManyEvents',
+          reason: '$count events',
+        );
+      }
     },
   );
+
+  group('the recovery note under a flood, read page after page (#310)', () {
+    final identity = key.recoveryNostrKeyPair.publicKeyHex;
+    final noteEvent = event as Map<String, Object?>;
+    final noteAt = noteEvent['created_at'] as int;
+    final noteReading = GarageRecoveryNote.latestNote(key, [jsonEncode(event)]);
+
+    /// A relay of the reference holding [newer] events addressed to the identity dated after the note, one second apart, the note, and [older] such events dated before it.
+    Future<Nip01Relay> flooded({required int newer, required int older}) async {
+      final fake = await Nip01Relay.start();
+      nip01Relays.add(fake);
+      fake.stored.addAll([
+        for (var n = 0; n < newer; n++) floodEvent(identity, n, noteAt + 1 + n),
+        noteEvent,
+        for (var n = 0; n < older; n++)
+          floodEvent(identity, newer + n, noteAt - 1 - n),
+      ]);
+      return fake;
+    }
+
+    test(
+      'a note under 900 newer events, the oldest of all: past the relay\'s 500 the next page asks `until`, the whole answer is read and it is whole',
+      () async {
+        expect(noteReading?.accountIndex, 3);
+        final fake = await flooded(newer: 900, older: 0);
+        final read = await transport().readOnOwnSession(fake.url, filters);
+        expect(read.complete, isTrue);
+        expect(read.label, 'answered');
+        expect(read.events, hasLength(901));
+        expect(read.events.toSet(), hasLength(901));
+        expect(GarageRecoveryNote.latestNote(key, read.events), noteReading);
+        final requests = fake.requests;
+        // The first request of each identity is the reference's, byte for byte; the next page adds `until` only.
+        expect(
+          [for (final request in requests.take(2)) jsonEncode(request)],
+          [for (final filter in filters) filter.toJson()],
+        );
+        expect(requests, hasLength(3));
+        expect(requests.last.keys, unorderedEquals(['kinds', '#p', 'until']));
+        expect(requests.last['#p'], [identity]);
+        expect(requests.last['until'], noteAt + 401);
+        // The first page's subscription is closed before the next is asked, under an id of its own.
+        final ids = [
+          for (final text in fake.received)
+            if (jsonDecode(text) case ['REQ', final String id, _]) id,
+        ];
+        expect(ids.toSet(), hasLength(3));
+        expect(ids.every((id) => id.startsWith('accountRecovery_')), isTrue);
+        final closedFirst = fake.received.indexWhere(
+          (text) => switch (jsonDecode(text)) {
+            ['CLOSE', final id] when id == ids.first => true,
+            _ => false,
+          },
+        );
+        final askedNext = fake.received.indexWhere(
+          (text) => switch (jsonDecode(text)) {
+            ['REQ', final id, _] when id == ids.last => true,
+            _ => false,
+          },
+        );
+        expect(closedFirst, isNonNegative);
+        expect(closedFirst, lessThan(askedNext));
+      },
+    );
+
+    test(
+      'a note in the middle of 1,200 events addressed to the identity: the pages reach it, and the read, cut at 1,000 events, is never whole',
+      () async {
+        final fake = await flooded(newer: 600, older: 599);
+        final read = await transport().readOnOwnSession(fake.url, filters);
+        expect(read.complete, isFalse);
+        expect(read.label, 'tooManyEvents');
+        expect(read.events, hasLength(maxRelayReadEvents));
+        expect(GarageRecoveryNote.latestNote(key, read.events), noteReading);
+      },
+    );
+
+    test(
+      'a note under 1,200 newer events is out of reach: the read is cut, incomplete, never a whole answer without the note',
+      () async {
+        final fake = await flooded(newer: 1200, older: 0);
+        final read = await transport().readOnOwnSession(fake.url, filters);
+        expect(read.complete, isFalse);
+        expect(read.events, hasLength(maxRelayReadEvents));
+        expect(GarageRecoveryNote.latestNote(key, read.events), isNull);
+      },
+    );
+
+    test(
+      'a page of 499 events is the relay\'s whole answer; a page of exactly 500 asks the next one',
+      () async {
+        final below = await flooded(newer: 498, older: 0);
+        final whole = await transport().readOnOwnSession(below.url, filters);
+        expect(whole.complete, isTrue);
+        expect(whole.events, hasLength(499));
+        expect(below.requests, hasLength(2));
+        final at = await flooded(newer: 499, older: 0);
+        final read = await transport().readOnOwnSession(at.url, filters);
+        expect(read.complete, isTrue);
+        expect(read.events, hasLength(500));
+        expect(at.requests, hasLength(3));
+        expect(at.requests.last['until'], noteAt);
+      },
+    );
+
+    test(
+      'a page that gives back only what was kept (more than 500 events dated the same second) ends the read, incomplete',
+      () async {
+        final fake = await Nip01Relay.start();
+        nip01Relays.add(fake);
+        fake.stored.addAll([
+          for (var n = 0; n < 600; n++) floodEvent(identity, n, noteAt + 1),
+          noteEvent,
+        ]);
+        final read = await transport().readOnOwnSession(fake.url, filters);
+        expect(read.complete, isFalse);
+        expect(read.label, 'pageStuck');
+        expect(read.events, hasLength(500));
+        expect(fake.requests, hasLength(3));
+      },
+    );
+  });
 
   test(
     'a relay that cuts the connection gives what it sent, incomplete',
@@ -555,6 +689,17 @@ Future<void> _until(bool Function() done) async {
   while (!done() && waited.elapsed < const Duration(seconds: 3)) {
     await Future<void>.delayed(const Duration(milliseconds: 10));
   }
+}
+
+/// A filter read in one page, as the note of the words' is: what the transport's own bound of events does, apart from the pages of the recovery note (#310).
+final class _PlainFilter implements NostrRelayFilter {
+  const _PlainFilter();
+
+  @override
+  String toJson() => '{"kinds":[1059]}';
+
+  @override
+  String get subscriptionLabel => 'plain';
 }
 
 enum _Behaviour {

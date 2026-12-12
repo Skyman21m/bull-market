@@ -51,13 +51,13 @@ const maxRelayFrames = 64;
 /// [torConnectDeadline], the time one connection through Tor is given (66 seconds: `torConnectBudget`, 60 seconds, plus 10 %): on cold installs a first onion contact took up to 34 seconds, as measured in the comment of `torConnectBudget`, and a relay answers a request for a few events within a second or two once connected. A read is not tried again on a new session: the caller reads again at a later opening of the app.
 final relayReadDeadline = torConnectDeadline;
 
-/// The most events one read keeps, every event of the read's subscriptions counted: what one call of `GarageRecoveryNote.latestNote` looks at, which is what one coordinator's relay of the reference answers at most for the two requests of a note (500 each). Past it the read stops, incomplete.
+/// The most events one read keeps, every event of the read's subscriptions counted, the pages of a paged filter together: what one call of `GarageRecoveryNote.latestNote` looks at, twice what one coordinator's relay of the reference answers to one request (500). Past it the read stops, incomplete.
 const maxRelayReadEvents = GarageRecoveryNote.maxEvents;
 
 /// The longest message of a relay a read looks at: the longest event `GarageRecoveryNote.latestNote` reads, with room for the message around it (`["EVENT","<subscription id>",…]`); a longer message is ignored, but counted.
 const maxRelayReadFrameLength = GarageRecoveryNote.maxEventLength + 256;
 
-/// The most messages one read takes from a relay: [maxRelayReadEvents] events, an `EOSE` or a `CLOSED` per subscription, and room for a few notices. Past it the read stops, incomplete.
+/// The most messages one read takes from a relay: [maxRelayReadEvents] events, an `EOSE` or a `CLOSED` per subscription, and room for a few notices and for the events a page gives again (#310). Past it the read stops, incomplete.
 const maxRelayReadFrames = maxRelayReadEvents + 64;
 
 /// The most bytes one read takes from a relay's socket after the handshake, counted as for a publication ([maxRelayBytes]): a note is 1,701 bytes, so a thousand of them take less than 2 MiB. Past it the socket is destroyed and the read stops, incomplete; it bounds the memory a hostile relay costs.
@@ -613,21 +613,33 @@ final class TorCoordinatorTransport
   }
 
   /// One read on [socket]: a `REQ` for each of [filters], each under its own subscription id; the events of those subscriptions kept until each has its `EOSE` or `CLOSED`, a bound is reached, the relay closes, or [deadline] passes; then a `CLOSE` for each, and the socket closed.
+  ///
+  /// A [PagedNostrRelayFilter] is read page after page (#310): when the relay ends a page that holds `pageSize` events or more, where it may have cut its answer, the page's subscription is closed and the next page asked under a new id with `until` set to the `created_at` of the oldest event the page brought; the events it gives again from the pages before are dropped, and a page that brings none, or no date, ends the read, incomplete (`pageStuck`). Every bound holds for the whole read, pages included.
   Future<NostrRelayRead> _readOn(
     WebSocket socket,
     List<NostrRelayFilter> filters,
     _Deadline deadline, {
     required int maxEvents,
   }) async {
-    final ids = <String>[];
-    for (final filter in filters) {
+    final used = <String>{};
+    String newId(NostrRelayFilter filter) {
       String id;
       do {
         id = '${filter.subscriptionLabel}_${_subscriptionSuffix()}';
-      } while (ids.contains(id));
-      ids.add(id);
+      } while (used.contains(id));
+      used.add(id);
+      return id;
     }
+
+    // The subscription of each filter: its page now, once paged (#310).
+    final ids = [for (final filter in filters) newId(filter)];
     final pending = {...ids};
+    // For each filter: the events of its page now, those of them not kept before, the oldest date among those, the ids kept from this page and from the pages before.
+    final pageEvents = List.filled(filters.length, 0);
+    final pageNew = List.filled(filters.length, 0);
+    final pageOldest = List<int?>.filled(filters.length, null);
+    final keptNow = [for (final _ in filters) <String>{}];
+    final keptBefore = [for (final _ in filters) <String>{}];
     final events = <String>[];
     var frames = 0;
     var closedByRelay = false;
@@ -667,18 +679,56 @@ final class TorCoordinatorTransport
             !ids.contains(message[1])) {
           return;
         }
-        final id = message[1];
+        final id = message[1] as String;
+        final index = ids.indexOf(id);
         switch (message[0]) {
           case 'EVENT' when message.length >= 3:
             final event = message[2];
             if (event is! Map<String, Object?>) return;
-            // A thousand events are kept, and an answer that ends there is whole (500 per request, the reference relay's bound); one more stops the read, incomplete (review of #302).
+            pageEvents[index]++;
+            final eventId = event['id'];
+            // A page after the first gives again the events of the second its `until` names: those kept from an earlier page are dropped (#310).
+            if (eventId is String && keptBefore[index].contains(eventId)) {
+              return;
+            }
+            // A thousand events are kept, and an answer that ends there is whole as far as this bound goes; one more stops the read, incomplete (review of #302).
             if (events.length >= maxEvents) {
               finish(complete: false, label: 'tooManyEvents');
               return;
             }
             events.add(jsonEncode(event));
+            pageNew[index]++;
+            if (eventId is String) keptNow[index].add(eventId);
+            if (event['created_at'] case final int at) {
+              pageOldest[index] = min(pageOldest[index] ?? at, at);
+            }
           case 'EOSE':
+            final filter = filters[index];
+            // A page as long as the relay's bound may have been cut there: the next one is asked, older than its oldest event (#310).
+            if (filter is PagedNostrRelayFilter &&
+                pageEvents[index] >= filter.pageSize) {
+              final until = pageOldest[index];
+              if (pageNew[index] == 0 || until == null) {
+                finish(complete: false, label: 'pageStuck');
+                return;
+              }
+              keptBefore[index].addAll(keptNow[index]);
+              keptNow[index].clear();
+              pageEvents[index] = 0;
+              pageNew[index] = 0;
+              pageOldest[index] = null;
+              final next = newId(filter);
+              ids[index] = next;
+              pending
+                ..remove(id)
+                ..add(next);
+              socket
+                ..add('["CLOSE",${jsonEncode(id)}]')
+                ..add(
+                  '["REQ",${jsonEncode(next)},${filter.toJsonUntil(until)}]',
+                );
+              return;
+            }
             pending.remove(id);
             if (pending.isEmpty) {
               finish(
