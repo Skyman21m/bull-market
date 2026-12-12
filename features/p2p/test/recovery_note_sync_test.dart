@@ -1492,10 +1492,10 @@ void main() {
       },
     );
 
-    for (final refused in [false, true]) {
+    for (final refused in [0, 3, 4]) {
       test(
-        refused
-            ? 'a trade of a key confirmed during its delay whose note four relays of six refused: the opening writes it again after the delay'
+        refused > 0
+            ? 'a trade of a key confirmed during its delay whose note $refused relays of six refused, no strict majority accepting it: the opening writes it again after the delay'
             : 'a trade of a key confirmed during its delay writes its note; the opening writes nothing more after the delay (review of #309)',
         () async {
           await bind(internal0, [1]);
@@ -1518,8 +1518,8 @@ void main() {
                 relaysPlayed.published.length == relays.length &&
                 timers.started.length == 1,
           );
-          if (refused) {
-            for (final relay in relays.take(4)) {
+          if (refused > 0) {
+            for (final relay in relays.take(refused)) {
               relaysPlayed.publicationAnswers[relay] =
                   const NostrRelayRefused();
             }
@@ -1530,12 +1530,12 @@ void main() {
           await _until(() => relaysPlayed.asked.length == afterTrade);
           relaysPlayed.publicationAnswers.clear();
           timers.started.single.fire();
-          if (refused) {
+          if (refused > 0) {
             await _until(
               () => relaysPlayed.asked.length == afterTrade + relays.length,
             );
             expect(publishedIndexes(external), [
-              ...List.filled(2, 5),
+              ...List.filled(relays.length - refused, 5),
               ...List.filled(relays.length, 5),
             ]);
           } else {
@@ -1551,6 +1551,127 @@ void main() {
         },
       );
     }
+
+    test(
+      'a trade of a key confirmed during its delay, then a higher robot reserved: the opening writes the higher one after the delay (delta review of #309)',
+      () async {
+        await bind(internal0, [1]);
+        await bind(external, [4]);
+        holdNote(
+          external,
+          4,
+          relays,
+          written: at.subtract(const Duration(days: 10)),
+        );
+        keys.selected = internal0;
+        final timers = _Timers();
+        final notesSync = sync(
+          spreadWait: () => const Duration(seconds: 30),
+          timers: timers,
+        );
+        notesSync.opened(network);
+        await _until(
+          () =>
+              relaysPlayed.published.length == relays.length &&
+              timers.started.length == 1,
+        );
+        expect(await nextRobot(external, notesSync, coordinator: 1), 5);
+        notesSync.tradeConfirmed(_record(fingerprintOf(external), 5));
+        await _until(() => publishedIndexes(external).length == relays.length);
+        // A second trade of the key, its robot reserved, neither confirmed nor failed yet.
+        expect(await nextRobot(external, notesSync, coordinator: 2), 6);
+        timers.started.single.fire();
+        await _until(
+          () => publishedIndexes(external).length == 2 * relays.length,
+        );
+        expect(publishedIndexes(external), [
+          ...List.filled(relays.length, 5),
+          ...List.filled(relays.length, 6),
+        ]);
+        // One reading of the key in the run, the first trade's.
+        expect(
+          relaysPlayed.reads.where((r) => readOf(external, r)),
+          hasLength(relays.length),
+        );
+      },
+    );
+
+    test(
+      'Tor not ready yet at the opening: nothing is read; the key of new trades is read once Tor is ready, every other key only after its delay counted from then (delta review of #309)',
+      () async {
+        await bind(internal0, [1]);
+        await bind(external, [4]);
+        keys.selected = internal0;
+        final tor = StreamController<P2pTorReport>.broadcast();
+        addTearDown(tor.close);
+        var ready = false;
+        final timers = _Timers();
+        sync(
+          spreadWait: () => const Duration(seconds: 30),
+          timers: timers,
+          // As the app's reports: the state of the moment first, then its changes.
+          torReports: () => ready
+              ? Stream.value(P2pTorReport(P2pTorState.ready))
+              : tor.stream,
+        ).opened(network);
+        await _quiet();
+        // Tor still starting: nothing read, and no delay running yet.
+        expect(relaysPlayed.reads, isEmpty);
+        expect(timers.started, isEmpty);
+        ready = true;
+        tor.add(P2pTorReport(P2pTorState.ready));
+        await _until(
+          () =>
+              relaysPlayed.published.length == relays.length &&
+              timers.started.length == 1,
+        );
+        // Tor ready: the key of new trades read and written at once, the other key's delay only starting.
+        expect(relaysPlayed.reads, hasLength(relays.length));
+        expect(
+          relaysPlayed.reads.where((r) => readOf(internal0, r)),
+          hasLength(relays.length),
+        );
+        expect(timers.started.single.wait, const Duration(seconds: 30));
+        expect(timers.started.single.isActive, isTrue);
+        timers.started.single.fire();
+        await _until(() => relaysPlayed.published.length == 2 * relays.length);
+        expect(
+          relaysPlayed.reads.where((r) => readOf(external, r)),
+          hasLength(relays.length),
+        );
+        expect(publishedIndexes(external), List.filled(relays.length, 4));
+      },
+    );
+
+    test(
+      'the feature lets the notes go while Tor still starts: no delay starts, the key is neither read nor written',
+      () async {
+        await bind(internal0, [1]);
+        await bind(external, [4]);
+        keys.selected = internal0;
+        final tor = StreamController<P2pTorReport>.broadcast();
+        addTearDown(tor.close);
+        var ready = false;
+        final timers = _Timers();
+        final notesSync = sync(
+          spreadWait: () => const Duration(seconds: 30),
+          timers: timers,
+          torReports: () => ready
+              ? Stream.value(P2pTorReport(P2pTorState.ready))
+              : tor.stream,
+        );
+        notesSync.opened(network);
+        await _quiet();
+        notesSync.close();
+        ready = true;
+        tor.add(P2pTorReport(P2pTorState.ready));
+        await _until(() => relaysPlayed.published.length == relays.length);
+        await _quiet();
+        expect(timers.started, isEmpty);
+        expect(relaysPlayed.reads.where((r) => readOf(external, r)), isEmpty);
+        expect(publishedIndexes(external), isEmpty);
+      },
+    );
 
     test(
       'a delay still pending when the feature lets the notes go is cancelled: the key is neither read nor written',

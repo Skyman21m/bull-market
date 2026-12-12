@@ -55,7 +55,7 @@ const noteTorWait = Duration(minutes: 5);
 /// - **A majority**: a reading reaches it once a strict majority of the network's relays ([nostrRelaysOfNetwork]: 4 of 6, 2 of 2, 1 of 1) gave their whole answer and their events were read in time, a note found or not (review of #302). The key is then recorded read for good on this installation, which serves one thing only: a later run whose majority gives no note does not wait for the relays left.
 /// - **The wait of a new trade** ([beforeNewTrade]), for every key: until the reading of this run (read again first when it ended more than [noteReadFreshness] ago) reached a majority, and, for a key never read for good, a note or the end of the reading when the majority gave none; at most [newTradeNoteWait].
 /// - **Written** only after a reading of this run that reached a majority (review of #302): after each make and take the coordinator confirmed ([tradeConfirmed]) and at the first showing of the P2P tab of each network in a run ([opened]), for every key with a robot in use there, only when the note read is not kept fresh on the relays (#309: [recoveryNoteRewriteAfter]); each write waits for the end of the reading of this run, reads the key again first when that reading is older than [noteReadFreshness], and carries the highest of what the device knows ([NewTradeStanding.highestKnown]: its robots in use and the floor) and of what this reading gave. A run whose reading did not reach a majority writes nothing for the key, even for a key read for good in an earlier run: a note written since by another device, higher, is never covered by an older knowledge. On every coordinator relay of the key's network, each publication on a Tor session of its own. The writes of one key run one after the other, the next after the one before it, whatever that one gave.
-/// - **Spread at the opening** (#309): the key new trades take is read at once, as before, so that a trade soon after the opening waits for nothing more than its own key's reading; every other key in use waits a delay of its own drawn at random ([spreadWait], ten to sixty seconds) before its reading and its write, so that its identity does not reach the relays at the same moment as another's. A new trade or the Garage showing such a key reads it at once, whatever its delay; the write of the opening then waits for that reading, as any, and writes nothing when a write of this run already had the note accepted by a strict majority of the relays (review of #309: a trade confirmed during the delay). [close] cancels the delays still pending.
+/// - **Spread at the opening** (#309): the key new trades take is read at once, as before, so that a trade soon after the opening waits for nothing more than its own key's reading; every other key in use waits a delay of its own drawn at random ([spreadWait], ten to sixty seconds), counted from the moment the embedded Tor is ready (delta review of #309: a delay counted from the opening ran out while Tor started, about a minute, and every key then left together), before its reading and its write, so that its identity does not reach the relays at the same moment as another's. A new trade or the Garage showing such a key reads it at once, whatever its delay; the write of the opening then waits for that reading, as any, and writes nothing when a write of this run already had a note at least as high accepted by a strict majority of the relays (review of #309: a trade confirmed during the delay). [close] cancels the delays still pending, and those not started yet.
 /// - What this does not guarantee: two devices that read at the same moment, then write each, or a device that writes within [noteReadFreshness] of another's write; four relays of six that agree to serve an old note while the two others are unreachable; three relays of six down, or one of the two of testnet, stop every write.
 /// - Nothing here retries in a tight loop, delays a trade more than [newTradeNoteWait], or makes one fail: a relay that cannot be reached costs the user nothing, and every outcome stays out of the screens.
 /// - Nothing of the key, of its recovery identity, of a note or of a relay goes to a log; at most a fixed word.
@@ -89,8 +89,11 @@ final class RecoveryNoteSync {
   /// The delays of the opening still pending, which [close] cancels.
   final Set<Timer> _pending = {};
 
-  /// The keys whose note a write of this run had accepted by a strict majority of the relays: the opening writes nothing more for them (review of #309).
-  final Set<(RobosatsNetwork, GarageKeyFingerprint)> _published = {};
+  /// The highest index of the notes of each key a write of this run had accepted by a strict majority of the relays: the opening writes nothing more for the key unless it would write a higher one (reviews of #309).
+  final Map<(RobosatsNetwork, GarageKeyFingerprint), int> _published = {};
+
+  /// Whether [close] was called: a delay that waits for Tor then never starts.
+  bool _closed = false;
 
   /// The reading of each key of each network in this run of the app.
   final Map<(RobosatsNetwork, GarageKeyFingerprint), _Reading> _reads = {};
@@ -122,8 +125,9 @@ final class RecoveryNoteSync {
   static Duration spreadWait() =>
       Duration(milliseconds: 10000 + Random.secure().nextInt(50000));
 
-  /// Cancels the delays of the opening still pending: their keys are neither read nor written in this run, unless a trade or the Garage reads them. Called when the feature's container lets it go.
+  /// Cancels the delays of the opening still pending, and those still waiting for Tor: their keys are neither read nor written in this run, unless a trade or the Garage reads them. Called when the feature's container lets it go.
   void close() {
+    _closed = true;
     for (final timer in _pending) {
       timer.cancel();
     }
@@ -321,7 +325,7 @@ final class RecoveryNoteSync {
     }
   }
 
-  /// The writes of the opening of the tab of [network], for every key in use there: the key of new trades ([forNewTrade]) at once, after the reading started for it; every other one after its own delay ([spreadWait], #309), its reading started then.
+  /// The writes of the opening of the tab of [network], for every key in use there: the key of new trades ([forNewTrade]) at once, after the reading started for it; every other one after its own delay ([spreadWait], #309) counted from the moment Tor is ready, its reading started then.
   Future<void> _writeAll(
     RobosatsNetwork network,
     Future<GarageKeyFingerprint?> forNewTrade,
@@ -347,9 +351,11 @@ final class RecoveryNoteSync {
     ]);
   }
 
-  /// The write of the opening for the key of [robot], after its delay when [spread].
+  /// The write of the opening for the key of [robot], after its delay when [spread], counted from the moment Tor is ready.
   Future<void> _writeAtOpening(RobotSlot robot, {required bool spread}) async {
     if (spread) {
+      // The delay counts from Tor ready (delta review of #309): counted from the opening, it ran out while Tor started, and the key reached the relays with the key of new trades. Tor not ready in time: nothing read nor written, as for any reading.
+      if (!await _torReady() || _closed) return;
       final waited = Completer<void>();
       late final Timer timer;
       timer = _startTimer(_spreadWait(), () {
@@ -395,11 +401,6 @@ final class RecoveryNoteSync {
     required bool opening,
   }) async {
     final id = (key.network, fingerprint);
-    // A write of this run already had the note accepted (a trade confirmed during the key's delay, review of #309): the opening adds nothing.
-    if (opening && _published.contains(id)) {
-      log.info('P2P recovery note: written in this run, not written again');
-      return;
-    }
     // A reading older than its freshness is done again first, once for this write (security review of #302, R8): a run may last days.
     var reading = _readingOf(key, fresh: true);
     if (reading == null) return;
@@ -421,6 +422,11 @@ final class RecoveryNoteSync {
       case Err():
         return;
     }
+    // A write of this run already had a note at least as high accepted (a trade confirmed during the key's delay, reviews of #309): the opening adds nothing. A robot reserved since, higher, is written.
+    if (opening && (_published[id] ?? -1) >= highest) {
+      log.info('P2P recovery note: written in this run, not written again');
+      return;
+    }
     // The opening writes only what the relays do not keep fresh (#309); a confirmed trade always writes.
     if (opening && _keptFresh(run, highest)) {
       log.info('P2P recovery note: fresh on the relays, not written');
@@ -440,7 +446,11 @@ final class RecoveryNoteSync {
         ]);
         if (outcomes.whereType<NostrRelayAccepted>().length * 2 >
             relays.length) {
-          _published.add(id);
+          _published.update(
+            id,
+            (accepted) => max(accepted, highest),
+            ifAbsent: () => highest,
+          );
         }
       case Ok(value: Err()) || Err():
         log.info('P2P recovery note: not composed');
