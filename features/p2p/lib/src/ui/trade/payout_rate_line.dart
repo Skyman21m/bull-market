@@ -59,9 +59,8 @@ class PayoutRateLines extends StatelessWidget {
       PayoutRateReading(:final step, :final againstFirst?)
           when !step.fiatSent =>
         firstOnlyOf(againstFirst),
-      // At 15, beside the state machine's alert, or beside « rate not checked » for a contract whose amount is missing: the two sums kept (#285).
-      PayoutRateAmountsDisagree(:final step, :final againstFirst?) ||
-      PayoutRateSatsMissing(:final step, :final againstFirst?)
+      // At 15, beside the state machine's alert: the two sums kept (#285).
+      PayoutRateAmountsDisagree(:final step, :final againstFirst?)
           when !step.fiatSent =>
         firstOnlyOf(againstFirst),
       PayoutRateTermsUnread(:final step, :final given?) when !step.fiatSent =>
@@ -195,13 +194,10 @@ class PayoutRateLines extends StatelessWidget {
           ...againstFirstLines(context, againstFirst.basis, againstFirst.asked),
         (text: l10n.p2pPayoutRateReading, tone: TradeDialogTone.plain),
       ],
-      PayoutRateSatsMissing(:final notSeen, :final againstFirst) => [
+      PayoutRateSatsMissing(:final notSeen) => [
         // At 9, a contract seen late whose invoice was never seen here: said first, in the alert colour, whatever the coordinator's figures say (third security pass of #182, R13, #207).
         if (notSeen)
           (text: l10n.p2pPayoutRateNotSeen, tone: TradeDialogTone.alert),
-        // At 15, a contract whose amount is missing, where no breakdown's panel says it: fewer sats than the first invoice, said first as the red alert is elsewhere (#285).
-        if (againstFirst != null && !comparisonInBreakdown)
-          ...againstFirstLines(context, againstFirst.basis, againstFirst.asked),
         (
           text: l10n.p2pPayoutRateSatsMissing(coordinator),
           tone: TradeDialogTone.warning,

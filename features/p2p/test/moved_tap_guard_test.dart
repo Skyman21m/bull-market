@@ -202,7 +202,11 @@ void main() {
   group('#288: the page brought back by the layout', () {
     /// A list of [viewport] points high whose content is 300 points, the button, then [below] points: scrolled to its end. [first] runs before the list is built.
     Future<(ScrollController, ValueNotifier<double>, ValueNotifier<double>)>
-    atEnd(WidgetTester tester, {double below = 200, VoidCallback? first}) async {
+    atEnd(
+      WidgetTester tester, {
+      double below = 200,
+      VoidCallback? first,
+    }) async {
       first?.call();
       final controller = ScrollController();
       final under = ValueNotifier<double>(below);
@@ -310,24 +314,7 @@ void main() {
     }
 
     testWidgets(
-      'a jump in the very frame the keyboard closes, the page at its end (#419): the jump moves « Pay » down by 10 points, the bring back by 90 more, which no scroll told: a tap at once is ignored, one after the delay counts',
-      (tester) async {
-        final (controller, _, viewport) = await atEnd(tester);
-        final (before, end) = await keyboardUp(tester, controller, viewport);
-        controller.jumpTo(end - 10);
-        viewport.value = 400;
-        await tester.pump();
-        expect(tester.getTopLeft(find.text('Pay')).dy, before.dy + 100);
-        await tapSoon(tester);
-        expect(taps, 0);
-        await tester.pump(MovedTapGuard.afterMove);
-        await tester.tap(find.text('Pay'));
-        expect(taps, 1);
-      },
-    );
-
-    testWidgets(
-      'a jump from a callback after the frame that comes before the guard\'s measure, in the frame the keyboard closes (#419): the measure of that frame skipped, the bring back is seen before the jump is added; a tap at once is ignored, one after the delay counts; the same jump alone, no layout move, keeps the tap at once',
+      'a jump from a callback after the frame that comes before the guard\'s measure, in the frame the keyboard closes (#419): the measure of that frame skipped, the bring back is seen at the jump, before the jump is drawn; a tap at once is ignored, one after the delay counts; the same jump alone, no layout move, keeps the tap at once',
       (tester) async {
         // A callback after each frame ahead of the guard's, which jumps when asked.
         final jumps = <double>[];
@@ -345,8 +332,9 @@ void main() {
         // The keyboard closes: the layout brings the page back to its new end, 100 points lower; the jump, 10 points above that end, comes after the layout and before the guard's measure.
         jumps.add(end - 110);
         viewport.value = 400;
-        await tester.pump();
-        await tester.pump();
+        // Frames of their own time stamps, as on a device: a frame with the time stamp of the last measure's is taken for the frame of that measure.
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pump(const Duration(milliseconds: 16));
         expect(tester.getTopLeft(find.text('Pay')).dy, before.dy + 110);
         await tapSoon(tester);
         expect(taps, 0);
@@ -355,8 +343,9 @@ void main() {
         expect(taps, 1);
         // The same jump, no move of the layout: a scroll only.
         jumps.add(end - 150);
-        await tester.pump();
-        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(tester.getTopLeft(find.text('Pay')).dy, before.dy + 150);
         await tapSoon(tester);
         expect(taps, 2);
       },

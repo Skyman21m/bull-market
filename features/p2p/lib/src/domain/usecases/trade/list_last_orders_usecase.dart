@@ -21,9 +21,10 @@ final class ListLastOrdersUsecase {
       .map(
         (result) => switch (result) {
           Ok(:final value) => Ok(
-            lastOrdersOf([
-              for (final closed in value.readable) closed.record,
-            ]..sort(_byTaking)),
+            lastOrdersOf(
+              [for (final closed in value.readable) closed.record]
+                ..sort(_byTaking),
+            ),
           ),
           Err(:final failure) => Err(failure),
         },

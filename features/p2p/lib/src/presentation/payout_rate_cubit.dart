@@ -175,17 +175,12 @@ final class PayoutRateTermsUnread extends PayoutRateState {
   const PayoutRateTermsUnread(this.step, {this.given});
 }
 
-/// The read of [step] gives no sats the buyer receives: nothing compared, « rate not checked » said rather than nothing; [notSeen] for a contract seen late at 9 whose invoice this app never saw, whose alert is said too (#207); at 15, a contract whose amount is missing, [againstFirst] fewer sats than the first invoice, said beside it (#285).
+/// The read of [step] gives no sats the buyer receives: nothing compared, « rate not checked » said rather than nothing; [notSeen] for a contract seen late at 9 whose invoice this app never saw, whose alert is said too (#207).
 final class PayoutRateSatsMissing extends PayoutRateState {
   final PayoutRateStep step;
   final bool notSeen;
-  final PayoutRateFirstCheck? againstFirst;
 
-  const PayoutRateSatsMissing(
-    this.step, {
-    this.notSeen = false,
-    this.againstFirst,
-  });
+  const PayoutRateSatsMissing(this.step, {this.notSeen = false});
 }
 
 /// The state machine says the amounts of [step]'s contract do not agree: nothing compared with the Bull wallet's price, its warning said alone (security review of #182, C1 bis), but for a contract seen late at 9 whose invoice this app never saw ([notSeen]), whose alert is said beside it (third security pass of #182, R13, #207), and at 15 the alert against the first invoice ([againstFirst], #285: the two sums kept beside the state machine's alert).
@@ -245,9 +240,6 @@ enum PayoutRateVerdict {
 
   /// As [disagreeFirstUnknown], the first invoice never given from this device.
   disagreeFirstNotSeen,
-
-  /// At 15, « rate not checked » for a contract whose amount is missing, beside fewer sats than the invoice of 6 or 8 (#285): told apart from [satsMissing] and [fewer].
-  satsMissingFewer,
 }
 
 /// The owner's payment rule on a buyer's side (#182, design note § 3.3), on the trade screen: the only caller of [CheckPayoutRateUsecase], for an order made here whose user buys and, since #249, for an order taken here whose user buys ([CheckPayoutRateUsecase.termsOf]; a seller's trade never sees it, not even « reading »).
@@ -442,10 +434,6 @@ class PayoutRateCubit extends Cubit<PayoutRateState> {
     // A contract seen late whose invoice this app never saw is an alert of its own (#207).
     PayoutRateSatsMissing(notSeen: true) ||
     PayoutRateAmountsDisagree(notSeen: true) => PayoutRateVerdict.warns,
-    PayoutRateSatsMissing(
-      againstFirst: PayoutRateFirstCheck(basis: PayoutRateBelowFirst()),
-    ) =>
-      PayoutRateVerdict.satsMissingFewer,
     PayoutRateSatsMissing() => PayoutRateVerdict.satsMissing,
     // At 15, beside the state machine's alert, the alert against the first invoice (#285), a verdict of its own (security review of #285, R1).
     PayoutRateAmountsDisagree(:final againstFirst?) =>
@@ -538,8 +526,6 @@ class PayoutRateCubit extends Cubit<PayoutRateState> {
     final (keep, keepFirst) = switch (subject) {
       PayoutRateCompared(:final keep, :final keepFirst) ||
       PayoutRateMismatch(:final keep, :final keepFirst) => (keep, keepFirst),
-      // The contract's amount missing: its invoice kept for 15 only, 9 comparing nothing then (#285).
-      PayoutRateNoSats(:final keepFirst) => (null, keepFirst),
       _ => (null, null),
     };
     if (keep != null) memory.keepAsked(record, take, keep);
@@ -574,12 +560,10 @@ class PayoutRateCubit extends Cubit<PayoutRateState> {
     if (isClosed) return;
     emit(switch (subject) {
       null => const PayoutRateNone(),
-      PayoutRateNoSats(:final notSeen, :final againstFirst) =>
-        PayoutRateSatsMissing(
-          step,
-          notSeen: notSeen,
-          againstFirst: againstFirst,
-        ),
+      PayoutRateNoSats(:final notSeen) => PayoutRateSatsMissing(
+        step,
+        notSeen: notSeen,
+      ),
       PayoutRateMismatch(:final notSeen, :final againstFirst) =>
         PayoutRateAmountsDisagree(
           step,
