@@ -41,7 +41,7 @@ final class TradeRecordRepositoryImpl implements TradeRecordRepository {
       'AND derived_garage_keys.key_fingerprint = ?1))) AS in_use, '
       '(SELECT max(account_floor) FROM garage_recovery_notes WHERE key_fingerprint = ?1) AS note_floor';
 
-  /// The fingerprints of the keys that have a robot bound, or recorded with a trade, on one network: the keys whose recovery note is written again at each opening of the app (#81).
+  /// The fingerprints of the keys that have a robot bound, or recorded with a trade, on one network: the keys whose recovery note is read at each opening of the app, and written again when the relays do not keep it fresh (#81, #309).
   static const String _keysInUseSql =
       'SELECT key_fingerprint FROM robot_bindings WHERE network = ? '
       'UNION SELECT key_fingerprint FROM trades WHERE network = ? '
