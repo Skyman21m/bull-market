@@ -206,6 +206,8 @@ void setUpP2pForTesting(
       clock: clock,
       // The wait of a panel the Garage moved to by itself (#275, #425), the middle of its 2 to 8 s: a random wait made a route test's layout move at a random time (PR 428, `garage_note_key_route_test.dart`).
       movedWait: _middleMovedWait,
+      // The delay of each key in use other than the key of new trades at the opening of the tab (#309), the middle of its ten to sixty seconds: one fixed delay, so that a route test reads and writes at the same moments at each run.
+      noteSpreadWait: _middleNoteSpreadWait,
     );
     if (noteRelays != null && noteCompute != null) {
       locator
@@ -275,6 +277,9 @@ double _middle() => 0.5;
 
 /// The middle of the 2 to 8 s of `RobotCoordinatorCubit.movedWait`.
 Duration _middleMovedWait() => const Duration(seconds: 5);
+
+/// The middle of the ten to sixty seconds of `RecoveryNoteSync.spreadWait`.
+Duration _middleNoteSpreadWait() => const Duration(seconds: 35);
 
 /// Whether the feature registered in [locator] was given the vault's Garage Key handle, which `P2pFeature.setup` receives from the foreground composition of the shell only.
 @visibleForTesting

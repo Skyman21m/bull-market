@@ -29,7 +29,7 @@ abstract interface class TradeRecordRepository {
     GarageKeyFingerprint key,
   );
 
-  /// The keys that have a robot bound on [network], or recorded with a trade there, by fingerprint: the keys whose recovery note is written again at each opening of the app (#81).
+  /// The keys that have a robot bound on [network], or recorded with a trade there, by fingerprint: the keys whose recovery note is read at each opening of the app, and written again when the relays do not keep it fresh (#81, #309).
   ///
   /// It reads only, in one statement: a database that cannot be read, or a row this code never writes, is a [P2pStorageFailure].
   @useResult
