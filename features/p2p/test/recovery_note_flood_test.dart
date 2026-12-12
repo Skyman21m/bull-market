@@ -22,7 +22,7 @@ import 'support/garage_words.dart';
 import 'support/nip01_relay.dart';
 import 'support/note_relays.dart';
 
-/// The RoboSats recovery note of a Garage Key when a third party floods its recovery identity on every coordinator relay (#310): the real synchronisation (`RecoveryNoteSync`) over the real transport (`TorCoordinatorTransport.readOnOwnSession`, its pages), against six relays played on the loopback as the reference's relay answers (500 events per request at most, the newest first), each holding more than 1,000 events addressed to the identity. Keys: the public test phrase « abandon ×11 about » only.
+/// The RoboSats recovery note of a Garage Key when a third party floods its recovery identity on every coordinator relay (#310): the real synchronisation (`RecoveryNoteSync`) over the real transport (`TorCoordinatorTransport.readOnOwnSession`, its pages), against six relays played on the loopback as the reference's relay answers (500 events per request at most, the newest first), each holding more than 1,000 events addressed to the identity. Its floods are cheap ones, events without a key that the reader drops before any key agreement: what a third party with throwaway keys costs the reading is shown by the transport's test of them, and the design note says what it means on a phone. Keys: the public test phrase « abandon ×11 about » only.
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   const network = RobosatsNetwork.mainnet;

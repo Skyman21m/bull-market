@@ -210,14 +210,27 @@ void main() {
     final noteReading = GarageRecoveryNote.latestNote(key, [jsonEncode(event)]);
 
     /// A relay of the reference holding [newer] events addressed to the identity dated after the note, one second apart, the note, and [older] such events dated before it.
-    Future<Nip01Relay> flooded({required int newer, required int older}) async {
+    Future<Nip01Relay> flooded({
+      required int newer,
+      required int older,
+      List<String>? throwawayKeys,
+    }) async {
       final fake = await Nip01Relay.start();
       nip01Relays.add(fake);
+      String? keyOf(int n) => throwawayKeys == null
+          ? null
+          : throwawayKeys[n % throwawayKeys.length];
       fake.stored.addAll([
-        for (var n = 0; n < newer; n++) floodEvent(identity, n, noteAt + 1 + n),
+        for (var n = 0; n < newer; n++)
+          floodEvent(identity, n, noteAt + 1 + n, pubkey: keyOf(n)),
         noteEvent,
         for (var n = 0; n < older; n++)
-          floodEvent(identity, newer + n, noteAt - 1 - n),
+          floodEvent(
+            identity,
+            newer + n,
+            noteAt - 1 - n,
+            pubkey: keyOf(newer + n),
+          ),
       ]);
       return fake;
     }
@@ -278,6 +291,88 @@ void main() {
         expect(GarageRecoveryNote.latestNote(key, read.events), noteReading);
       },
     );
+
+    test(
+      'a note in the middle of 1,200 events of throwaway keys, as a third party really sends them: reached, and every event before it costs a key agreement to drop (#310, review)',
+      () async {
+        final keys = [
+          for (var i = 0; i < 64; i++)
+            NostrKeyPair.generate(Random(100 + i)).publicKeyHex,
+        ];
+        final fake = await flooded(newer: 600, older: 599, throwawayKeys: keys);
+        final read = await transport().readOnOwnSession(fake.url, filters);
+        expect(read.complete, isFalse);
+        expect(read.events, hasLength(maxRelayReadEvents));
+        final unwrapping = Stopwatch()..start();
+        expect(GarageRecoveryNote.latestNote(key, read.events), noteReading);
+        // The cost a phone pays several times over, with six relays at once, against the 40 seconds a new trade waits: printed on failure only.
+        printOnFailure('1,000 events unwrapped in ${unwrapping.elapsed}');
+      },
+      timeout: const Timeout(Duration(minutes: 3)),
+    );
+
+    test(
+      'events dated in groups of 250 per second, 800 of them newer than the note: what a page gives again no longer counts against the bound, the note is reached and the read is whole (#310, review)',
+      () async {
+        final fake = await Nip01Relay.start();
+        nip01Relays.add(fake);
+        fake.stored.addAll([
+          for (var n = 0; n < 800; n++)
+            floodEvent(identity, n, noteAt + 1 + n ~/ 250),
+          noteEvent,
+        ]);
+        final read = await transport().readOnOwnSession(fake.url, filters);
+        expect(GarageRecoveryNote.latestNote(key, read.events), noteReading);
+        expect(read.complete, isTrue);
+        expect(read.events, hasLength(801));
+      },
+    );
+
+    test(
+      'the note in the second where the first page is cut: the next page, `until` inclusive, gives it, and the read is whole (#310, review)',
+      () async {
+        final fake = await Nip01Relay.start();
+        nip01Relays.add(fake);
+        // 300 events a second after the note, then 250 in the note's second, whose ids come before the note's on a tie: the first page ends inside that second, without the note.
+        fake.stored.addAll([
+          for (var n = 0; n < 300; n++) floodEvent(identity, n, noteAt + 1),
+          for (var n = 300; n < 550; n++) floodEvent(identity, n, noteAt),
+          noteEvent,
+        ]);
+        final read = await transport().readOnOwnSession(fake.url, filters);
+        expect(fake.requests.last['until'], noteAt);
+        expect(GarageRecoveryNote.latestNote(key, read.events), noteReading);
+        expect(read.complete, isTrue);
+        expect(read.events, hasLength(551));
+      },
+    );
+
+    for (final (name, relay) in [
+      (
+        'reads `until` as exclusive',
+        () => Nip01Relay.start(untilExclusive: true),
+      ),
+      (
+        'answers the next page empty',
+        () => Nip01Relay.start(emptyAfterFirstPage: true),
+      ),
+    ]) {
+      test(
+        'a relay that $name gives back nothing of the first page: the read is incomplete, never whole without the note (#310, review)',
+        () async {
+          final fake = await relay();
+          nip01Relays.add(fake);
+          fake.stored.addAll([
+            for (var n = 0; n < 300; n++) floodEvent(identity, n, noteAt + 1),
+            for (var n = 300; n < 550; n++) floodEvent(identity, n, noteAt),
+            noteEvent,
+          ]);
+          final read = await transport().readOnOwnSession(fake.url, filters);
+          expect(read.complete, isFalse);
+          expect(read.label, 'pageGap');
+        },
+      );
+    }
 
     test(
       'a note under 1,200 newer events is out of reach: the read is cut, incomplete, never a whole answer without the note',

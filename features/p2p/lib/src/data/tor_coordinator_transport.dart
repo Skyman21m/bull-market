@@ -57,8 +57,8 @@ const maxRelayReadEvents = GarageRecoveryNote.maxEvents;
 /// The longest message of a relay a read looks at: the longest event `GarageRecoveryNote.latestNote` reads, with room for the message around it (`["EVENT","<subscription id>",…]`); a longer message is ignored, but counted.
 const maxRelayReadFrameLength = GarageRecoveryNote.maxEventLength + 256;
 
-/// The most messages one read takes from a relay: [maxRelayReadEvents] events, an `EOSE` or a `CLOSED` per subscription, and room for a few notices and for the events a page gives again (#310). Past it the read stops, incomplete.
-const maxRelayReadFrames = maxRelayReadEvents + 64;
+/// The most messages one read takes from a relay: [maxRelayReadEvents] events kept, as many again for the events a page of a paged filter gives again from the page before (#310: they are not kept, and counting them in the first [maxRelayReadEvents] let about 750 events dated in groups of 250 per second stop the read before the 1,000th), an `EOSE` or a `CLOSED` per subscription and page, and room for a few notices. Past it the read stops, incomplete. Memory and time stay bounded by the other bounds: nothing given again is kept, every message is bounded in length ([maxRelayReadFrameLength]) and all of them together in bytes ([maxRelayReadBytes]), and the read in time ([relayReadDeadline]).
+const maxRelayReadFrames = 2 * maxRelayReadEvents + 64;
 
 /// The most bytes one read takes from a relay's socket after the handshake, counted as for a publication ([maxRelayBytes]): a note is 1,701 bytes, so a thousand of them take less than 2 MiB. Past it the socket is destroyed and the read stops, incomplete; it bounds the memory a hostile relay costs.
 const maxRelayReadBytes = 8 * 1024 * 1024;
@@ -614,7 +614,7 @@ final class TorCoordinatorTransport
 
   /// One read on [socket]: a `REQ` for each of [filters], each under its own subscription id; the events of those subscriptions kept until each has its `EOSE` or `CLOSED`, a bound is reached, the relay closes, or [deadline] passes; then a `CLOSE` for each, and the socket closed.
   ///
-  /// A [PagedNostrRelayFilter] is read page after page (#310): when the relay ends a page that holds `pageSize` events or more, where it may have cut its answer, the page's subscription is closed and the next page asked under a new id with `until` set to the `created_at` of the oldest event the page brought; the events it gives again from the pages before are dropped, and a page that brings none, or no date, ends the read, incomplete (`pageStuck`). Every bound holds for the whole read, pages included.
+  /// A [PagedNostrRelayFilter] is read page after page (#310): when the relay ends a page that holds `pageSize` events or more, where it may have cut its answer, the page's subscription is closed and the next page asked under a new id with `until` set to the `created_at` of the oldest event the page brought; the events it gives again from the pages before are dropped, and a page that brings none, or no date, ends the read, incomplete (`pageStuck`). A page after the first that gives back nothing of the pages before ends the read, incomplete too (`pageGap`): with an inclusive `until`, as NIP-01 and the reference's relay read it, it gives back at least the event its `until` names, so a relay that answers it empty, or reads `until` as exclusive, may have left out events of that second. Every bound holds for the whole read, pages included.
   Future<NostrRelayRead> _readOn(
     WebSocket socket,
     List<NostrRelayFilter> filters,
@@ -640,6 +640,8 @@ final class TorCoordinatorTransport
     final pageOldest = List<int?>.filled(filters.length, null);
     final keptNow = [for (final _ in filters) <String>{}];
     final keptBefore = [for (final _ in filters) <String>{}];
+    // Whether the page now of each filter is a page after the first.
+    final paged = List.filled(filters.length, false);
     final events = <String>[];
     var frames = 0;
     var closedByRelay = false;
@@ -704,6 +706,11 @@ final class TorCoordinatorTransport
             }
           case 'EOSE':
             final filter = filters[index];
+            // A page after the first that gives back nothing of the page before: the relay did not read `until` as inclusive, or left the page out (#310).
+            if (paged[index] && pageEvents[index] == pageNew[index]) {
+              finish(complete: false, label: 'pageGap');
+              return;
+            }
             // A page as long as the relay's bound may have been cut there: the next one is asked, older than its oldest event (#310).
             if (filter is PagedNostrRelayFilter &&
                 pageEvents[index] >= filter.pageSize) {
@@ -717,6 +724,7 @@ final class TorCoordinatorTransport
               pageEvents[index] = 0;
               pageNew[index] = 0;
               pageOldest[index] = null;
+              paged[index] = true;
               final next = newId(filter);
               ids[index] = next;
               pending

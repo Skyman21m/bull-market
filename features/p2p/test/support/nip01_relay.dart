@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-/// A relay on the loopback that answers as the coordinators' relay of the reference does (strfry, `docker/strfry/strfry.conf`, RoboSats commit babf62e): each `REQ` with the stored events its filter matches (`kinds`, `#p`, `until`, `limit`), the newest first, the lowest id first on a tie (NIP-01), at most [bound] of them (`maxFilterLimit`, 500, whatever the filter's `limit` asks beyond), then its `EOSE`; a `CLOSE` ends nothing else (#310).
+/// A relay on the loopback that answers each `REQ` with the stored events its filter matches (`kinds`, `#p`, `until` inclusive, `limit`), the newest first, the lowest id first on a tie as NIP-01 orders them, at most [bound] of them (500, the `maxFilterLimit` of the coordinators' relay of the reference, `docker/strfry/strfry.conf`, RoboSats commit babf62e, whatever the filter's `limit` asks beyond), then its `EOSE`; a `CLOSE` ends nothing else (#310). The reference's relay (strfry) orders a tie otherwise, the event it received last first; what the read relies on is only that the order is the same from one request to the next.
+///
+/// [untilExclusive] reads `until` as exclusive, and [emptyAfterFirstPage] answers every request with `until` with its `EOSE` alone: relays that do not read a page as the reference's does.
 final class Nip01Relay {
   final HttpServer _server;
 
@@ -14,13 +16,27 @@ final class Nip01Relay {
   /// The most events given for one request.
   final int bound;
 
-  Nip01Relay._(this._server, this.bound) {
+  final bool untilExclusive;
+  final bool emptyAfterFirstPage;
+
+  Nip01Relay._(
+    this._server,
+    this.bound, {
+    required this.untilExclusive,
+    required this.emptyAfterFirstPage,
+  }) {
     _server.listen(_serve);
   }
 
-  static Future<Nip01Relay> start({int bound = 500}) async => Nip01Relay._(
+  static Future<Nip01Relay> start({
+    int bound = 500,
+    bool untilExclusive = false,
+    bool emptyAfterFirstPage = false,
+  }) async => Nip01Relay._(
     await HttpServer.bind(InternetAddress.loopbackIPv4, 0),
     bound,
+    untilExclusive: untilExclusive,
+    emptyAfterFirstPage: emptyAfterFirstPage,
   );
 
   Uri get url => Uri.parse('ws://127.0.0.1:${_server.port}/relay/');
@@ -47,6 +63,10 @@ final class Nip01Relay {
         final String id,
         final Map<String, Object?> filter,
       ]) {
+        if (emptyAfterFirstPage && filter.containsKey('until')) {
+          socket.add(jsonEncode(['EOSE', id]));
+          return;
+        }
         for (final event in _matching(filter)) {
           socket.add(jsonEncode(['EVENT', id, event]));
         }
@@ -72,7 +92,10 @@ final class Nip01Relay {
                           tag[0] == 'p' &&
                           addressees.contains(tag[1]),
                     )) &&
-                (until == null || (event['created_at'] as int) <= until))
+                (until == null ||
+                    (untilExclusive
+                        ? (event['created_at'] as int) < until
+                        : (event['created_at'] as int) <= until)))
               event,
         ]..sort((a, b) {
           final byDate = (b['created_at'] as int).compareTo(
@@ -89,13 +112,24 @@ final class Nip01Relay {
   Future<void> close() => _server.close(force: true);
 }
 
-/// An event of kind 1059 addressed to [identity], dated [createdAt], that is no note: what a third party who floods the identity sends (#310). Its `id` is [n] in hexadecimal on 64 characters; it has no `pubkey`, so a reader drops it before any key agreement.
-Map<String, Object?> floodEvent(String identity, int n, int createdAt) => {
+/// An event of kind 1059 addressed to [identity], dated [createdAt], that is no note: what a third party who floods the identity sends (#310). Its `id` is [n] in hexadecimal on 64 characters.
+///
+/// Without [pubkey] it is a cheap flood: no `pubkey`, so a reader drops it before any key agreement. With [pubkey], a key of a curve point, and a content of the size and version of a NIP-44 payload whose MAC is wrong, it is what a third party really sends (a throwaway key, NIP-59): a reader pays a key agreement and an HMAC for it before dropping it.
+Map<String, Object?> floodEvent(
+  String identity,
+  int n,
+  int createdAt, {
+  String? pubkey,
+}) => {
   'id': n.toRadixString(16).padLeft(64, '0'),
+  'pubkey': ?pubkey,
   'kind': 1059,
   'created_at': createdAt,
   'tags': [
     ['p', identity],
   ],
-  'content': 'not a note',
+  'content': pubkey == null ? 'not a note' : _falsePayload,
 };
+
+/// Version 2, a zero nonce, 34 bytes of ciphertext and a wrong MAC: 99 bytes, the shortest payload NIP-44 reads.
+final String _falsePayload = base64.encode([2, ...List.filled(98, 0)]);
