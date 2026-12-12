@@ -847,7 +847,8 @@ void main() {
           final l10n = scene.l10n;
           await scene.pumpFor(const Duration(seconds: 2));
           expect(scene.inPanel(l10n.p2pRobotLookingForOrders), findsOneWidget);
-          expect(_barInPanel(), findsNothing);
+          // The bar under « Looking for orders! » of temple only.
+          expect(_barInPanel(), findsOneWidget);
           final retry = find.text(l10n.p2pCommonRetry);
           expect(retry, findsOneWidget);
           scene.expectBelow(l10n.p2pCommonRetry, lake);
@@ -858,8 +859,8 @@ void main() {
             'temple': ['short'],
             'lake': ['short'],
           }, reason: 'kept while temple is read');
-          // The press taken: the bar under the title, no text (#352).
-          expect(_barInPanel(), findsOneWidget);
+          // The press taken: a bar under the title too, above the coordinators, no text (#352).
+          _expectBarUnderTitle(tester, temple);
           scene.expectTitle(plural: true);
           reading.complete();
           await scene.pumpFor(const Duration(seconds: 3));
@@ -908,11 +909,11 @@ void main() {
           await scene.pumpFor(const Duration(seconds: 2));
           final retry = find.text(l10n.p2pCommonRetry);
           expect(retry, findsOneWidget);
-          expect(_barInPanel(), findsNothing);
+          expect(_barInPanel(), findsOneWidget, reason: 'temple\'s line');
           await tester.ensureVisible(retry);
           await tester.tap(retry);
           await scene.pumpFor(const Duration(seconds: 1));
-          expect(_barInPanel(), findsOneWidget);
+          _expectBarUnderTitle(tester, temple);
           reading.complete();
           await scene.pumpFor(const Duration(seconds: 3));
           expect(scene.received(), {
@@ -1156,11 +1157,24 @@ void main() {
   }
 }
 
-/// The bar inside the robot's panel.
+/// The bars inside the robot's panel.
 Finder _barInPanel() => find.descendant(
   of: find.byType(RobotCoordinatorPanel),
   matching: find.byType(LinearProgressIndicator),
 );
+
+/// Two bars in the panel: the one of a « Retry » kept (#352), under the title and above [first], the first coordinator's name, and the one of the coordinator still read.
+void _expectBarUnderTitle(WidgetTester tester, String first) {
+  expect(_barInPanel(), findsNWidgets(2));
+  final name = find.descendant(
+    of: find.byType(RobotCoordinatorPanel),
+    matching: find.text(first),
+  );
+  expect(
+    tester.getTopLeft(_barInPanel().first).dy,
+    lessThan(tester.getTopLeft(name).dy),
+  );
+}
 
 Future<T> _wait<T>(WidgetTester tester, Future<T> Function() run) async {
   late T value;
