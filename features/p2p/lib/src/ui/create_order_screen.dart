@@ -956,7 +956,9 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                           ),
                         ],
                         const Gap(BullSpacing.md),
+                        // Keyed, so that the list finds it again when a line above it comes or goes: the pending make's lines, the orders that match, the exposure alert, the renewal's intro. Unkeyed, it is matched by its index and built anew, and its guard forgets a return of less than 0.7 s (review of PR 428, C1).
                         _CreateButton(
+                          key: const ValueKey('create-order-button'),
                           check: check,
                           state: state,
                           pendingFirst: pending.blocksMaking,
@@ -1719,6 +1721,7 @@ class _CreateButton extends StatelessWidget {
   final VoidCallback? onEdit;
 
   const _CreateButton({
+    super.key,
     required this.check,
     required this.state,
     required this.pendingFirst,

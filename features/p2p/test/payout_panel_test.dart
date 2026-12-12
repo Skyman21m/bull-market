@@ -704,6 +704,50 @@ void main() {
     );
 
     testWidgets(
+      '« Submit » keeps its guard while lines above and under it go in the same frame (review of PR 428, C3): the invoice cleared within the delay of a return takes away its check above the button and the line of a payout not sent under it, and a tap 100 ms after the return, the invoice typed again, is still ignored; the next one after the delay gives it',
+      (tester) async {
+        final sender = _Sender()
+          ..answer = (shown) => const Err(PayoutReadFailed());
+        final cubit = cubitOf(sender);
+        await show(tester, cubit, six);
+        final field = find.byKey(PayoutPanel.invoiceField);
+        await tester.enterText(field, invoice.text);
+        await tester.pump();
+        await reveal(tester, submitButton());
+        await tester.tap(submitButton());
+        for (var i = 0; i < 4; i++) {
+          await tester.pump();
+        }
+        const notSent =
+            'Could not read the order from Temple of Sats. Nothing was sent.';
+        expect(find.text(notSent), findsOneWidget);
+        expect(sender.sent, hasLength(1));
+        final checked = find.byType(BullDetailsTable);
+        expect(checked, findsOneWidget);
+        sender.answer = (shown) => Ok(PayoutGiven(record, seven));
+        await returnFromSystemWindow(tester);
+        await tester.enterText(field, '');
+        await tester.pump();
+        expect(find.text(notSent), findsNothing);
+        expect(checked, findsNothing);
+        await tester.enterText(field, invoice.text);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(enabled(tester, submitButton()), isTrue);
+        await tester.tap(submitButton());
+        for (var i = 0; i < 4; i++) {
+          await tester.pump();
+        }
+        expect(sender.sent, hasLength(1));
+        await tester.pump(MovedTapGuard.afterMove);
+        await tester.tap(submitButton());
+        for (var i = 0; i < 4; i++) {
+          await tester.pump();
+        }
+        expect(sender.sent, hasLength(2));
+      },
+    );
+
+    testWidgets(
       '« Submit » guarded at the return only (#421; its guard of a move refused in the review of #283, C2): a tap at once after the invoice is pasted with « Paste » gives it, as before',
       (tester) async {
         mockClipboard(tester);

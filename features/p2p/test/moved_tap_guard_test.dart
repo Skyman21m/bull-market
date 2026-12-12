@@ -352,6 +352,32 @@ void main() {
     );
 
     testWidgets(
+      'a scroll told before the layout, then a jump from a callback after that frame ahead of the guard\'s measure, no layout move (review of PR 428, C3): both scrolls only, the check made at the jump left to the scroll already told; a tap at once counts',
+      (tester) async {
+        final jumps = <double>[];
+        ScrollController? target;
+        var on = true;
+        addTearDown(() => on = false);
+        void ahead() => WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!on) return;
+          if (jumps.isNotEmpty) target?.jumpTo(jumps.removeAt(0));
+          ahead();
+        });
+        final (controller, _, viewport) = await atEnd(tester, first: ahead);
+        target = controller;
+        final (before, end) = await keyboardUp(tester, controller, viewport);
+        controller.jumpTo(end - 30);
+        jumps.add(end - 50);
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(jumps, isEmpty);
+        expect(tester.getTopLeft(find.text('Pay')).dy, before.dy + 50);
+        await tapSoon(tester);
+        expect(taps, 1);
+      },
+    );
+
+    testWidgets(
       'the user drags the page, flings it, or it is animated or jumped: no move but scrolls, every tap counts at once, the last frame of a fling or an animation included',
       (tester) async {
         final (controller, _, _) = await atEnd(tester);
