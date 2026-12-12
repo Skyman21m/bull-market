@@ -179,7 +179,7 @@ abstract interface class TradeRecordRepository {
     RobosatsNetwork network,
   );
 
-  /// The same rows as [watchClosedTrades], in the same statement, for the history of the Garage only (#273, decided on 2026-12-10): a row this code never writes is counted ([ClosedTradeRows.unreadable]) instead of failing the whole list, so that the history loses only its line, said as an order that cannot be read. A database that cannot be read still gives a [P2pStorageFailure].
+  /// The same rows as [watchClosedTrades], in the same statement, for the history of the Garage and its « Last order #N » lines only (#273, decided on 2026-12-10; the lines since its review's C3): a row this code never writes is counted ([ClosedTradeRows.unreadable]) instead of failing the whole list, so that the history loses only its line, said as an order that cannot be read, and the lines only the order it might have been. A database that cannot be read still gives a [P2pStorageFailure].
   ///
   /// Never for a robot or a trade to use: whatever chooses a robot reads [watchClosedTrades], where such a row fails the list, since the robot it holds cannot be told.
   Stream<Result<ClosedTradeRows, P2pFailure>> watchClosedTradeRows(

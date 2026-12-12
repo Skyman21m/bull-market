@@ -13,17 +13,33 @@ final class ListLastOrdersUsecase {
 
   const ListLastOrdersUsecase(this._records);
 
-  /// A new list after each write of the records; a database that cannot be read gives a [P2pStorageFailure] in place of the list, never an empty one.
+  /// A new list after each write of the records; a database that cannot be read gives a [P2pStorageFailure] in place of the list, never an empty one. A closed row that cannot be read is skipped, as the history below the lines skips it (#273, its review's C3): it no longer hides the lines of the records that can be read. The lines read the history's rows ([TradeRecordRepository.watchClosedTradeRows]), put back in the order of every record of the network, the oldest taken first, as before.
   Stream<Result<List<TradeRecord>, P2pFailure>> execute(
     RobosatsNetwork network,
   ) => _records
-      .watchTrades(network)
+      .watchClosedTradeRows(network)
       .map(
         (result) => switch (result) {
-          Ok(:final value) => Ok(lastOrdersOf(value)),
+          Ok(:final value) => Ok(
+            lastOrdersOf(
+              [for (final closed in value.readable) closed.record]
+                ..sort(_byTaking),
+            ),
+          ),
           Err(:final failure) => Err(failure),
         },
       );
+
+  /// The order of the records of the network (`ORDER BY taken_at, key_fingerprint, robot_index`), which [lastOrdersOf] reads them in: of two ends at the same time, the record taken later wins.
+  static int _byTaking(TradeRecord a, TradeRecord b) {
+    final byTime = a.takenAt.compareTo(b.takenAt);
+    if (byTime != 0) return byTime;
+    final byKey = a.robot.keyFingerprint.hex.compareTo(
+      b.robot.keyFingerprint.hex,
+    );
+    if (byKey != 0) return byKey;
+    return a.robot.accountIndex.compareTo(b.robot.accountIndex);
+  }
 
   /// Of [records], the last finished order made here and the last finished trade taken here, the newest end first; a trade recovered from a pasted key is neither (it was taken over here, not made or taken here).
   static List<TradeRecord> lastOrdersOf(List<TradeRecord> records) {

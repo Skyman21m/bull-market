@@ -19,6 +19,7 @@ import 'package:p2p/src/domain/repositories/trade_record_repository.dart';
 import 'package:p2p/src/domain/repositories/trade_trail_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/trade_record.dart';
+import 'package:p2p/src/domain/usecases/trade/list_last_orders_usecase.dart';
 import 'package:p2p/src/presentation/coordinator_text.dart';
 import 'package:p2p/src/presentation/order_history_cubit.dart';
 import 'package:p2p/src/presentation/p2p_formats.dart';
@@ -717,6 +718,50 @@ void main() {
             tester.getTopLeft(unreadable).dy,
             lessThan(tester.getTopLeft(app.title(app.finished.first)).dy),
           );
+          await app.close();
+        },
+      );
+
+      testWidgets(
+        'a row of another trade that cannot be read no longer hides the « Last order #N » lines: each line of the records read is shown, nothing said unreadable above them, the history offered below as before (#273, its review\'s C3)',
+        (tester) async {
+          final app = await _App.start(tester, locale: locale);
+          await app.write(_finished.sublist(18));
+          // The damaged file of the test above: the record of robot 2 given a role this code never writes.
+          final damaged = app.finished.firstWhere(
+            (record) => record.robot.accountIndex == 2,
+          );
+          await app.wait(() async {
+            final database = app.locator<P2pDatabase>();
+            await database.customStatement('DROP TRIGGER trades_set_once');
+            await database.customStatement(
+              'PRAGMA ignore_check_constraints = ON',
+            );
+            await database.customStatement(
+              "UPDATE trades SET role = 'unknown' WHERE robot_index = 2",
+            );
+            await database.customStatement(
+              'PRAGMA ignore_check_constraints = OFF',
+            );
+          });
+          await app.openGarage();
+          expect(find.text(app.l10n.p2pRobotRecordsUnreadable), findsNothing);
+          final lines = ListLastOrdersUsecase.lastOrdersOf([
+            for (final record in app.finished)
+              if (record != damaged) record,
+          ]);
+          expect(lines, hasLength(2));
+          for (final record in lines) {
+            expect(
+              find.text(app.l10n.p2pRobotLastOrder('${record.orderId}')),
+              findsOneWidget,
+            );
+          }
+          expect(
+            find.text(app.l10n.p2pRobotLastOrder('${damaged.orderId}')),
+            findsNothing,
+          );
+          expect(app.seeHistory, findsOneWidget);
           await app.close();
         },
       );

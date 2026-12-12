@@ -823,23 +823,29 @@ class _PayoutPanelState extends State<PayoutPanel> with WidgetsBindingObserver {
     final cancelling = widget.request.cancelling;
     // The payout this frame shows: the tap gives it, and the cubit sends it only if it is still the one offered (no frame between what is drawn and what is sent).
     final payout = state.submittable(kind);
-    // A button of money, which confirms a step of the trade (the invoice or the address where the buyer is paid): a return from a window of the system starts the delay; at that return only, the guard of a move having been refused to it, its ordinary gestures moving it just before its natural tap (review of #283, C2; #421).
-    final button = MovedTapGuard(
+    // A button of money, which confirms a step of the trade (the invoice or the address where the buyer is paid): a return from a window of the system starts the delay; at that return only, the guard of a move having been refused to it, its ordinary gestures moving it just before its natural tap (review of #283, C2; #421). The guard stands first, and the `Tooltip` of a cancellation comes and goes inside it: a guard built anew would forget a return under its delay (review of #424, R1). Keyed too, among the lines of its form that come and go above and under it.
+    return MovedTapGuard(
+      key: ValueKey(('payout-submit', kind)),
       armsOnMove: false,
       armsOnResume: true,
-      builder: (context, guard) => TradeButton(
-        label: l10n.p2pPayoutSubmit,
-        busy: sending || _checking,
-        onPressed: guard(
-          cancelling || payout == null || _checking
-              ? null
-              : () => unawaited(_press(kind, payout)),
-        ),
-      ),
+      builder: (context, guard) {
+        final button = TradeButton(
+          label: l10n.p2pPayoutSubmit,
+          busy: sending || _checking,
+          onPressed: guard(
+            cancelling || payout == null || _checking
+                ? null
+                : () => unawaited(_press(kind, payout)),
+          ),
+        );
+        return cancelling
+            ? Tooltip(
+                message: l10n.p2pPayoutSubmitWhileCancelling,
+                child: button,
+              )
+            : button;
+      },
     );
-    return cancelling
-        ? Tooltip(message: l10n.p2pPayoutSubmitWhileCancelling, child: button)
-        : button;
   }
 
   /// Under « Submit »: what a payout being given waits for, and what the last one of [kind]'s tab gave (a refusal of the coordinator aside, said under the field).

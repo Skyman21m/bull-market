@@ -1,7 +1,9 @@
 import 'package:p2p/public/p2p_wallet_port.dart';
 import 'package:p2p/src/domain/coordinator_lottery.dart';
 import 'package:p2p/src/domain/garage_key_fingerprint.dart';
+import 'package:p2p/src/domain/order_history.dart';
 import 'package:p2p/src/domain/p2p_failure.dart';
+import 'package:p2p/src/domain/repositories/trade_record_repository.dart';
 import 'package:p2p/src/domain/repositories/trade_trail_repository.dart';
 import 'package:p2p/src/domain/robot_binding.dart';
 import 'package:p2p/src/domain/robot_host.dart';
@@ -833,6 +835,48 @@ void main() {
       );
 
       test(
+        'the last finished orders, two ends at the same time: the history\'s rows put back in the order of every record (taken first, then the key, then the robot), the record taken later wins, as before the lines read those rows (review of PR 428, C3)',
+        () async {
+          final first = GarageKeyFingerprint.stored('a' * 64);
+          final second = GarageKeyFingerprint.stored('b' * 64);
+          if (first == null || second == null) throw StateError('fingerprint');
+          TradeRecord at(
+            int orderId,
+            GarageKeyFingerprint key,
+            int index, {
+            int takenAtHour = 1,
+          }) => TradeRecord(
+            robot: RobotSlot(RobosatsNetwork.testnet, key, index),
+            coordinatorAlias: 'temple',
+            coordinatorOnion: 'onion',
+            orderId: orderId,
+            role: TradeRole.buyer,
+            origin: TradeOrigin.madeHere,
+            takenAt: DateTime.utc(2026, 11, 1, takenAtHour),
+            confirmedAt: DateTime.utc(2026, 11, 1, takenAtHour),
+            closedAt: DateTime.utc(2026, 11, 2, 9),
+          );
+          Future<List<int>> lines(List<TradeRecord> statement) async => [
+            for (final record in valueOf(
+              await ListLastOrdersUsecase(
+                _ClosedRows([
+                  for (final record in statement) ClosedTrade(record, null),
+                ]),
+              ).execute(RobosatsNetwork.testnet).first,
+            ))
+              record.orderId,
+          ];
+          // The rows as the statement may give them, the record taken later first: the lines put them back.
+          expect(
+            await lines([at(1, first, 0, takenAtHour: 2), at(2, second, 1)]),
+            [1],
+          );
+          expect(await lines([at(3, second, 0), at(4, first, 1)]), [3]);
+          expect(await lines([at(5, first, 1), at(6, first, 0)]), [5]);
+        },
+      );
+
+      test(
         'the renewals of an ended order: none before; the order renewed after; an order of other terms never; the terms kept given with them; read from the device only',
         () async {
           final harness = await MakeHarness.start();
@@ -1197,4 +1241,20 @@ void main() {
       );
     },
   );
+}
+
+/// The history's rows of [readable], as a statement gives them, for the « Last order #N » lines; nothing else is read.
+final class _ClosedRows implements TradeRecordRepository {
+  final List<ClosedTrade> readable;
+
+  _ClosedRows(this.readable);
+
+  @override
+  Stream<Result<ClosedTradeRows, P2pFailure>> watchClosedTradeRows(
+    RobosatsNetwork network,
+  ) => Stream.value(Ok(ClosedTradeRows(readable, unreadable: 0)));
+
+  @override
+  Object? noSuchMethod(Invocation invocation) =>
+      throw StateError('not used: ${invocation.memberName}');
 }

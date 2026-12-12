@@ -956,7 +956,9 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                           ),
                         ],
                         const Gap(BullSpacing.md),
+                        // Keyed, so that the list finds it again when a line above it comes or goes: the pending make's lines, the orders that match, the exposure alert, the renewal's intro. Unkeyed, it is matched by its index and built anew, and its guard forgets a return of less than 0.7 s (review of PR 428, C1).
                         _CreateButton(
+                          key: const ValueKey('create-order-button'),
                           check: check,
                           state: state,
                           pendingFirst: pending.blocksMaking,
@@ -1719,6 +1721,7 @@ class _CreateButton extends StatelessWidget {
   final VoidCallback? onEdit;
 
   const _CreateButton({
+    super.key,
     required this.check,
     required this.state,
     required this.pendingFirst,
@@ -1747,16 +1750,6 @@ class _CreateButton extends StatelessWidget {
         !pendingFirst &&
         !renewalMismatch &&
         !renewalNeedsPassword;
-    // A button of money: with a key of the wallet's words, or for a renewal, its one tap sends the make, so that a return from a window of the system starts the delay; at that return only, as it has no guard for a move (#421). Whatever the press turns out to open: at the tap, the key is not read yet, and « Done » of « Store your garage key » is guarded too. « Submit », the same button while orders match (#186), keeps the guard: a book read again at the return can turn it into « Create order » under the tap.
-    final button = MovedTapGuard(
-      armsOnMove: false,
-      armsOnResume: true,
-      builder: (context, guard) => TradeButton(
-        label: submits ? l10n.p2pMakeSubmit : l10n.p2pMakeCreateOrder,
-        busy: asking || progress is MakeSending,
-        onPressed: guard(ready ? onPressed : null),
-      ),
-    );
     final formats = P2pFormats.of(context);
     // A range refused says why, as its box does (#225); every other reason in the reference's words.
     final why = switch ((block, check.rangeProblem)) {
@@ -1829,31 +1822,43 @@ class _CreateButton extends StatelessWidget {
           live: true,
         ),
     ];
-    final shown = why == null
-        ? button
-        : Tooltip(
-            message: why,
-            triggerMode: TooltipTriggerMode.tap,
-            child: button,
-          );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        switch (onEdit) {
-          final edit? => Row(
-            children: [
-              Expanded(child: shown),
-              const Gap(BullSpacing.xs),
-              IconButton(
-                tooltip: l10n.p2pMakeEditOrder,
-                onPressed: edit,
-                color: colors.textMuted,
-                icon: const Icon(Icons.edit),
+        // A button of money: with a key of the wallet's words, or for a renewal, its one tap sends the make, so that a return from a window of the system starts the delay; at that return only, as it has no guard for a move (#421). Whatever the press turns out to open: at the tap, the key is not read yet, and « Done » of « Store your garage key » is guarded too. « Submit », the same button while orders match (#186), keeps the guard: a book read again at the return can turn it into « Create order » under the tap. The guard stands first, in a place of its own, and the `Tooltip` of a block and the `Row` of « Edit order » come and go inside it: a guard built anew would forget a return under its delay (review of #424, R1).
+        MovedTapGuard(
+          armsOnMove: false,
+          armsOnResume: true,
+          builder: (context, guard) {
+            final button = TradeButton(
+              label: submits ? l10n.p2pMakeSubmit : l10n.p2pMakeCreateOrder,
+              busy: asking || progress is MakeSending,
+              onPressed: guard(ready ? onPressed : null),
+            );
+            final shown = why == null
+                ? button
+                : Tooltip(
+                    message: why,
+                    triggerMode: TooltipTriggerMode.tap,
+                    child: button,
+                  );
+            return switch (onEdit) {
+              final edit? => Row(
+                children: [
+                  Expanded(child: shown),
+                  const Gap(BullSpacing.xs),
+                  IconButton(
+                    tooltip: l10n.p2pMakeEditOrder,
+                    onPressed: edit,
+                    color: colors.textMuted,
+                    icon: const Icon(Icons.edit),
+                  ),
+                ],
               ),
-            ],
-          ),
-          null => shown,
-        },
+              null => shown,
+            };
+          },
+        ),
         for (final line in lines) ...[const Gap(BullSpacing.xs), line],
       ],
     );

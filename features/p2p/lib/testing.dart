@@ -204,6 +204,8 @@ void setUpP2pForTesting(
       relays: () => relays ?? const _NoRelays(),
       noteRelays: noteRelays == null ? null : () => noteRelays,
       clock: clock,
+      // The wait of a panel the Garage moved to by itself (#275, #425), the middle of its 2 to 8 s: a random wait made a route test's layout move at a random time (PR 428, `garage_note_key_route_test.dart`).
+      movedWait: _middleMovedWait,
     );
     if (noteRelays != null && noteCompute != null) {
       locator
@@ -270,6 +272,9 @@ final class _SlotKeyAsWords implements P2pGarageKeyPort {
 
 /// The draw in the middle of the range, which spreads no wait.
 double _middle() => 0.5;
+
+/// The middle of the 2 to 8 s of `RobotCoordinatorCubit.movedWait`.
+Duration _middleMovedWait() => const Duration(seconds: 5);
 
 /// Whether the feature registered in [locator] was given the vault's Garage Key handle, which `P2pFeature.setup` receives from the foreground composition of the shell only.
 @visibleForTesting
