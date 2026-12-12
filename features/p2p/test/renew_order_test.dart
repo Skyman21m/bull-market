@@ -868,10 +868,7 @@ void main() {
           ];
           // The rows as the statement may give them, the record taken later first: the lines put them back.
           expect(
-            await lines([
-              at(1, first, 0, takenAtHour: 2),
-              at(2, second, 1),
-            ]),
+            await lines([at(1, first, 0, takenAtHour: 2), at(2, second, 1)]),
             [1],
           );
           expect(await lines([at(3, second, 0), at(4, first, 1)]), [3]);
