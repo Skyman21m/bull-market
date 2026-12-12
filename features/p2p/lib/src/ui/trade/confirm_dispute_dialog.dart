@@ -1,7 +1,7 @@
 import 'package:bull_ui/bull_ui.dart';
 
 import '../../../generated/l10n/p2p_localizations.dart';
-import '../garage/closes_with_panel.dart';
+import '../widgets/closes_with_panel.dart';
 import '../widgets/trade_dialog_body.dart';
 
 /// « Do you want to open a dispute? » (`TradeBox/Dialogs/ConfirmDispute.tsx`, commit ff1998c): the reference's two texts (the staff examines the statements, the winner gets the escrow and the loser loses the bond; export the chat log), « Disagree » (the reference's focus) and « Agree and open dispute ».

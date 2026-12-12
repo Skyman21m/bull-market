@@ -705,6 +705,149 @@ void main() {
       },
     );
 
+    // The handshake's steps fall under the shorter of an attempt and what is left of the deadline: with a deadline far off, each step is bounded by the attempt's own timeout, so that a relay that never answers costs one attempt, then the retry on a new session, well before the deadline (#196, from the independent review of #222).
+    test(
+      'a relay that never answers the handshake is let go at the attempt\'s own timeout, and tried once more on a new session, long before the deadline (#196)',
+      () async {
+        final (server, counts) = await silentRelay();
+        final printed = <String>[];
+        final print = debugPrint;
+        debugPrint = (String? line, {int? wrapWidth}) {
+          if (line != null) printed.add(line);
+        };
+        final watch = Stopwatch()..start();
+        final NostrRelayOutcome outcome;
+        try {
+          outcome =
+              await transport(
+                deadline: const Duration(seconds: 20),
+                attemptTimeout: const Duration(milliseconds: 300),
+              ).publish(
+                Uri.parse('ws://127.0.0.1:${server.port}/relay/'),
+                message,
+                robot: us.sessionKey,
+              );
+          watch.stop();
+          // The connections given up are closed with their sessions.
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+        } finally {
+          debugPrint = print;
+          await server.close();
+        }
+        expect(outcome, isA<NostrRelayUnreachable>());
+        expect(watch.elapsed, lessThan(const Duration(seconds: 10)));
+        expect(opened, hasLength(2));
+        expect(counts[0], 2);
+        expect(counts[1], counts[0]);
+        expect(
+          printed.where((line) => line.contains('retrying')).single,
+          contains('P2P Nostr relay connection failed (timeout)'),
+        );
+      },
+    );
+
+    // The turn of the loop taken for a session given up since it was picked is no attempt (independent review of #222, B1): the publication still has its one retry after a connection failure on the session it goes on to (#196). The race is played without timers: the first publication's connection fails while the second one has just picked the session; the failure reaches the transport, which retires the session, in the microtask that comes before the second publication takes it.
+    test(
+      'a session given up between a publication picking it and taking it costs no attempt: the next connection failure is still retried on a new session (#196)',
+      () async {
+        final fake = await relay(_RelayBehaviour.accept);
+        final first = _HeldConnectionClient();
+        final publisher = transport(
+          createHttpClient: (endpoint) => switch (endpoint.port) {
+            9000 => first,
+            9001 => _socksRefusal(CommandReplyCode.hostUnreachable),
+            _ => HttpClient(),
+          },
+        );
+        final firstPublication = publisher.publish(
+          fake.url,
+          message,
+          robot: us.sessionKey,
+        );
+        await first.called.future.timeout(const Duration(seconds: 2));
+        first.fail();
+        // In the same run of code: it picks the session the failure is about to retire.
+        final secondPublication = publisher.publish(
+          fake.url,
+          message,
+          robot: us.sessionKey,
+        );
+        // The first publication: its connection failure, then the same on its retry.
+        expect(await firstPublication, isA<NostrRelayUnreachable>());
+        // The second: never on the session given up (it never asked it for a connection), then a connection failure, retried on a third session, where the relay takes its events.
+        expect(await secondPublication, isA<NostrRelayAccepted>());
+        expect(first.calls, 1);
+        expect(opened, hasLength(3));
+        expect(fake.received, message.relayMessages);
+      },
+    );
+
+    // The same race for a coordinator request (`_run`), from the independent review of #222: a request that picked a session given up before it took it. Before #196 that turn was an attempt on the closed client (Dio's error read as a failed connection, `other`), nothing sent: a POST, which has no retry, failed, and a GET lost one of its two retries. A POST has no retry, a GET two, so the sessions after the one given up are set for each to show that the turn costs no attempt.
+    for (final (method, path, refusing) in [
+      (CoordinatorHttpMethod.post, '/api/chat/', <int>{}),
+      (CoordinatorHttpMethod.get, '/api/info/', {9001, 9002}),
+    ]) {
+      test(
+        'a ${method.name.toUpperCase()} whose session is given up between its pick and its take is never sent on it: it goes on a new session, and that turn costs no attempt (#196)',
+        () async {
+          final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+          final paths = <String>[];
+          server.listen((request) async {
+            paths.add(request.uri.path);
+            request.response.statusCode = 200;
+            await request.response.close();
+          });
+          final first = _HeldConnectionClient();
+          final publisher = transport(
+            createHttpClient: (endpoint) => endpoint.port == 9000
+                ? first
+                : refusing.contains(endpoint.port)
+                ? _socksRefusal(CommandReplyCode.hostUnreachable)
+                : HttpClient(),
+          );
+          var sending = 0;
+          final Result<CoordinatorResponse, CoordinatorTransportFailure> result;
+          try {
+            final publication = publisher.publish(
+              Uri.parse('ws://127.0.0.1:${server.port}/relay/'),
+              message,
+              robot: us.sessionKey,
+            );
+            await first.called.future.timeout(const Duration(seconds: 2));
+            first.fail();
+            // In the same run of code: a request of the same robot to the same origin picks the session the failure is about to retire.
+            final request = publisher.send(
+              CoordinatorRequest(
+                method: method,
+                url: Uri.parse('http://127.0.0.1:${server.port}$path'),
+                headers: const {},
+                maxResponseBytes: 1024,
+                body: method == CoordinatorHttpMethod.post
+                    ? utf8.encode('{}')
+                    : null,
+                robot: us.sessionKey,
+                onSending: () => sending++,
+              ),
+            );
+            await publication;
+            result = await request;
+          } finally {
+            await server.close(force: true);
+          }
+          expect(first.calls, 1);
+          expect(
+            result,
+            isA<Ok<CoordinatorResponse, CoordinatorTransportFailure>>(),
+          );
+          expect(paths.where((sent) => sent == path), hasLength(1));
+          // Told when a body starts to be written: the POST's, once; a GET has none.
+          expect(sending, method == CoordinatorHttpMethod.post ? 1 : 0);
+          // The session given up, those that refused the GET, then the one that took the request.
+          expect(opened, hasLength(2 + refusing.length));
+        },
+      );
+    }
+
     test(
       'the websocket is closed when the deadline passes while it waits for the OKs, not at the end of the attempt (second review of #158)',
       () async {
@@ -1096,6 +1239,47 @@ void _expectNothingTelling(
       expect(text, isNot(matches(RegExp('\\b$number\\b'))), reason: '$number');
     }
   }
+}
+
+/// The client of a relay's first session: its first connection waits until [fail], then fails as a connection the proxy refuses does; it is asked for no other.
+final class _HeldConnectionClient implements HttpClient {
+  final called = Completer<void>();
+  final _connection = Completer<HttpClientRequest>();
+
+  /// The connections asked for.
+  int calls = 0;
+
+  @override
+  String? userAgent;
+
+  @override
+  bool autoUncompress = true;
+
+  void fail() => _connection.completeError(
+    SocksClientConnectionCommandFailedException(
+      CommandReplyCode.hostUnreachable,
+    ),
+  );
+
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) {
+    calls++;
+    if (!called.isCompleted) {
+      called.complete();
+      return _connection.future;
+    }
+    return Future.error(
+      SocksClientConnectionCommandFailedException(
+        CommandReplyCode.hostUnreachable,
+      ),
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 HttpClient _socksRefusal(CommandReplyCode code) =>

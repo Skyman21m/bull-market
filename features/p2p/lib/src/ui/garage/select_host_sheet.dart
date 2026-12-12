@@ -7,8 +7,8 @@ import '../../domain/robot_host.dart';
 import '../../presentation/coordinator_details_cubit.dart';
 import '../../presentation/coordinator_text.dart';
 import '../coordinator_details_dialog.dart';
+import '../widgets/closes_with_panel.dart';
 import '../widgets/coordinator_avatar.dart';
-import 'closes_with_panel.dart';
 import '../widgets/word_fit_text.dart';
 
 /// « Select Host »: the coordinators a robot may be put on, with the label of the official client's coordinator choice (`components/BookTable/BookControl.tsx` and `components/MakerForm/SelectCoordinator.tsx` at commit ff1998c), as a sheet of the wallet's design.

@@ -5,7 +5,7 @@ import 'package:robosats/robosats.dart';
 import '../../../generated/l10n/p2p_localizations.dart';
 import '../../presentation/coordinator_text.dart';
 import '../widgets/big_button.dart';
-import 'closes_with_panel.dart';
+import '../widgets/closes_with_panel.dart';
 import '../widgets/word_fit_text.dart';
 
 /// « Send {nickname} to {coordinator}? »: the confirmation before a robot's first contact, the only way a robot reaches a coordinator from the Garage.

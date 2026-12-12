@@ -37,6 +37,8 @@ void main() {
       if (RegExp('garage|robot').hasMatch(file.path.split('/').last) ||
           file.path.contains('/garage/') ||
           file.path.endsWith('/store_token_dialog.dart') ||
+          // What closes the robot panel's dialogs with it, kept among them since it moved out of `ui/garage/` (#404).
+          file.path.endsWith('/closes_with_panel.dart') ||
           // The one reader of the key of the note of the words (#81).
           file.path.endsWith('/words_note_key_reader.dart'))
         file.path,
@@ -71,7 +73,7 @@ void main() {
           // The acknowledgement of a key of unknown history, which the panel records through its cubit (#29, step 6).
           'lib/src/ui/garage/robot_history_dialog.dart',
           // What closes the dialogs and the sheet of the panel with it (security review of step 6).
-          'lib/src/ui/garage/closes_with_panel.dart',
+          'lib/src/ui/widgets/closes_with_panel.dart',
           // « Back it up! » of « Store your garage key » (#318): the key read after the re-authentication, and copied.
           'lib/src/domain/usecases/trade/trade_garage_key_usecase.dart',
           'lib/src/ui/widgets/garage_key_backup.dart',
