@@ -18,8 +18,11 @@ import 'package:p2p/src/domain/repositories/trade_payout_repository.dart';
 import 'package:p2p/src/domain/trade/payout_trace.dart';
 import 'package:p2p/src/domain/trade_record.dart';
 import 'package:p2p/src/p2p_router.dart';
+import 'package:p2p/src/presentation/p2p_formats.dart';
 import 'package:p2p/src/presentation/trade_cubit.dart';
 import 'package:p2p/src/ui/create_order_screen.dart';
+import 'package:p2p/src/ui/trade/payout_breakdown_view.dart';
+import 'package:p2p/src/ui/trade/payout_panel.dart';
 import 'package:p2p/src/ui/trade/trade_screen.dart';
 import 'package:p2p/src/ui/widgets/moved_tap_guard.dart';
 import 'package:p2p/src/ui/widgets/trade_button.dart';
@@ -708,6 +711,96 @@ void main() {
       for (final text in [pasted, notGivenHere, unknown]) {
         expect(find.text(text), findsNothing, reason: text);
       }
+      await tester.pumpWidget(const SizedBox.shrink());
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 61));
+    },
+  );
+
+  testWidgets(
+    '#267: this wallet\'s invoice is in the field only with its receipt: made, « You will receive » is what reaches the wallet, and stays so while the panel is built again by the trade\'s reads; the trade left and opened again, then the app started again, the field comes back empty, « You will receive » the invoice\'s amount, never this wallet\'s invoice without its swap fee',
+    (tester) async {
+      final run = await buyerAtPayout(tester);
+      final record = run.record;
+      final world = run.world;
+      final order = world.order;
+      final payout = _halfEven(
+        order.lastSatoshis - order.lastSatoshis * world.coordinator.makerFee,
+      );
+      final asked = (payout - payout * 1000 / 1000000).truncate();
+      final now = world.coordinator.clock();
+      final invoice = Bolt11TestInvoice(
+        network: Bolt11Network.testnet,
+        sats: asked,
+        seed: 89,
+        createdAt: now,
+        expiry: const Duration(hours: 24),
+        description: 'Bull wallet payout',
+      );
+      world.coordinator.decoder.add(invoice);
+      world.wallet.scriptInvoice(
+        Ok(
+          P2pWalletInvoice(
+            bolt11: invoice.text,
+            amount: Sats.fromInt(asked),
+            expiresAt: now.add(const Duration(hours: 24)),
+            received: Sats.fromInt(asked - 187),
+          ),
+        ),
+      );
+      String field() => tester
+          .widget<EditableText>(
+            find.descendant(
+              of: find.byKey(PayoutPanel.invoiceField),
+              matching: find.byType(EditableText),
+              matchRoot: true,
+            ),
+          )
+          .controller
+          .text;
+      String receivedNow() => [
+        for (final text in tester.widgetList<Text>(
+          find.descendant(
+            of: find.byKey(PayoutBreakdownView.receivedRow),
+            matching: find.byType(Text),
+          ),
+        ))
+          text.data ?? '',
+      ].last;
+      String sats(int value) => P2pFormats.of(
+        tester.element(find.byType(PayoutBreakdownView)),
+      ).bigSats(BigInt.from(value));
+      // On arrival: no invoice, « You will receive » the invoice's amount.
+      expect(field(), isEmpty);
+      expect(receivedNow(), sats(asked));
+      await run.tap(find.text('Generate Invoice'));
+      await settle(tester);
+      expect(field(), invoice.text);
+      expect(receivedNow(), sats(asked - 187));
+      expect(find.text('Routing and swap fees'), findsOneWidget);
+      // The trade's reads go on: the panel is built again, the field and its receipt with it.
+      await run.pass(12);
+      expect(field(), invoice.text);
+      expect(receivedNow(), sats(asked - 187));
+      // The trade left and opened again: a new page, its field empty.
+      run.router.go(P2pFeature.path);
+      await settle(tester);
+      await settle(tester);
+      expect(find.byType(PayoutPanel), findsNothing);
+      run.open(record);
+      await run.waitFor(find.text('Generate Invoice'), seconds: 30);
+      await run.pass(2);
+      expect(field(), isEmpty);
+      expect(receivedNow(), sats(asked));
+      expect(find.text('Routing and swap fees'), findsNothing);
+      // The app started again: the field empty too.
+      final again = await run.relaunch();
+      again.open(record);
+      await again.waitFor(find.text('Generate Invoice'), seconds: 30);
+      await again.pass(2);
+      expect(field(), isEmpty);
+      expect(receivedNow(), sats(asked));
+      expect(find.text('Routing and swap fees'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
       await settle(tester);
       await tester.pump(const Duration(seconds: 61));

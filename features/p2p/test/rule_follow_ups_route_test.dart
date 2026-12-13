@@ -734,6 +734,57 @@ void main() {
         await app.close();
       },
     );
+
+    for (final (width, height) in const [(320.0, 568.0), (360.0, 640.0)]) {
+      testWidgets(
+        '#267, where the red alert\'s bold line falls at the step\'s opening, $code, ${width.toInt()} × ${height.toInt()} points, the text ×1.3, ×2 and ×3: right under the breakdown\'s title; seen without scrolling at ×1.3 (under the figures before, the French line ran past the bottom of 320 × 568), and at ×2 on 360 × 640 in English; below the bottom otherwise, under the step\'s title and the sentence of the reference above the card',
+        (tester) async {
+          await loadAppFont();
+          final app = await _App.start(
+            tester,
+            rate: P2pWalletRateRead(40000),
+            locale: locale,
+          );
+          tester.view.physicalSize = Size(width * 3, height * 3);
+          final alert = app.inBreakdown(PriceCheckLines.alertRow);
+          final figures = app.inBreakdown(PriceCheckLines.alertFigures);
+          final title = find.text(app.l10n.p2pPayoutBreakdownTitle);
+          final given = find.byKey(PayoutBreakdownView.givenRow);
+          for (final scale in const [1.3, 2.0, 3.0]) {
+            tester.platformDispatcher.textScaleFactorTestValue = scale;
+            // The step opened at this size, nothing scrolled.
+            await app.openTrade();
+            await app.waitFor(alert);
+            await app.settle();
+            final at =
+                '$code ${width.toInt()} × ${height.toInt()} ×$scale: title ${tester.getRect(title)}, alert ${tester.getRect(alert)}, figures ${tester.getRect(figures)}';
+            expect(tester.takeException(), isNull, reason: at);
+            expect(
+              tester.getRect(alert).top - tester.getRect(title).bottom,
+              inInclusiveRange(0, 8),
+              reason: at,
+            );
+            expect(
+              tester.getRect(figures).top,
+              greaterThanOrEqualTo(tester.getRect(alert).bottom),
+              reason: at,
+            );
+            expect(
+              tester.getRect(given).top,
+              greaterThanOrEqualTo(tester.getRect(figures).bottom),
+              reason: at,
+            );
+            // Measured on 2026-12-12 in the app's font, with no system bar: the bold line whole above the bottom of the screen, or not.
+            final seen =
+                scale == 1.3 || (scale == 2 && width == 360 && code == 'en');
+            expect(tester.getRect(alert).bottom <= height, seen, reason: at);
+            app.router.pop();
+            await app.settle(12);
+          }
+          await app.close();
+        },
+      );
+    }
   }
 }
 

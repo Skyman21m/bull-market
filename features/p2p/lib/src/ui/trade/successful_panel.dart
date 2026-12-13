@@ -16,6 +16,7 @@ import '../../presentation/trade_l10n.dart';
 import '../../presentation/trade_summary_export.dart';
 import '../widgets/coordinator_avatar.dart';
 import '../widgets/robot_avatar.dart';
+import '../widgets/text_scale.dart';
 import '../widgets/trade_button.dart';
 import '../widgets/word_fit_text.dart';
 import 'chat_step_panel.dart';
@@ -650,8 +651,7 @@ class _SummaryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.bull;
     final textTheme = Theme.of(context).textTheme;
-    final stacked =
-        MediaQuery.textScalerOf(context).scale(14) / 14 >= stackedFrom;
+    final stacked = textScaleOf(context, size: 14) >= stackedFrom;
     Widget? item((String, String?)? item, {Color? color, bool bold = false}) =>
         switch (item) {
           (final primary, final secondary) => MergeSemantics(

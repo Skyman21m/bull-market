@@ -13,6 +13,10 @@ typedef GuardedTap = VoidCallback? Function(VoidCallback? onTap);
 /// Its place is measured after every frame on the screen with the scroll offsets of every [Scrollable] around it added back, so that scrolling (by the user, between tabs, or by the screen bringing the button into view) does not set it off, while a move of the layout does. Android's stretch at the end of a scroll (`StretchingOverscrollIndicator`) is no scroll: it moves the content under the button for real while the scroll offset stays at its end, so that a fling that hits the end of a list sets it off (« Pay » ignores taps for about a second after a fling that hits the page's end, and a seller's dialog taller than the screen, flung to its end, ignores « Confirm » for about 0.6 s; functional review of #296, C1 and R1), which is the safe side: the stretch does move « Go back » and « Confirm », stacked 8 points apart. When it appears (the confirmation opened, the dialog opened, the card built anew as when the tab « Contract » is shown again), its first measure starts the delay too ([armsWhenShown]): a tap on a button that appeared less than [afterMove] ago is ignored, since a tap meant for a button just shown, whose amounts are still to read, is no ordinary gesture, while a second tap at the same place, aimed at what stood there (« Pay with this wallet » where « Pay » is brought into view), is (security review of #291, B1). A button that something drawn over it hid from the finger (a dialog's barrier, a sheet, a page pushed over its screen, on whatever navigator) and that a tap reaches again is shown again, and starts the delay too, whether it was built, moved or left in place meanwhile: the tap that closed what covered it may come twice, the second aimed at what stood there (#294). Its delay is a [Timer], so that tests advance it with `tester.pump(duration)`.
 ///
 /// Its place on the screen alone is measured too, for the one move the first measure does not see, where the scroll offset changes with the layout by as much: the page scrolled to its end whose content under the button shrinks (« Hide details » under « Pay », a line under the card that goes) or whose viewport grows (the keyboard or a system bar that goes, a rotation) is brought back to its new end by the layout, so that everything above moves down on the screen and nothing moves in the content (#267, #288). A move on the screen sets it off when no [ScrollPosition] around it scrolled since the last measure made: a scroll, whether by a finger, a fling, an animation or a jump (`ensureVisible` when the confirmation opens), tells the position's listeners, and a bring back by the layout (`ScrollPosition.correctPixels`) tells nobody; while a finger holds the page, or a scroll runs, nothing is compared on the screen. A jump from a callback after the frame that runs before that frame's measure makes the guard skip the measure, the jump being drawn only at the next frame: a bring back by that frame's layout (the keyboard closing in the frame of such a jump) is then compared at the jump, when no scroll was told since the last measure (#419). Under a list (a `ListView`, a `CustomScrollView`, whose offset is applied at the layout) the jump has not moved anything on the screen yet; under a `SingleChildScrollView`, whose offset is read as it is painted, it has, so that a jump alone sets the guard off there: a tap ignored and the next one after the delay counting, the safe side (review of PR 428, C2). No guard of a move stands in a `SingleChildScrollView` where such a jump comes today: those of the dialogs (no jump after the frame), the pages that jump after the frame being lists. A jump made before the layout of the frame the keyboard closes in is no such case: the position moved since the last layout, the physics do not hold it at the new end (`RangeMaintainingScrollPhysics`) and the page goes back to it by an animation, a scroll, which the guard lets through as every scroll.
+///
+/// Only a finger's tap is held (#283): a tap that no pointer brought (a screen reader's activation, as TalkBack's double tap, which Android sends as the node's click action; the focused button activated from a keyboard) is aimed at the button itself, never at a place on the screen, and goes through at once. A tap is a finger's when a pointer went down on the guarded widget and its up is still being handled: its tap recognizer answers in that same handling, after every widget on the pointer's path has seen the up.
+///
+/// That holds only while no ancestor of a guarded button holds the tap back in the gesture arena: an `onDoubleTap` (of a `GestureDetector`, an `InkWell`), a `SelectionArea`, any recognizer that keeps the arena open after the up (`DoubleTapGestureRecognizer`, `SerialTapGestureRecognizer`, the `TapAndPanGestureRecognizer` family, a `gestureArena.hold`). The button's tap would then be given only once the arena is let go, some 300 ms after the up, when the finger is already forgotten, and would go through during the delay (review of PR 436, C3). None stands in the app, its packages or the feature: `moved_tap_guard_architecture_test.dart` fails at the first of these names in their code, wherever it stands, and whoever adds one checks that no guarded button is under it.
 class MovedTapGuard extends StatefulWidget {
   final Widget Function(BuildContext context, GuardedTap guard) builder;
 
@@ -68,6 +72,9 @@ class _MovedTapGuardState extends State<MovedTapGuard> {
 
   /// Told of the app's return to the foreground, while [MovedTapGuard.armsOnResume] (#299).
   AppLifecycleListener? _lifecycle;
+
+  /// The pointers that went down on the guarded widget, until their up or cancel has been handled: a tap that comes while one is here is a finger's, the guard holds it; any other (a screen reader's activation, a keyboard's) goes through at once (#283).
+  final _fingers = <int>{};
 
   @override
   void initState() {
@@ -267,11 +274,19 @@ class _MovedTapGuardState extends State<MovedTapGuard> {
   VoidCallback? _guard(VoidCallback? onTap) => onTap == null
       ? null
       : () {
-          // Just moved: the tap was aimed at what stood here before. Ignored, said nowhere; the button stays enabled.
-          if (_moved?.isActive ?? false) return;
+          // Just moved: a finger's tap was aimed at what stood here before. Ignored, said nowhere; the button stays enabled. A tap no pointer brought goes through (#283).
+          if (_fingers.isNotEmpty && (_moved?.isActive ?? false)) return;
           onTap();
         };
 
+  /// [pointer]'s up or cancel is handled once every widget on its path and the gesture arena saw it, its tap given meanwhile: it is let go after that handling, in a microtask.
+  void _lift(int pointer) => scheduleMicrotask(() => _fingers.remove(pointer));
+
   @override
-  Widget build(BuildContext context) => widget.builder(context, _guard);
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: (event) => _fingers.add(event.pointer),
+    onPointerUp: (event) => _lift(event.pointer),
+    onPointerCancel: (event) => _lift(event.pointer),
+    child: widget.builder(context, _guard),
+  );
 }
