@@ -1274,6 +1274,31 @@ void main() {
           semantics.dispose();
         },
       );
+
+      testWidgets(
+        'a finger that went down on the button and whose pointer was cancelled (the system took the touch), no tap: once the cancel is handled, an activation through accessibility in the delay counts, and a finger\'s tap in the delay is still held (review of PR 436, C4)',
+        (tester) async {
+          final semantics = tester.ensureSemantics();
+          await tester.pumpWidget(app(Center(child: button())));
+          await tester.pump();
+          final finger = await tester.startGesture(
+            tester.getCenter(find.text('Pay')),
+          );
+          await tester.pump();
+          await finger.cancel();
+          await tester.pump();
+          expect(taps, 0, reason: 'a cancelled pointer is no tap');
+          await activate(tester);
+          expect(taps, 1, reason: 'the cancelled finger is let go');
+          await tapNow(tester);
+          expect(
+            taps,
+            1,
+            reason: 'a finger\'s tap is held: the button just shown',
+          );
+          semantics.dispose();
+        },
+      );
     },
   );
 }

@@ -1,6 +1,7 @@
 import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
 
+import 'text_scale.dart';
 import 'word_fit_text.dart';
 
 /// How an [AmountRow] is drawn.
@@ -68,7 +69,7 @@ class AmountRow extends StatelessWidget {
     final icon = this.icon;
     final trailing = this.trailing;
     final amount = this.amount;
-    final stacked = MediaQuery.textScalerOf(context).scale(1) > stackedFrom;
+    final stacked = textScaleOf(context) > stackedFrom;
     final beside = !stacked && trailing != null;
     final words = Row(
       // The icon on the label's first line when the label wraps (functional review of #268, R2); centred beside a button.

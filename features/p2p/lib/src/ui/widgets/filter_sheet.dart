@@ -2,6 +2,7 @@ import 'dart:collection';
 
 import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
+import 'text_scale.dart';
 import 'word_fit_text.dart';
 
 /// The list of a selector of the book that takes several choices (currencies, payment methods, hosts), in the design of `BullPickerSheet`: its title, a close button, then [anyLabel] at the top and one row per option, each chosen one checked.
@@ -423,7 +424,7 @@ class _SheetFrame extends StatelessWidget {
 
   /// Whether the text is at least two and a half times its size, where the sheets give their words more room; the normal sizes keep the design of `BullPickerSheet`.
   static bool isLargeText(BuildContext context) =>
-      MediaQuery.textScalerOf(context).scale(1) >= 2.5;
+      textScaleOf(context) >= 2.5;
 }
 
 /// One row of a sheet of the filter: its label, in the primary colour with a check when it is chosen, as `BullPickerSheet` draws its selected row.

@@ -8,6 +8,7 @@ import '../../presentation/p2p_formats.dart';
 import '../widgets/amount_row.dart';
 import '../widgets/detail_toggle.dart';
 import '../widgets/price_check_lines.dart';
+import '../widgets/text_scale.dart';
 import '../widgets/word_fit_text.dart';
 
 /// What the owner's payment rule said at the payout step (6 and 8, and since #237 15) of the sats [given] by the coordinator (#182, #249), as the breakdown draws it (#228, #250): a comparison with the Bull wallet's price ([PayoutCheckCompared]), a price that could not be read ([PayoutCheckUnverified]), a currency the Bull wallet does not price ([PayoutCheckNotPriced], with the alert of #237 for an order made here) or the trade's records that could not be read ([PayoutCheckTermsUnread], #237).
@@ -266,7 +267,7 @@ class PayoutBreakdownView extends StatelessWidget {
     // With a large text the amounts go under their labels and take twice the room: an alert's lines go right under the title, where they are read first; measured on 320 × 568 points in the app's font, they fell 300 to 560 points lower under the three rows of figures at ×2 and ×3 (#267). From ×1.3 too, where the amounts still stand beside their labels: measured at the step's opening on 320 × 568 points, the French alert's bold line under the figures ran past the bottom of the screen (from 539 to 595 points), right under the title it ends at 467 (#267). At the usual sizes, the validated mock-up: in the gap's place.
     final alertFirst =
         (drawn?.alert ?? false) &&
-        MediaQuery.textScalerOf(context).scale(1) >= AmountRow.stackedFrom;
+        textScaleOf(context) >= AmountRow.stackedFrom;
     return AmountCard(
       children: [
         WordFitText(
