@@ -84,3 +84,36 @@ left exits 0. `test_shards_test.sh` tests the script over fake workspaces with a
 fake `fvm` (`make unit-test-shards-test`, run by the `test-plan` job). To move
 the cut, edit the table; `check` tells whether the result still covers every
 test exactly once.
+
+## retry_on_registry_limits.sh — Build Android against registry refusals (CI)
+
+Build Android (`.github/workflows/build-android.yml`) downloads every Gradle
+dependency again on each run, inside the container of `make android`. Maven
+Central and the Gradle plugin portal sometimes refuse the GitHub runners
+(`Received status code 429 from server: Too Many Requests`, or the portal's
+`Could not find org.jetbrains.kotlin:…`), and the build fails a minute into
+Gradle (#224). The Build step therefore runs `make android` through this script:
+
+```
+bash tools/retry_on_registry_limits.sh make android debug FORMAT=apk
+```
+
+A failed attempt is run again, at most twice, after a wait of 60 s then 120 s
+(`REGISTRY_RETRY_DELAYS`, two whole numbers of seconds), only when its output
+holds one of the script's signatures (`status code 429`, `Too Many Requests`,
+`Could not GET 'https://repo.maven.apache.org`, `Could not GET
+'https://plugins.gradle.org`, `Could not find org.jetbrains.kotlin:`). Any other
+failure, a compile error, a failing test, `Java heap space`, ends the step at
+once with its own status; the step's status is always the last attempt's. Each
+attempt's output is printed as it comes, under a line that names the attempt,
+and a retry is a warning annotation of the run. A new attempt in the same job
+is expected to find the `bull-tools` and `bull-app` images in podman's layer
+cache, and so to cost the wait and the Gradle build, not the images: this is
+read from podman's defaults and the makefile, not yet seen in a run; to confirm
+on the first run that retries (« Using cache » at the start of attempt 2). The
+script keeps its log under `$RUNNER_TEMP`, never in the working tree, which the
+app image copies; its test runs each case from an empty folder and fails if
+anything appears there.
+
+`retry_on_registry_limits_test.sh` tests it with a fake command and a fake
+`sleep` (bash only, about a second; run by the `test-plan` job of Analyze and Test).

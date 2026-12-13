@@ -41,12 +41,21 @@ abstract interface class NostrRelayFilter {
   String get subscriptionLabel;
 }
 
+/// A filter read newest first, page after page, past the bound at which a relay cuts its answer to one request (#310): [OwnSessionNostrRelayTransport.readOnOwnSession] sends [toJson] first; when the relay's answer to a page holds [pageSize] events or more, it asks the next page with [toJsonUntil] and the `created_at` of the oldest event of that page, and drops from it the events it already kept; a filter's answer is whole only when a page ends with fewer than [pageSize] events.
+abstract interface class PagedNostrRelayFilter implements NostrRelayFilter {
+  /// The most events the relay gives for one page: an answer of this many may have been cut by the relay, so it asks the next page.
+  int get pageSize;
+
+  /// The filter's JSON object for the page of the events dated at or before [until], in seconds since 1970 (NIP-01 `until`, inclusive).
+  String toJsonUntil(int until);
+}
+
 /// The port to the coordinators' Nostr relays for what belongs to no robot, such as the recovery note of a Garage Key (#81): a publication or a read, each on a Tor session of its own, which the app implements over Tor in `features/p2p`.
 ///
 /// Contract of an implementation:
 /// - each call goes through a Tor session of its own, opened for that call and closed after it, shared with no robot, with no anonymous read of the books and with no other call: a relay, or anyone watching one, can tie one call to another only by what the calls themselves carry, and by their times;
 /// - [publishOnOwnSession] sends [NostrRelayPublication.relayMessages] in order, waits for the relay's `OK` to each event and closes, as [NostrRelayTransport.publish] does;
-/// - [readOnOwnSession] sends one `REQ` per filter on one websocket, each under its own subscription id, keeps the events the relay sends for those subscriptions until each has its `EOSE`, or its `CLOSED`, or a bound is reached, then sends a `CLOSE` for each and closes;
+/// - [readOnOwnSession] sends one `REQ` per filter on one websocket, each under its own subscription id, keeps the events the relay sends for those subscriptions until each has its `EOSE`, or its `CLOSED`, or a bound is reached, then sends a `CLOSE` for each and closes; a [PagedNostrRelayFilter] is read page after page on the same websocket, as it says, within the same bounds;
 /// - both always complete, never throw, within a bound of time of their own; a read is also bounded in events, in bytes and in the length of one message, so that a relay that sends without end, slowly, or never sends `EOSE` costs a bounded time and memory;
 /// - they log nothing of the events, the filters or the relay: at most a fixed word.
 abstract interface class OwnSessionNostrRelayTransport {
@@ -89,10 +98,10 @@ enum NostrRelayRefusalReason {
 /// What one relay answered to the filters of a read ([OwnSessionNostrRelayTransport.readOnOwnSession]).
 @immutable
 final class NostrRelayRead {
-  /// The JSON texts of the events the relay sent for the read's subscriptions, in the order received, duplicates included, as many as the transport's bound at most: data from the relay, never trusted.
+  /// The JSON texts of the events the relay sent for the read's subscriptions, in the order received, duplicates included but for the events a page of a [PagedNostrRelayFilter] gives again from an earlier page of that filter, as many as the transport's bound at most: data from the relay, never trusted.
   final List<String> events;
 
-  /// Whether every subscription ended with the relay's `EOSE` within the bounds: the relay's whole answer. A relay that closed a subscription (`CLOSED`), stopped, or went past a bound gave part of it at most.
+  /// Whether every subscription ended with the relay's `EOSE` within the bounds: the relay's whole answer. A relay that closed a subscription (`CLOSED`), stopped, or went past a bound gave part of it at most; so did a relay whose last page of a [PagedNostrRelayFilter] held its `pageSize` events or more, or brought no event not already kept (#310).
   final bool complete;
 
   /// A fixed word for a log line: never a relay, an event or a filter.

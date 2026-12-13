@@ -126,7 +126,8 @@ jobs:
         run: bash trusted/tools/check_action_pins.sh "$GITHUB_WORKSPACE/candidate"
 
   # The shard names, from the single table of tools/test_shards.sh, for the
-  # `tests` matrix; and the script's own tests, which need no SDK. Runs for
+  # `tests` matrix; and the script's own tests, with those of
+  # tools/retry_on_registry_limits.sh (#224), which need no SDK. Runs for
   # every pull request (a few seconds), so `CI` can require its success.
   test-plan:
     name: Plan the test shards
@@ -142,6 +143,10 @@ jobs:
 
       - name: Test the shard script
         run: bash tools/test_shards_test.sh
+
+      # The retry of Build Android on registry limits (#224); bash only.
+      - name: Test the registry retry script
+        run: bash tools/retry_on_registry_limits_test.sh
 
       - name: List the shards
         id: plan

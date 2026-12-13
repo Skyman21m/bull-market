@@ -104,10 +104,17 @@ jobs:
           keyPassword=$BETA_KEY_PASSWORD
           EOF
 
+      # #224: Gradle downloads its dependencies again on every run, inside the
+      # container; Maven Central and the Gradle plugin portal sometimes refuse
+      # the runners (429). The script runs `make android` again, at most twice
+      # and after a wait, only when the failed attempt's log holds one of those
+      # refusals; any other failure ends the step at once. A new attempt is
+      # expected to reuse the images from podman's layer cache on this runner;
+      # to confirm on the first run that retries (« Using cache » in attempt 2).
       - name: Build
         env:
           BUILD_COMMIT: ${{ steps.meta.outputs.sha_short }}
-        run: make android "$MODE" FORMAT="$FORMAT" BUILD_COMMIT="$BUILD_COMMIT"
+        run: bash tools/retry_on_registry_limits.sh make android "$MODE" FORMAT="$FORMAT" BUILD_COMMIT="$BUILD_COMMIT"
 
       # Publishes the sha256 of the exact bytes uploaded below, so anyone
       # comparing this run's artifact against a locally reproduced build has a
