@@ -29,8 +29,11 @@ abstract final class GarageRecoveryNote {
 
   /// How many events one call of [latestNote] looks at, at most: the first ones of the list given, every one counted, duplicates and refused ones included; the others are ignored.
   ///
-  /// What one coordinator's relay of the reference gives at most for the two [filters], 500 for each (`maxFilterLimit`, `docker/strfry/strfry.conf:81-82`): the bound of one relay's answer, never of several relays' answers put together.
+  /// Twice what one coordinator's relay of the reference gives at most for one request ([relayAnswerBound]): the bound of one relay's answer, never of several relays' answers put together. A read that pages past that bound (#310) keeps at most this many in all.
   static const int maxEvents = 1000;
+
+  /// The most events one coordinator's relay of the reference gives for one request of [filters], the newest first (`maxFilterLimit`, `docker/strfry/strfry.conf:81-82`): an answer that holds this many may have been cut there by the relay, so it is not known to be whole, and the next page is asked (#310, [GarageRecoveryFilter.pageSize]).
+  static const int relayAnswerBound = 500;
 
   /// The longest event [latestNote] reads, in UTF-16 code units of its JSON: the largest event a coordinator's relay of the reference takes (`maxEventSize`, 65,536 bytes, `docker/strfry/strfry.conf:21`); a longer one is ignored before it is decoded.
   static const int maxEventLength = 65536;
@@ -268,9 +271,11 @@ final class OutgoingGarageRecoveryNote implements NostrRelayPublication {
 
 /// One request of the official client for the notes of one identity of a Garage Key: `{"kinds":[1059],"#p":[<identity>]}`, without `limit` or `since` (`RoboPool/index.ts:663-670`).
 ///
+/// Read page after page (#310, [PagedNostrRelayFilter]): the first request is the reference's, byte for byte; only when the relay's answer holds [pageSize] events, where the reference's relay cuts it, does the next request add `until`, the date of the oldest event of that answer, so that a third party who addresses many newer events to the identity no longer hides an older note behind the relay's own bound. No `since` and no `limit`: a third party dates its events as it likes (the reference relay takes three years back and fifteen minutes ahead, `docker/strfry/strfry.conf:24-27`), so no `since` keeps its events out without risking a note still on a relay, and a `limit` would only lower the bound and tell this client from the official one.
+///
 /// It prints nothing of the identity, a fixed label of the Garage Key on every relay it is sent to.
 @immutable
-final class GarageRecoveryFilter implements NostrRelayFilter {
+final class GarageRecoveryFilter implements PagedNostrRelayFilter {
   /// The identity's x-only public key, 64 lowercase hexadecimal characters.
   final String publicKeyHex;
 
@@ -286,6 +291,18 @@ final class GarageRecoveryFilter implements NostrRelayFilter {
   /// `accountRecovery`, the start of the official client's subscription ids for this request (`accountRecovery_<random>`, `RoboPool/index.ts:634`): a relay sees the same word from either client.
   @override
   String get subscriptionLabel => 'accountRecovery';
+
+  /// [GarageRecoveryNote.relayAnswerBound]: an answer of fewer events is the relay's whole answer; an answer of this many asks the next page.
+  @override
+  int get pageSize => GarageRecoveryNote.relayAnswerBound;
+
+  /// The request for the events dated at or before [until] (NIP-01 `until`, inclusive): `{"kinds":[1059],"#p":[<identity>],"until":<until>}`.
+  @override
+  String toJsonUntil(int until) => NostrEvent.stringify({
+    'kinds': [NostrGiftWrap.giftWrapKind],
+    '#p': [publicKeyHex],
+    'until': until,
+  });
 
   @override
   bool operator ==(Object other) =>

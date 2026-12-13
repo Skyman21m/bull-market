@@ -111,6 +111,7 @@ export 'src/coordinator/nostr_relay.dart'
         NostrRelayTransport,
         NostrRelayUnreachable,
         OwnSessionNostrRelayTransport,
+        PagedNostrRelayFilter,
         nostrRelaysFor,
         nostrRelaysOfNetwork;
 export 'src/coordinator/robosats_currency.dart' show RobosatsCurrency;
