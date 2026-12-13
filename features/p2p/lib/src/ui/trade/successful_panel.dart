@@ -651,8 +651,7 @@ class _SummaryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.bull;
     final textTheme = Theme.of(context).textTheme;
-    final stacked =
-        textScaleOf(context, size: 14) >= stackedFrom;
+    final stacked = textScaleOf(context, size: 14) >= stackedFrom;
     Widget? item((String, String?)? item, {Color? color, bool bold = false}) =>
         switch (item) {
           (final primary, final secondary) => MergeSemantics(

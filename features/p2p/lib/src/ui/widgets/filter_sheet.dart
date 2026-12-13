@@ -423,8 +423,7 @@ class _SheetFrame extends StatelessWidget {
   }
 
   /// Whether the text is at least two and a half times its size, where the sheets give their words more room; the normal sizes keep the design of `BullPickerSheet`.
-  static bool isLargeText(BuildContext context) =>
-      textScaleOf(context) >= 2.5;
+  static bool isLargeText(BuildContext context) => textScaleOf(context) >= 2.5;
 }
 
 /// One row of a sheet of the filter: its label, in the primary colour with a check when it is chosen, as `BullPickerSheet` draws its selected row.

@@ -76,8 +76,7 @@ class DetailToggle extends StatelessWidget {
                     maxWidth: room,
                   );
                   // At the normal text size, both on one line: drawn as before, the two words of nearly the same width.
-                  final enlarged =
-                      textScaleOf(context, size: _normal) > 1;
+                  final enlarged = textScaleOf(context, size: _normal) > 1;
                   if (!enlarged && drawn.lines <= 1 && held.lines <= 1) {
                     return label;
                   }
