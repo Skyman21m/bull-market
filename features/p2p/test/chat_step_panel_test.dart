@@ -1630,6 +1630,39 @@ void main() {
     }
 
     testWidgets(
+      'follow-ups of the review of PR 436 (D1): a text a hair under ×1.5 at 14 points, as a platform computing in float gives it (as Android 14 gives 1.2999999523 at ×1.3), stacks a row\'s two figures of the summary, as at ×1.5; at ×1 they stand side by side',
+      (tester) async {
+        // The next float under 1.5 in the platform's float: a raw `>= 1.5` misses it.
+        const under = 1.5 - 1 / (1 << 23);
+        expect(under, 1.4999998807907104);
+        for (final (scale, stacked) in const [
+          (1.0, false),
+          (1.5, true),
+          (under, true),
+        ]) {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await _show(
+            tester,
+            watch: _Watch(),
+            rate: _Rates(),
+            textScale: scale,
+            state: _watched('fourteenSummary'),
+          );
+          final received = tester.getTopLeft(find.text('BTC received')).dy;
+          final fee = tester.getTopLeft(find.text('Trade fee')).dy;
+          final at =
+              '×$scale: « BTC received » at $received, « Trade fee » at $fee';
+          if (stacked) {
+            expect(fee, greaterThan(received + 1), reason: at);
+          } else {
+            expect(fee, moreOrLessEquals(received, epsilon: 1), reason: at);
+          }
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+
+    testWidgets(
       'on chain: « Your TXID » copies the transaction, the swap\'s costs in the summary',
       (tester) async {
         await _show(tester, watch: _Watch(), state: _watched('fourteenTxid'));

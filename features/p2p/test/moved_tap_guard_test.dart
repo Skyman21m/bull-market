@@ -1301,4 +1301,71 @@ void main() {
       );
     },
   );
+
+  group(
+    'an ancestor that holds the tap back in the arena (follow-ups of the review of PR 436, D2)',
+    () {
+      /// [child] under a `TextSelectionGestureDetector` with every callback of a text field's on, so that it builds its tap-and-drag recognizer: `TapAndHorizontalDragGestureRecognizer` on Android, `TapAndPanGestureRecognizer` on Linux.
+      Widget underTextSelection(Widget child) => TextSelectionGestureDetector(
+        onTapDown: (_) {},
+        onSingleTapUp: (_) {},
+        onDoubleTapDown: (_) {},
+        onDragSelectionStart: (_) {},
+        onDragSelectionUpdate: (_) {},
+        onDragSelectionEnd: (_) {},
+        onSingleLongTapStart: (_) {},
+        behavior: HitTestBehavior.translucent,
+        child: child,
+      );
+
+      testWidgets(
+        'under a `TextSelectionGestureDetector` the button\'s tap comes at the up, so that a finger\'s tap on a button just shown is still held: it is not one of the names the architecture test refuses',
+        (tester) async {
+          await tester.pumpWidget(
+            app(Center(child: underTextSelection(button()))),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 100));
+          await tester.tap(find.text('Pay'));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(taps, 0, reason: 'a finger\'s tap is held as without it');
+          await tester.pump(MovedTapGuard.afterMove);
+          final finger = await tester.startGesture(
+            tester.getCenter(find.text('Pay')),
+          );
+          await finger.up();
+          expect(taps, 1, reason: 'the tap is given within the up');
+        },
+        variant: TargetPlatformVariant(const {
+          TargetPlatform.android,
+          TargetPlatform.linux,
+        }),
+      );
+
+      testWidgets(
+        'under an `onDoubleTap` the button\'s tap comes some 300 ms after the up, the finger forgotten, so that a finger\'s tap on a button just shown goes through: why the architecture test refuses it',
+        (tester) async {
+          await tester.pumpWidget(
+            app(
+              Center(
+                child: GestureDetector(onDoubleTap: () {}, child: button()),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 100));
+          await tester.tap(find.text('Pay'));
+          await tester.pump();
+          expect(taps, 0, reason: 'nothing yet at the up');
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(taps, 1, reason: 'given later, in the delay, and let through');
+        },
+        variant: TargetPlatformVariant(const {
+          TargetPlatform.android,
+          TargetPlatform.linux,
+        }),
+      );
+    },
+  );
 }
