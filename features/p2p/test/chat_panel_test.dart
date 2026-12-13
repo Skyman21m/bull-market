@@ -995,6 +995,34 @@ void main() {
       },
     );
 
+    testWidgets(
+      'follow-ups of the review of PR 436 (D1): a text a hair under ×1.5, as a platform computing in float gives it (as Android 14 gives 1.2999999523 at ×1.3), puts « Send » under the field, as at ×1.5; at ×1 it stands beside the field',
+      (tester) async {
+        // The next float under 1.5 in the platform's float: a raw `>= 1.5` misses it.
+        const under = 1.5 - 1 / (1 << 23);
+        expect(under, 1.4999998807907104);
+        for (final (scale, below) in const [
+          (1.0, false),
+          (1.5, true),
+          (under, true),
+        ]) {
+          final chat = _Chat()..view = pinned();
+          final cubit = chat.cubit(record);
+          addTearDown(cubit.close);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await show(tester, cubit, textScale: scale);
+          final field = tester.getRect(find.byKey(ChatPanel.field));
+          final send = tester.getRect(sendButton());
+          expect(
+            send.top >= field.bottom,
+            below,
+            reason: '×$scale: field $field, « Send » $send',
+          );
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+
     testWidgets('nothing of a message is printed', (tester) async {
       final printed = <String>[];
       await runZoned(

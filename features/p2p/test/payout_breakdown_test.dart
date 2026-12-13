@@ -457,6 +457,42 @@ void main() {
     );
 
     testWidgets(
+      'follow-ups of the review of PR 436 (D1): « Voir le détail » at a text a hair over ×1, as a platform computing in float may give it (as Android 14 gives 1.2999999523 at ×1.3), is drawn as at ×1, as wide as its own words; from ×1.01 it holds the width of « Masquer le détail »',
+      (tester) async {
+        // The next float over 1 in the platform's float: a raw `> 1` (the strict threshold tips on that side) reads it as an enlarged text.
+        const over = 1 + 1 / (1 << 23);
+        expect(over, 1.0000001192092896);
+        Future<double> widthAt(double scale) async {
+          await tester.pumpWidget(
+            harness(
+              MediaQuery(
+                data: MediaQueryData(
+                  size: const Size(390, 844),
+                  textScaler: TextScaler.linear(scale),
+                ),
+                child: Center(
+                  child: DetailToggle(open: false, onPressed: () {}),
+                ),
+              ),
+              locale: const Locale('fr'),
+            ),
+          );
+          expect(find.text('Voir le détail'), findsOneWidget);
+          return tester.getSize(find.byType(TextButton)).width;
+        }
+
+        final normal = await widthAt(1);
+        expect(
+          await widthAt(over),
+          moreOrLessEquals(normal, epsilon: 0.01),
+          reason: 'drawn as at ×1',
+        );
+        // Enlarged: the label holds the room of the longer of its two words, three letters more.
+        expect(await widthAt(1.01), greaterThan(normal + 20));
+      },
+    );
+
+    testWidgets(
       'a narrow phone with a large text, in English and in French: nothing cut',
       (tester) async {
         tester.view

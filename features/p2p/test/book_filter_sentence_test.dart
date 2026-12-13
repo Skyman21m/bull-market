@@ -829,9 +829,17 @@ void main() {
     },
   );
 
+  // Follow-ups of the review of PR 436 (D1): ×2.5, the threshold, and the next float under it, as a platform computing in float gives its settings a hair under their value (Android 14 gives 1.2999999523 at ×1.3), which a raw `>= 2.5` misses: the close button above the title, as at ×2.5.
+  const underTwoAndHalf = 2.5 - 1 / (1 << 22);
+  test('the float under ×2.5', () {
+    expect(underTwoAndHalf, 2.4999997615814209);
+    expect(underTwoAndHalf, lessThan(2.5));
+  });
   for (final (scale, above) in const [
     (1.0, false),
     (2.0, false),
+    (underTwoAndHalf, true),
+    (2.5, true),
     (3.0, true),
   ]) {
     testWidgets(

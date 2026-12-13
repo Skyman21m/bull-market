@@ -52,4 +52,31 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'a scale that is not finite is given as it is, without throwing, as a raw comparison reads it (follow-ups of the review of PR 436, D3)',
+    (tester) async {
+      expect(await scaleOf(tester, const _Aberrant(double.nan)), isNaN);
+      expect(
+        await scaleOf(tester, const _Aberrant(double.infinity)),
+        double.infinity,
+      );
+      // A size of 0: 0 / 0.
+      expect(await scaleOf(tester, TextScaler.linear(1.3), size: 0), isNaN);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+/// A text scaler that gives [factor] times each size, whatever it is: NaN or an infinity, which `TextScaler.linear` refuses.
+class _Aberrant extends TextScaler {
+  final double factor;
+
+  const _Aberrant(this.factor);
+
+  @override
+  double scale(double fontSize) => fontSize * factor;
+
+  @override
+  double get textScaleFactor => factor;
 }
