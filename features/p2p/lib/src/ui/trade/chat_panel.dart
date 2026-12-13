@@ -14,6 +14,7 @@ import '../../domain/trade_record.dart';
 import '../../presentation/chat_cubit.dart';
 import '../../presentation/chat_l10n.dart';
 import '../widgets/robot_avatar.dart';
+import '../widgets/text_scale.dart';
 import '../widgets/trade_button.dart';
 import '../widgets/word_fit_text.dart';
 
@@ -371,7 +372,7 @@ class _ChatPanelState extends State<ChatPanel>
             : const Icon(Icons.send),
       ),
     );
-    if (MediaQuery.textScalerOf(context).scale(1) >= 1.5) {
+    if (textScaleOf(context) >= 1.5) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

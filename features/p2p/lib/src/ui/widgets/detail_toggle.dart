@@ -2,6 +2,7 @@ import 'package:bull_ui/bull_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../../../generated/l10n/p2p_localizations.dart';
+import 'text_scale.dart';
 import 'word_fit_text.dart';
 
 /// « Show details » / « Hide details » with its chevron, in a lean card of #250: in the payout breakdown under the gap's line, the detail opening under it and what is under the card moving down; in the confirmation of a bond or a collateral under its buttons, the detail opening under it and the buttons never moving.
@@ -75,8 +76,7 @@ class DetailToggle extends StatelessWidget {
                     maxWidth: room,
                   );
                   // At the normal text size, both on one line: drawn as before, the two words of nearly the same width.
-                  final enlarged =
-                      MediaQuery.textScalerOf(context).scale(_normal) > _normal;
+                  final enlarged = textScaleOf(context, size: _normal) > 1;
                   if (!enlarged && drawn.lines <= 1 && held.lines <= 1) {
                     return label;
                   }

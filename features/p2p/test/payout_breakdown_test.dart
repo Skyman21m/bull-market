@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:p2p/generated/l10n/p2p_localizations.dart';
@@ -372,6 +374,84 @@ void main() {
             'Bull Wallet redoes the calculation with its own price, premium included, and warns you beyond a 10% gap. Check the order before going on.',
           ),
           findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      '#267, review of PR 436 (C1): a text scaled as Android 14 and later scale it at the setting ×1.3, 1.2999999523 times each size (the platform\'s float): the red alert\'s two lines right under the breakdown\'s title, the amounts still beside their labels, as at an exact ×1.3; at ×1 in the gap\'s place under « You will receive »',
+      (tester) async {
+        tester.view
+          ..physicalSize = const Size(320, 2400) * 3
+          ..devicePixelRatio = 3;
+        addTearDown(tester.view.reset);
+        // `scaleFontSize(1)` from Android 14: the first step of the system's table at ×1.3, 8 sp drawn at 10.4, both in float (`TypedValue.applyDimension`), divided by 8.
+        final android = Float32List.fromList([10.4])[0] / 8;
+        expect(android, 1.2999999523162842);
+        expect(android, lessThan(AmountRow.stackedFrom));
+        // The next float, a hair above ×1.3 the other way.
+        final above = android + 1 / (1 << 23);
+        expect(above, 1.3000000715255737);
+        expect(above, greaterThan(AmountRow.stackedFrom));
+        final title = find.text('Breakdown, in sats');
+        final alert = find.byKey(PriceCheckLines.alertRow);
+        final figures = find.byKey(PriceCheckLines.alertFigures);
+        final given = find.byKey(PayoutBreakdownView.givenRow);
+        final received = find.byKey(PayoutBreakdownView.receivedRow);
+        Future<void> drawAt(double scale) => tester.pumpWidget(
+          harness(
+            MediaQuery(
+              data: MediaQueryData(
+                size: const Size(320, 2400),
+                textScaler: TextScaler.linear(scale),
+              ),
+              child: SingleChildScrollView(
+                child: PayoutBreakdownView(
+                  breakdown: breakdownOf(six),
+                  check: compared(106713, warns: true),
+                ),
+              ),
+            ),
+          ),
+        );
+        await drawAt(1.3);
+        final beside = tester.getRect(given).height;
+        for (final scale in [android, 1.3, above]) {
+          await drawAt(scale);
+          final at =
+              '×$scale: title ${tester.getRect(title)}, alert ${tester.getRect(alert)}, figures ${tester.getRect(figures)}, given ${tester.getRect(given)}';
+          expect(tester.takeException(), isNull, reason: at);
+          expect(
+            tester.getRect(alert).top - tester.getRect(title).bottom,
+            inInclusiveRange(0, 8),
+            reason: at,
+          );
+          expect(
+            tester.getRect(figures).top,
+            greaterThanOrEqualTo(tester.getRect(alert).bottom),
+            reason: at,
+          );
+          expect(
+            tester.getRect(given).top,
+            greaterThanOrEqualTo(tester.getRect(figures).bottom),
+            reason: at,
+          );
+          expect(
+            tester.getRect(given).height,
+            moreOrLessEquals(beside, epsilon: 0.5),
+            reason: '$at: the amount beside its label',
+          );
+        }
+        await drawAt(1.5);
+        expect(
+          tester.getRect(given).height,
+          greaterThan(beside + 8),
+          reason: 'past ×1.3 the amount goes under its label',
+        );
+        await drawAt(1);
+        expect(
+          tester.getRect(alert).top,
+          greaterThanOrEqualTo(tester.getRect(received).bottom),
         );
       },
     );
